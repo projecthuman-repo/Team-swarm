@@ -363,3 +363,5 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `agent/sandbox.py` `_run`; `agent/sealed_gate.py` `run_gate` | extended | R20 — a cancelled command takes its group with it; a cancelled gate removes its container |
 | `tests/test_r20_claim_lost.py`; the sixth scenario in `tests/test_r12_nats.py` | generated (new) / extended | R20 |
 | RUNBOOK §5 | extended | R20 |
+| `AGENTS.md` rule 7 | extended | R21 — "morning triage as a `needs-human` issue" instead of "the DLQ for human triage" |
+| `tests/test_r21_agents_md.py` | generated (new) | R21 |

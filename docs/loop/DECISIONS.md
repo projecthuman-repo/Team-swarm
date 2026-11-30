@@ -1506,3 +1506,10 @@ the pre-R20 modules; the sixth real-server scenario (SIGSTOP the holder
 past the stale limit, the rescuer finishes, SIGCONT) passes three times on
 nats-server 2.12.15 and fails on the pre-R20 code (the old holder carried
 on).
+
+## D-058 — R21: `AGENTS.md` says what happens
+
+Rule 7 now reads "If a task is impossible or underspecified, fail it with a
+clear reason — that routes it to morning triage as a `needs-human` issue. Do
+not thrash." — the wording the owner gave. Nothing else in the file
+changed (`git diff` is one line); the agents-md gate passes (2096 bytes).

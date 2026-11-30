@@ -30,7 +30,7 @@ and any file matching the area you are changing.
 6. When you learn something reusable (a failure cause, a repo quirk, a
    better approach), write it to vector memory as a lesson.
 7. If a task is impossible or underspecified, fail it with a clear reason —
-   that routes it to the DLQ for human triage. Do not thrash.
+   that routes it to morning triage as a `needs-human` issue. Do not thrash.
 
 ## What you never do
 
