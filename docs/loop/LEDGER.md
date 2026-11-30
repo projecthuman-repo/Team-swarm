@@ -363,6 +363,13 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `conventions/licensing.md` Zone C run line | extended | R22 — 377 registry packages, the R18 lock (D-059 (f)) |
 | `tests/test_r18_checkpoints.py` module guard | extended | R22 — REQUIRE_POSTGRES=1 fails without the checkpoint package (D-059 (g)) |
 | `tests/test_license_gate_python.py` | extended | R22 — the quoted count is the lock's |
+| `agent/delivery.py` `Heartbeat.on_lost`, `holder_instead` | extended | R22 — a late-wired cancel fires at once; the post-statement loss reading (D-059 (h), (j)) |
+| `agent/agent_worker.py` `retry`, `task_flow(holder)` | extended | R22 — D-059 (j), (l) |
+| `agent/escalation.py` `release(attempt=)`; `agent/escalation_worker.py` retry path, `lane_claim_lost(holder)` | extended | R22 — D-059 (i) |
+| `agent/codex_review.py` `run_command`, `kill_scope`, `KillScope` | extended | R22 — a cancelled review kills its commands (D-059 (k)) |
+| `agent/review_gate.py` `ReviewGate(holder)`, `judge` kill scope | extended | R22 — D-059 (k), (l) |
+| `agent/planner.py` `emit_subtasks(holder)`; `agent/orchestrator_langgraph.py` plan node | extended | R22 — D-059 (l) |
+| `tests/test_r20_claim_lost.py` | extended | R22 — 9 tests (D-059 (h)–(m)) |
 | `agent/delivery.py` (`ClaimLost`, `lost_to`, `Heartbeat.lost_to` / `on_lost`) | extended | R20 |
 | `agent/agent_worker.py` (`emit` holder, `handle_task` holder, `claim_lost`, `run_claimed` step task, `settle`, `retry`) | extended | R20 — outcomes only under the claim guard; a lost claim cancels the step |
 | `agent/escalation.py` `hand_off` holder; `agent/escalation_worker.py` (`emit` holder and outcome, `handle` holder, `lane_claim_lost`) | extended | R20 — `escalations.outcome` written in the outcome's transaction (`finish` kept) |

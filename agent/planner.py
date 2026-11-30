@@ -91,10 +91,13 @@ def plan_subtasks(title: str, spec: str = "") -> list[dict]:
     return [{"role": "backend", "title": title, "verify_cmd": DEFAULT_VERIFY_CMD}]
 
 
-async def emit_subtasks(pool: asyncpg.Pool, parent_task_id: str, subtasks: list[dict]) -> list[str]:
+async def emit_subtasks(pool: asyncpg.Pool, parent_task_id: str, subtasks: list[dict],
+                        holder: str | None = None) -> list[str]:  # fmt: skip
     """Write each subtask (tasks row + outbox row) in ONE tx apiece.
 
-    Nothing reaches JetStream except via the relay (Hard Rule 2).
+    Nothing reaches JetStream except via the relay (Hard Rule 2). With
+    `holder` (R22), each transaction first locks the parent's row and writes
+    only while that worker holds its claim — else delivery.ClaimLost.
     """
     import sys
 
@@ -121,6 +124,19 @@ async def emit_subtasks(pool: asyncpg.Pool, parent_task_id: str, subtasks: list[
         )
         async with pool.acquire() as conn:
             async with conn.transaction():
+                if (
+                    holder is not None
+                    and await conn.fetchval(
+                        "SELECT 1 FROM tasks WHERE task_id=$1 AND status='claimed' "
+                        "AND claimed_by=$2 FOR UPDATE",
+                        uuid.UUID(parent_task_id),
+                        holder,
+                    )
+                    is None
+                ):
+                    from agent.delivery import ClaimLost
+
+                    raise ClaimLost(f"task {parent_task_id}: claim lost before its subtasks")
                 # R13: the message as published, for `make dlq-replay TASK=`
                 await conn.execute(
                     "INSERT INTO tasks(task_id, role, status, title, branch, "

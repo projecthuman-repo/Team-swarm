@@ -80,18 +80,28 @@ class Verdict:
 class ReviewGate:
     """The review step for one task. `judge` is called once per green change."""
 
-    def __init__(self, pool, task_id: str, hard: bool, can_escalate: bool):
+    def __init__(self, pool, task_id: str, hard: bool, can_escalate: bool,
+                 holder: str | None = None):  # fmt: skip
         self.pool = pool
         self.task_id = task_id
         self.hard = hard
         self.can_escalate = can_escalate
+        self.holder = holder  # R22: the worker whose claim guards the rubric counter
 
     async def judge(self, diff: str, spec: str, base: str, cwd: str) -> Verdict:
+        from agent import codex_review
         from agent.shared_context import get_handoff, put_handoff
 
         put_handoff(self.task_id, diff, spec)
         bundle = get_handoff(self.task_id) or f"# Task spec\n{spec}\n\n# Diff under review\n{diff}"
-        result = await asyncio.to_thread(review, bundle, self.hard, base, cwd)
+        # R22: the review runs in a thread; a cancelled step (a lost claim)
+        # kills the commands it started there (`codex exec`, git)
+        with codex_review.kill_scope() as scope:
+            try:
+                result = await asyncio.to_thread(review, bundle, self.hard, base, cwd)
+            except asyncio.CancelledError:
+                scope.kill_all()
+                raise
 
         for finding in result["findings"]:
             if finding["verdict"] == "ERROR" and finding not in result["blocking"]:
@@ -113,9 +123,16 @@ class ReviewGate:
             return Verdict("push")
         misses = await self.pool.fetchval(
             "UPDATE tasks SET rubric_misses = rubric_misses + 1, updated_at = now() "
-            "WHERE task_id = $1 RETURNING rubric_misses",
+            "WHERE task_id = $1 "
+            "AND ($2::text IS NULL OR (status = 'claimed' AND claimed_by = $2)) "
+            "RETURNING rubric_misses",
             uuid.UUID(self.task_id),
+            self.holder,
         )
+        if misses is None:  # R22: another worker holds the task; its counter is its own
+            from agent import delivery
+
+            raise delivery.ClaimLost(f"task {self.task_id}: rubric MISS after the claim was lost")
         notes = f"rubric score {rubric['score']:.2f}\n{rubric['notes']}"
         if misses == 1:
             return Verdict("revise", "rubric MISS", notes)

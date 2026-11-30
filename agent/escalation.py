@@ -114,16 +114,19 @@ async def claim(pool, task_id: str, worker_id: str, seq: int | None = None) -> b
     return (await claim_task(pool, task_id, worker_id, seq)).won
 
 
-async def release(pool, task_id: str, worker_id: str) -> bool:
+async def release(pool, task_id: str, worker_id: str, attempt: bool = False) -> bool:
     """Give a claimed task back to the lane (claimed -> escalated) — only the
     worker that holds it can. For a lane stopped mid-task: the message is
     redelivered and the next claim succeeds, instead of the task staying
-    `claimed` with nobody working on it."""
+    `claimed` with nobody working on it. `attempt` (a retry) also counts an
+    attempt, in the same guarded statement (R22)."""
     row = await pool.fetchrow(
-        "UPDATE tasks SET status='escalated', claimed_by=NULL, updated_at=now() "
+        "UPDATE tasks SET status='escalated', claimed_by=NULL, updated_at=now(), "
+        "attempt = attempt + CASE WHEN $3 THEN 1 ELSE 0 END "
         "WHERE task_id=$1 AND status='claimed' AND claimed_by=$2 RETURNING task_id",
         uuid.UUID(task_id),
         worker_id,
+        attempt,
     )
     return row is not None
 

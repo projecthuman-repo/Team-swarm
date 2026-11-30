@@ -226,10 +226,11 @@ async def process(pool, m, escalate_fn=escalate, lease=lease_secret) -> bool | N
         # the lane's own trouble (the database while recording): give the task
         # back to the lane and retry the message on the ladder (R12).
         await heartbeat.stop()
-        await escalation.release(pool, task.task_id, WORKER_ID)
-        await pool.execute(
-            "UPDATE tasks SET attempt=attempt+1 WHERE task_id=$1", uuid.UUID(task.task_id)
-        )
+        if not await escalation.release(pool, task.task_id, WORKER_ID, attempt=True):
+            # R22: not ours to give back — another lane took the task over
+            holder = await delivery.holder_instead(pool, task.task_id, WORKER_ID)
+            if holder is not None:
+                return await lane_claim_lost(pool, task, heartbeat, holder)
         log.error("escalated task %s: %s: %s — retrying", task.task_id, type(err).__name__, err)
         await trace("retry", task.task_id, ROLE, detail=f"{type(err).__name__}: {err}")
         await m.nak(delay=delivery.retry_delay(delivered))
@@ -252,11 +253,11 @@ async def process(pool, m, escalate_fn=escalate, lease=lease_secret) -> bool | N
     return False
 
 
-async def lane_claim_lost(pool, task, heartbeat) -> None:
+async def lane_claim_lost(pool, task, heartbeat, holder: str | None = None) -> None:
     """Review R20: another lane holds the task — nothing recorded, the message
     left alone, a `claim-lost` trace."""
     await heartbeat.stop()
-    holder = heartbeat.lost_to
+    holder = holder or heartbeat.lost_to
     if holder is None:
         try:
             holder = await delivery.lost_to(pool, task.task_id, WORKER_ID)

@@ -81,6 +81,22 @@ async def lost_to(pool, task_id: str, worker_id: str) -> str | None:
     return None
 
 
+async def holder_instead(pool, task_id: str, worker_id: str) -> str | None:
+    """After a statement guarded by this worker's claim changed no row: who has
+    the task instead. None only while the row still names this worker — its
+    own outcome is there. A row nobody holds was taken over and let go by its
+    new holder (R22): lost too, unlike `lost_to`, which a beat racing this
+    worker's own retry reset must read as not lost."""
+    row = await pool.fetchrow(
+        "SELECT status, claimed_by FROM tasks WHERE task_id = $1", uuid.UUID(task_id)
+    )
+    if row is None:
+        return "(no row)"
+    if row["claimed_by"] == worker_id:
+        return None
+    return row["claimed_by"] or f"(nobody: {row['status']})"
+
+
 @dataclass
 class Claim:
     won: bool
@@ -194,11 +210,24 @@ class Heartbeat:
         # on_lost (the consumer's "cancel the step") is called once, and the
         # heartbeat stops: no +WPI, no lock extension, no row update after.
         self.lost_to: str | None = None
-        self.on_lost = None
+        self._on_lost = None
 
     @property
     def lost(self) -> bool:
         return self.lost_to is not None
+
+    @property
+    def on_lost(self):
+        return self._on_lost
+
+    @on_lost.setter
+    def on_lost(self, callback) -> None:
+        """R22: a callback set after a beat already found the claim lost (the
+        loss came while the claim's traces or the HIL approval ran) is called
+        at once — the step it cancels never runs unwatched."""
+        self._on_lost = callback
+        if callback is not None and self.lost:
+            callback()
 
     def hold(self, lock) -> None:
         """Extend this Valkey lock with every beat (agent.budget.valkey_lock)."""

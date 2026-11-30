@@ -150,7 +150,7 @@ def build_graph(pool: asyncpg.Pool, checkpointer=None):
         # a blocking HTTP call to the model (up to 300 s): off the event loop,
         # where the heartbeat runs (R12)
         subtasks = await asyncio.to_thread(planner.plan_subtasks, task.title)
-        ids = await planner.emit_subtasks(pool, task.task_id, subtasks)
+        ids = await planner.emit_subtasks(pool, task.task_id, subtasks, agent_worker.WORKER_ID)
         # coordinator: poll subtask states; replan a failed subtask once.
         # R14: "once" is per slot — a replanned slot that fails again fails the
         # parent (tracking ids replanned the new subtask again, for ever).
@@ -166,7 +166,9 @@ def build_graph(pool: asyncpg.Pool, checkpointer=None):
                     return {"decomposed": True, "error": "subtask failed after replan"}
                 replanned.add(idx)
                 log.warning("subtask %s verify-failed; replanning", tid)
-                new_ids = await planner.emit_subtasks(pool, task.task_id, [subtasks[idx]])
+                new_ids = await planner.emit_subtasks(
+                    pool, task.task_id, [subtasks[idx]], agent_worker.WORKER_ID
+                )
                 ids[idx] = new_ids[0]
             await asyncio.sleep(SUBTASK_POLL_S)
 

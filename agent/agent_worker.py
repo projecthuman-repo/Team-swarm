@@ -186,7 +186,7 @@ async def emit(
             )
 
 
-async def task_flow(pool: asyncpg.Pool, task: task_pb2.Task):
+async def task_flow(pool: asyncpg.Pool, task: task_pb2.Task, holder: str | None = None):
     """(escalate, review) for one task — review R11, the opt-in v4.2 flow.
 
     With ROUTE_API_FALLBACK, RUBRIC_ENABLED and CODEX_REVIEW all unset this
@@ -204,7 +204,7 @@ async def task_flow(pool: asyncpg.Pool, task: task_pb2.Task):
     can_escalate = escalation.enabled() and hard
     review = None
     if review_gate.wanted(hard):
-        review = review_gate.ReviewGate(pool, task.task_id, hard, can_escalate)
+        review = review_gate.ReviewGate(pool, task.task_id, hard, can_escalate, holder)
     return can_escalate, review
 
 
@@ -239,7 +239,7 @@ async def handle_task(
 ) -> None:
     # R11: decided on the task as ingested — before the context pack below
     # appends retrieved text to the title, which may itself contain the marker.
-    escalate, review = await task_flow(pool, task)
+    escalate, review = await task_flow(pool, task, holder)
     if os.environ.get("CONTEXT_PACK", "") == "1":  # v4.1 T2.4 bounded RAG
         from agent.context_pack import build_context
 
@@ -337,8 +337,8 @@ async def retry(pool: asyncpg.Pool, m, task: task_pb2.Task, err: BaseException, 
             uuid.UUID(task.task_id),
             WORKER_ID,
         )
-        if reset == "UPDATE 0":
-            holder = await delivery.lost_to(pool, task.task_id, WORKER_ID)
+        if reset == "UPDATE 0":  # R22: not ours to reset — unless our own outcome is there
+            holder = await delivery.holder_instead(pool, task.task_id, WORKER_ID)
             if holder is not None:
                 return await claim_lost(pool, task, heartbeat, holder)
     except Exception as db_err:  # noqa: BLE001 - the nak still goes; a stale claim is taken over

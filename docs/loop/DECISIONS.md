@@ -1562,3 +1562,49 @@ skipped. Under REQUIRE_POSTGRES=1 a missing package is now a collection
 error naming the `uv sync` to run; without it the module still skips.
 Test: `test_require_postgres_fails_without_the_checkpoint_package` (exit 2
 with REQUIRE_POSTGRES=1, 5 without; the old file exits 5 for both).
+(h) *R20 — a loss found before the step's cancel was wired was never acted
+on.* A beat that finds the claim lost while the claim's traces run, or
+while `make graph` waits for the HIL approval, set `lost_to` with no
+`on_lost` to call and stopped; the step then ran to its push unwatched.
+`Heartbeat.on_lost` is now a property whose setter calls the callback at
+once when the claim is already lost, so every consumer's `on_lost =
+running.cancel` (and `_run_graph`'s after an approval) cancels the step
+before it does anything. Tests: `test_a_loss_found_before_the_step_starts_cancels_it`,
+`test_the_lane_cancels_a_step_whose_claim_was_lost_before_it_started`,
+`test_the_graph_cancels_work_resumed_after_an_approval_that_outlived_the_claim`.
+(i) *R20 — the lane's retry path wrote to the new holder's row and nak'd.*
+On an error escaping `handle` (the database while recording), the lane
+ignored `release()`'s result, ran an unguarded `attempt+1` and nak'd.
+`escalation.release(..., attempt=True)` now counts the attempt in its own
+guarded statement; when it changes no row and `delivery.holder_instead`
+names someone else, the outcome is `lane_claim_lost` (no nak). Tests:
+`test_the_lanes_retry_path_leaves_a_lost_claim_alone`, and
+`test_the_lanes_own_retry_still_counts_and_naks` (unchanged behaviour).
+(j) *R20 — `retry` nak'd when the new holder had already let the task go.*
+`lost_to` reads a row nobody holds as "not lost" (a beat may race this
+worker's own reset), but at `retry`'s guarded reset no row changed means
+this worker no longer holds the claim. `delivery.holder_instead` is the
+reading for that point: lost unless the row still names this worker (its
+own outcome, e.g. the graph's settled decomposed task). Test:
+`test_retry_leaves_alone_a_task_the_new_holder_already_let_go`.
+(k) *R20 — the Codex review's commands outlived a cancelled step.* The
+review runs in a thread (`asyncio.to_thread`), its `git` and `codex exec`
+through `subprocess.run`; cancelling the step only abandoned the await.
+`codex_review.run_command` is `subprocess.run` outside a kill scope (the
+CLI, the tests' doubles: unchanged) and, inside `kill_scope()` — which
+`ReviewGate.judge` opens around the thread — runs each command in a group
+of its own that `kill_all()` kills on cancellation, refusing any later
+command. Test: `test_a_cancelled_review_kills_the_commands_it_started`
+(a shell and its child, both gone).
+(l) *R20 — two writes were not guarded by the claim.* The rubric counter
+(`ReviewGate`, now given the worker as `holder`) and `planner.emit_subtasks`
+(`make graph`'s coordinator, now given `holder`: each subtask's
+transaction locks the parent row `FOR UPDATE` and writes only while that
+worker holds it) raise `ClaimLost` otherwise. Tests:
+`test_the_rubric_counter_is_the_holders_own`,
+`test_subtasks_are_emitted_only_under_the_parents_claim` — on the old
+modules these fail by signature (the `holder` parameter is new); the
+behaviour they pin was found by reading.
+(m) *Evidence.* 8 of the 9 new tests fail on the modules the reader read
+(run on a `git archive` of b05bc13 with the new test file); all 22 R20
+tests pass now.

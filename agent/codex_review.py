@@ -39,14 +39,18 @@ finding, never a PASS.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import contextvars
 import json
 import logging
 import os
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 
 log = logging.getLogger("codex-review")
 
@@ -116,10 +120,84 @@ def review_model() -> str:
     return codex_model()
 
 
+class KillScope:
+    """R22: the commands a review started on behalf of one step. Inside
+    `kill_scope()` each command runs in a process group of its own, listed
+    here; `kill_all()` kills those groups and refuses any command after it —
+    for a step cancelled (a lost claim) while its review runs in a thread."""
+
+    def __init__(self) -> None:
+        self.procs: set[subprocess.Popen] = set()
+        self.killed = False
+        self.lock = threading.Lock()
+
+    def kill_all(self) -> None:
+        with self.lock:
+            self.killed = True
+            for proc in list(self.procs):
+                if proc.returncode is None:  # not yet reaped: its pid is still its group
+                    _kill_group(proc.pid)
+
+
+_SCOPE: contextvars.ContextVar[KillScope | None] = contextvars.ContextVar(
+    "codex_review_scope", default=None
+)
+
+
+@contextlib.contextmanager
+def kill_scope():
+    scope = KillScope()
+    token = _SCOPE.set(scope)  # asyncio.to_thread copies the context into its thread
+    try:
+        yield scope
+    finally:
+        _SCOPE.reset(token)
+
+
+def _kill_group(pgid: int) -> None:
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass  # the group is already gone
+
+
+def run_command(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
+    """subprocess.run(cmd, **kwargs) — inside a kill scope, the same in a
+    process group of its own that the scope can kill (R22)."""
+    scope = _SCOPE.get()
+    if scope is None:
+        return subprocess.run(cmd, **kwargs)
+    timeout = kwargs.pop("timeout", None)
+    data = kwargs.pop("input", None)
+    kwargs.pop("capture_output", None)
+    with scope.lock:
+        if scope.killed:
+            raise ReviewFailed("the review step was cancelled")
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE if data is not None else subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+            **kwargs,
+        )
+        scope.procs.add(proc)
+    try:
+        out, err = proc.communicate(data, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_group(proc.pid)
+        proc.communicate()
+        raise
+    finally:
+        with scope.lock:
+            scope.procs.discard(proc)
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+
 def merge_base(base: str, cwd: str = ".") -> str:
     """The commit the review diffs against: the merge base of HEAD and `base`."""
     for cmd in (["git", "merge-base", "HEAD", base], ["git", "rev-parse", "--verify", base]):
-        proc = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=60)
+        proc = run_command(cmd, cwd=cwd, capture_output=True, timeout=60)
         if proc.returncode == 0 and proc.stdout.strip():
             return proc.stdout.decode(errors="replace").strip()
     raise ReviewFailed(f"cannot resolve the review base {base!r} in {cwd}")
@@ -131,8 +209,8 @@ def diff_against(sha: str, cwd: str = ".") -> str:
     with tempfile.TemporaryDirectory(prefix="codex-review-index-") as tmp:
         env = {**os.environ, "GIT_INDEX_FILE": os.path.join(tmp, "index")}
         for cmd in (["git", "read-tree", "HEAD"], ["git", "add", "-A"]):
-            subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, timeout=60)
-        proc = subprocess.run(
+            run_command(cmd, cwd=cwd, env=env, capture_output=True, timeout=60)
+        proc = run_command(
             ["git", "diff", "--cached", sha, "--", ".", ":(exclude,glob)**/__pycache__/**"],
             cwd=cwd,
             env=env,
@@ -186,7 +264,7 @@ def run_codex_review(base: str, cwd: str = ".") -> str:
             schema,
             "-",
         ]
-        proc = subprocess.run(
+        proc = run_command(
             cmd,
             cwd=cwd,
             input=REVIEW_PROMPT.format(base=sha, diff=diff).encode(),
