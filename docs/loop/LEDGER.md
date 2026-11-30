@@ -333,3 +333,10 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `tests/conftest.py` autouse fixture | extended | R15 — `ESCALATION_GATE=host` for the suite (the R11 lane tests' mode) |
 | `tests/test_r15_sealed_gate.py` | generated (new) | R15 |
 | `conventions/escalation.md`, RUNBOOK escalation | extended | R15 |
+| compose `codex-engine` networks | extended | R16 — `swarm-internal` only by default (was `[swarm-internal, egress]`); the egress lane moved behind `CODEX_EGRESS=1` and `deploy/compose.codex-egress.yaml` |
+| `deploy/compose.codex-egress.yaml` | generated (new) | R16 |
+| `make codex-engine` | extended | R16 — `CODEX_EGRESS=1` adds the override |
+| `agent/agent_worker.py` `warn_codex_egress` | extended | R16 — the start-up warning on the egress lane |
+| `CODEX_EGRESS` | generated (new) | R16 — `.env.example` |
+| `tests/test_r16_codex_network.py` | generated (new) | R16 |
+| RUNBOOK (Codex egress audit), README (placement rule), `conventions/security-scope.md` | extended | R16 |

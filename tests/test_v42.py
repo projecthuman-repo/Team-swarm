@@ -700,7 +700,10 @@ def test_codex_lane_is_hardened_like_the_agents_but_keeps_its_egress():
     assert codex["profiles"] == ["codex"] and codex["read_only"] is True
     assert codex["tmpfs"] == services["agent-backend"]["tmpfs"]
     assert codex["cap_drop"] == ["ALL"]
-    assert codex["networks"] == ["swarm-internal", "egress"]  # the controlled-egress lane
+    # R16: sealed by default; the controlled-egress lane is the override
+    assert codex["networks"] == ["swarm-internal"]
+    lane = yaml.safe_load(_text("deploy", "compose.codex-egress.yaml"))["services"]["codex-engine"]
+    assert lane["networks"] == ["swarm-internal", "egress"]  # the controlled-egress lane
     for name in ("agent-backend", "agent-frontend", "agent-review", "agent-triage"):
         assert services[name]["networks"] == ["swarm-internal"]  # sealed agents unchanged
 

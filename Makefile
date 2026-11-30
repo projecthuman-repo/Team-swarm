@@ -91,8 +91,8 @@ litellm: ## model gateway: local primary, opt-in API fallback (v4.1)
 strix: ## Strix security lane (v4.2; augments bandit, opt-in): the Strix CLI from the locked `security` group — STRIX_SCAN_MODE, STRIX_TARGET
 	./scripts/strix_quick_scan.sh
 
-codex-engine: ## Codex engine lane (v4.2 T7.3; if not egress-sealable)
-	$(COMPOSE) --profile codex up -d --build
+codex-engine: ## Codex engine lane (v4.2 T7.3; R16): sealed on swarm-internal; CODEX_EGRESS=1 adds controlled egress (audit FAIL)
+	$(COMPOSE) $(if $(filter 1,$(CODEX_EGRESS)),-f deploy/compose.codex-egress.yaml) --profile codex up -d --build
 
 relay: ## run the outbox relay on the host (needs node 22: cd relay && npm install)
 	cd relay && npm start

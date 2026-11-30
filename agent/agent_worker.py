@@ -56,6 +56,7 @@ from agent.health import serve_health  # noqa: E402
 from agent.openbao import lease_secret  # noqa: E402
 from agent.planner import should_decompose  # noqa: E402
 from agent.sandbox import (  # noqa: E402
+    ENGINE,
     EscalationHandoff,
     PoisonError,
     missing_gate_tools,
@@ -88,6 +89,19 @@ def require_gate_tools() -> None:
         f"quality gate tools not installed: {', '.join(missing)}. Install them (the agent "
         "image carries the `gate` group) or set QUALITY_ALLOW_MISSING_TOOLS=1 for development."
     )
+
+
+def warn_codex_egress() -> bool:
+    """Review R16: on the Codex lane with controlled egress (CODEX_EGRESS=1,
+    deploy/compose.codex-egress.yaml) say what that means. True = warned."""
+    if ENGINE != "codex" or os.environ.get("CODEX_EGRESS") != "1":
+        return False
+    log.warning(
+        "CODEX_EGRESS=1: this Codex engine has a route to the internet, and Codex's own "
+        "sandbox is off in the container — commands the model runs can reach the internet. "
+        "Use this lane only because `make codex-audit` failed."
+    )
+    return True
 
 
 ROLE = os.environ.get("AGENT_ROLE", "backend")  # backend|frontend|review|triage
@@ -401,6 +415,7 @@ async def main() -> None:
     log.info("worker %s starting (role=%s)", WORKER_ID, ROLE)
     reap_orphans()  # L1.6: workdirs left behind by a crashed or killed worker
     require_gate_tools()
+    warn_codex_egress()
 
     pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=4)
     nc = await nats.connect(NATS_URL)

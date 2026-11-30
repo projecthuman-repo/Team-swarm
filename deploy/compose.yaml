@@ -386,5 +386,8 @@ services:
     tmpfs: ["/tmp:size=${SANDBOX_TMPFS_SIZE:-4g}", "/home/swarm:size=1g"] # as the sealed agents (L1.6)
     cap_drop: [ALL]
     security_opt: ["no-new-privileges=true"]
-    networks: [swarm-internal, egress] # controlled egress for Codex only
+    # R16: sealed by default — swarm-internal only, what `make codex-audit`
+    # tests. CODEX_EGRESS=1 make codex-engine adds the `egress` network
+    # (deploy/compose.codex-egress.yaml) for an audit that failed.
+    networks: [swarm-internal]
     restart: unless-stopped

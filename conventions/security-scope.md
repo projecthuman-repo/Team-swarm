@@ -41,3 +41,13 @@ above that severity exit 2.
 
 Strix **augments** the always-on `bandit` static scan (which is never
 removed); it does not replace it.
+
+## The Codex engine's network (review R16)
+
+`codex-engine` is sealed by default: `swarm-internal` only, which is what
+`make codex-audit` tests. Audit PASS → `make codex-engine`. Audit FAIL →
+`CODEX_EGRESS=1 make codex-engine`, which adds the `egress` network through
+`deploy/compose.codex-egress.yaml`. Codex's own sandbox is off in the
+container (D-046 (b)), so on that lane commands the model runs can reach
+the internet; the worker logs this at start. Never edit `compose.yaml` to
+give the service egress: the switch is the override.

@@ -294,7 +294,10 @@ egress-free (Hard Rule 1), so **Claude Code/SDK can never run inside it**
 (Claude-model-only + Anthropic egress → API-fallback lane only). **Codex
 runs Ornith locally** and may be sealed *iff* `make codex-audit` proves it
 egress-free; otherwise it runs on the `codex-engine` lane — decided by the
-audit spike, never silently. New external deps (`strix-agent`,
+audit spike, never silently. Audit PASS → `make codex-engine` (sealed:
+`swarm-internal` only, the default since review R16); audit FAIL →
+`CODEX_EGRESS=1 make codex-engine` (controlled egress; commands the model
+runs can reach the internet, since Codex's own sandbox is off there). New external deps (`strix-agent`,
 `claude-agent-sdk`, the `codex` binary, `antidoom`) are all optional and
 guarded — the build stays green when they're absent.
 

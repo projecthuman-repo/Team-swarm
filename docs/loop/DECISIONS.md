@@ -1320,3 +1320,26 @@ runtime that executes the real entry point over the mounted clone with only
 the `-e` variables. No container runtime runs here; the real seal is
 checked by two `verify-integration` steps (`escalation_lane.sh
 --sealed-check`, and the R11 escalation smoke, now in container mode).
+
+## D-053 — R16: the Codex engine runs sealed by default
+
+(a) *Default.* `codex-engine` is on `swarm-internal` alone — the network
+`make codex-audit` tests the lane image on — so an audit PASS is acted on
+by `make codex-engine` with nothing edited. Before, the service joined
+`egress` too while Codex's own sandbox is off in it (D-046 (b)).
+(b) *The egress lane.* `CODEX_EGRESS=1 make codex-engine` adds
+`deploy/compose.codex-egress.yaml`, which adds the `egress` network and
+`CODEX_EGRESS=1` to the service and nothing else (a test compares the
+rendered seal keys with and without it). The worker logs at start, on the
+Codex engine with `CODEX_EGRESS=1`, that commands the model runs can reach
+the internet. The `egress` network stays defined in `compose.yaml`.
+(c) *Merging.* Rendered with `docker compose config` here: the override's
+network list is added to the base's (`egress`, `swarm-internal`).
+(d) *Documents.* RUNBOOK (the audit step), README (placement rule) and
+`conventions/security-scope.md` name the command for each audit outcome.
+(e) *A v4.2 test's assertion moved with the lane.*
+`test_codex_lane_is_hardened_like_the_agents_but_keeps_its_egress` asserted
+`networks == [swarm-internal, egress]` on the base service — the default R16
+must change. It now asserts the sealed default on the base and the same
+`[swarm-internal, egress]` on the override, where the controlled-egress lane
+now is; its other assertions are unchanged.

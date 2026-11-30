@@ -422,11 +422,17 @@ lines; the per-phase tables are in `docs/footprint-baseline.md`.
 
 Additive to everything above; `aider` stays default, `bandit` stays on.
 
-- **Codex egress audit (T7.1, do first):** `make codex-audit`. PASS → Codex
-  may be `AGENT_ENGINE=codex` inside the sealed container. FAIL (any
-  auth/telemetry callout) → run it on the `codex-engine` lane
-  (`make codex-engine`, controlled egress). The decision is recorded, never
-  silent. Needs the `codex` binary (see `requirements-codex.md`).
+- **Codex egress audit (T7.1, do first):** `make codex-audit` — the lane
+  image on `swarm-internal` alone. **PASS** → `make codex-engine`: the
+  `codex-engine` service runs sealed, on `swarm-internal` only (the default
+  since review R16 — exactly what the audit tested), or `AGENT_ENGINE=codex`
+  in an agent container. **FAIL** (any auth/telemetry callout) →
+  `CODEX_EGRESS=1 make codex-engine`: the controlled-egress lane, the
+  override `deploy/compose.codex-egress.yaml` adding the `egress` network.
+  Codex's own sandbox is off in the container, so on that lane commands the
+  model runs can reach the internet as well; the worker logs it at start.
+  The decision is recorded, never silent. Needs the `codex` binary (see
+  `requirements-codex.md`).
 - **Cross-engine adoption (T7.6):** `make shadow-eval-engines` compares
   aider vs codex on the golden pack. Promote Codex to default **only** on a
   green-rate win within the token threshold — otherwise it stays opt-in.
