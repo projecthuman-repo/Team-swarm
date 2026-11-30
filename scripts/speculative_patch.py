@@ -117,7 +117,7 @@ async def run(task_id: str) -> int:
             f"tokens={r.get('tokens')} branch={r.get('branch', '-')}"
         )
     if winner is None:
-        print("no green candidate — task stays with the normal repair/DLQ path")
+        print("no green candidate — the task stays on the normal repair path (failed: triage)")
         return 1
     print(f"selected candidate {winner['candidate']} ({winner['branch']})")
     return 0

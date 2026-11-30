@@ -110,6 +110,10 @@ def build_graph(pool: asyncpg.Pool):
         won = await agent_worker.claim_task(pool, task.task_id, state.get("seq"))
         ctx = _inflight.get(task.task_id)
         if won.won and ctx is not None and ctx.get("heartbeat") is None:
+            # R17: beating starts at the claim — before the traces, which are HTTP
+            ctx["heartbeat"] = await delivery.Heartbeat(
+                pool, ctx["m"], task.task_id, agent_worker.WORKER_ID
+            ).start()
             if won.took_over:
                 log.warning("took over task %s from %s", task.task_id, won.previous_owner)
                 await agent_worker.trace(
@@ -117,9 +121,6 @@ def build_graph(pool: asyncpg.Pool):
                     detail=f"took over from {won.previous_owner}",
                 )  # fmt: skip
             await agent_worker.trace("claimed", task.task_id, agent_worker.ROLE, detail=task.title)
-            ctx["heartbeat"] = await delivery.Heartbeat(
-                pool, ctx["m"], task.task_id, agent_worker.WORKER_ID
-            ).start()
         return {"claimed": won.won}
 
     async def plan(state: TaskState) -> TaskState:
@@ -176,11 +177,11 @@ def build_graph(pool: asyncpg.Pool):
                 detail="decomposed: every subtask done",
             )  # fmt: skip
             return {"outcome": "done"}
-        reason = f"decomposed: {state.get('error', 'subtasks did not complete')}"
-        await agent_worker.trace("failed", task.task_id, agent_worker.ROLE, detail=reason)
+        reason = f"decomposed: {state.get('error') or 'subtasks did not complete'}"
         await agent_worker.emit(
             pool, task.task_id, event_pb2.AgentEvent.FAILED, status="failed", detail=reason
         )
+        await agent_worker.trace("failed", task.task_id, agent_worker.ROLE, detail=reason)
         return {"outcome": "failed"}
 
     g = StateGraph(TaskState)
@@ -217,7 +218,11 @@ async def consume(pool: asyncpg.Pool, graph, m) -> str:
     ctx = _inflight[task.task_id] = {"m": m, "heartbeat": None, "settled": False}
     config = {"configurable": {"thread_id": task.task_id}}
     try:
-        state = {"task_bytes": m.data, "seq": seq, "delivered": delivered}
+        # R17: the checkpointer keeps a thread's (= task's) values between runs,
+        # so every per-run key starts afresh — an earlier delivery's `outcome`
+        # must not pass for this one's.
+        state = {"task_bytes": m.data, "seq": seq, "delivered": delivered, "claimed": False,
+                 "decomposed": False, "done": False, "error": "", "outcome": ""}  # fmt: skip
         result = await graph.ainvoke(state, config)
         if not result.get("claimed"):
             outcome = await delivery.on_lost_claim(
@@ -225,20 +230,24 @@ async def consume(pool: asyncpg.Pool, graph, m) -> str:
             )
             log.info("task %s: claim lost (%s)", task.task_id, outcome)
             return outcome
-        if HIL and "outcome" not in result:  # interrupted before `work`
+        # interrupted before `work`: asked of the graph, not inferred from keys
+        if HIL and (await graph.aget_state(config)).next == ("work",):
             await approve(task.task_id)
             result = await graph.ainvoke(None, config)  # resume from the checkpoint
         if ctx["settled"]:
             return result["outcome"]
+        if not (result.get("decomposed") and result.get("outcome") in ("done", "failed")):
+            # never settle a message on an outcome nobody recorded: retry it
+            raise RuntimeError(f"the graph ended without an outcome ({result.get('outcome')!r})")
         # a decomposed task: report recorded it; the message is ours to settle
         if ctx["heartbeat"] is not None:
             await ctx["heartbeat"].stop()
-        if result.get("outcome") == "done":
+        if result["outcome"] == "done":
             await m.ack()
         else:
             await m.term()  # removed from the work queue; morning triage (R13)
-        log.info("task %s -> %s", task.task_id, result.get("outcome"))
-        return result.get("outcome", "failed")
+        log.info("task %s -> %s", task.task_id, result["outcome"])
+        return result["outcome"]
     except Exception as err:  # noqa: BLE001 - R12: graph errors are transient failures
         if ctx["heartbeat"] is not None:
             await ctx["heartbeat"].stop()

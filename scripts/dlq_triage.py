@@ -111,7 +111,8 @@ async def advisory_task_id(pool, js, stream_seq: int) -> str | None:
 def issue_body(row) -> tuple[str, str]:
     """(title, body) of the triage issue for one failed task row."""
     escalated = "yes" if row["escalated_at"] else "no"
-    title = f"[failed] task {row['task_id']}: {(row['title'] or '').splitlines()[0][:120]}"
+    first_line = ((row["title"] or "").strip().splitlines() or ["(untitled)"])[0][:120]
+    title = f"[failed] task {row['task_id']}: {first_line}"
     body = (
         f"Task `{row['task_id']}` ended `failed`.\n\n"
         f"- title: {(row['title'] or '')[:500]}\n"
@@ -233,9 +234,12 @@ async def replay(stream_seq: int) -> None:
     task.attempt += 1
     async with pool.acquire() as conn:
         async with conn.transaction():
+            # R17: as a replay by id — the reason and the triage mark are
+            # cleared, so a replayed task that fails again is triaged again
             await conn.execute(
-                "UPDATE tasks SET status='pending', claimed_by=NULL, "
-                "attempt=attempt+1, updated_at=now() WHERE task_id=$1",
+                "UPDATE tasks SET status='pending', claimed_by=NULL, heartbeat_at=NULL, "
+                "attempt=attempt+1, failure_reason=NULL, triaged_at=NULL, updated_at=now() "
+                "WHERE task_id=$1",
                 uuid.UUID(task.task_id),
             )
             await conn.execute(

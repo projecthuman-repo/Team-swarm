@@ -261,16 +261,22 @@ async def task_created_at(pool: asyncpg.Pool, task_id: str) -> float:
     return float(row["ts"]) if row else time.time()
 
 
-async def retry(pool: asyncpg.Pool, m, task: task_pb2.Task, err: BaseException, delivered: int):
+async def _stop(heartbeat) -> None:
+    if heartbeat is not None:
+        await heartbeat.stop()
+
+
+async def retry(pool: asyncpg.Pool, m, task: task_pb2.Task, err: BaseException, delivered: int,
+                heartbeat: delivery.Heartbeat | None = None):  # fmt: skip
     """A transient failure: the row back to `pending` (only while this worker
-    holds it), attempt + 1, a `retry` trace, and a nak on the ladder (R12)."""
+    holds it), attempt + 1, a nak on the ladder and a `retry` trace (R12).
+    The heartbeat (if any) stops once the row is recorded, before the nak."""
     detail = (
         str(err)
         if isinstance(err, (BudgetExceeded, TimeoutError))
         else (f"{type(err).__name__}: {err}")
     )
     log.warning("task %s transient failure: %s", task.task_id, detail)
-    await trace("retry", task.task_id, ROLE, detail=detail)
     try:
         await pool.execute(
             "UPDATE tasks SET status='pending', attempt=attempt+1, claimed_by=NULL, "
@@ -281,13 +287,20 @@ async def retry(pool: asyncpg.Pool, m, task: task_pb2.Task, err: BaseException, 
         )
     except Exception as db_err:  # noqa: BLE001 - the nak still goes; a stale claim is taken over
         log.error("task %s: could not reset the row: %s", task.task_id, db_err)
+    await _stop(heartbeat)
     await m.nak(delay=delivery.retry_delay(delivered))
+    await trace("retry", task.task_id, ROLE, detail=detail)
     return "retry"
 
 
-async def settle(pool: asyncpg.Pool, m, task: task_pb2.Task, budget, err, delivered: int) -> str:
-    """The outcome of a claimed task -> row state, event, trace, ack/nak/term."""
-    if err is None:
+async def settle(pool: asyncpg.Pool, m, task: task_pb2.Task, budget, err, delivered: int,
+                 heartbeat: delivery.Heartbeat | None = None) -> str:  # fmt: skip
+    """The outcome of a claimed task -> row state, event, ack/nak/term, trace.
+
+    Review R17: the heartbeat runs until the outcome is recorded on the row and
+    stops before the message is acked, nak'd or terminated."""
+    if err is None:  # handle_task recorded `done`
+        await _stop(heartbeat)
         await m.ack()
         await trace(
             "done", task.task_id, ROLE, detail=task.title, tokens_spent=await budget.spent()
@@ -298,7 +311,6 @@ async def settle(pool: asyncpg.Pool, m, task: task_pb2.Task, budget, err, delive
         # T5.3: expensive-failure circuit breaker; the reason is recorded so
         # morning triage sees the snowball explicitly.
         log.error("task %s snowballed: %s", task.task_id, err)
-        await trace("failed", task.task_id, ROLE, detail=f"reason=snowball {err}")
         await emit(
             pool,
             task.task_id,
@@ -306,14 +318,16 @@ async def settle(pool: asyncpg.Pool, m, task: task_pb2.Task, budget, err, delive
             status="failed",
             detail=f"reason=snowball {err}",
         )
+        await _stop(heartbeat)
         await m.term()  # removed from the work queue; MSG_TERMINATED advisory
+        await trace("failed", task.task_id, ROLE, detail=f"reason=snowball {err}")
         return "failed"
     if isinstance(err, PoisonError):
         if await try_hand_off(pool, task, err):
+            await _stop(heartbeat)
             await m.ack()  # R11: on the escalation lane now
             return "escalated"
         log.error("task %s poisoned: %s", task.task_id, err)
-        await trace("failed", task.task_id, ROLE, detail=str(err))
         await emit(
             pool,
             task.task_id,
@@ -321,10 +335,12 @@ async def settle(pool: asyncpg.Pool, m, task: task_pb2.Task, budget, err, delive
             status="failed",
             detail=str(err),
         )
+        await _stop(heartbeat)
         await m.term()  # removed from the work queue; MSG_TERMINATED advisory
+        await trace("failed", task.task_id, ROLE, detail=str(err))
         return "failed"
     # BudgetExceeded, TimeoutError, and anything else (R12: no exception ends a worker)
-    return await retry(pool, m, task, err, delivered)
+    return await retry(pool, m, task, err, delivered, heartbeat)
 
 
 async def process(pool: asyncpg.Pool, m) -> str:
@@ -344,12 +360,14 @@ async def process(pool: asyncpg.Pool, m) -> str:
         log.info("task %s: claim lost (%s)", task.task_id, outcome)
         return outcome
 
+    # R17: beating starts at the claim — before the traces, which are HTTP
+    heartbeat = await delivery.Heartbeat(pool, m, task.task_id, WORKER_ID).start()
     if claim.took_over:
         log.warning("took over task %s from %s", task.task_id, claim.previous_owner)
         await trace("takeover", task.task_id, ROLE, detail=f"took over from {claim.previous_owner}")
     log.info("claimed task %s (%s)", task.task_id, task.title)
     await trace("claimed", task.task_id, ROLE, detail=task.title)
-    return await run_claimed(pool, m, task, delivered)
+    return await run_claimed(pool, m, task, delivered, heartbeat)
 
 
 async def run_claimed(pool: asyncpg.Pool, m, task: task_pb2.Task, delivered: int,
@@ -358,13 +376,12 @@ async def run_claimed(pool: asyncpg.Pool, m, task: task_pb2.Task, delivered: int
     (review R14): the circuit breaker, handle_task (the opt-in task flow, the
     context pack, the lock, the lease, the sandbox, the quality, gate-timing
     and token columns), and the outcome's row state, event, trace and
-    ack / nak / term (settle). Beats from start to outcome; `heartbeat` is
-    one the caller already started (the graph starts it at its claim node)."""
+    ack / nak / term (settle). Beats until the outcome is recorded;
+    `heartbeat` is one the caller started at its claim."""
     budget = ValkeyBudget(agent=ROLE, task_id=task.task_id, limit=task.budget_tokens)
     err = None
     if heartbeat is None:
-        heartbeat = delivery.Heartbeat(pool, m, task.task_id, WORKER_ID)
-        await heartbeat.start()
+        heartbeat = await delivery.Heartbeat(pool, m, task.task_id, WORKER_ID).start()
     try:
         breaker = CircuitBreaker(task.task_id, await task_created_at(pool, task.task_id))
         await breaker.check(time.time())  # T5.3: trip before spending
@@ -377,8 +394,10 @@ async def run_claimed(pool: asyncpg.Pool, m, task: task_pb2.Task, delivered: int
         await heartbeat.stop()
         await release(pool, task.task_id)
         raise
-    await heartbeat.stop()
-    return await settle(pool, m, task, budget, err, delivered)
+    try:
+        return await settle(pool, m, task, budget, err, delivered, heartbeat)
+    finally:
+        await heartbeat.stop()
 
 
 async def release(pool: asyncpg.Pool, task_id: str) -> None:

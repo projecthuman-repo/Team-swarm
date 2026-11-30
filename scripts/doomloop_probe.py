@@ -7,12 +7,13 @@ know whether an anti-doom checkpoint helps (T9.4), we first measure the
 current rate.
 
 This probe detects repetition spans in agent transcripts and reports a
-doom-loop rate, correlated with reason=snowball DLQ hits. The repetition
+doom-loop rate, correlated with reason=snowball failures (terminated, then
+morning triage — they never reach SWARM_DLQ). The repetition
 detector is pure logic (unit-tested); the DB/transcript sources are
 optional.
 
     python scripts/doomloop_probe.py --transcripts dir/         # from files
-    python scripts/doomloop_probe.py --snowball-rate            # DLQ correlate
+    python scripts/doomloop_probe.py --snowball-rate            # snowball-failure correlate
 """
 
 from __future__ import annotations

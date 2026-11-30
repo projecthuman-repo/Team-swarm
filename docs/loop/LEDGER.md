@@ -340,3 +340,8 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `CODEX_EGRESS` | generated (new) | R16 — `.env.example` |
 | `tests/test_r16_codex_network.py` | generated (new) | R16 |
 | RUNBOOK (Codex egress audit), README (placement rule), `conventions/security-scope.md` | extended | R16 |
+| `agent/sealed_gate.py` command, `agent/gate_entry.py` | extended | R17 (review) — the image's entry point from `/app` with `python -P`; `PYTHONPATH` dropped before the checks |
+| `agent/orchestrator_langgraph.py` `consume` | extended | R17 (review) — per-run keys reset per delivery; the HIL pause read from the graph's state; no outcome → retry |
+| `scripts/dlq_triage.py` `issue_body`, `replay` | extended | R17 (review) — a blank title is "(untitled)"; replay by sequence clears the reason and the triage mark |
+| `agent/agent_worker.py` (`process`, `run_claimed`, `settle`, `retry`), `agent/escalation_worker.py`, graph `claim` node | extended | R17 (review) — the heartbeat from the won claim until the outcome is recorded |
+| README (three lines), `scripts/speculative_patch.py`, `scripts/doomloop_probe.py` | extended | R17 (review) — "→ DLQ" corrected |

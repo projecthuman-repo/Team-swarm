@@ -35,9 +35,12 @@ def main(argv: list[str] | None = None) -> int:
     from agent.sandbox import check_workspace
     from agent.sealed_gate import MARKER
 
+    # PYTHONPATH points at the image's code only so that this entry point is
+    # found; the repository's checks must import the repository's code.
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     timings: dict = {}
     green, output = asyncio.run(
-        check_workspace(args.repo, dict(os.environ), args.verify_cmd, timings, args.base)
+        check_workspace(args.repo, env, args.verify_cmd, timings, args.base)
     )
     result = {
         "green": green,

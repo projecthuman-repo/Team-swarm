@@ -513,3 +513,53 @@ async def test_a_max_deliveries_advisory_leaves_a_done_task_done(pool):
     assert await dlq.record_max_deliveries(pool, stuck.task_id) is True
     assert (await row(pool, done))["status"] == "done"
     assert (await row(pool, stuck))["status"] == "failed"
+
+
+# --- review of R12–R16: beats from the claim to the recorded outcome ----------
+
+
+async def test_beats_start_at_the_claim_before_the_traces(pool, worker, monkeypatch):
+    task = new_task()
+    await insert(pool, task)
+    seen = {}
+
+    def slow_trace(kind, *a, **k):  # each sink is blocking HTTP, 5 s timeouts
+        if kind == "claimed":
+            time.sleep(0.3)
+
+    monkeypatch.setattr(agent_worker, "emit_trace", slow_trace)
+
+    async def step(task):
+        seen["beats_before_work"] = len(m.beats)
+        return RunResult(branch=task.branch)
+
+    worker.step = step
+    m = Message(task)
+    assert await agent_worker.process(pool, m) == "done"
+    assert seen["beats_before_work"] >= 4  # beaten while the claim trace waited
+
+
+async def test_beats_go_on_until_the_failure_is_recorded(pool, worker, monkeypatch):
+    task = new_task()
+    await insert(pool, task)
+
+    async def red(task):
+        raise PoisonError("red after 2 repair cycle(s); not pushing.")
+
+    real_emit = agent_worker.emit
+    during = {}
+
+    async def slow_emit(*a, **k):
+        before = len(m.beats)
+        await asyncio.sleep(0.3)
+        during["beats"] = len(m.beats) - before
+        await real_emit(*a, **k)
+
+    monkeypatch.setattr(agent_worker, "emit", slow_emit)
+    worker.step = red
+    m = Message(task)
+    assert await agent_worker.process(pool, m) == "failed" and m.verbs() == ["term"]
+    assert during["beats"] >= 3  # still beating while the outcome was written
+    settled = len(m.beats)
+    await asyncio.sleep(0.2)
+    assert len(m.beats) == settled  # and none after it

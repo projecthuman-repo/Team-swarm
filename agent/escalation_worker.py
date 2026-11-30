@@ -168,13 +168,13 @@ async def process(pool, m, escalate_fn=escalate, lease=lease_secret) -> bool | N
         outcome = await delivery.on_lost_claim(pool, m, task.task_id, seq, FINISHED)
         log.info("escalated task %s: claim lost (%s)", task.task_id, outcome)
         return None
+    # R17: beating starts at the claim — before the traces, which are HTTP
+    heartbeat = await delivery.Heartbeat(pool, m, task.task_id, WORKER_ID).start()
     if claim.took_over:
         log.warning("took over escalated task %s from %s", task.task_id, claim.previous_owner)
         await trace("takeover", task.task_id, ROLE, detail=f"took over from {claim.previous_owner}")
     log.info("claimed escalated task %s (%s)", task.task_id, task.title)
     await trace("claimed", task.task_id, ROLE, detail=f"escalated {task.title}")
-    heartbeat = delivery.Heartbeat(pool, m, task.task_id, WORKER_ID)
-    await heartbeat.start()
     try:
         ok = await handle(pool, task, escalate_fn, lease)
     except Exception as err:  # noqa: BLE001 - handle() records task failures; this is

@@ -503,3 +503,57 @@ async def test_migration_013_is_idempotent_and_mirrored(pg):
         schema = f.read()
     for column in ("failure_reason", "triaged_at", "triage_issue", "payload"):
         assert f"ADD COLUMN IF NOT EXISTS {column} " in sql and f"  {column} " in schema
+
+
+# --- review of R12–R16 ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("title", ["", None, "   ", "\n\nsecond line"])
+async def test_a_task_without_a_title_is_triaged_and_does_not_block_the_rest(pool, forge, title):
+    blank, other = new_task(), new_task()
+    await insert(pool, blank, status="failed", reason="r")
+    await pool.execute(
+        "UPDATE tasks SET title=$2 WHERE task_id=$1", uuid.UUID(blank.task_id), title
+    )
+    await insert(pool, other, status="failed", reason="r")
+    assert await dlq.triage_failed(pool, "tok") == 2
+    (issue,) = [i for i in forge.issues if blank.task_id in i["title"]]
+    expected = "second line" if title and title.strip() else "(untitled)"
+    assert issue["title"].endswith(expected)
+
+
+async def test_a_task_replayed_by_sequence_that_fails_again_is_triaged_again(
+    pool, forge, monkeypatch
+):
+    task = new_task()
+    await insert(pool, task, status="failed", reason="max-deliveries after 5")
+    assert await dlq.triage_failed(pool, "tok") == 1
+
+    class Stream:
+        async def get_msg(self, stream, seq):
+            return types.SimpleNamespace(
+                data=task.SerializeToString(), subject="swarm.tasks.backend"
+            )
+
+    class Connection:
+        def jetstream(self):
+            return Stream()
+
+        async def drain(self):
+            pass
+
+    async def connect(url):
+        return Connection()
+
+    async def create_pool(*a, **k):
+        return KeepOpen(pool)
+
+    monkeypatch.setattr(dlq.nats, "connect", connect)
+    monkeypatch.setattr(dlq.asyncpg, "create_pool", create_pool)
+    await dlq.replay(42)
+    r = await row(pool, task)
+    assert (r["status"], r["failure_reason"], r["triaged_at"]) == ("pending", None, None)
+    assert await pool.fetchval("SELECT subject FROM outbox") == "swarm.tasks.backend"
+    await agent_worker.emit(pool, task.task_id, 4, status="failed", detail="red again")
+    assert await dlq.triage_failed(pool, "tok") == 1 and len(forge.issues) == 2
+    assert "red again" in forge.issues[1]["body"]

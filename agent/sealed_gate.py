@@ -9,8 +9,8 @@ default) it runs in a container started from the agent image:
         --cap-drop ALL --security-opt no-new-privileges
         --user <uid>:<gid> [--userns keep-id]          (podman)
         --pids-limit AGENT_PIDS_LIMIT --memory AGENT_MEM_LIMIT
-        --tmpfs /tmp:rw,size=… -v <gate clone>:/workspace:rw -w /workspace
-        -e <allowlisted variables> -i <image> python -m agent.gate_entry …
+        --tmpfs /tmp:rw,size=… -v <gate clone>:/workspace:rw
+        -w /app -e <allowlisted variables> -i <image> python -P -m agent.gate_entry …
 
 The clone is the only writable mount; nothing else of the host is visible;
 no network, no capabilities; the container is removed when it exits (or
@@ -41,6 +41,7 @@ import shutil
 
 MARKER = "SWARM-GATE-RESULT"
 DEFAULT_IMAGE = "swarm-agent:dev"
+IMAGE_CODE = "/app"  # where deploy/Containerfile.agent copies agent/
 
 # Variables the gate container gets: the locale, the git identity and the
 # gate's own settings — none of the swarm's secrets or service addresses.
@@ -51,6 +52,9 @@ _PASSED = (
     "QUALITY_FAST_CHECK", "QUALITY_CHECKS", "QUALITY_CHECK_TIMEOUT_S",
 )  # fmt: skip
 _FIXED = {
+    # the image's code (deploy/Containerfile.agent: WORKDIR /app); with -P the
+    # working directory is never on sys.path, so only /app provides `agent`
+    "PYTHONPATH": IMAGE_CODE,
     "HOME": "/tmp",  # nosec B108 - the container's own tmpfs, not a host path
     "GIT_CONFIG_GLOBAL": "/dev/null",
     "GIT_CONFIG_NOSYSTEM": "1",
@@ -114,10 +118,14 @@ def command(rt: str, name: str, workspace: str, base: str, verify_cmd: str, env:
     tmpfs = os.environ.get("ESCALATION_GATE_TMPFS_SIZE", "1g")
     container_tmp = f"/tmp:rw,size={tmpfs}"  # nosec B108 - a tmpfs mounted in the container
     cmd += ["--pids-limit", pids, "--memory", memory, "--tmpfs", container_tmp,
-            "-v", f"{workspace}:/workspace:rw", "-w", "/workspace"]  # fmt: skip
+            "-v", f"{workspace}:/workspace:rw", "-w", IMAGE_CODE]  # fmt: skip
     for key, value in sorted(container_env(env).items()):
         cmd += ["-e", f"{key}={value}"]
-    cmd += ["-i", image(), "python", "-m", "agent.gate_entry", "--repo", "/workspace",
+    # R17: the entry point is the image's. It runs from /app with -P (no
+    # working directory or script directory on sys.path), so a patch that adds
+    # its own agent/gate_entry.py to the clone cannot replace it; the checks
+    # themselves run in /workspace (check_workspace's cwd is --repo).
+    cmd += ["-i", image(), "python", "-P", "-m", "agent.gate_entry", "--repo", "/workspace",
             "--base", base, "--verify-cmd", verify_cmd]  # fmt: skip
     return cmd
 

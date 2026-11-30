@@ -347,3 +347,47 @@ async def test_planning_does_not_hold_the_loop(pool, flow, monkeypatch):
     m = Message(task)
     assert await run_graph(pool, m) == "done"
     assert len(m.beats) >= 4  # beaten while the planner waited
+
+
+async def test_with_hil_a_redelivered_task_is_approved_and_runs_again(pool, flow, monkeypatch):
+    # review of R12–R16: the checkpoint kept the first run's outcome, so the
+    # redelivery skipped the approval, was terminated unrun and left `claimed`
+    monkeypatch.setattr(graph_mod, "HIL", True)
+    approvals = []
+
+    async def approve(task_id):
+        approvals.append(task_id)
+
+    monkeypatch.setattr(graph_mod, "approve", approve)
+    task = new_task()
+    await insert(pool, task)
+    graph = graph_mod.build_graph(pool)  # one graph, one checkpointer, as main() does
+    flow.raises = BudgetExceeded("spent 2 > budget 1 tokens")
+    first = Message(task, delivered=1)
+    assert await graph_mod.consume(pool, graph, first) == "retry"
+    assert first.calls == [("nak", delivery.retry_delay(1))] and len(approvals) == 1
+    flow.raises = None
+    again = Message(task, delivered=2)
+    assert await graph_mod.consume(pool, graph, again) == "done"
+    assert len(approvals) == 2 and again.calls == [("ack", None)]
+    assert len(flow.calls) == 2 and (await row(pool, task))["status"] == "done"
+
+
+async def test_a_graph_that_ends_without_an_outcome_is_retried_not_settled(pool, flow, monkeypatch):
+    task = new_task()
+    await insert(pool, task)
+
+    class Silent:  # a graph that claims and then reports nothing
+        async def ainvoke(self, state, config):
+            if state is None:
+                return {"claimed": True}
+            await agent_worker.claim_task(pool, task.task_id, state["seq"])
+            return {"claimed": True}
+
+        async def aget_state(self, config):
+            return types.SimpleNamespace(next=())
+
+    m = Message(task, delivered=1)
+    assert await graph_mod.consume(pool, Silent(), m) == "retry"
+    assert m.calls == [("nak", delivery.retry_delay(1))]
+    assert (await row(pool, task))["status"] == "pending"

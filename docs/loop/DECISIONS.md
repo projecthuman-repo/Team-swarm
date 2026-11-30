@@ -1343,3 +1343,48 @@ network list is added to the base's (`egress`, `swarm-internal`).
 must change. It now asserts the sealed default on the base and the same
 `[swarm-internal, egress]` on the override, where the controlled-egress lane
 now is; its other assertions are unchanged.
+
+## D-054 — R17: the adversarial review of R12–R16 and its fixes
+
+Same workflow as the earlier reviews (four finder dimensions, one skeptic
+per finding told to refute), range `4a9bffa..f77e8c3`: 15 agents, 11
+findings, 10 confirmed, 1 rejected — 6 distinct defects, each fixed with a
+test that fails on the unfixed code.
+(a) *The sealed gate ran an entry point from the clone* (3 findings). It
+started `python -m agent.gate_entry` with the working directory on the
+mounted clone: the image's `agent` package (in `/app`, not installed) was
+not importable, so every container-mode gate would have been red — and a
+patch adding `agent/gate_entry.py` could read the nonce and print a green
+line. Now `-w /app`, `-e PYTHONPATH=/app`, `python -P -m agent.gate_entry
+--repo /workspace` (`-P`: no working or script directory on `sys.path`);
+the entry drops `PYTHONPATH` before the checks run, so the repository's
+own code is what its tests import. The fake runtime injected `PYTHONPATH`,
+which is what hid this: it now mirrors the image (cwd from `-w`, `/app`
+only through `-e`).
+(b) *`HIL=1` and a redelivered task* (2 findings). The checkpointer keeps a
+thread's values between runs, so a redelivery still carried the first
+run's `outcome`; the interrupt check (`"outcome" not in result`) missed the
+pause, the task was terminated unrun and left `claimed`. Each delivery now
+starts with every per-run key reset, the pause is read from
+`graph.aget_state(config).next == ("work",)`, and a graph that ends without
+a recorded outcome is retried (`pending`, nak), never settled.
+(c) *Triage and an empty title.* `issue_body` indexed `''.splitlines()[0]`;
+one failed task with a blank or NULL title stopped every later pass. Now
+"(untitled)" (or the first non-blank line).
+(d) *Replay by sequence* (2 findings). `make dlq-replay SEQ=<n>` kept
+`failure_reason` and `triaged_at`, so a replayed task that failed again was
+never triaged again. It now clears them as the by-id replay does.
+(e) *Beats from the claim to the outcome.* The heartbeat started after the
+claim-time traces (blocking HTTP, up to ~20 s each) and stopped before a
+failure was written. It now starts right after a won claim in all three
+consumers and stops after the outcome is on the row, before the ack, nak
+or term; traces come after.
+(f) *"→ DLQ" left in README (three places), `speculative_patch.py` and
+`doomloop_probe.py`* — corrected. `AGENTS.md` ("fail it … that routes it to
+the DLQ for human triage") is the operator's agent context and is left for
+the operator: a failed task does reach human triage (morning triage's
+`needs-human` issue), now by a different path.
+*Rejected:* that the new 2g compose memory limit caps the 4g `/tmp` tmpfs.
+The skeptic found the limit recorded (LEDGER, D-052 (d)) and switchable
+(`AGENT_MEM_LIMIT`); tmpfs pages do count against it, so OWNER_STOP notes
+it as a sizing choice.
