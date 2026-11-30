@@ -17,7 +17,16 @@ import uuid
 
 import pytest
 
-pytest.importorskip("langgraph.checkpoint.postgres.aio")
+try:
+    import langgraph.checkpoint.postgres.aio  # noqa: F401
+except ImportError as err:  # pragma: no cover - only without the orchestration extra
+    # R22: under REQUIRE_POSTGRES=1 (make verify-integration) deferred is not skipped
+    if os.environ.get("REQUIRE_POSTGRES") == "1":
+        raise RuntimeError(
+            "REQUIRE_POSTGRES=1 but langgraph-checkpoint-postgres is not installed: "
+            "uv sync --frozen --group agent --group dev --extra orchestration"
+        ) from err
+    pytest.skip("the orchestration extra is not installed", allow_module_level=True)
 
 from agent import delivery  # noqa: E402
 from agent import orchestrator_langgraph as graph_mod  # noqa: E402
@@ -105,3 +114,18 @@ def test_delivery_ladder_unchanged_by_the_extra():
     # the extra adds packages only: nothing of the queue path depends on it
     assert delivery.retry_delay(1) == delivery.TASK_RETRY_LADDER_S[0]
     assert uuid.UUID(new_task().task_id)
+
+
+def test_require_postgres_fails_without_the_checkpoint_package():
+    """R22: the module skip above cannot hide the acceptance test under
+    REQUIRE_POSTGRES=1 — a missing package is an error, not a skip."""
+    code = (
+        "import sys, pytest; sys.modules['langgraph.checkpoint.postgres.aio'] = None; "
+        "sys.exit(pytest.main(['-q', '-p', 'no:cacheprovider', 'tests/test_r18_checkpoints.py',"
+        " '-k', 'survive']))"
+    )
+    for required, expected in (("1", 2), ("0", 5)):  # 2: collection error, 5: nothing ran
+        env = dict(os.environ, REQUIRE_POSTGRES=required)
+        out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env,
+                             capture_output=True, text=True, timeout=120)  # fmt: skip
+        assert out.returncode == expected, (required, out.stdout[-1500:])

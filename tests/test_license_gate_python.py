@@ -571,3 +571,16 @@ def test_an_override_row_cannot_clear_the_families_hard_rule_9_names(text, famil
     assert gate.refused_families("Boost Software License 1.0 (BSL-1.0)") == []
     # the syft path refuses the same free text, LicenseRef- prefix and all
     assert family in gate.refused_families("LicenseRef-" + text.replace(" ", "-"))
+
+
+def test_licensing_md_quotes_the_locks_registry_package_count():
+    """R22: the Zone C run's count in conventions/licensing.md is the lock's."""
+    import re
+    import tomllib
+
+    with open(os.path.join(ROOT, "uv.lock"), "rb") as f:
+        packages = tomllib.load(f)["package"]
+    registry = sum(1 for p in packages if "registry" in p.get("source", {}))
+    with open(os.path.join(ROOT, "conventions", "licensing.md")) as f:
+        quoted = re.search(r"publisher metadata for all (\d+) registry packages", f.read())
+    assert quoted and int(quoted.group(1)) == registry

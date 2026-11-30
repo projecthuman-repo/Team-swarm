@@ -1549,3 +1549,16 @@ for; the R19 decision is a new row pointing here and to D-056.
 (e) *R19 — `codex-engine`* has the same `/tmp` tmpfs but is not on the
 agent base, and never had a limit (nor under R15). It stays without one;
 RUNBOOK and `.env.example` now say so instead of "every agent".
+(f) *R18 — a stale count.* `conventions/licensing.md` still said "all 373
+registry packages in `uv.lock`" beside the updated 188; the gate prints
+377 for the R18 lock. Now 377 (run 2026-11-30, exit 0). Test:
+`test_licensing_md_quotes_the_locks_registry_package_count` (counts the
+lock's registry packages; fails on the old text).
+(g) *R18 — the acceptance test could skip under REQUIRE_POSTGRES=1.* Its
+module-level `importorskip` skipped the whole file when the
+`orchestration` extra was not synced, and `make verify-integration`'s
+`uv run --no-sync` step would then pass with the real-Postgres evidence
+skipped. Under REQUIRE_POSTGRES=1 a missing package is now a collection
+error naming the `uv sync` to run; without it the module still skips.
+Test: `test_require_postgres_fails_without_the_checkpoint_package` (exit 2
+with REQUIRE_POSTGRES=1, 5 without; the old file exits 5 for both).

@@ -184,7 +184,7 @@ exactly what the four rows declare.
 ## What the Zone C gate shows
 
 **Python — run for real** (`license_gate.py --zone C --python-only`,
-2026-11-10, publisher metadata for all 373 registry packages in `uv.lock`):
+2026-11-30, publisher metadata for all 377 registry packages in `uv.lock`):
 exit 0.
 
 | image | pins | SPDX `license_expression` | SPDX id in `license` | classifiers | override row |

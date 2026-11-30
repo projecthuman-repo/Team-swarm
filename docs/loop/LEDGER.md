@@ -360,6 +360,9 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `Makefile` `AGENT_PIDS_LIMIT`, `AGENT_MEM_LIMIT` | extended | R22 — default from `deploy/.env` (`?=`); command line and environment still win |
 | `scripts/lite_smoke.sh`, `scripts/observability_smoke.sh` agent start | extended | R22 — the agent-limit overrides when set (D-059 (b)) |
 | `tests/test_r19_agent_limits.py` `rendered()` | extended | R22 — a render failure fails, a missing compose CLI skips (D-059 (c)) |
+| `conventions/licensing.md` Zone C run line | extended | R22 — 377 registry packages, the R18 lock (D-059 (f)) |
+| `tests/test_r18_checkpoints.py` module guard | extended | R22 — REQUIRE_POSTGRES=1 fails without the checkpoint package (D-059 (g)) |
+| `tests/test_license_gate_python.py` | extended | R22 — the quoted count is the lock's |
 | `agent/delivery.py` (`ClaimLost`, `lost_to`, `Heartbeat.lost_to` / `on_lost`) | extended | R20 |
 | `agent/agent_worker.py` (`emit` holder, `handle_task` holder, `claim_lost`, `run_claimed` step task, `settle`, `retry`) | extended | R20 — outcomes only under the claim guard; a lost claim cancels the step |
 | `agent/escalation.py` `hand_off` holder; `agent/escalation_worker.py` (`emit` holder and outcome, `handle` holder, `lane_claim_lost`) | extended | R20 — `escalations.outcome` written in the outcome's transaction (`finish` kept) |
