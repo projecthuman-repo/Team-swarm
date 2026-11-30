@@ -79,6 +79,20 @@ def print_headroom_savings() -> None:
         print(line)
 
 
+async def quality_line(pool, hours: int) -> str:
+    """Q6: protected files restored before the gate (existing tests, checks)."""
+    try:
+        row = await pool.fetchrow(
+            "SELECT coalesce(sum(protected_restored), 0) AS restored, "
+            "count(*) FILTER (WHERE protected_restored > 0) AS tasks "
+            "FROM tasks WHERE created_at > now() - make_interval(hours => $1)",
+            hours,
+        )
+    except Exception as err:  # noqa: BLE001 - a database before migration 014
+        return f"protected restored    : n/a ({type(err).__name__})"
+    return f"protected restored    : {row['restored']} file(s) in {row['tasks']} task(s)"
+
+
 async def report(hours: int) -> int:
     pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=2)
 
@@ -114,6 +128,7 @@ async def report(hours: int) -> int:
     )
 
     print(f"outbox rows           : {outbox_rows} ({outbox_pending} unpublished)")
+    print(await quality_line(pool, hours))  # code-quality round
     print(lessons_line(await sla_metrics.lessons_by_embedder(pool)))  # R4
     print_headroom_savings()
 

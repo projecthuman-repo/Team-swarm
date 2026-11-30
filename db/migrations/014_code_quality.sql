@@ -11,3 +11,7 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS pr_number int;
 
 -- Q5: the types stage of a repository's checks profile (.swarm/checks.toml).
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS gate_types_ms int;
+
+-- Q6: protected files (existing tests, the checks profile, CI) a task's runs
+-- changed and the sandbox restored from the base before the gate.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS protected_restored int NOT NULL DEFAULT 0;

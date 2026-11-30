@@ -139,6 +139,12 @@ group = "gate"
 help = "repair cycles after a red gate before the task fails"
 
 [[setting]]
+name = "PROTECT_TESTS"
+default = "1"
+group = "gate"
+help = "1 = existing tests, the checks profile and CI files are restored before the gate (Q6); 0 = as before"
+
+[[setting]]
 name = "QUALITY_FAST_CHECK"
 default = "ruff check --force-exclude"
 group = "gate"

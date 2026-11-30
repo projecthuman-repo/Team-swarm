@@ -29,13 +29,17 @@ class SlaGauges:
         self.registry = CollectorRegistry()
         self.gauges = {
             name: Gauge(name, doc, registry=self.registry)
-            for name, doc in sla_metrics.GAUGES.items()
+            for name, doc in {**sla_metrics.GAUGES, **sla_metrics.QUALITY_GAUGES}.items()
         }
         for gauge in self.gauges.values():
             gauge.set(math.nan)
 
     async def refresh(self, pool, stats: dict | None = None) -> None:
         values = await sla_metrics.collect(pool, 24, stats)
+        try:  # the round's gauges never hold the SLA gauges back (code-quality round)
+            values.update(await sla_metrics.quality(pool, 24))
+        except Exception as err:  # noqa: BLE001 - e.g. a database before migration 014
+            log.warning("quality gauges not refreshed: %s", err)
         for name, value in values.items():
             self.gauges[name].set(math.nan if value is None else float(value))
 

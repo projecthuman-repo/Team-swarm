@@ -168,6 +168,20 @@ as for any failure); a branch equal to its base is never pushed.
 failed run. `SWARM_COMMIT_WORK=0` and `ALLOW_EMPTY_CHANGE=1` restore the
 flow before.
 
+**Existing tests are read-only (Q6).** Before the gate, every protected file
+a run modified, deleted or renamed is restored from the base commit and the
+restore committed: the files at the base matching the profile's
+`tests.paths` (without a profile: `tests/**`, `test/**`, `**/test_*.py`,
+`**/*_test.py`, `**/*.test.*`, `**/*.spec.*`, `**/__tests__/**`), the
+profile itself, the CI workflow directories and the profile's
+`protected.paths` (a protected config file the run added is removed). The
+gate output and so the repair prompt name the restored files; new test files
+are kept. A task labelled `swarm-tests-change` (or with
+`[swarm-tests-change]` in its title) may change existing tests — never the
+profile or CI — and its pull request lists them. `tasks.protected_restored`
+counts restores (`swarm_protected_restored_total` on `/metrics`, a line in
+`make sla`). `PROTECT_TESTS=0` restores the flow before.
+
 **Verify:** start two backend workers, inject one task: exactly one claims
 it, and it is delivered once however long it runs. Kill a worker mid-task:
 its heartbeat stops, the message is redelivered after the ack wait, and the

@@ -57,6 +57,7 @@ from agent.openbao import lease_secret  # noqa: E402
 from agent.planner import should_decompose  # noqa: E402
 from agent.sandbox import (  # noqa: E402
     ENGINE,
+    TASK_LABELS,
     EscalationHandoff,
     PoisonError,
     missing_gate_tools,
@@ -303,11 +304,12 @@ _METRICS_HELD_SQL = (
     "AND status='claimed' AND claimed_by=$7"
 )
 _CHANGE_SQL = (
-    "UPDATE tasks SET changed_files=$2, changed_lines=$3, gate_types_ms=$4 WHERE task_id=$1"
+    "UPDATE tasks SET changed_files=$2, changed_lines=$3, gate_types_ms=$4, "
+    "protected_restored=$5 WHERE task_id=$1"
 )
 _CHANGE_HELD_SQL = (
-    "UPDATE tasks SET changed_files=$2, changed_lines=$3, gate_types_ms=$4 WHERE task_id=$1 "
-    "AND status='claimed' AND claimed_by=$5"
+    "UPDATE tasks SET changed_files=$2, changed_lines=$3, gate_types_ms=$4, "
+    "protected_restored=$5 WHERE task_id=$1 AND status='claimed' AND claimed_by=$6"
 )
 
 
@@ -327,13 +329,14 @@ async def record_metrics(pool, task_id: str, result, holder: str | None = None) 
             result.tokens_spent,
             *held,
         )
-        if result.changed_files is not None or result.gate_types_ms is not None:  # Q3, Q5
+        if result.changed_files is not None or result.gate_types_ms is not None:  # Q3, Q5, Q6
             await conn.execute(
                 _CHANGE_HELD_SQL if held else _CHANGE_SQL,
                 uuid.UUID(task_id),
                 result.changed_files,
                 result.changed_lines,
                 result.gate_types_ms,
+                result.protected_restored,
                 *held,
             )
 
@@ -533,6 +536,9 @@ async def run_claimed(pool: asyncpg.Pool, m, task: task_pb2.Task, delivered: int
         heartbeat = await delivery.Heartbeat(pool, m, task.task_id, WORKER_ID).start()
 
     async def step() -> None:
+        labels = await pool.fetchval("SELECT labels FROM tasks WHERE task_id=$1",
+                                     uuid.UUID(task.task_id))  # fmt: skip
+        TASK_LABELS.set(tuple(labels or ()))  # Q6: for the sandbox (swarm-tests-change)
         breaker = CircuitBreaker(task.task_id, await task_created_at(pool, task.task_id))
         await breaker.check(time.time())  # T5.3: trip before spending
         await handle_task(pool, task, budget, heartbeat, holder=WORKER_ID)

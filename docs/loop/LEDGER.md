@@ -431,3 +431,12 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `scripts/profile_init.py`, `make profile-init` | generated (new) / extended | Q5 |
 | `conventions/checks-profile.md`; `conventions/README.md` | generated (new) / extended | Q5 |
 | `tests/test_q5_checks_profile.py` | generated (new) | Q5 |
+| `agent/sandbox.py` `protection`, `restore_protected`, `touched_paths`, `restored_note`, `TASK_LABELS`, `tests_change_allowed`, `_bot_env`, `build_message` | extended | Q6 — restore: `PROTECT_TESTS=0` |
+| `agent/agent_worker.py` `run_claimed` labels, metrics | extended | Q6 |
+| `agent/sla_metrics.py` `QUALITY_GAUGES`, `quality`; `agent/health.py` | extended | Q6 — `swarm_protected_restored_total` |
+| `scripts/sla_report.py` `quality_line` | extended | Q6 |
+| `db/migrations/014_code_quality.sql`, `db/schema.sql` `tasks.protected_restored` | extended | Q6 |
+| `AGENTS.md` rule 8 | extended | Q6 |
+| `deploy/agent-settings.toml` `PROTECT_TESTS` | extended | Q6 |
+| RUNBOOK §5 | extended | Q6 |
+| `tests/test_q6_protected_tests.py` | generated (new) | Q6 |

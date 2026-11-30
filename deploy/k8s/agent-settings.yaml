@@ -28,6 +28,7 @@ data:
   ALLOW_EMPTY_CHANGE: "0"
   TASK_TIMEOUT_S: "1800"
   MAX_REPAIR_CYCLES: "2"
+  PROTECT_TESTS: "1"
   QUALITY_FAST_CHECK: "ruff check --force-exclude"
   QUALITY_CHECKS: "ruff check .;pytest -q"
   QUALITY_CHECK_TIMEOUT_S: "300"

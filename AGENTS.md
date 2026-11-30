@@ -31,6 +31,8 @@ and any file matching the area you are changing.
    better approach), write it to vector memory as a lesson.
 7. If a task is impossible or underspecified, fail it with a clear reason —
    that routes it to morning triage as a `needs-human` issue. Do not thrash.
+8. Existing tests and the repository's checks are read-only. Never edit,
+   delete, skip or weaken one to make a check pass. New tests are welcome.
 
 ## What you never do
 

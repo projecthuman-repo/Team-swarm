@@ -1801,3 +1801,35 @@ proposes a profile from pyproject (ruff, mypy, pytest), package.json
 (eslint; a type-check script or TypeScript; the test script; the runner:
 vitest, jest or Node's own `node --test`), go.mod and Cargo.toml, and never
 prints one the parser refuses.
+
+## D-066 — Q6: existing tests and the gate's configuration are read-only
+
+(a) *What is protected* (`sandbox.protection`): the files at the base
+commit matching the profile's `tests.paths` (or the default globs when
+there is no profile or it names none) — unless the task carries
+`swarm-tests-change` (label or `[swarm-tests-change]` in the title) — and,
+always, `.swarm/checks.toml`, `.forgejo/workflows/**`,
+`.github/workflows/**`, `.gitea/workflows/**` and the profile's
+`protected.paths`. A config path the run added (not at the base) is removed
+too: a new workflow or a new profile would change what judges later tasks.
+(b) *When*: after each engine run and the Q3 commit, before the gate
+(`restore_protected`): `git diff --name-only --no-renames <base>` plus
+untracked files, so a rename restores the old path; `git checkout <base>
+-- <path>`; the restore is committed as the bot with a pathspec commit, so
+nothing else is swept in. A change that is only restored edits is then
+"no change" (Q3). The gate output starts with "Restored to the base commit
+before the checks ran: …" and so does the repair prompt.
+(c) *Labels reach the sandbox* through a context variable
+(`sandbox.TASK_LABELS`) that `agent_worker.run_claimed` sets in the step's
+task before `handle_task`: `run_sandboxed_aider`'s signature, which the
+older tests stub, is unchanged.
+(d) *Metrics*: `tasks.protected_restored` (migration 014);
+`swarm_protected_restored_total` is in a new `sla_metrics.QUALITY_GAUGES`
+group rendered on `/metrics` beside the SLA gauges, refreshed in its own
+`try` so a database before migration 014 never holds the SLA gauges back;
+the Perses dashboard keeps its SLA panels (its test pins them to
+`GAUGES`); `make sla` prints `protected restored : <n> file(s) in <m>
+task(s)`.
+(e) `build_message` carries the rule; `AGENTS.md` gains rule 8 in the
+owner's words (agents-md gate within its cap). `PROTECT_TESTS=0`
+restores the flow before.

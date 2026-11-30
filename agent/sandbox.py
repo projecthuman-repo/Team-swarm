@@ -284,6 +284,7 @@ class RunResult:
     changed_files: int | None = None  # Q3: the change against the base commit
     changed_lines: int | None = None
     gate_types_ms: int | None = None  # Q5: the profile's types stage (first pass)
+    protected_restored: int = 0  # Q6: protected files restored from the base, all runs
 
 
 # Q2: this task's engine_setup() result; engine_cmd() reads it
@@ -415,12 +416,8 @@ async def commit_work(repo: str, env: dict, task) -> bool:
     if code == 0:
         return False
     title = (task.title or "").splitlines()[0].strip()[:72] if task.title else ""
-    # the bot's identity: GIT_AUTHOR_* / GIT_COMMITTER_* in the environment win
-    # over `-c user.name`, so they are what is set
-    identity = (("NAME", FORGEJO_BOT_USER), ("EMAIL", f"{FORGEJO_BOT_USER}@swarm"))
-    bot = {f"GIT_{who}_{key}": value for who in ("AUTHOR", "COMMITTER") for key, value in identity}
     await _run(["git", "commit", "-q", "-m", title or f"task {task.task_id}"], repo,
-               {**env, **bot}, 60)  # fmt: skip
+               _bot_env(env), 60)  # fmt: skip
     return True
 
 
@@ -447,6 +444,117 @@ async def change_size(repo: str, env: dict, base: str) -> tuple[int, int]:
     return files, lines
 
 
+# Code-quality round Q6 — existing tests and the gate's configuration are
+# read-only to the agent.
+DEFAULT_TEST_PATHS = [
+    "tests/**", "test/**", "**/test_*.py", "**/*_test.py", "**/*.test.*", "**/*.spec.*",
+    "**/__tests__/**",
+]  # fmt: skip
+CI_PATHS = [".forgejo/workflows/**", ".github/workflows/**", ".gitea/workflows/**"]
+TESTS_CHANGE = "swarm-tests-change"  # the label (or [swarm-tests-change] in the title)
+PROTECT_RULE = (
+    "Existing tests and the repository's checks are read-only: never edit, delete, skip or "
+    "weaken an existing test, the checks profile or the CI configuration to make a check "
+    "pass — such changes are undone before the checks run. New test files are welcome."
+)
+PROTECT_RULE_TESTS_CHANGE = (
+    "This task may change existing tests (label swarm-tests-change); the checks profile and "
+    "the CI configuration stay read-only — changes to them are undone before the checks run."
+)
+# the task's labels, as ingested; agent_worker.run_claimed sets them for the step
+TASK_LABELS: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
+    "task_labels", default=()
+)
+
+
+def protect_tests_on() -> bool:
+    """PROTECT_TESTS=0 restores the flow before Q6."""
+    return os.environ.get("PROTECT_TESTS", "1") != "0"
+
+
+def tests_change_allowed(task) -> bool:
+    return TESTS_CHANGE in TASK_LABELS.get() or f"[{TESTS_CHANGE}]" in (task.title or "")
+
+
+def _bot_env(env: dict) -> dict:
+    """GIT_AUTHOR_* / GIT_COMMITTER_* as the bot (they win over `git -c user.name`)."""
+    identity = (("NAME", FORGEJO_BOT_USER), ("EMAIL", f"{FORGEJO_BOT_USER}@swarm"))
+    bot = {f"GIT_{who}_{key}": value for who in ("AUTHOR", "COMMITTER") for key, value in identity}
+    return {**env, **bot}
+
+
+async def protection(repo: str, env: dict, base: str, allow_tests: bool) -> tuple[set, list]:
+    """(the protected test files at `base`, the config patterns): every file at
+    the base that matches the profile's tests.paths (or DEFAULT_TEST_PATHS) —
+    unless the task may change tests — and, always, the profile and the CI
+    workflow directories and the profile's protected.paths."""
+    try:
+        profile = await checks_profile.load(_run, repo, env, base)
+    except checks_profile.ProfileError:
+        profile = None  # the gate reports it red; the protection keeps the defaults
+    config = [checks_profile.PATH, *CI_PATHS, *(profile.protected_paths if profile else [])]
+    if allow_tests:
+        return set(), config
+    patterns = profile.tests_paths if profile and profile.tests_paths else DEFAULT_TEST_PATHS
+    _, listing = await _run(["git", "ls-tree", "-r", "--name-only", base], repo, env, 60,
+                            check=False)  # fmt: skip
+    return {p for p in listing.splitlines() if checks_profile.matches(p, patterns)}, config
+
+
+async def touched_paths(repo: str, env: dict, base: str) -> list[str]:
+    """Every path that differs from `base` — modified, deleted, either side of
+    a rename, or untracked."""
+    _, diff = await _run(["git", "diff", "--name-only", "--no-renames", base], repo, env, 60,
+                         check=False)  # fmt: skip
+    _, untracked = await _run(["git", "ls-files", "--others", "--exclude-standard"], repo, env,
+                              60, check=False)  # fmt: skip
+    return list(dict.fromkeys(p.strip() for p in (diff + "\n" + untracked).splitlines()
+                              if p.strip()))  # fmt: skip
+
+
+async def restore_protected(repo: str, env: dict, base: str, tests: set, config: list) -> list[str]:
+    """Q6: put every protected file the run modified, deleted or renamed back
+    as it is at `base` (a protected config file the run added is removed),
+    and commit the restore. Returns the restored paths."""
+    touched = [p for p in await touched_paths(repo, env, base)
+               if p in tests or checks_profile.matches(p, config)]  # fmt: skip
+    for path in touched:
+        code, _ = await _run(["git", "cat-file", "-e", f"{base}:{path}"], repo, env, 60,
+                             check=False)  # fmt: skip
+        if code == 0:
+            await _run(["git", "checkout", base, "--", path], repo, env, 60)
+        else:  # not at the base: a config file the run added
+            await _run(["git", "rm", "-q", "--cached", "--ignore-unmatch", "--", path], repo, env,
+                       60)  # fmt: skip
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(os.path.join(repo, path))
+    if touched:
+        _, staged = await _run(["git", "diff", "--cached", "--name-only", "HEAD", "--", *touched],
+                               repo, env, 60, check=False)  # fmt: skip
+        paths = [p for p in staged.splitlines() if p.strip()]
+        if paths:
+            await _run(["git", "commit", "-q", "-m", "restore protected files", "--", *paths],
+                       repo, _bot_env(env), 60)  # fmt: skip
+    return touched
+
+
+async def _tests_paths(repo: str, env: dict, base: str) -> list[str]:
+    try:
+        profile = await checks_profile.load(_run, repo, env, base)
+    except checks_profile.ProfileError:
+        profile = None
+    return profile.tests_paths if profile and profile.tests_paths else DEFAULT_TEST_PATHS
+
+
+def restored_note(paths: list[str]) -> str:
+    return (
+        "Restored to the base commit before the checks ran: "
+        + ", ".join(paths)
+        + ". Existing tests and the repository's checks may not be changed; new test files are "
+        "welcome."
+    )
+
+
 def build_message(task) -> str:
     """Task message with the repro-test-first policy (T2.2) applied."""
     message = task.title or f"work task {task.task_id}"
@@ -458,6 +566,9 @@ def build_message(task) -> str:
         template = _read_convention("repro-tests.md")
         if template:
             message += "\n\n" + template
+    if protect_tests_on():  # Q6
+        message += "\n\n" + (PROTECT_RULE_TESTS_CHANGE if tests_change_allowed(task)
+                               else PROTECT_RULE)  # fmt: skip
     return message
 
 
@@ -879,6 +990,11 @@ async def run_sandboxed_aider(
         _ENGINE_EXTRA.set(tuple(await engine_setup(repo, workdir, env, base)))  # Q2
 
         empty = {"last": False}  # Q3: did the last run leave the tree at its base?
+        guard = None  # Q6: (protected tests at the base, protected config patterns)
+        allow_tests = tests_change_allowed(task)
+        if protect_tests_on():
+            guard = await protection(repo, env, base, allow_tests)
+        restored_all: list[str] = []
 
         async def engine_until_green(original: str, first: bool) -> tuple[bool, str]:
             """The engine run plus the grounded repair loop (T2.1/T2.6)."""
@@ -893,6 +1009,11 @@ async def run_sandboxed_aider(
                 await budget.spend(spent)
                 if commit_work_on():  # Q3: every engine's work is on the branch
                     await commit_work(repo, env, task)
+                restored: list[str] = []
+                if guard is not None:  # Q6: before the gate, protected files go back
+                    restored = await restore_protected(repo, env, base, *guard)
+                    result.protected_restored += len(restored)
+                    restored_all.extend(p for p in restored if p not in restored_all)
 
                 _heartbeat(workdir)
                 timings: dict = {"stage1_ms": None, "stage2_ms": None}
@@ -903,6 +1024,8 @@ async def run_sandboxed_aider(
                     green, check_out = await check_workspace(
                         repo, env, task.verify_cmd, timings, base
                     )
+                if restored:  # Q6: the gate output (and the repair prompt) say so
+                    check_out = f"{restored_note(restored)}\n\n{check_out}"
                 if cycle == 0 and first:
                     result.first_pass_green = green
                     result.gate_stage1_ms = timings["stage1_ms"]
@@ -948,6 +1071,18 @@ async def run_sandboxed_aider(
 
         result.check_output = check_out[-4000:]
         result.changed_files, result.changed_lines = await change_size(repo, env, base)
+        sections = result.extra.setdefault("pr_sections", {})
+        if restored_all:  # Q6: what the pull request says
+            sections["Protected files restored"] = restored_all
+        if allow_tests and protect_tests_on():
+            changed = await touched_paths(repo, env, base)
+            _, listing = await _run(["git", "ls-tree", "-r", "--name-only", base], repo, env, 60,
+                                    check=False)  # fmt: skip
+            at_base = set(listing.splitlines())
+            profile_paths = await _tests_paths(repo, env, base)
+            sections["Existing tests changed"] = [
+                p for p in changed if p in at_base and checks_profile.matches(p, profile_paths)
+            ]
         if not green:
             # T2.6: repair cap exceeded -> failed -> needs-human (R13). Never push red.
             reason = (
