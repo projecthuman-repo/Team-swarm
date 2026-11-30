@@ -24,6 +24,11 @@ def opt_in_flags_off(monkeypatch):
     must not change what the unit suite tests)."""
     for name in ("ROUTE_API_FALLBACK", "RUBRIC_ENABLED", "CODEX_REVIEW", "CODEX_REVIEW_REQUIRED"):
         monkeypatch.delenv(name, raising=False)
+    # Review R15: the escalation lane's gate is sealed in a container by
+    # default. The R11 lane tests exercise the host-run gate, which stays
+    # behind ESCALATION_GATE=host; tests/test_r15_sealed_gate.py sets
+    # container mode itself (no runtime here: a fake one).
+    monkeypatch.setenv("ESCALATION_GATE", "host")
     try:
         from agent import escalation_claude, review_gate
     except ImportError:  # an environment without the agent's dependencies

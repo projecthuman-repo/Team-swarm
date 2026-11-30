@@ -29,10 +29,14 @@ One task at a time, from the durable consumer `escalation` on
 There is no second escalation: a task reaches this lane at most once
 (agent/escalation.py), and this worker never hands anything back.
 
-The gate executes model-written code on this host, outside the container
-seal. It runs without the swarm's secrets and service addresses
-(sandbox.lane_gate_env) and the bot token is not in the clone; run the lane
-on a host where that is acceptable.
+The gate executes model-written code. Review R15: by default it runs sealed
+in a container from the agent image (agent/sealed_gate.py) — no network,
+read-only, no capabilities, the clone its only writable mount — and the lane
+refuses to start without a runtime and that image. ESCALATION_GATE=host
+keeps the gate on this host (without the swarm's secrets and service
+addresses, the token not in its clone, each check in its own process group)
+for a host where that is acceptable; the lane then logs that it is not
+sealed.
 """
 
 from __future__ import annotations
@@ -52,11 +56,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "gen"))
 
 from swarm.v1 import event_pb2, task_pb2  # noqa: E402
 
-from agent import delivery, escalation  # noqa: E402
+from agent import delivery, escalation, sealed_gate  # noqa: E402
 from agent.agent_worker import DATABASE_URL, NATS_URL, require_gate_tools  # noqa: E402
 from agent.escalation_claude import EscalationUnavailable, escalate  # noqa: E402
 from agent.openbao import lease_secret  # noqa: E402
-from agent.sandbox import PoisonError, extract_patch, run_escalated_patch  # noqa: E402
+from agent.sandbox import PoisonError, _run, extract_patch, run_escalated_patch  # noqa: E402
 from agent.tracing import emit_trace  # noqa: E402
 
 log = logging.getLogger("escalation")
@@ -214,6 +218,31 @@ async def consume(pool, m) -> bool | None:
         return None
 
 
+async def check_gate() -> None:
+    """Refuse to start without the sealed gate (review R15): ESCALATION_GATE=
+    container (the default) needs a container runtime and the gate image;
+    ESCALATION_GATE=host needs the gate's tools here, and says the gate is
+    not sealed."""
+    try:
+        gate_mode = sealed_gate.mode()
+        if gate_mode == "container":
+            why = await sealed_gate.ready(_run)
+            if why:
+                raise sealed_gate.GateUnavailable(why)
+            log.info("the gate runs sealed in a container (%s)", sealed_gate.image())
+            return
+    except sealed_gate.GateUnavailable as err:
+        raise SystemExit(
+            f"the escalation lane refuses to start: {err}. Nothing was consumed. "
+            "ESCALATION_GATE=host runs the gate on this host instead (not sealed)."
+        ) from err
+    require_gate_tools()
+    log.warning(
+        "ESCALATION_GATE=host: the gate is NOT sealed — model-written code runs on this "
+        "host as this user, with its network (each check in its own process group)"
+    )
+
+
 async def main(once: bool = False) -> int:
     logging.basicConfig(
         level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -224,7 +253,7 @@ async def main(once: bool = False) -> int:
             "ROUTE_API_FALLBACK is not 1: the escalation lane is opt-in and off by default "
             "(INV-027). Nothing was consumed."
         )
-    require_gate_tools()
+    await check_gate()
     log.info("escalation lane %s starting (host-run)", WORKER_ID)
 
     pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=2)

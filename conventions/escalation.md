@@ -46,8 +46,26 @@ A task is `swarm-hard` when its issue carries that label (stored in
    role's subject — a normal attempt (a terminated escalation leaves no
    message in `SWARM_DLQ` to replay by sequence).
 
-The lane's gate executes model-written code on the host, outside the
-container seal. Three things limit what that code is handed: its
+The lane's gate executes model-written code. Since review R15 it runs
+**sealed in a container** from the agent image (`ESCALATION_GATE=container`,
+the default; `ESCALATION_GATE_IMAGE`, default `swarm-agent:dev`, which
+`make escalation` builds from `deploy/Containerfile.agent` when absent): no
+network, a read-only root, all capabilities dropped, no-new-privileges, the
+lane's non-root user, the compose agents' pids and memory limits
+(`AGENT_PIDS_LIMIT`, `AGENT_MEM_LIMIT`), the gate clone as its only
+writable mount, a tmpfs `/tmp`, the allowlisted environment, removed when
+it exits. Inside, `python -m agent.gate_entry` runs the same
+`check_workspace` and returns one result line bound to a one-time nonce;
+anything the lane cannot parse is red. Clone, patch, tree comparison,
+commit and push stay on the host, before and after the container, so the
+token and the gate's processes never exist at the same time. No runtime or
+no image: the lane refuses to start, and a task already claimed fails with
+that reason.
+
+`ESCALATION_GATE=host` keeps the R11 behaviour for a host where it is
+acceptable — the gate on the host, each check in its own process group,
+killed when it returns — and the lane logs at start that the gate is not
+sealed. In that mode three things limit what that code is handed: its
 environment is an allowlist — the tool path, the locale, the git identity
 — so it holds none of the swarm's secrets or service addresses; the bot
 token is not in the clone it runs in; and after the gate the lane never

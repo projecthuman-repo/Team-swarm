@@ -21,15 +21,19 @@ Executable *skills* remain a separate, stricter boundary
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import logging
 import os
 import re
 import shlex
 import shutil
+import signal
 import tempfile
 import time
 from dataclasses import dataclass, field
 
+from agent import sealed_gate
 from agent.budget import ValkeyBudget
 
 log = logging.getLogger("sandbox")
@@ -329,23 +333,59 @@ def build_env() -> dict:
     return env
 
 
+# Review R15: inside this context every _run starts a new process group and
+# kills it when the command returns (the escalation lane's host-mode gate).
+_OWN_GROUPS: contextvars.ContextVar[bool] = contextvars.ContextVar("own_groups", default=False)
+
+
+@contextlib.contextmanager
+def own_process_groups():
+    token = _OWN_GROUPS.set(True)
+    try:
+        yield
+    finally:
+        _OWN_GROUPS.reset(token)
+
+
+def _kill_group(pgid: int) -> None:
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass  # the group is already empty
+
+
 async def _run(
-    cmd: list[str], cwd: str, env: dict, timeout: int, check: bool = True
+    cmd: list[str],
+    cwd: str,
+    env: dict,
+    timeout: int,
+    check: bool = True,
+    stdin_data: bytes | None = None,
+    own_group: bool = False,
 ) -> tuple[int, str]:
+    """`stdin_data`: bytes for the command's stdin (else /dev/null).
+    `own_group` (review R15): the command runs in a new process group, which
+    is killed when it returns — nothing it started outlives it in the group."""
+    own_group = own_group or _OWN_GROUPS.get()
     proc = await asyncio.create_subprocess_exec(
         *cmd,
         cwd=cwd,
         env=env,
         # never the worker's stdin: `codex exec` appends piped stdin to its prompt
-        stdin=asyncio.subprocess.DEVNULL,
+        stdin=asyncio.subprocess.PIPE if stdin_data is not None else asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
+        start_new_session=own_group,
     )
     try:
-        out_bytes, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        out_bytes, _ = await asyncio.wait_for(proc.communicate(stdin_data), timeout=timeout)
     except TimeoutError as err:
         proc.kill()
+        if own_group:
+            _kill_group(proc.pid)
         raise TimeoutError(f"{cmd[0]} exceeded {timeout}s") from err
+    if own_group:
+        _kill_group(proc.pid)
     out = out_bytes.decode(errors="replace")
     if check and proc.returncode != 0:
         raise RuntimeError(f"{cmd[0]} exited {proc.returncode}:\n{out[-2000:]}")
@@ -398,6 +438,8 @@ async def check_workspace(
     `git_env` is the environment for the gate's own `git` calls (which files
     changed) when the checks themselves run with a reduced `env` — the
     escalation lane.
+    Inside `own_process_groups()` (review R15, ESCALATION_GATE=host) every
+    command runs in its own process group, killed when it returns.
     """
     timings = {} if timings is None else timings
     timings["stage1_ms"] = timings["stage2_ms"] = None
@@ -690,8 +732,16 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
     and pushes the feature/* branch only on green. Anything else is a
     PoisonError with the reason, and nothing is pushed.
 
-    The gate runs model-written code on this host. What the lane does about
-    that:
+    Review R15: with ESCALATION_GATE=container (the default) the gate runs
+    sealed in a container from the agent image (agent/sealed_gate.py): no
+    network, read-only root, no capabilities, the gate clone the only
+    writable mount, removed when it exits — after the gate clone was made and
+    before the push clone: the token and the gate's processes never coexist.
+    No runtime or no image -> PoisonError, nothing run.
+
+    With ESCALATION_GATE=host the gate runs model-written code on this host,
+    each check in its own process group killed when it returns. What the
+    lane does about that in both modes:
     - no subprocess of the lane gets the worker's environment: the gate and
       every git call run with lane_gate_env(), git with user and system
       config and hooks switched off;
@@ -723,14 +773,25 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
     remote = _remote(secret)
     result = RunResult(branch=branch, first_pass_green=False)
     try:
+        sealed = sealed_gate.mode() == "container"
+        if sealed:
+            why = await sealed_gate.ready(_run)
+            if why:
+                raise sealed_gate.GateUnavailable(why)
         repo, base, tree = await _patched_clone(
             workdir, "gate", remote, branch, patch, git, git_env
         )
 
         timings: dict = {}
-        green, check_out = await check_workspace(
-            repo, gate_env, task.verify_cmd, timings, base, git_env=git_env
-        )
+        if sealed:  # R15: model-written code runs only inside the container
+            green, check_out, timings = await sealed_gate.run_gate(
+                _run, repo, base, task.verify_cmd, gate_env
+            )
+        else:
+            with own_process_groups():
+                green, check_out = await check_workspace(
+                    repo, gate_env, task.verify_cmd, timings, base, git_env=git_env
+                )
         result.gate_stage1_ms = timings["stage1_ms"]
         result.gate_stage2_ms = timings["stage2_ms"]
         result.check_output = check_out[-4000:]
@@ -752,6 +813,10 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
         await _run([*git, "commit", "-m", f"escalated: {title}"], push_repo, git_env, 60)
         await _run([*git, "push", remote, f"HEAD:refs/heads/{branch}"], push_repo, git_env, 300)
         return result
+    except sealed_gate.GateUnavailable as err:
+        raise PoisonError(
+            f"the sealed escalation gate is unavailable: {err}; model-written code not run"
+        ) from err
     except (RuntimeError, FileNotFoundError, TimeoutError) as err:
         # the lane makes one attempt: a timeout is a failure with a reason too
         raise PoisonError(str(err).replace(secret, "***") if secret else str(err)) from err

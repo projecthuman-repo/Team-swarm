@@ -4,6 +4,15 @@
 #   ROUTE_API_FALLBACK=1 make escalation     consume swarm.tasks.escalation until stopped
 #   scripts/escalation_lane.sh --smoke       one real escalation, end to end
 #                                            (a `make verify-integration` step)
+#   scripts/escalation_lane.sh --sealed-check  a patch whose test opens a socket
+#                                            and looks for a host process must be
+#                                            red (review R15; verify-integration)
+#
+# Review R15: the gate that runs the patched clone is sealed in a container
+# from the agent image (ESCALATION_GATE=container, the default); this script
+# builds that image (ESCALATION_GATE_IMAGE, default swarm-agent:dev) from
+# deploy/Containerfile.agent when it is absent. Without a runtime the worker
+# refuses to start. ESCALATION_GATE=host keeps the gate on this host.
 #
 # Never in a sealed agent container and never in an image: the lane needs
 # Anthropic egress, and claude-agent-sdk's wheel bundles a CLI under
@@ -24,7 +33,26 @@ ENV_DIR="${ESCALATION_ENV:-${TMPDIR:-/tmp}/escalation-env}"
 export FORGEJO_URL="${FORGEJO_URL:-http://localhost:3000}"
 export OLLAMA_API_BASE="${OLLAMA_API_BASE:-http://localhost:11434}"
 
+ensure_gate_image() {
+  [ "${ESCALATION_GATE:-container}" = container ] || return 0
+  local rt image
+  rt="${RUNTIME:-$(command -v podman || command -v docker || true)}"
+  image="${ESCALATION_GATE_IMAGE:-swarm-agent:dev}"
+  [ -n "$rt" ] || return 0 # the worker refuses to start, and says why
+  if ! "$rt" image inspect "$image" >/dev/null 2>&1; then
+    echo "building the sealed gate image $image from deploy/Containerfile.agent"
+    "$rt" build -f deploy/Containerfile.agent -t "$image" .
+  fi
+}
+
+if [ "${1:-}" = "--sealed-check" ]; then
+  ensure_gate_image
+  UV_PROJECT_ENVIRONMENT="$ENV_DIR" uv sync -q --frozen --no-install-project --group agent --extra escalation
+  PATH="$ENV_DIR/bin:$PATH" exec "$ENV_DIR/bin/python" -m agent.sealed_gate_check
+fi
+
 if [ "${1:-}" != "--smoke" ]; then
+  ensure_gate_image
   UV_PROJECT_ENVIRONMENT="$ENV_DIR" uv sync -q --frozen --no-install-project --group agent --extra escalation
   PATH="$ENV_DIR/bin:$PATH" exec "$ENV_DIR/bin/python" -m agent.escalation_worker "$@"
 fi
@@ -34,6 +62,7 @@ if [ "${ROUTE_API_FALLBACK:-0}" != 1 ]; then
   echo "      To run this step: ROUTE_API_FALLBACK=1 with a Claude key at OpenBao secret/swarm/claude (field api_key)."
   exit 77
 fi
+ensure_gate_image
 UV_PROJECT_ENVIRONMENT="$ENV_DIR" uv sync -q --frozen --no-install-project --group agent --extra escalation
 if ! "$ENV_DIR/bin/python" -c "
 import os

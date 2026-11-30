@@ -476,10 +476,17 @@ Additive to everything above; `aider` stays default, `bandit` stays on.
   `escalated=1`. A patch that does not apply, a red gate, a missing SDK or
   a failed key lease is `FAILED` with the reason (status `failed`, the
   event, `escalations.outcome`), nothing pushed. At
-  most one escalation per task. The lane's gate runs model-written code on
-  the host with an allowlisted environment (no swarm secrets or service
-  addresses), and the push comes from a second clone that code never ran
-  in — but there is no sandbox; choose the host accordingly.
+  most one escalation per task. The lane's gate runs model-written code
+  **sealed in a container** from the agent image (review R15,
+  `ESCALATION_GATE=container`, the default): no network, read-only, no
+  capabilities, the clone its only writable mount; `make escalation` builds
+  `swarm-agent:dev` when absent, and without a container runtime the lane
+  refuses to start. `ESCALATION_GATE=host` runs the gate on the lane's host
+  instead (allowlisted environment, each check in its own process group,
+  the push from a second clone that code never ran in — no sandbox; the
+  lane says so at start). `scripts/escalation_lane.sh --sealed-check`
+  proves the seal: a patch whose test opens a socket and looks for a host
+  process must be red.
   `psql -c "SELECT e.task_id, t.status, e.outcome FROM escalations e JOIN
   tasks t USING (task_id)"` shows what the lane did. No outcome and status
   `escalated`: waiting for `make escalation`. No outcome and status

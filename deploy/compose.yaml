@@ -71,6 +71,9 @@ x-agent-base: &agent-base
   tmpfs: ["/tmp:size=${SANDBOX_TMPFS_SIZE:-4g}", "/home/swarm:size=1g"] # writable HOME for git/aider state only
   cap_drop: [ALL]
   security_opt: ["no-new-privileges=true"]
+  # R15: the same limits the escalation lane's sealed gate gets
+  pids_limit: ${AGENT_PIDS_LIMIT:-512}
+  mem_limit: ${AGENT_MEM_LIMIT:-2g}
   networks: [swarm-internal] # internal-only: no egress, Hard Rule 1
   restart: unless-stopped
 

@@ -1274,3 +1274,49 @@ the graph tests run there — not skipped, and no separate environment.
 (f) *Errors.* An exception escaping the graph before the outcome was
 recorded is a transient failure (`pending`, nak on the ladder); after it
 (the message already settled) it is logged only, never a second ack/nak.
+
+## D-052 — R15: the escalation lane's gate runs sealed
+
+(a) *What moved.* Only the step that executes model-written code: the
+two-stage gate over the patched clone (`agent/sealed_gate.py`, entry point
+`agent/gate_entry.py` in the agent image). The lane stays host-run; clone,
+patch, tree comparison, commit and push stay on the host, the gate clone
+made before the container starts and the push clone after it is gone.
+(b) *Flags, from the tools' own documentation.* Docker CLI 27.5
+`container run` reference (`--rm`, `--name`, `--network`, `--read-only`,
+`--cap-drop`, `--security-opt no-new-privileges`, `--user`, `--pids-limit`,
+`--memory`, `--tmpfs`, `-v`, `-w`, `-e`, `-i`) and Docker's `none` network
+driver page; Podman 5.4 option docs for the same flags and
+`--userns=keep-id` ("Map user account to same UID within container"). The
+docs sites are refused by the session proxy; the markdown sources were read
+from the projects' GitHub repositories.
+(c) *The non-root user.* The gate runs as the lane's own UID:GID
+(`--user`), and on Podman with `--userns keep-id`, so the bind-mounted
+clone is writable and owned by the same user inside (git's ownership check
+passes). A lane running as root is refused — running the gate as root would
+defeat the point. The image's `swarm` user (10001) was not used: it could
+not write a clone owned by the lane's user.
+(d) *Limits.* The compose agents had no pids or memory limit (the
+Kubernetes agents have 2 Gi). Both now read `AGENT_PIDS_LIMIT` (512) and
+`AGENT_MEM_LIMIT` (2g): `pids_limit` / `mem_limit` on the compose agent
+base, `--pids-limit` / `--memory` on the gate. Rendered with
+`docker compose config` here.
+(e) *The result can't be forged by the code under test.* The entry point
+reads a one-time nonce from stdin before any check runs (the checks get
+`/dev/null` as stdin) and prints its single result line with it; the lane
+reads only the last line carrying that nonce, validates the types, and
+treats anything else — no line, bad JSON, wrong types — as red.
+(f) *Time.* `ESCALATION_GATE_TIMEOUT_S` (1800) bounds the whole container;
+past it the lane runs `<runtime> rm -f <name>` and the task fails.
+(g) *Host mode.* `ESCALATION_GATE=host` is the R11 path, plus: inside
+`sandbox.own_process_groups()` every command starts a new process group
+that is killed when it returns, and the lane logs at start that the gate is
+not sealed. The context variable (not a new `check_workspace` keyword) keeps
+`check_workspace`'s signature, on which an R11 test double depends.
+(h) *Tests.* The suite runs with `ESCALATION_GATE=host` (autouse fixture in
+`tests/conftest.py`): the R11 lane tests exercise the host-run gate and stay
+unedited. `tests/test_r15_sealed_gate.py` sets container mode with a fake
+runtime that executes the real entry point over the mounted clone with only
+the `-e` variables. No container runtime runs here; the real seal is
+checked by two `verify-integration` steps (`escalation_lane.sh
+--sealed-check`, and the R11 escalation smoke, now in container mode).

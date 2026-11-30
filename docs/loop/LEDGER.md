@@ -323,3 +323,13 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `scripts/ci_local.sh`, `.forgejo/workflows/ci.yaml` locked environment | extended | R14 — `--extra orchestration` beside `agent` and `dev` |
 | `tests/test_r14_graph.py` | generated (new) | R14 |
 | RUNBOOK (orchestration options) | extended | R14 |
+| `agent/sealed_gate.py`, `agent/gate_entry.py`, `agent/sealed_gate_check.py` | generated (new) | R15 — the container command, result parsing; the entry point in the image; the `--sealed-check` |
+| `agent/sandbox.py` `run_escalated_patch` | extended | R15 — `ESCALATION_GATE=container` (default): the gate in a sealed container; `ESCALATION_GATE=host`: the R11 path, each command in its own process group (`own_process_groups`) |
+| `agent/sandbox.py` `_run` | extended | R15 — `stdin_data`, `own_group` |
+| `agent/escalation_worker.py` start-up | extended | R15 — refuses to start without runtime and image (container mode); warns in host mode |
+| `scripts/escalation_lane.sh` (`make escalation`) | extended | R15 — builds `swarm-agent:dev` when absent; `--sealed-check` |
+| compose agent base `pids_limit`, `mem_limit` | extended | R15 — `AGENT_PIDS_LIMIT` (512), `AGENT_MEM_LIMIT` (2g), shared with the sealed gate |
+| `ESCALATION_GATE`, `ESCALATION_GATE_IMAGE`, `ESCALATION_GATE_TIMEOUT_S`, `ESCALATION_GATE_TMPFS_SIZE`, `RUNTIME`, `AGENT_PIDS_LIMIT`, `AGENT_MEM_LIMIT` | generated (new) | R15 — `.env.example` |
+| `tests/conftest.py` autouse fixture | extended | R15 — `ESCALATION_GATE=host` for the suite (the R11 lane tests' mode) |
+| `tests/test_r15_sealed_gate.py` | generated (new) | R15 |
+| `conventions/escalation.md`, RUNBOOK escalation | extended | R15 |
