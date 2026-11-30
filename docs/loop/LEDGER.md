@@ -401,3 +401,11 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `scripts/agent_settings.py` `keep_empty` | extended | Q2 — `${NAME-<default>}` |
 | `conventions/agents-md.md` | extended | Q2 — how each engine is given the guidance |
 | `tests/test_q2_guidance_and_sampling.py` | generated (new) | Q2 |
+| `agent/sandbox.py` `commit_work`, `unchanged`, `change_size`, `RunResult.changed_*`, `PoisonError.result` | extended | Q3 — restore: `SWARM_COMMIT_WORK=0`, `ALLOW_EMPTY_CHANGE=1` |
+| `agent/sandbox.py` `run_escalated_patch` | extended | Q3 — refuses a patch that changes nothing; counts the change |
+| `agent/agent_worker.py` `record_metrics` | extended | Q3 — a failed run's metrics too, under the claim |
+| `agent/escalation_worker.py` lane metrics | extended | Q3 — `changed_files`, `changed_lines` |
+| `db/migrations/014_code_quality.sql`, `db/schema.sql` | generated (new) / extended | Q3 — `tasks.changed_files`, `tasks.changed_lines` |
+| `deploy/agent-settings.toml` `SWARM_COMMIT_WORK`, `ALLOW_EMPTY_CHANGE` | extended | Q3 |
+| RUNBOOK §2 (migration 014), §5 | extended | Q3 |
+| `tests/test_q3_commit_and_no_change.py` | generated (new) | Q3 |

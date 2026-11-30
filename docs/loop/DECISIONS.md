@@ -1700,3 +1700,28 @@ fallback (temperature 0, no reasoning tag).
 `rust-v0.167.0` have no temperature, top_p or top_k, and the Responses
 request carries none: Codex cannot be given the maker's sampling. Recorded;
 nothing to set.
+
+## D-063 — Q3: work is committed; a run that changes nothing is red
+
+Defect fixes. (a) After each engine run `sandbox.commit_work` stages
+everything (`git add -A`, the clone's `.git/info/exclude` gaining the gate's
+caches: `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`, `.mypy_cache/`)
+and commits it as the bot (`GIT_AUTHOR_*` / `GIT_COMMITTER_*` set to
+`FORGEJO_BOT_USER`, which win over `git -c user.name`), message the task's
+first title line. An engine that commits its own work gets no extra commit.
+(b) `sandbox.unchanged` — no difference from the base commit, committed or
+not, and no untracked file — makes the run red without running a check;
+the gate output (and so the repair prompt) says the engine changed nothing;
+it is a repair cycle; after the cap the reason is `no change produced: …`,
+an `EscalationHandoff` when the caller may escalate. Before the push the
+check runs once more, so no path pushes a branch equal to its base. The
+escalation lane refuses a patch whose tree equals the base tree.
+(c) `tasks.changed_files` / `changed_lines` (migration 014, mirrored in
+`db/schema.sql`) hold `git diff --numstat base HEAD` (lines added +
+removed; a binary file counts as a file). A failed run's metrics are now
+recorded as well (`agent_worker.record_metrics`, under the claim guard of
+R20), so `first_pass_green` is false for a run that never went green; the
+`PoisonError` carries the run's `RunResult`. (d) Switches:
+`SWARM_COMMIT_WORK=0` (only the engine commits) and `ALLOW_EMPTY_CHANGE=1`
+(an unchanged tree is gated and pushed) together restore the flow before
+Q3 — a test runs both.

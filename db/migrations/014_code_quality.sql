@@ -1,0 +1,7 @@
+-- Code-quality round (Q0–Q16): what a task's change was, and how it was
+-- judged. Idempotent; mirrored in db/schema.sql.
+
+-- Q3: the size of the change against its base commit (a run that changes
+-- nothing is red and never pushed).
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS changed_files int;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS changed_lines int;

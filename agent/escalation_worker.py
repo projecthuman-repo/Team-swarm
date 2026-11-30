@@ -164,10 +164,13 @@ async def handle(pool, task, escalate_fn=escalate, lease=lease_secret, holder=No
     await emit(pool, task.task_id, event_pb2.AgentEvent.PR_OPENED, "done", detail,
                holder=holder, outcome="pr_opened")  # fmt: skip
     await pool.execute(
-        "UPDATE tasks SET gate_stage1_ms=$2, gate_stage2_ms=$3 WHERE task_id=$1",
+        "UPDATE tasks SET gate_stage1_ms=$2, gate_stage2_ms=$3, changed_files=$4, "
+        "changed_lines=$5 WHERE task_id=$1",
         uuid.UUID(task.task_id),
         result.gate_stage1_ms,
         result.gate_stage2_ms,
+        result.changed_files,
+        result.changed_lines,
     )
     await trace("done", task.task_id, ROLE, detail=f"escalated {task.title}")
     log.info("task %s done (escalated)", task.task_id)

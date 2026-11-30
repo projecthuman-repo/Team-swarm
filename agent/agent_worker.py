@@ -253,7 +253,12 @@ async def handle_task(
         secret = await asyncio.to_thread(lease_secret, "forgejo")
         # R11: with every opt-in flag off this is the call it always was.
         flow = {"review": review, "escalate": escalate} if (escalate or review) else {}
-        result = await run_sandboxed_aider(task, secret, budget=budget, **flow)
+        try:
+            result = await run_sandboxed_aider(task, secret, budget=budget, **flow)
+        except PoisonError as err:
+            if err.result is not None:  # Q3: a failed run's metrics too (under the claim)
+                await record_metrics(pool, task.task_id, err.result, holder)
+            raise
         if holder is not None:
             # R20: the outcome first, under the claim guard; the metrics only
             # once it is this worker's to record
@@ -265,17 +270,7 @@ async def handle_task(
                 detail=f"branch={task.branch or f'feature/{task.task_id}'}",
                 holder=holder,
             )
-        async with pool.acquire() as conn:  # v4.1 T2.1 quality metrics
-            await conn.execute(
-                "UPDATE tasks SET first_pass_green=$2, repair_cycles=$3, "
-                "gate_stage1_ms=$4, gate_stage2_ms=$5, tokens_spent=$6 WHERE task_id=$1",
-                uuid.UUID(task.task_id),
-                result.first_pass_green,
-                result.repair_cycles,
-                result.gate_stage1_ms,
-                result.gate_stage2_ms,
-                result.tokens_spent,
-            )
+        await record_metrics(pool, task.task_id, result)  # v4.1 T2.1 quality metrics
         if holder is None:
             await emit(
                 pool,
@@ -283,6 +278,48 @@ async def handle_task(
                 event_pb2.AgentEvent.PR_OPENED,
                 status="done",
                 detail=f"branch={task.branch or f'feature/{task.task_id}'}",
+            )
+
+
+_METRICS_SQL = (
+    "UPDATE tasks SET first_pass_green=$2, repair_cycles=$3, "
+    "gate_stage1_ms=$4, gate_stage2_ms=$5, tokens_spent=$6 WHERE task_id=$1"
+)
+_METRICS_HELD_SQL = (
+    "UPDATE tasks SET first_pass_green=$2, repair_cycles=$3, "
+    "gate_stage1_ms=$4, gate_stage2_ms=$5, tokens_spent=$6 WHERE task_id=$1 "
+    "AND status='claimed' AND claimed_by=$7"
+)
+_CHANGE_SQL = "UPDATE tasks SET changed_files=$2, changed_lines=$3 WHERE task_id=$1"
+_CHANGE_HELD_SQL = (
+    "UPDATE tasks SET changed_files=$2, changed_lines=$3 WHERE task_id=$1 "
+    "AND status='claimed' AND claimed_by=$4"
+)
+
+
+async def record_metrics(pool, task_id: str, result, holder: str | None = None) -> None:
+    """The run's quality columns. With `holder` (a failed run, before its
+    outcome is written) only while that worker holds the claim (R20). The
+    v4.1 statement is unchanged; Q3's columns follow in their own."""
+    held = [holder] if holder is not None else []
+    async with pool.acquire() as conn:
+        await conn.execute(
+            _METRICS_HELD_SQL if held else _METRICS_SQL,
+            uuid.UUID(task_id),
+            result.first_pass_green,
+            result.repair_cycles,
+            result.gate_stage1_ms,
+            result.gate_stage2_ms,
+            result.tokens_spent,
+            *held,
+        )
+        if result.changed_files is not None:  # Q3
+            await conn.execute(
+                _CHANGE_HELD_SQL if held else _CHANGE_SQL,
+                uuid.UUID(task_id),
+                result.changed_files,
+                result.changed_lines,
+                *held,
             )
 
 

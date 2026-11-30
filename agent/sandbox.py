@@ -252,6 +252,8 @@ class PoisonError(Exception):
     message leaves the work queue (a MSG_TERMINATED advisory, not SWARM_DLQ)
     and morning triage opens the needs-human issue (review R13)."""
 
+    result: RunResult | None = None  # Q3: the run's metrics, when the sandbox got that far
+
 
 class EscalationHandoff(PoisonError):
     """A failure the worker may hand to the escalation lane (review R11).
@@ -279,6 +281,8 @@ class RunResult:
     check_output: str = ""
     branch: str = ""
     extra: dict = field(default_factory=dict)
+    changed_files: int | None = None  # Q3: the change against the base commit
+    changed_lines: int | None = None
 
 
 # Q2: this task's engine_setup() result; engine_cmd() reads it
@@ -380,6 +384,66 @@ def prepare_engine() -> None:
     home = os.environ.get("CODEX_HOME")
     if ENGINE == "codex" and home:
         os.makedirs(home, exist_ok=True)
+
+
+# Code-quality round Q3 — every engine's work is committed; no change is red.
+NO_CHANGE = "no change produced"
+NO_CHANGE_OUTPUT = (
+    "The engine changed nothing: the repository is identical to the task's base "
+    "commit. Make the change the task asks for."
+)
+# never committed by commit_work: caches the gate's own tools leave behind
+_SCRATCH_EXCLUDES = ("__pycache__/", ".pytest_cache/", ".ruff_cache/", ".mypy_cache/")
+
+
+def commit_work_on() -> bool:
+    """SWARM_COMMIT_WORK=0 restores the flow before Q3: only the engine commits."""
+    return os.environ.get("SWARM_COMMIT_WORK", "1") != "0"
+
+
+def allow_empty_change() -> bool:
+    """ALLOW_EMPTY_CHANGE=1 restores the flow before Q3: an unchanged tree is gated."""
+    return os.environ.get("ALLOW_EMPTY_CHANGE", "0") == "1"
+
+
+async def commit_work(repo: str, env: dict, task) -> bool:
+    """One commit of whatever the engine left uncommitted (bot identity, the
+    task's first title line). True when there was something to commit."""
+    await _run(["git", "add", "-A"], repo, env, 60)
+    code, _ = await _run(["git", "diff", "--cached", "--quiet"], repo, env, 60, check=False)
+    if code == 0:
+        return False
+    title = (task.title or "").splitlines()[0].strip()[:72] if task.title else ""
+    # the bot's identity: GIT_AUTHOR_* / GIT_COMMITTER_* in the environment win
+    # over `-c user.name`, so they are what is set
+    identity = (("NAME", FORGEJO_BOT_USER), ("EMAIL", f"{FORGEJO_BOT_USER}@swarm"))
+    bot = {f"GIT_{who}_{key}": value for who in ("AUTHOR", "COMMITTER") for key, value in identity}
+    await _run(["git", "commit", "-q", "-m", title or f"task {task.task_id}"], repo,
+               {**env, **bot}, 60)  # fmt: skip
+    return True
+
+
+async def unchanged(repo: str, env: dict, base: str) -> bool:
+    """The working tree (committed or not) equals the base commit."""
+    code, _ = await _run(["git", "diff", "--quiet", base], repo, env, 60, check=False)
+    if code:
+        return False
+    _, untracked = await _run(["git", "ls-files", "--others", "--exclude-standard"], repo, env,
+                              60, check=False)  # fmt: skip
+    return not untracked.strip()
+
+
+async def change_size(repo: str, env: dict, base: str) -> tuple[int, int]:
+    """(files, lines added + removed) of HEAD against the base commit."""
+    _, out = await _run(["git", "diff", "--numstat", base, "HEAD"], repo, env, 60, check=False)
+    files = lines = 0
+    for line in out.splitlines():
+        parts = line.split("\t", 2)
+        if len(parts) < 3:
+            continue
+        files += 1
+        lines += sum(int(n) for n in parts[:2] if n.isdigit())  # "-" for a binary file
+    return files, lines
 
 
 def build_message(task) -> str:
@@ -700,7 +764,13 @@ async def run_sandboxed_aider(
         await _run(["git", "checkout", "-b", branch], repo, env, 60)
         _, base = await _run(["git", "rev-parse", "HEAD"], repo, env, 60)
         base = base.strip()  # the gate's stage 1 diffs against this (D-030)
+        if commit_work_on():  # Q3: the gate's caches are never part of the change
+            os.makedirs(os.path.join(repo, ".git", "info"), exist_ok=True)
+            with open(os.path.join(repo, ".git", "info", "exclude"), "a") as f:
+                f.write("\n" + "\n".join(_SCRATCH_EXCLUDES) + "\n")
         _ENGINE_EXTRA.set(tuple(await engine_setup(repo, workdir, env, base)))  # Q2
+
+        empty = {"last": False}  # Q3: did the last run leave the tree at its base?
 
         async def engine_until_green(original: str, first: bool) -> tuple[bool, str]:
             """The engine run plus the grounded repair loop (T2.1/T2.6)."""
@@ -713,10 +783,18 @@ async def run_sandboxed_aider(
                 spent = max(parse_tokens(out), 1)  # engine-aware (aider|codex)
                 result.tokens_spent += spent
                 await budget.spend(spent)
+                if commit_work_on():  # Q3: every engine's work is on the branch
+                    await commit_work(repo, env, task)
 
                 _heartbeat(workdir)
-                timings: dict = {}
-                green, check_out = await check_workspace(repo, env, task.verify_cmd, timings, base)
+                timings: dict = {"stage1_ms": None, "stage2_ms": None}
+                empty["last"] = not allow_empty_change() and await unchanged(repo, env, base)
+                if empty["last"]:  # Q3: red without running a check
+                    green, check_out = False, NO_CHANGE_OUTPUT
+                else:
+                    green, check_out = await check_workspace(
+                        repo, env, task.verify_cmd, timings, base
+                    )
                 if cycle == 0 and first:
                     result.first_pass_green = green
                     result.gate_stage1_ms = timings["stage1_ms"]
@@ -760,12 +838,18 @@ async def run_sandboxed_aider(
                 raise PoisonError(f"{verdict.reason}; not pushing. {verdict.notes[-1500:]}")
 
         result.check_output = check_out[-4000:]
+        result.changed_files, result.changed_lines = await change_size(repo, env, base)
         if not green:
             # T2.6: repair cap exceeded -> failed -> needs-human (R13). Never push red.
             reason = (
                 f"red after {MAX_REPAIR_CYCLES} repair cycle(s); not pushing. "
                 f"Last check output:\n{check_out[-1500:]}"
             )
+            if empty["last"]:  # Q3
+                reason = (
+                    f"{NO_CHANGE}: the engine left the repository at its base commit after "
+                    f"{MAX_REPAIR_CYCLES} repair cycle(s); not pushing."
+                )
             if escalate:  # R11: swarm-hard + ROUTE_API_FALLBACK=1 -> the escalation lane
                 raise EscalationHandoff(reason, await workspace_diff(repo, env, base), check_out)
             raise PoisonError(reason)
@@ -774,13 +858,21 @@ async def run_sandboxed_aider(
         # integration happens via the Forgejo API after checks pass.
         if not branch.startswith("feature/"):
             raise PoisonError(f"refusing to push non-feature branch {branch!r}")
+        if not allow_empty_change() and await unchanged(repo, env, base):
+            # Q3: a branch equal to its base is never pushed (whatever path led here)
+            raise PoisonError(f"{NO_CHANGE}: the branch equals its base commit; not pushing.")
         _heartbeat(workdir)
         await _run(["git", "push", "-u", "origin", branch], repo, env, 300)
         return result
+    except PoisonError as err:
+        err.result = result  # Q3: the quality metrics of a failed run are recorded too
+        raise
     except (RuntimeError, FileNotFoundError) as err:
         # Deterministic tool failure (a git or engine command exited non-zero,
         # a tool is missing): poison — failed, term(), morning triage (R13).
-        raise PoisonError(str(err)) from err
+        poison = PoisonError(str(err))
+        poison.result = result
+        raise poison from err
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 
@@ -924,6 +1016,14 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
         repo, base, tree = await _patched_clone(
             workdir, "gate", remote, branch, patch, git, git_env
         )
+        _, base_tree = await _run([*git, "rev-parse", f"{base}^{{tree}}"], repo, git_env, 60)
+        if tree == base_tree.strip() and not allow_empty_change():  # Q3
+            raise PoisonError(f"{NO_CHANGE}: the escalated patch changes nothing; not pushing.")
+        _, numstat = await _run([*git, "diff", "--cached", "--numstat", base], repo, git_env, 60,
+                                check=False)  # fmt: skip
+        rows = [r.split("\t", 2) for r in numstat.splitlines() if r.count("\t") >= 2]
+        result.changed_files = len(rows)
+        result.changed_lines = sum(int(n) for r in rows for n in r[:2] if n.isdigit())
 
         timings: dict = {}
         if sealed:  # R15: model-written code runs only inside the container

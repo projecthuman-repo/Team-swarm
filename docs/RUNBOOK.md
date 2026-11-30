@@ -61,6 +61,7 @@ is applied by hand and never by `make migrate`.
 | `011_escalation.sql` | `tasks.labels` (issue labels as ingested), `tasks.rubric_misses`, `tasks.escalated_at`; table `escalations` (one row per escalated task: reason, failing diff, gate output, outcome) — review R11 |
 | `012_task_heartbeat.sql` | `tasks.heartbeat_at` (the holder's last heartbeat), `tasks.claim_seq` (the stream sequence of the message the claim was made from) — review R12; after it, re-run `make bootstrap`, which brings the existing consumers to the new ack wait in place |
 | `013_task_triage.sql` | `tasks.failure_reason`, `tasks.triaged_at`, `tasks.triage_issue` (morning triage: one `needs-human` issue per failed task), `tasks.payload` (the serialized task as published, for `make dlq-replay TASK=<id>`) — review R13. Rows ingested before it have no payload |
+| `014_code_quality.sql` | `tasks.changed_files`, `tasks.changed_lines` (the change against its base commit, Q3) and the code-quality round's other task columns — the round adds to this one file |
 | `010_lessons_embedder.sql` | `lessons.embedder` (`<backend>:<model>` that wrote each vector); `match_lessons_hybrid()` takes the caller's embedder and ranks dense candidates only among its rows (the four-argument function is dropped) |
 
 **Verify:** `\df match_lessons_hybrid` lists the function; `make
@@ -154,6 +155,18 @@ before. Service addresses stay fixed in the containers. The reviewers follow
 the agent: unset `VERIFIER_API_BASE` / `VERIFIER_MODEL` mean the agent's model
 endpoint (Headroom when enabled) and the agent's model under that endpoint's
 naming (`ollama/<tag>` -> `<tag>`, `openai/<name>` -> `<name>`).
+
+**What reaches the branch (Q3).** After every engine run the sandbox commits
+whatever the engine left uncommitted — one commit, the bot's identity, the
+task's first title line — so Codex's or a custom engine's work is on the
+branch, not only aider's auto-commits. A run that leaves the tree equal to
+the base commit is red without running a check ("the engine changed
+nothing"), counts as a repair cycle, and after the cap the task fails with
+`no change produced` (a swarm-hard task can be handed to the escalation lane
+as for any failure); a branch equal to its base is never pushed.
+`tasks.changed_files` / `changed_lines` record the change's size, also for a
+failed run. `SWARM_COMMIT_WORK=0` and `ALLOW_EMPTY_CHANGE=1` restore the
+flow before.
 
 **Verify:** start two backend workers, inject one task: exactly one claims
 it, and it is delivered once however long it runs. Kill a worker mid-task:

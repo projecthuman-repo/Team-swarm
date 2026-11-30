@@ -97,6 +97,18 @@ group = "engine"
 help = "1 = an Ornith model gets its maker's sampling and reasoning tag (Q2); 0 = aider's own"
 
 [[setting]]
+name = "SWARM_COMMIT_WORK"
+default = "1"
+group = "engine"
+help = "1 = whatever the engine left uncommitted is committed after each run (Q3); 0 = only the engine commits"
+
+[[setting]]
+name = "ALLOW_EMPTY_CHANGE"
+default = "0"
+group = "gate"
+help = "0 = a run that leaves the tree at its base is red and never pushed (Q3); 1 = it is gated as before"
+
+[[setting]]
 name = "TASK_TIMEOUT_S"
 default = "1800"
 group = "engine"

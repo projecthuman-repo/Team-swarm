@@ -85,6 +85,10 @@ x-agent-base: &agent-base
     CODEX_EXEC_FLAGS: "${CODEX_EXEC_FLAGS:-}"
     SWARM_GUIDANCE_FILES: "${SWARM_GUIDANCE_FILES-AGENTS.md,identity.md,user.md,guardrails.md,karpathy-guidelines.md}"
     SWARM_MODEL_SETTINGS: "${SWARM_MODEL_SETTINGS:-1}"
+    SWARM_COMMIT_WORK: "${SWARM_COMMIT_WORK:-1}"
+    # — gate
+    ALLOW_EMPTY_CHANGE: "${ALLOW_EMPTY_CHANGE:-0}"
+    # — engine
     TASK_TIMEOUT_S: "${TASK_TIMEOUT_S:-1800}"
     # — gate
     MAX_REPAIR_CYCLES: "${MAX_REPAIR_CYCLES:-2}"

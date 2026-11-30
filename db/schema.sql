@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   triaged_at    timestamptz,                      -- R13: its needs-human issue is open
   triage_issue  int,                              -- R13: that issue's number
   payload       bytea,                            -- R13: the serialized Task as published
+  changed_files int,                              -- Q3: files the change touches against its base
+  changed_lines int,                              -- Q3: lines added + removed against its base
   created_at    timestamptz NOT NULL DEFAULT now(), -- SLA tracking (runbook §17)
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
@@ -44,6 +46,9 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS failure_reason text,
   ADD COLUMN IF NOT EXISTS payload bytea;
 CREATE INDEX IF NOT EXISTS tasks_untriaged_idx ON tasks (updated_at)
   WHERE status = 'failed' AND triaged_at IS NULL;
+-- Code-quality round (mirrors 014_code_quality.sql).
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS changed_files int,
+  ADD COLUMN IF NOT EXISTS changed_lines int;
 
 CREATE TABLE IF NOT EXISTS outbox (
   id           bigserial PRIMARY KEY,
