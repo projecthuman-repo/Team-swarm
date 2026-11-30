@@ -1513,3 +1513,39 @@ Rule 7 now reads "If a task is impossible or underspecified, fail it with a
 clear reason — that routes it to morning triage as a `needs-human` issue. Do
 not thrash." — the wording the owner gave. Nothing else in the file
 changed (`git diff` is one line); the agents-md gate passes (2096 bytes).
+
+## D-059 — R22: what the second readers of R18–R20 confirmed
+
+Each of R18, R19 and R20 was read once by an agent that did not write it.
+What it confirmed is fixed below, each with a test that fails on the code
+it read; that is the end of reviewing.
+
+(a) *R19 — a limit in `deploy/.env` was ignored.* Compose reads every
+`${VAR}` from `deploy/.env` when the shell does not set it, and
+`.env.example` says so; the Makefile decided on the override files from
+make's own variables only, so `AGENT_MEM_LIMIT=8g` in `deploy/.env` gave no
+limit at all (before R19 it did). `scripts/dotenv_value.sh` prints the value
+`deploy/.env` gives a name (last assignment, `export` and quotes as compose
+takes them); the Makefile uses it as the fallback (`?=`) for both
+variables, so the command line and the environment still win, as they do
+for compose. Test: `test_a_limit_set_in_deploy_env_reaches_make_up`,
+`test_dotenv_value_reads_what_compose_reads`.
+(b) *R19 — the smokes bypassed the overrides.* `scripts/lite_smoke.sh` and
+`scripts/observability_smoke.sh` start `agent-backend` with their own `-f`
+list, which had neither override: a set limit stopped reaching the agent
+`make verify-integration` runs. Both now add the same files (environment,
+else `deploy/.env`). Test:
+`test_the_smokes_start_their_agent_with_the_limits_that_are_set` (runs the
+scripts' own lines).
+(c) *R19 — a broken override was a skip.* `rendered()` skipped whenever
+`docker compose config` exited non-zero, so an invalid override turned its
+tests into skips (the reader made `pids_limit: [1]`: "30 passed, 2
+skipped"). It now skips only without a docker/podman CLI that has
+`compose`, and asserts the render succeeded — the same change made here
+gives 2 failures. No assertion changed.
+(d) *R19 — the OWNER_STOP row* that still said the agents have a 2g limit
+was dropped by R22's own OWNER_STOP rewrite (f081cec), which the task asked
+for; the R19 decision is a new row pointing here and to D-056.
+(e) *R19 — `codex-engine`* has the same `/tmp` tmpfs but is not on the
+agent base, and never had a limit (nor under R15). It stays without one;
+RUNBOOK and `.env.example` now say so instead of "every agent".

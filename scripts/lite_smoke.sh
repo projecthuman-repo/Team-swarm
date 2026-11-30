@@ -29,6 +29,11 @@ PROBE="${LITE_SMOKE_EGRESS_PROBE:-1.1.1.1:443}"
 export HOSTPORTS="${HOSTPORTS:-0}" # the make targets below read it
 FULL=(-f deploy/compose.yaml)
 [ "$HOSTPORTS" = 1 ] && FULL+=(-f deploy/compose.hostports.yaml)
+# R19: the agent limits that are set (environment, else deploy/.env), as `make up`
+[ -n "${AGENT_PIDS_LIMIT-$(./scripts/dotenv_value.sh AGENT_PIDS_LIMIT)}" ] \
+  && FULL+=(-f deploy/compose.agent-pids-limit.yaml)
+[ -n "${AGENT_MEM_LIMIT-$(./scripts/dotenv_value.sh AGENT_MEM_LIMIT)}" ] \
+  && FULL+=(-f deploy/compose.agent-mem-limit.yaml)
 [ -n "$RUNTIME" ] || { echo "lite-smoke: neither podman nor docker found" >&2; exit 1; }
 [ -n "${LITE_SMOKE_FORGEJO_TOKEN:-}" ] || {
   echo "lite-smoke: set LITE_SMOKE_FORGEJO_TOKEN to the Forgejo bot token (see header)" >&2

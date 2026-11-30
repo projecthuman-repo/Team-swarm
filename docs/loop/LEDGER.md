@@ -356,6 +356,10 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `Makefile` `COMPOSE` | extended | R19 — the two override files when their variable is set |
 | `.env.example` `AGENT_PIDS_LIMIT`, `AGENT_MEM_LIMIT`; RUNBOOK §5; `conventions/escalation.md` | extended | R19 — unset = no agent limit; tmpfs pages count against a memory limit |
 | `tests/test_r19_agent_limits.py` | generated (new) | R19 |
+| `scripts/dotenv_value.sh` | generated (new) | R22 — the value `deploy/.env` gives a name; the Makefile's and the smokes' fallback for the agent limits (D-059 (a)) |
+| `Makefile` `AGENT_PIDS_LIMIT`, `AGENT_MEM_LIMIT` | extended | R22 — default from `deploy/.env` (`?=`); command line and environment still win |
+| `scripts/lite_smoke.sh`, `scripts/observability_smoke.sh` agent start | extended | R22 — the agent-limit overrides when set (D-059 (b)) |
+| `tests/test_r19_agent_limits.py` `rendered()` | extended | R22 — a render failure fails, a missing compose CLI skips (D-059 (c)) |
 | `agent/delivery.py` (`ClaimLost`, `lost_to`, `Heartbeat.lost_to` / `on_lost`) | extended | R20 |
 | `agent/agent_worker.py` (`emit` holder, `handle_task` holder, `claim_lost`, `run_claimed` step task, `settle`, `retry`) | extended | R20 — outcomes only under the claim guard; a lost claim cancels the step |
 | `agent/escalation.py` `hand_off` holder; `agent/escalation_worker.py` (`emit` holder and outcome, `handle` holder, `lane_claim_lost`) | extended | R20 — `escalations.outcome` written in the outcome's transaction (`finish` kept) |

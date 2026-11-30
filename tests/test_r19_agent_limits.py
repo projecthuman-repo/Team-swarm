@@ -20,10 +20,19 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 AGENTS = ("agent-backend", "agent-frontend", "agent-review", "agent-triage")
 
 
-def rendered(env_extra, *overrides):
+def compose_cli():
+    """The docker/podman CLI with a working `compose`; skip only without one.
+    A configuration that does not render is a failure, never a skip (R22)."""
     docker = shutil.which("docker") or shutil.which("podman")
     if docker is None:
         pytest.skip("no docker/podman CLI to render the compose configuration")
+    if subprocess.run([docker, "compose", "version"], capture_output=True).returncode != 0:
+        pytest.skip(f"{docker} has no compose command")
+    return docker
+
+
+def rendered(env_extra, *overrides):
+    docker = compose_cli()
     cmd = [docker, "compose", "-f", os.path.join(ROOT, "deploy", "compose.yaml")]
     for f in overrides:
         cmd += ["-f", os.path.join(ROOT, "deploy", f)]
@@ -31,8 +40,7 @@ def rendered(env_extra, *overrides):
     env.update(env_extra)
     out = subprocess.run(cmd + ["--profile", "swarm", "config", "--format", "json"],
                          cwd=ROOT, env=env, capture_output=True, text=True)  # fmt: skip
-    if out.returncode != 0:
-        pytest.skip(f"compose CLI cannot render here: {out.stderr[-300:]}")
+    assert out.returncode == 0, out.stderr[-500:]
     return json.loads(out.stdout)["services"]
 
 
@@ -69,9 +77,7 @@ def test_both_set():
 
 
 def test_the_overrides_do_not_start_agents_outside_their_profile():
-    docker = shutil.which("docker") or shutil.which("podman")
-    if docker is None:
-        pytest.skip("no docker/podman CLI")
+    docker = compose_cli()
     files = ["-f", "deploy/compose.yaml", "-f", "deploy/compose.agent-mem-limit.yaml"]
     cmd = [docker, "compose", *files, "config", "--services"]
     out = subprocess.run(cmd, cwd=ROOT, env={**os.environ, "AGENT_MEM_LIMIT": "6g"},
@@ -111,3 +117,90 @@ def test_the_docs_say_tmpfs_pages_count_against_the_limit():
         with open(os.path.join(ROOT, *parts)) as f:
             text = f.read()
         assert "tmpfs pages count against" in text and "SANDBOX_TMPFS_SIZE" in text, parts
+
+
+# --- R22 (second reader of R19) ---------------------------------------------------
+
+
+def _tree(tmp_path, dotenv):
+    """A copy of the Makefile and the scripts it reads, with this deploy/.env."""
+    (tmp_path / "scripts").mkdir(parents=True)
+    (tmp_path / "deploy").mkdir()
+    for rel in ("Makefile", "scripts/dotenv_value.sh", "scripts/lite_smoke.sh",
+                "scripts/observability_smoke.sh"):  # fmt: skip
+        shutil.copy2(os.path.join(ROOT, rel), tmp_path / rel)
+    if dotenv is not None:
+        (tmp_path / "deploy" / ".env").write_text(dotenv)
+    return tmp_path
+
+
+def _clean_env(**extra):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("AGENT_")}
+    env.update(extra)
+    return env
+
+
+def _make_n_up(tree):
+    cmd = ["make", "--no-print-directory", "-n", "up"]
+    return subprocess.run(cmd, cwd=tree, env=_clean_env(), capture_output=True, text=True,
+                          check=True).stdout  # fmt: skip
+
+
+def test_a_limit_set_in_deploy_env_reaches_make_up(tmp_path):
+    tree = _tree(tmp_path, "OTHER=1\nAGENT_MEM_LIMIT=8g\nexport AGENT_PIDS_LIMIT='300'\n")
+    out = _make_n_up(tree)
+    assert "-f deploy/compose.agent-pids-limit.yaml -f deploy/compose.agent-mem-limit.yaml" in out
+    # the environment and the command line still win, as they do for compose
+    out = subprocess.run(["make", "--no-print-directory", "-n", "up", "AGENT_MEM_LIMIT="],
+                         cwd=tree, env=_clean_env(AGENT_PIDS_LIMIT=""),
+                         capture_output=True, text=True, check=True).stdout  # fmt: skip
+    assert "compose.agent-" not in out
+    empty = _tree(tmp_path / "e", None)
+    out = _make_n_up(empty)
+    assert "compose.agent-" not in out
+
+
+@pytest.mark.parametrize(
+    "dotenv, expected",
+    [
+        ("AGENT_MEM_LIMIT=8g\n", "8g"),
+        ('AGENT_MEM_LIMIT="8g"\n', "8g"),
+        ("  export AGENT_MEM_LIMIT = '8g'  \n", "8g"),
+        ("AGENT_MEM_LIMIT=1g\nAGENT_MEM_LIMIT=8g\n", "8g"),
+        ("#AGENT_MEM_LIMIT=8g\nXAGENT_MEM_LIMIT=8g\n", ""),
+        ("AGENT_MEM_LIMIT=\n", ""),
+        (None, ""),
+    ],
+)
+def test_dotenv_value_reads_what_compose_reads(tmp_path, dotenv, expected):
+    tree = _tree(tmp_path, dotenv)
+    out = subprocess.run([str(tree / "scripts" / "dotenv_value.sh"), "AGENT_MEM_LIMIT"],
+                         capture_output=True, text=True, check=True).stdout  # fmt: skip
+    assert out == expected
+
+
+def _smoke_files(script, array, env, tree):
+    """Run the smoke's own lines that build its compose file list, print the list."""
+    lines = (tree / "scripts" / script).read_text().splitlines()
+    start = next(
+        i for i, ln in enumerate(lines) if ln.startswith(f"{array}=(-f deploy/compose.yaml)")
+    )
+    end = max(i for i, ln in enumerate(lines) if "compose.agent-mem-limit.yaml" in ln)
+    body = "\n".join(['set -uo pipefail', f'cd "{tree}"', 'HOSTPORTS=0',
+                      *lines[start:end + 1], f'echo "${{{array}[@]}}"'])  # fmt: skip
+    out = subprocess.run(["bash", "-c", body], env=env, capture_output=True, text=True, check=True)
+    return out.stdout.strip()
+
+
+@pytest.mark.parametrize("script, array", [("lite_smoke.sh", "FULL"),
+                                           ("observability_smoke.sh", "FILES")])  # fmt: skip
+def test_the_smokes_start_their_agent_with_the_limits_that_are_set(tmp_path, script, array):
+    plain = _tree(tmp_path / "a", None)
+    assert _smoke_files(script, array, _clean_env(), plain) == "-f deploy/compose.yaml"
+    files = _smoke_files(script, array, _clean_env(AGENT_PIDS_LIMIT="300"), plain)
+    assert files == "-f deploy/compose.yaml -f deploy/compose.agent-pids-limit.yaml"
+    dotenv = _tree(tmp_path / "b", "AGENT_MEM_LIMIT=8g\n")
+    files = _smoke_files(script, array, _clean_env(), dotenv)
+    assert files == "-f deploy/compose.yaml -f deploy/compose.agent-mem-limit.yaml"
+    text = (plain / "scripts" / script).read_text()
+    assert f'compose "${{{array}[@]}}" --profile swarm up -d' in text  # the agent starts with them

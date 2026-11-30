@@ -16,7 +16,13 @@ PERSES="${PERSES_URL:-http://localhost:8090}"
 [ -n "$RUNTIME" ] || { echo "obs-smoke: neither podman nor docker found" >&2; exit 1; }
 
 "$RUNTIME" compose -f deploy/compose.yaml --profile observability up -d || exit 1
-"$RUNTIME" compose -f deploy/compose.yaml --profile swarm up -d relay agent-backend || exit 1
+FILES=(-f deploy/compose.yaml)
+# R19: the agent limits that are set (environment, else deploy/.env), as `make up`
+[ -n "${AGENT_PIDS_LIMIT-$(./scripts/dotenv_value.sh AGENT_PIDS_LIMIT)}" ] \
+  && FILES+=(-f deploy/compose.agent-pids-limit.yaml)
+[ -n "${AGENT_MEM_LIMIT-$(./scripts/dotenv_value.sh AGENT_MEM_LIMIT)}" ] \
+  && FILES+=(-f deploy/compose.agent-mem-limit.yaml)
+"$RUNTIME" compose "${FILES[@]}" --profile swarm up -d relay agent-backend || exit 1
 
 wait_for() { # $1 = description, rest = command that must succeed
   local what="$1" deadline=$(( $(date +%s) + TIMEOUT ))

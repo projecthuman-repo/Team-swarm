@@ -171,9 +171,11 @@ leaves the row and the message to it. The same in `make agent`,
 `make escalation` and `make graph`.
 
 **Limits (review R19).** The compose agents have no pids or memory limit
-unless `AGENT_PIDS_LIMIT` / `AGENT_MEM_LIMIT` is set; then `make up` / `make
-swarm` add `deploy/compose.agent-pids-limit.yaml` /
-`deploy/compose.agent-mem-limit.yaml` and that limit applies to every agent.
+unless `AGENT_PIDS_LIMIT` / `AGENT_MEM_LIMIT` is set — as a variable of the
+`make` call, in the shell, or in `deploy/.env`; then `make up` / `make swarm` (and
+the lite and observability smokes) add `deploy/compose.agent-pids-limit.yaml`
+/ `deploy/compose.agent-mem-limit.yaml` and that limit applies to every agent
+(`codex-engine` excepted, which never had one).
 Task workdirs live in the agents' `/tmp` tmpfs (`SANDBOX_TMPFS_SIZE`, 4g),
 and **tmpfs pages count against a memory limit**: a limit below
 `SANDBOX_TMPFS_SIZE` plus the processes' own memory ends tasks early — the

@@ -17,7 +17,11 @@ HOSTPORTS_NET := ./scripts/hostports_network.sh
 else
 HOSTPORTS_NET := @true
 endif
-# R19: the compose agents get a pids / memory limit only when one is set
+# R19: the compose agents get a pids / memory limit only when one is set —
+# on the make command line, in the environment, or in deploy/.env (which
+# compose reads as well; scripts/dotenv_value.sh reads it here)
+AGENT_PIDS_LIMIT ?= $(shell ./scripts/dotenv_value.sh AGENT_PIDS_LIMIT)
+AGENT_MEM_LIMIT ?= $(shell ./scripts/dotenv_value.sh AGENT_MEM_LIMIT)
 ifneq ($(AGENT_PIDS_LIMIT),)
 COMPOSE += -f deploy/compose.agent-pids-limit.yaml
 endif
