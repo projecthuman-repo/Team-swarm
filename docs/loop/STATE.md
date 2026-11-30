@@ -426,3 +426,34 @@ before the merge (OWNER_STOP step 3):
   agent starts with the limit overrides (R19)
 
 What only the owner can do is in [OWNER_STOP.md](OWNER_STOP.md).
+
+## Code-quality round (Q0–Q16)
+
+Opened 2026-11-30 on `feature/code-quality`, branched from the head of
+`feature/lean-precise` (`fb32d6a`); the last fixes stay closed. One goal: the
+swarm writes better code and can prove it. Defaults change only for a defect
+or a setting the model's maker documents; everything else ships switchable
+and is decided by `make compare` on the owner's host. Every changed
+behaviour has a switch that restores the previous one (`.env.example`,
+LEDGER). Resume: re-paste the code-quality prompt; it continues from the
+first row that is not `DONE` / `DONE-DEFERRED-INTEGRATION`.
+
+| id | task | status | evidence / deferred command |
+|---|---|---|---|
+| Q0 | The scripted engine | DONE | `tests/fake_engine.py` plays a JSON script per invocation (writes, appends, deletions, renames, commit or not, printed output with aider- or Codex-shaped token lines, exit code) and logs each prompt; `tests/swarm_fixtures.py` gives a bare remote with a base commit on `integration`, the sandbox wired to the scripted engine, and a fake Forgejo 11 API. `tests/test_q0_scripted_engine.py`: the engine plays its script in order (both token shapes parsed by the sandbox's parsers); **a task from claim (real Postgres) to push** on the unchanged flow — branch on the remote with the engine's commit, row `done`, first-pass green, 1500 tokens metered, message acked, workdir removed; a red change repaired with the gate output in the prompt. 3 passed with `REQUIRE_POSTGRES=1`. D-060. |
+| Q1 | Every documented agent setting reaches the containerised agents | TODO | |
+| Q2 | aider gets the guidance and the model's documented settings | TODO | |
+| Q3 | Work is committed; a run that changes nothing is not a success | TODO | |
+| Q4 | The branch becomes a pull request | TODO | |
+| Q5 | Each repository declares its checks | TODO | |
+| Q6 | Existing tests and gate configuration are read-only to the agent | TODO | |
+| Q7 | A bug fix proves its test, and an impossible task can say so | TODO | |
+| Q8 | The agent can build and test the target's stack | TODO | |
+| Q9 | Task packs with held-out tests, mined from history | TODO | |
+| Q10 | The runner measures resolution, repeats, and reports uncertainty | TODO | |
+| Q11 | Reviewer catch rate | TODO | |
+| Q12 | Two more engines to compare, sealed | TODO | |
+| Q13 | One command for the baseline, one per comparison | TODO | |
+| Q14 | Candidates in the flow | TODO | |
+| Q15 | Lessons from outcomes | TODO | |
+| Q16 | Close-out | TODO | |

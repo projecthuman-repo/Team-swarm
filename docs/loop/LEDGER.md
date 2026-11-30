@@ -379,3 +379,6 @@ where it went) or `generated` (the file stays, with a header saying so).
 | RUNBOOK §5 | extended | R20 |
 | `AGENTS.md` rule 7 | extended | R21 — "morning triage as a `needs-human` issue" instead of "the DLQ for human triage" |
 | `tests/test_r21_agents_md.py` | generated (new) | R21 |
+| `tests/fake_engine.py` | generated (new) | Q0 — the scripted engine: an `AGENT_ENGINE_CMD` that plays a JSON script (writes, appends, deletions, renames, commit or not, output with aider- or Codex-shaped token lines, exit code) and logs each prompt |
+| `tests/swarm_fixtures.py` | generated (new) | Q0 — `scripted` (bare remote on `integration`, the sandbox wired to the scripted engine) and `forge` (a fake Forgejo 11 API: labels, issues, pull requests, merge, branch protection) |
+| `tests/test_q0_scripted_engine.py` | generated (new) | Q0 |

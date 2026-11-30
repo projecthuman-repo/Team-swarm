@@ -1608,3 +1608,15 @@ behaviour they pin was found by reading.
 (m) *Evidence.* 8 of the 9 new tests fail on the modules the reader read
 (run on a `git archive` of b05bc13 with the new test file); all 22 R20
 tests pass now.
+
+## D-060 — Code-quality round: how it is verified without a model
+
+There is no model in the session. Every flow test of this round drives the
+real sandbox with the scripted engine (`tests/fake_engine.py`, Q0) as
+`AGENT_ENGINE_CMD`, against a bare repository as the remote and, where
+Forgejo is called, a fake of the Forgejo 11 API over HTTP
+(`tests/swarm_fixtures.py`). The fake implements only the calls the swarm
+makes, with the field names of Forgejo 11's API description; the real
+calls are checked on the owner's host (`make verify-integration`). The
+existing R13 fake stays as it is (its tests are not edited); the new one
+is a superset.
