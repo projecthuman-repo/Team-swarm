@@ -1725,3 +1725,46 @@ R20), so `first_pass_green` is false for a run that never went green; the
 `SWARM_COMMIT_WORK=0` (only the engine commits) and `ALLOW_EMPTY_CHANGE=1`
 (an unchanged tree is gated and pushed) together restore the flow before
 Q3 — a test runs both.
+
+## D-064 — Q4: the branch becomes a pull request
+
+(a) *The flow the runbook describes — on by default.* `agent/pull_requests.py`
+is the one helper (worker and escalation lane). Fields checked against the
+client generated from Forgejo's swagger spec (pyforgejo 2.0.7):
+`POST /repos/{o}/{r}/pulls` (`CreatePullRequestOption`: head, base, title,
+body), `GET /repos/{o}/{r}/pulls/{base}/{head}` (reuse: an open one for the
+same head), `POST …/pulls/{index}/merge` with `{"Do": "merge",
+"merge_when_checks_succeed": true}` (`MergePullRequestOption`, the RUNBOOK
+§8 call), `GET …/branch_protections/{name}` (`BranchProtection`:
+`enable_status_check`, `status_check_contexts`; `forgejo_setup.sh` creates
+the rule with `branch_name`, so the rule name is the branch). Arming needs
+the base to be `integration` (a constant: Hard Rule 5, whatever
+`FORGEJO_BASE_BRANCH` says) and a required status check; otherwise the body
+says why. The token is only ever in the `Authorization` header. Three
+tries (connection error or 5xx; 1 s, 2 s apart); then `pr-not-opened:
+<branch>: <reason>`, a PoisonError: `failed`, morning triage's issue.
+(b) *`AgentEvent.pr_number` (field 6) and `tasks.pr_number`.* Adding a
+field is backward compatible (BACKWARD in Apicurio, the `proto-compat`
+job); `agent/gen` regenerated; the column is in migration 014; both are
+written in the outcome's transaction. The event detail adds ` pr=#<n>`.
+(c) *Correction — the clone starts from the base.* The sandbox cloned the
+remote's default branch, so with the pull request into `integration` the
+change would have been built on `main`. With the flow on, the worker and
+the lane clone `FORGEJO_BASE_BRANCH`; a remote without it falls back to the
+default branch with a warning; `SWARM_OPEN_PR=0` clones the default branch
+as before.
+(d) *Defect found by the redelivery test — a rerun's push was rejected.* A
+task redelivered after its push (its worker died before `done`; Q4 widens
+that window by the pull-request call) rebuilt `feature/<task_id>` from the
+base, and the push was refused as non-fast-forward: the task failed. The
+worker and the lane now push their own branch with `--force` (only
+`feature/*`, only this task's), and the open pull request is reused.
+(e) Switches: `SWARM_OPEN_PR=0` (push only, from the default branch, no
+API call) and `SWARM_AUTO_MERGE=0` (open without arming).
+`scripts/lite_smoke.sh` asserts the pull request exists in Forgejo and is
+the one on the row (deferred: `make verify-integration`).
+(f) *Tests.* `tests/conftest.py`'s autouse fixture, which already switches
+the opt-in flows off for the tests written before them (R11), sets
+`SWARM_OPEN_PR=0`: those tests exercise the flow as it was (push only) and
+have no Forgejo to call. `tests/test_q4_pull_requests.py` removes it and
+runs the default; no existing test was edited.

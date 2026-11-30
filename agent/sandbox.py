@@ -691,6 +691,24 @@ async def check_workspace(
     return green, "\n\n".join(outputs)
 
 
+async def _clone(clone: list[str], remote: str, name: str, workdir: str, env: dict) -> None:
+    """A shallow clone of the branch the change will be a pull request into
+    (Q4: FORGEJO_BASE_BRANCH, default integration) — or, with SWARM_OPEN_PR=0
+    or a remote without that branch, of its default branch, as before."""
+    from agent import pull_requests  # no import cycle at module load
+
+    if pull_requests.enabled():
+        base = pull_requests.base_branch()
+        code, out = await _run([*clone, "--branch", base, remote, name], workdir, env, 300,
+                               check=False)  # fmt: skip
+        if code == 0:
+            return
+        log.warning("no branch %s to clone (%s); cloning the default branch", base,
+                    out.strip().splitlines()[-1:] if out.strip() else "")  # fmt: skip
+        shutil.rmtree(os.path.join(workdir, name), ignore_errors=True)
+    await _run([*clone, remote, name], workdir, env, 300)
+
+
 def _remote(secret: str) -> str:
     """Clone/push URL carrying the leased bot token (this process only)."""
     return (
@@ -759,7 +777,7 @@ async def run_sandboxed_aider(
             prepare_engine()
         except OSError as err:
             raise PoisonError(f"cannot prepare the {ENGINE} engine: {err}") from err
-        await _run(["git", "clone", "--depth", "1", remote, "repo"], workdir, env, 300)
+        await _clone(["git", "clone", "--depth", "1"], remote, "repo", workdir, env)
         repo = os.path.join(workdir, "repo")
         await _run(["git", "checkout", "-b", branch], repo, env, 60)
         _, base = await _run(["git", "rev-parse", "HEAD"], repo, env, 60)
@@ -862,7 +880,10 @@ async def run_sandboxed_aider(
             # Q3: a branch equal to its base is never pushed (whatever path led here)
             raise PoisonError(f"{NO_CHANGE}: the branch equals its base commit; not pushing.")
         _heartbeat(workdir)
-        await _run(["git", "push", "-u", "origin", branch], repo, env, 300)
+        # Q4: the branch is this task's own (feature/<task_id>); a redelivered
+        # task rebuilds it from the base, so its push replaces the earlier one
+        # (an open pull request follows it) instead of being rejected.
+        await _run(["git", "push", "--force", "-u", "origin", branch], repo, env, 300)
         return result
     except PoisonError as err:
         err.result = result  # Q3: the quality metrics of a failed run are recorded too
@@ -944,7 +965,7 @@ async def _patched_clone(
     remote carries no token. The patch is written to a new file each time:
     nothing the gate could have touched is read back.
     """
-    await _run([*git, "clone", "--depth", "1", remote, name], workdir, env, 300)
+    await _clone([*git, "clone", "--depth", "1"], remote, name, workdir, env)
     repo = os.path.join(workdir, name)
     await _run([*git, "remote", "set-url", "origin", _remote("")], repo, env, 60)
     await _run([*git, "checkout", "-b", branch], repo, env, 60)
@@ -1054,7 +1075,9 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
             )
         title = (task.title or f"task {task.task_id}").splitlines()[0][:72]
         await _run([*git, "commit", "-m", f"escalated: {title}"], push_repo, git_env, 60)
-        await _run([*git, "push", remote, f"HEAD:refs/heads/{branch}"], push_repo, git_env, 300)
+        # Q4: a redelivered escalation replaces its own branch (see the worker's push)
+        await _run([*git, "push", "--force", remote, f"HEAD:refs/heads/{branch}"], push_repo,
+                   git_env, 300)  # fmt: skip
         return result
     except sealed_gate.GateUnavailable as err:
         raise PoisonError(

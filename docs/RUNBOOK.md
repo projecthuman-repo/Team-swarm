@@ -260,6 +260,25 @@ curl -X POST "$FORGEJO/api/v1/repos/$OWNER/$REPO/pulls/$PR/merge" \
 **Verify:** a PR to `integration` merges only after green checks; a bot
 push to `main` is rejected; auto-merge to `main` is never configured.
 
+**The task flow opens the pull request (code-quality round Q4).** The worker
+and the escalation lane build on `FORGEJO_BASE_BRANCH` (default
+`integration`) and, after pushing `feature/<task_id>`, call
+`agent/pull_requests.py`: an open pull request for that head is reused,
+otherwise one is created (title from the task; body with the task id, the
+source issue, the gate summary, repair cycles, the size of the change).
+The call above is then made — merge-when-checks-succeed — only when the base
+is `integration` **and** its branch protection requires at least one status
+check (`forgejo_setup.sh` requires `gates`); otherwise the pull request
+stays open and its body says why. `PR_OPENED` carries the number
+(`AgentEvent.pr_number`), `tasks.pr_number` stores it. A pull request that
+cannot be opened after three tries fails the task with `pr-not-opened` and
+the branch name (morning triage opens its issue). A redelivered task
+rebuilds its own branch and replaces it (`push --force` of
+`feature/<task_id>` only), reusing its open pull request.
+`SWARM_OPEN_PR=0` restores push-only from the default branch;
+`SWARM_AUTO_MERGE=0` opens without arming. `scripts/forgejo_automerge.sh`
+stays for arming one by hand.
+
 ## 9. Task ingestion
 
 - **Primary:** `ingest/forgejo_issue_sync.py` on a schedule — `swarm-ready`

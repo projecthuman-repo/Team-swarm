@@ -24,6 +24,11 @@ def opt_in_flags_off(monkeypatch):
     must not change what the unit suite tests)."""
     for name in ("ROUTE_API_FALLBACK", "RUBRIC_ENABLED", "CODEX_REVIEW", "CODEX_REVIEW_REQUIRED"):
         monkeypatch.delenv(name, raising=False)
+    # Code-quality round Q4 (D-064 (f)): the pull-request step is on by default
+    # and calls Forgejo after the push. The tests written for the flow before it
+    # run without it; tests/test_q4_pull_requests.py (and any test that wants
+    # it) switches it back on.
+    monkeypatch.setenv("SWARM_OPEN_PR", "0")
     # Review R15: the escalation lane's gate is sealed in a container by
     # default. The R11 lane tests exercise the host-run gate, which stays
     # behind ESCALATION_GATE=host; tests/test_r15_sealed_gate.py sets

@@ -171,6 +171,16 @@ class FakeForgejo:
                     found = [p for p in forge.pulls if state == "all" or p["state"] == state]
                     page, limit = int(params.get("page", 1)), int(params.get("limit", 50))
                     self._reply(200, found[(page - 1) * limit : page * limit])
+                elif path.startswith(forge.prefix + "/pulls/") and path.count("/") >= 8:
+                    # GET /pulls/{base}/{head}: the newest pull request for that pair
+                    rest = path[len(forge.prefix + "/pulls/") :]
+                    base, _, head = rest.partition("/")
+                    found = [p for p in forge.pulls
+                             if p["base"]["ref"] == base and p["head"]["ref"] == head]  # fmt: skip
+                    if found:
+                        self._reply(200, found[-1])
+                    else:
+                        self._reply(404, {"message": "not found"})
                 elif path.startswith(forge.prefix + "/branch_protections/"):
                     name = path.rsplit("/", 1)[1]
                     if name in forge.protections:

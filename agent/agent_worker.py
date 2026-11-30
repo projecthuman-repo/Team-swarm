@@ -44,7 +44,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "gen"))
 
 from swarm.v1 import event_pb2, task_pb2  # noqa: E402
 
-from agent import delivery, escalation, review_gate  # noqa: E402
+from agent import delivery, escalation, pull_requests, review_gate  # noqa: E402
 from agent.budget import (  # noqa: E402
     BudgetExceeded,
     CircuitBreaker,
@@ -144,6 +144,7 @@ async def emit(
     status: str,
     detail: str = "",
     holder: str | None = None,
+    pr_number: int | None = None,
 ) -> None:
     """Write the task state change and the event outbox row in ONE tx.
 
@@ -158,6 +159,7 @@ async def emit(
         kind=kind,
         detail=detail,
         ts_unix=int(time.time()),
+        pr_number=pr_number or 0,  # Q4
     )
     async with pool.acquire() as conn:
         async with conn.transaction():
@@ -178,6 +180,10 @@ async def emit(
                 )
                 if won is None:
                     raise delivery.ClaimLost(f"task {task_id}: {holder} no longer holds it")
+            if pr_number:  # Q4, in the same transaction
+                await conn.execute(
+                    "UPDATE tasks SET pr_number=$2 WHERE task_id=$1", uuid.UUID(task_id), pr_number
+                )
             await conn.execute(
                 "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
                 "swarm.events.agent",
@@ -259,6 +265,10 @@ async def handle_task(
             if err.result is not None:  # Q3: a failed run's metrics too (under the claim)
                 await record_metrics(pool, task.task_id, err.result, holder)
             raise
+        pr = await open_pr(pool, task, result, secret, holder)  # Q4
+        branch_detail = f"branch={task.branch or f'feature/{task.task_id}'}"
+        if pr:
+            branch_detail += f" pr=#{pr}"
         if holder is not None:
             # R20: the outcome first, under the claim guard; the metrics only
             # once it is this worker's to record
@@ -267,8 +277,9 @@ async def handle_task(
                 task.task_id,
                 event_pb2.AgentEvent.PR_OPENED,
                 status="done",
-                detail=f"branch={task.branch or f'feature/{task.task_id}'}",
+                detail=branch_detail,
                 holder=holder,
+                pr_number=pr,
             )
         await record_metrics(pool, task.task_id, result)  # v4.1 T2.1 quality metrics
         if holder is None:
@@ -277,7 +288,8 @@ async def handle_task(
                 task.task_id,
                 event_pb2.AgentEvent.PR_OPENED,
                 status="done",
-                detail=f"branch={task.branch or f'feature/{task.task_id}'}",
+                detail=branch_detail,
+                pr_number=pr,
             )
 
 
@@ -321,6 +333,29 @@ async def record_metrics(pool, task_id: str, result, holder: str | None = None) 
                 result.changed_lines,
                 *held,
             )
+
+
+async def open_pr(pool, task, result, secret: str, holder: str | None = None) -> int | None:
+    """Q4: the pull request for the pushed branch (agent/pull_requests.py), or
+    None with SWARM_OPEN_PR=0. Not opened after the retries -> PoisonError
+    `pr-not-opened` with the branch name (failed; morning triage). The run's
+    metrics are recorded first, as for any failed run."""
+    if not pull_requests.enabled():
+        return None
+    ext_id = await pool.fetchval("SELECT ext_id FROM tasks WHERE task_id=$1",
+                                 uuid.UUID(task.task_id))  # fmt: skip
+    sections = result.extra.get("pr_sections") if result.extra else None
+    try:
+        pr = await asyncio.to_thread(pull_requests.open_pull_request, secret, task, result,
+                                     ext_id=ext_id, sections=sections)  # fmt: skip
+    except pull_requests.PullRequestNotOpened as err:
+        poison = PoisonError(f"pr-not-opened: {result.branch}: {err}")
+        poison.result = result
+        await record_metrics(pool, task.task_id, result, holder)
+        raise poison from err
+    log.info("task %s: pull request #%s (%s)", task.task_id, pr["number"],
+             "armed" if pr["armed"] else "not armed")  # fmt: skip
+    return pr["number"]
 
 
 async def task_created_at(pool: asyncpg.Pool, task_id: str) -> float:

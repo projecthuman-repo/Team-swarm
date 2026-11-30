@@ -409,3 +409,14 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `deploy/agent-settings.toml` `SWARM_COMMIT_WORK`, `ALLOW_EMPTY_CHANGE` | extended | Q3 |
 | RUNBOOK §2 (migration 014), §5 | extended | Q3 |
 | `tests/test_q3_commit_and_no_change.py` | generated (new) | Q3 |
+| `agent/pull_requests.py` | generated (new) | Q4 — create / reuse / arm; restore: `SWARM_OPEN_PR=0`, `SWARM_AUTO_MERGE=0` |
+| `agent/agent_worker.py` `open_pr`, `emit(pr_number)`; `agent/escalation_worker.py` `open_pr`, `emit(pr_number)` | extended | Q4 |
+| `agent/sandbox.py` `_clone` | extended | Q4 — clones `FORGEJO_BASE_BRANCH` (D-064 (c)) |
+| `agent/sandbox.py` worker and lane push | extended | Q4 — `--force` of the task's own branch (D-064 (d)) |
+| `proto/swarm/v1/event.proto` `pr_number`; `agent/gen/swarm/v1/event_pb2.py*` | extended / generated | Q4 |
+| `db/migrations/014_code_quality.sql`, `db/schema.sql` `tasks.pr_number` | extended | Q4 |
+| `deploy/agent-settings.toml` `FORGEJO_BASE_BRANCH`, `SWARM_OPEN_PR`, `SWARM_AUTO_MERGE` | extended | Q4 |
+| `scripts/lite_smoke.sh` | extended | Q4 — asserts the pull request |
+| `tests/swarm_fixtures.py` fake Forgejo `GET /pulls/{base}/{head}` | extended | Q4 |
+| RUNBOOK §8 | extended | Q4 |
+| `tests/test_q4_pull_requests.py` | generated (new) | Q4 |

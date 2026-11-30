@@ -79,6 +79,9 @@ x-agent-base: &agent-base
     FORGEJO_OWNER: "${FORGEJO_OWNER:-swarm}"
     FORGEJO_REPO: "${FORGEJO_REPO:-sandbox-repo}"
     FORGEJO_BOT_USER: "${FORGEJO_BOT_USER:-swarm-bot}"
+    FORGEJO_BASE_BRANCH: "${FORGEJO_BASE_BRANCH:-integration}"
+    SWARM_OPEN_PR: "${SWARM_OPEN_PR:-1}"
+    SWARM_AUTO_MERGE: "${SWARM_AUTO_MERGE:-1}"
     # — engine
     AGENT_ENGINE: "${AGENT_ENGINE:-aider}"
     AGENT_ENGINE_CMD: "${AGENT_ENGINE_CMD:-}"

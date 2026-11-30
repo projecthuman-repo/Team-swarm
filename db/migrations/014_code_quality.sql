@@ -5,3 +5,6 @@
 -- nothing is red and never pushed).
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS changed_files int;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS changed_lines int;
+
+-- Q4: the pull request the pushed branch became (PR_OPENED carries it too).
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS pr_number int;

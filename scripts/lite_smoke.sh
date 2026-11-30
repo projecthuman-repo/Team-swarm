@@ -100,7 +100,24 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
   status="$("$RUNTIME" exec "$pg" psql -U postgres -d swarm -tAc \
     "SELECT status FROM tasks WHERE task_id='$task_id'")"
   case "$status" in
-    done) echo "lite-smoke: task $task_id reached done"; exit 0 ;;
+    done)
+      echo "lite-smoke: task $task_id reached done"
+      # Q4: the branch became a pull request (unless SWARM_OPEN_PR=0); the
+      # token goes to curl on stdin, never on a command line
+      if [ "${SWARM_OPEN_PR:-1}" != 0 ]; then
+        pr="$("$RUNTIME" exec "$pg" psql -U postgres -d swarm -tAc \
+          "SELECT pr_number FROM tasks WHERE task_id='$task_id'")"
+        base="${FORGEJO_BASE_BRANCH:-integration}"
+        url="${FORGEJO_URL:-http://localhost:3000}/api/v1/repos/${FORGEJO_OWNER:-swarm}/${FORGEJO_REPO:-sandbox-repo}/pulls/$base/feature/$task_id"
+        found="$(jq -rn '"Authorization: token " + env.LITE_SMOKE_FORGEJO_TOKEN' \
+          | curl -sf -H @- "$url" | jq -r '.number // empty')"
+        if [ -z "$pr" ] || [ "$found" != "$pr" ]; then
+          echo "lite-smoke: no pull request for feature/$task_id into $base (row: '$pr', Forgejo: '$found')" >&2
+          exit 1
+        fi
+        echo "lite-smoke: pull request #$pr into $base"
+      fi
+      exit 0 ;;
     failed) echo "lite-smoke: task $task_id FAILED (see make dlq)" >&2; exit 1 ;;
   esac
   sleep 10

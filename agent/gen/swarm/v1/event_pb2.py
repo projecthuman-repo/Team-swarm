@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x14swarm/v1/event.proto\x12\x08swarm.v1\"\xd3\x01\n\nAgentEvent\x12\x0f\n\x07task_id\x18\x01 \x01(\t\x12\r\n\x05\x61gent\x18\x02 \x01(\t\x12\'\n\x04kind\x18\x03 \x01(\x0e\x32\x19.swarm.v1.AgentEvent.Kind\x12\x0e\n\x06\x64\x65tail\x18\x04 \x01(\t\x12\x0f\n\x07ts_unix\x18\x05 \x01(\x03\"[\n\x04Kind\x12\x0b\n\x07\x43LAIMED\x10\x00\x12\x0c\n\x08PROGRESS\x10\x01\x12\r\n\tPR_OPENED\x10\x02\x12\x11\n\rCHECKS_PASSED\x10\x03\x12\n\n\x06\x46\x41ILED\x10\x04\x12\n\n\x06LESSON\x10\x05\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x14swarm/v1/event.proto\x12\x08swarm.v1\"\xe6\x01\n\nAgentEvent\x12\x0f\n\x07task_id\x18\x01 \x01(\t\x12\r\n\x05\x61gent\x18\x02 \x01(\t\x12\'\n\x04kind\x18\x03 \x01(\x0e\x32\x19.swarm.v1.AgentEvent.Kind\x12\x0e\n\x06\x64\x65tail\x18\x04 \x01(\t\x12\x0f\n\x07ts_unix\x18\x05 \x01(\x03\x12\x11\n\tpr_number\x18\x06 \x01(\x03\"[\n\x04Kind\x12\x0b\n\x07\x43LAIMED\x10\x00\x12\x0c\n\x08PROGRESS\x10\x01\x12\r\n\tPR_OPENED\x10\x02\x12\x11\n\rCHECKS_PASSED\x10\x03\x12\n\n\x06\x46\x41ILED\x10\x04\x12\n\n\x06LESSON\x10\x05\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -32,7 +32,7 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'swarm.v1.event_pb2', _globa
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
   _globals['_AGENTEVENT']._serialized_start=35
-  _globals['_AGENTEVENT']._serialized_end=246
-  _globals['_AGENTEVENT_KIND']._serialized_start=155
-  _globals['_AGENTEVENT_KIND']._serialized_end=246
+  _globals['_AGENTEVENT']._serialized_end=265
+  _globals['_AGENTEVENT_KIND']._serialized_start=174
+  _globals['_AGENTEVENT_KIND']._serialized_end=265
 # @@protoc_insertion_point(module_scope)
