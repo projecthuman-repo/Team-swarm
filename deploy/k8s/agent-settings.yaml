@@ -19,6 +19,8 @@ data:
   AGENT_ENGINE: "aider"
   AGENT_ENGINE_CMD: ""
   CODEX_EXEC_FLAGS: ""
+  SWARM_GUIDANCE_FILES: "AGENTS.md,identity.md,user.md,guardrails.md,karpathy-guidelines.md"
+  SWARM_MODEL_SETTINGS: "1"
   TASK_TIMEOUT_S: "1800"
   MAX_REPAIR_CYCLES: "2"
   QUALITY_FAST_CHECK: "ruff check --force-exclude"

@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
+import json
 import logging
 import os
 import re
@@ -77,6 +78,77 @@ REPRO_TEST_POLICY = os.environ.get("REPRO_TEST_POLICY", "1") == "1"
 
 ENGINE = os.environ.get("AGENT_ENGINE", "aider")  # aider|nano-claude-code|codex
 ENGINE_CMD = os.environ.get("AGENT_ENGINE_CMD", "")
+
+# Code-quality round Q2 — the guidance and the model's documented settings.
+# The swarm's guidance files live beside the agent's code (/app in the image).
+AGENT_HOME = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+GUIDANCE_DEFAULT = "AGENTS.md,identity.md,user.md,guardrails.md,karpathy-guidelines.md"
+# v4.2 T7.5: what an engine is given stays within Codex's project_doc_max_bytes
+# default (32 KiB, codex-rs/config at rust-v0.167.0) — beyond it Codex truncates.
+GUIDANCE_MAX_BYTES = 32 * 1024
+# The model card of deepreinforce-ai/Ornith-1.0-9B: every assistant turn opens
+# with a <think> block; recommended sampling temperature 0.6, top_p 0.95,
+# top_k 20 (Qwen's documentation for the same values: no greedy decoding).
+ORNITH_TEMPERATURE, ORNITH_TOP_P, ORNITH_TOP_K = 0.6, 0.95, 20
+
+
+def guidance_files() -> list[str]:
+    """SWARM_GUIDANCE_FILES (comma-separated; relative names are beside the
+    agent's code), default the five files the image ships; set empty, none."""
+    raw = os.environ.get("SWARM_GUIDANCE_FILES")
+    raw = GUIDANCE_DEFAULT if raw is None else raw
+    names = [n.strip() for n in raw.split(",") if n.strip()]
+    return [n if os.path.isabs(n) else os.path.join(AGENT_HOME, n) for n in names]
+
+
+def model_settings_on() -> bool:
+    return os.environ.get("SWARM_MODEL_SETTINGS", "1") != "0"
+
+
+def model_settings(names: list[str]) -> list[dict]:
+    """aider model-settings entries (its ModelSettings fields) for each Ornith
+    model among `names`: the maker's sampling and reasoning tag. The edit
+    formats are the ones aider chooses for these names without an entry
+    (whole; editor-whole), kept as they are. Ollama takes top_k as an option
+    (litellm maps it); an OpenAI-compatible server (vLLM) takes it outside the
+    OpenAI schema, so it goes in extra_body there."""
+    entries = []
+    for name in dict.fromkeys(names):
+        if "ornith" not in name.lower():
+            continue
+        extra: dict = {"top_p": ORNITH_TOP_P}
+        if name.split("/", 1)[0] in ("ollama", "ollama_chat"):
+            extra["top_k"] = ORNITH_TOP_K
+        else:
+            extra["extra_body"] = {"top_k": ORNITH_TOP_K}
+        entries.append({
+            "name": name,
+            "edit_format": "whole",
+            "editor_edit_format": "editor-whole",
+            "use_temperature": ORNITH_TEMPERATURE,
+            "reasoning_tag": "think",
+            "extra_params": extra,
+        })  # fmt: skip
+    return entries
+
+
+def _within_bound(paths: list[str]) -> list[str]:
+    """The files, in order, whose sizes fit GUIDANCE_MAX_BYTES together; a
+    missing file or one that does not fit is left out with a warning."""
+    kept, total = [], 0
+    for path in paths:
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            log.warning("guidance file %s not found; not given to the engine", path)
+            continue
+        if total + size > GUIDANCE_MAX_BYTES:
+            log.warning("guidance file %s left out: over the %d-byte bound", path,
+                        GUIDANCE_MAX_BYTES)  # fmt: skip
+            continue
+        kept.append(path)
+        total += size
+    return kept
 
 
 def codex_model() -> str:
@@ -209,8 +281,16 @@ class RunResult:
     extra: dict = field(default_factory=dict)
 
 
-def engine_cmd(message: str) -> list[str]:
-    """Build the agent-engine command for this task's message."""
+# Q2: this task's engine_setup() result; engine_cmd() reads it
+_ENGINE_EXTRA: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
+    "engine_extra", default=()
+)
+
+
+def engine_cmd(message: str, extra: list[str] | None = None) -> list[str]:
+    """Build the agent-engine command for this task's message. `extra` (Q2,
+    from engine_setup; default: this task's) goes before aider's --message."""
+    extra = list(_ENGINE_EXTRA.get()) if extra is None else extra
     if ENGINE_CMD:
         return [message if part == "{message}" else part for part in shlex.split(ENGINE_CMD)]
     if ENGINE == "nano-claude-code":
@@ -225,6 +305,7 @@ def engine_cmd(message: str) -> list[str]:
             MODEL,
             "--editor-model",
             EDITOR_MODEL,
+            *(extra or []),
             "--message",
             message,
         ]
@@ -235,6 +316,59 @@ def engine_cmd(message: str) -> list[str]:
         # negative, Codex runs on the codex-engine lane (T7.3) instead.
         return ["codex", "exec", *shlex.split(CODEX_EXEC_FLAGS), message]
     raise PoisonError(f"unknown AGENT_ENGINE {ENGINE!r}")
+
+
+async def engine_setup(repo: str, workdir: str, env: dict, base: str) -> list[str]:
+    """What the engine is given beside the task message (code-quality round Q2).
+
+    aider: `--read` for each guidance file (SWARM_GUIDANCE_FILES) and for the
+    target repository's own AGENTS.md when the base commit has one, within
+    GUIDANCE_MAX_BYTES; `--model-settings-file` with the maker's sampling for
+    an Ornith model (SWARM_MODEL_SETTINGS=0: none). Codex reads its project
+    instructions from AGENTS.override.md / AGENTS.md at the project root
+    (codex-rs agents_md.rs, rust-v0.167.0), the override shadowing AGENTS.md:
+    the same files, then the target's own text, are written to an untracked,
+    git-excluded AGENTS.override.md in the clone. Codex has no sampling
+    setting (D-062). A custom AGENT_ENGINE_CMD gets nothing.
+    """
+    if ENGINE_CMD or ENGINE not in ("aider", "codex"):
+        return []
+    files = guidance_files()
+    target_doc = None
+    if files:  # SWARM_GUIDANCE_FILES empty: no guidance at all, as before
+        code, _ = await _run(["git", "cat-file", "-e", f"{base}:AGENTS.md"], repo, env, 60,
+                             check=False)  # fmt: skip
+        target_doc = os.path.join(repo, "AGENTS.md") if code == 0 else None
+    if ENGINE == "aider":
+        args = []
+        for path in _within_bound(files + ([target_doc] if target_doc else [])):
+            args += ["--read", path]
+        settings = model_settings([MODEL, EDITOR_MODEL]) if model_settings_on() else []
+        if settings:
+            path = os.path.join(workdir, "model-settings.yml")
+            with open(path, "w") as f:
+                json.dump(settings, f, indent=2)  # JSON is YAML: aider loads it with safe_load
+            args += ["--model-settings-file", path]
+        return args
+    # codex
+    if not files:
+        return []
+    tracked, _ = await _run(["git", "cat-file", "-e", f"{base}:AGENTS.override.md"], repo, env,
+                            60, check=False)  # fmt: skip
+    if tracked == 0:
+        log.warning("the target tracks AGENTS.override.md; the swarm's guidance is not added")
+        return []
+    own = [target_doc] if target_doc else []
+    parts = []
+    for path in _within_bound(files + own):
+        with open(path) as f:
+            parts.append(f.read().strip())
+    with open(os.path.join(repo, "AGENTS.override.md"), "w") as f:
+        f.write("\n\n".join(parts) + "\n")
+    os.makedirs(os.path.join(repo, ".git", "info"), exist_ok=True)
+    with open(os.path.join(repo, ".git", "info", "exclude"), "a") as f:
+        f.write("\n/AGENTS.override.md\n")
+    return []
 
 
 def prepare_engine() -> None:
@@ -566,6 +700,7 @@ async def run_sandboxed_aider(
         await _run(["git", "checkout", "-b", branch], repo, env, 60)
         _, base = await _run(["git", "rev-parse", "HEAD"], repo, env, 60)
         base = base.strip()  # the gate's stage 1 diffs against this (D-030)
+        _ENGINE_EXTRA.set(tuple(await engine_setup(repo, workdir, env, base)))  # Q2
 
         async def engine_until_green(original: str, first: bool) -> tuple[bool, str]:
             """The engine run plus the grounded repair loop (T2.1/T2.6)."""

@@ -396,3 +396,8 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `tests/test_handoff.py::test_verifier_endpoint_defaults` | extended | Q1 — sets the openai/ model (D-061 (c)) |
 | RUNBOOK §5 | extended | Q1 — settings |
 | `tests/test_q1_agent_settings.py` | generated (new) | Q1 |
+| `agent/sandbox.py` `engine_setup`, `guidance_files`, `model_settings`, `engine_cmd(extra)` | extended | Q2 — `--read` guidance, `--model-settings-file` for Ornith, Codex `AGENTS.override.md`; restore: `SWARM_GUIDANCE_FILES=` and `SWARM_MODEL_SETTINGS=0` |
+| `deploy/agent-settings.toml` `SWARM_GUIDANCE_FILES`, `SWARM_MODEL_SETTINGS` | extended | Q2 (`keep_empty` for the first) |
+| `scripts/agent_settings.py` `keep_empty` | extended | Q2 — `${NAME-<default>}` |
+| `conventions/agents-md.md` | extended | Q2 — how each engine is given the guidance |
+| `tests/test_q2_guidance_and_sampling.py` | generated (new) | Q2 |

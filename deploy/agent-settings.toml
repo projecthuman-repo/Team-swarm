@@ -2,6 +2,8 @@
 #   deploy/compose.yaml        the agent base's environment (`${NAME:-<default>}`)
 #   deploy/k8s/agent-settings.yaml   the ConfigMap the Kubernetes agents read (envFrom)
 #   .env.example               the "Agent settings" section
+# `keep_empty = true`: compose passes `${NAME-<default>}`, so an empty value
+# reaches the agent (for a setting whose empty value switches something off).
 # Regenerate with `python scripts/agent_settings.py` (tests/test_q1_agent_settings.py
 # fails when a generated file differs). Each `default` is the code's own: with
 # nothing set, every agent behaves as before. An empty default means "the code
@@ -80,6 +82,19 @@ name = "CODEX_EXEC_FLAGS"
 default = ""
 group = "engine"
 help = "the whole `codex exec` flag string; empty = the built-in default (agent/sandbox.py)"
+
+[[setting]]
+name = "SWARM_GUIDANCE_FILES"
+default = "AGENTS.md,identity.md,user.md,guardrails.md,karpathy-guidelines.md"
+keep_empty = true
+group = "engine"
+help = "guidance files the engine reads (Q2; beside the agent's code); empty = none, as before"
+
+[[setting]]
+name = "SWARM_MODEL_SETTINGS"
+default = "1"
+group = "engine"
+help = "1 = an Ornith model gets its maker's sampling and reasoning tag (Q2); 0 = aider's own"
 
 [[setting]]
 name = "TASK_TIMEOUT_S"

@@ -1657,3 +1657,46 @@ rule) and asserts the same value.
 the verifier addressed OpenAI's hosted API, which the network policy
 blocks. Each agent Deployment now sets it to `http://vllm:8000/v1` (vLLM's
 OpenAI API; `--served-model-name=Ornith-1.0-35B`), a fixed address.
+
+## D-062 — Q2: the guidance and the maker's sampling reach the engine
+
+(a) *Guidance.* `sandbox.engine_setup` passes aider `--read <abs path>` for
+each file of `SWARM_GUIDANCE_FILES` (default the five the image ships,
+relative names resolved beside the agent's code: `/app` in the image) and
+for the target repository's own `AGENTS.md` when the base commit has one,
+in that order, while the total stays within 32 KiB (T7.5's bound, Codex's
+`project_doc_max_bytes` default); a file that would pass it is left out
+with a warning. `SWARM_GUIDANCE_FILES` empty = no guidance at all, the
+target's file included: the argv is then today's. It is the one setting
+passed as `${NAME-<default>}` (`keep_empty` in the list), so an empty value
+reaches a compose agent.
+(b) *Codex.* Read in `codex-rs` at `rust-v0.167.0` (`core/src/agents_md.rs`,
+`config/src/config_toml.rs`): project instructions are `AGENTS.override.md`,
+then `AGENTS.md` (then `project_doc_fallback_filenames`), first match per
+directory, from the project root (`.git`) down to the working directory,
+truncated at `project_doc_max_bytes` (32 KiB). The sandbox writes the same
+files, then the target's own `AGENTS.md`, to `AGENTS.override.md` in the
+clone and adds it to `.git/info/exclude`, so it is never committed or
+gated. A target that tracks `AGENTS.override.md` gets nothing added (its
+file is left alone; a warning). Not verified here: whether Codex skips
+project docs for a project it considers untrusted
+(`config.active_project.is_untrusted()`) — the clone is not marked either
+way; `codex` cannot run in the session (OWNER_STOP, not verified).
+(c) *Sampling — the maker's documentation.* For a configured model or
+editor model whose name contains `ornith`, the sandbox writes an aider
+model-settings file (JSON, which aider loads with `yaml.safe_load`) and
+passes `--model-settings-file`: `use_temperature: 0.6`, `reasoning_tag:
+think`, `extra_params` `top_p: 0.95` and `top_k: 20` — for Ollama as plain
+`top_k` (litellm 1.81.10 maps it into `options`), for an OpenAI-compatible
+server inside `extra_body` (outside the OpenAI schema; the request body
+then carries `top_k` at the top level, which vLLM accepts). The edit
+formats are pinned to what aider 0.86.2 chooses for these names without an
+entry (`whole`, `editor-whole`): an exact match replaces aider's generic
+settings, and a test proves the model differs from today's only in
+`use_temperature`, `reasoning_tag` and `extra_params`. Other models
+(`gpt-oss:20b`) get no file. `SWARM_MODEL_SETTINGS=0` restores aider's
+fallback (temperature 0, no reasoning tag).
+(d) *Codex sampling.* `ConfigToml` and `ModelProviderInfo` at
+`rust-v0.167.0` have no temperature, top_p or top_k, and the Responses
+request carries none: Codex cannot be given the maker's sampling. Recorded;
+nothing to set.

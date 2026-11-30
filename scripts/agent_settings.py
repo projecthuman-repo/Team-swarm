@@ -52,7 +52,9 @@ def compose_block(data: dict, indent: str = "    ") -> list[str]:
         if s["group"] != group:
             group = s["group"]
             lines.append(f"{indent}# — {group}")
-        value = "${" + s["name"] + ":-" + s["default"] + "}"
+        # keep_empty: an empty value is a choice (it switches something off)
+        op = "-" if s.get("keep_empty") else ":-"
+        value = "${" + s["name"] + op + s["default"] + "}"
         lines.append(f"{indent}{s['name']}: {_yaml_str(value)}")
     lines.append(f"{indent}# {END}")
     return lines
