@@ -318,3 +318,8 @@ where it went) or `generated` (the file stays, with a header saying so).
 | Comments and docs that said a terminated task reaches `SWARM_DLQ` (`agent_worker`, `budget`, `escalation`, `escalation_claude`, `escalation_worker`, `review_gate`, `sandbox`, `sla_metrics`, `bootstrap_jetstream.sh`, RUNBOOK, README, `conventions/escalation.md`, `enforcement-patterns.md`, `orchestration.md`) | extended | R13 — corrected |
 | `scripts/r13_triage_smoke.py` | generated (new) | R13 — `make verify-integration` step |
 | `tests/test_r13_triage.py`, `tests/test_r13_nats.py`; `poison` mode in `tests/r12_worker.py` | generated (new) | R13 — the real-server test runs in `scripts/r12_queue_scenarios.sh` |
+| `agent/agent_worker.py` `run_claimed` | extended | R14 — the post-claim flow of `process`, shared by `make agent` and `make graph` |
+| `agent/orchestrator_langgraph.py` (`make graph`) | extended | R14 — `work` = `run_claimed`; `plan` reads the stored labels, plans off the event loop, replans once per slot; `report` records a decomposed task's outcome; `HIL=1` pause off the loop; checkpointing unchanged |
+| `scripts/ci_local.sh`, `.forgejo/workflows/ci.yaml` locked environment | extended | R14 — `--extra orchestration` beside `agent` and `dev` |
+| `tests/test_r14_graph.py` | generated (new) | R14 |
+| RUNBOOK (orchestration options) | extended | R14 |

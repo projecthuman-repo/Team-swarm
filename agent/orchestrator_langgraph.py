@@ -3,19 +3,31 @@
 Adopt when you need durable graph state, checkpointing, and human-in-the-
 loop pauses instead of the bespoke loop in agent_worker.py. The bus,
 outbox, and relay are unchanged: this is a drop-in alternative *consumer*
-that runs each task through a checkpointed claim -> work -> emit graph.
+that runs each task through a checkpointed claim -> plan -> work -> report
+graph.
 
-    pip install -r requirements-orchestration.txt
-    HIL=1 python -m agent.orchestrator_langgraph   # pause before push
+    uv sync --frozen --group agent --extra orchestration
+    # (or: pip install -r requirements-orchestration.txt)
+    HIL=1 python -m agent.orchestrator_langgraph   # pause before work
 
-With HIL=1 the graph interrupts before the `work` node; resume by rerunning
-with the same task (the checkpointer replays completed nodes).
+With HIL=1 the graph interrupts before the `work` node and waits for the
+operator (the prompt runs off the event loop, so the heartbeat goes on);
+the checkpointer resumes it from there.
 
-Review R12: the claim takes over a stale claim like the worker's, the
-message is kept alive by the same heartbeat from the claim until the outcome
-(agent/delivery.py) — also while HIL=1 waits for the operator, whose prompt
-runs off the event loop — and no exception ends the loop: the task goes back
-to `pending` and the message is nak'd on the retry ladder.
+Review R12/R14 — the same task flow as `make agent`:
+  - `claim` is the worker's compare-and-set claim (with takeover of a stale
+    claim and the stream sequence); a lost claim gets the worker's ack/nak
+    rules; the heartbeat runs from the claim until the outcome;
+  - `plan` decides decomposition on the task's title AND its stored labels
+    (swarm-hard), as the worker's task flow does;
+  - `work` is agent_worker.run_claimed — the circuit breaker, the opt-in
+    escalation / rubric / Codex review flow, the context pack, the lock, the
+    lease, the sandbox, the quality, gate-timing and token columns, and the
+    outcome's row state, event, trace and ack / nak / term;
+  - a decomposed task completes through its subtasks: `report` records it
+    `done`, or `failed` with the reason (terminated);
+  - no exception ends the loop: one escaping the graph is a transient
+    failure (row `pending`, nak on the retry ladder).
 """
 
 from __future__ import annotations
@@ -24,6 +36,7 @@ import asyncio
 import logging
 import os
 import sys
+import uuid
 from typing import TypedDict
 
 import asyncpg
@@ -34,38 +47,29 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "gen"))
 
 from swarm.v1 import event_pb2, task_pb2  # noqa: E402
 
-from agent import delivery  # noqa: E402
-from agent.agent_worker import (  # noqa: E402
-    FINISHED,
-    ROLE,
-    WORKER_ID,
-    claim_task,
-    emit,
-    retry,
-    trace,
-)
-from agent.budget import ValkeyBudget, valkey_lock  # noqa: E402
-from agent.openbao import lease_secret  # noqa: E402
-from agent.sandbox import run_sandboxed_aider  # noqa: E402
+from agent import agent_worker, delivery  # noqa: E402
 
 log = logging.getLogger("langgraph-orchestrator")
 
 NATS_URL = os.environ.get("NATS_URL", "nats://localhost:4222")
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgres://postgres:dev@localhost:5432/swarm")
 HIL = os.environ.get("HIL", "") == "1"  # human-in-the-loop pause before work
+SUBTASK_POLL_S = 15
 
-# R12: the message and heartbeat of each task in flight, by task id. Kept out
-# of the graph state, which the checkpointer serialises.
+# R12: the message, heartbeat and settled flag of each task in flight, by task
+# id — kept out of the graph state, which the checkpointer serialises.
 _inflight: dict[str, dict] = {}
 
 
 class TaskState(TypedDict, total=False):
     task_bytes: bytes
     seq: int | None  # the message's stream sequence, stored by the claim (R12)
+    delivered: int  # its delivery count, for the retry ladder (R12)
     claimed: bool
     decomposed: bool
     done: bool
     error: str
+    outcome: str  # what run_claimed / report settled: done | failed | retry | escalated
 
 
 def make_checkpointer():
@@ -96,28 +100,25 @@ def build_graph(pool: asyncpg.Pool):
         from langgraph.graph import END, START, StateGraph
     except ImportError as err:
         raise SystemExit(
-            "LangGraph is an optional upgrade: pip install -r requirements-orchestration.txt"
+            "LangGraph is an optional upgrade: uv sync --group agent --extra orchestration"
         ) from err
 
-    from agent.planner import (
-        emit_subtasks,
-        plan_subtasks,
-        should_decompose,
-        subtask_states,
-    )
+    from agent import planner
 
     async def claim(state: TaskState) -> TaskState:
         task = task_pb2.Task.FromString(state["task_bytes"])
-        won = await claim_task(pool, task.task_id, state.get("seq"))
+        won = await agent_worker.claim_task(pool, task.task_id, state.get("seq"))
         ctx = _inflight.get(task.task_id)
         if won.won and ctx is not None and ctx.get("heartbeat") is None:
             if won.took_over:
                 log.warning("took over task %s from %s", task.task_id, won.previous_owner)
-                await trace(
-                    "takeover", task.task_id, ROLE, detail=f"took over from {won.previous_owner}"
-                )
+                await agent_worker.trace(
+                    "takeover", task.task_id, agent_worker.ROLE,
+                    detail=f"took over from {won.previous_owner}",
+                )  # fmt: skip
+            await agent_worker.trace("claimed", task.task_id, agent_worker.ROLE, detail=task.title)
             ctx["heartbeat"] = await delivery.Heartbeat(
-                pool, ctx["m"], task.task_id, WORKER_ID
+                pool, ctx["m"], task.task_id, agent_worker.WORKER_ID
             ).start()
         return {"claimed": won.won}
 
@@ -127,45 +128,60 @@ def build_graph(pool: asyncpg.Pool):
         through the existing outbox -> JetStream path. On verify-fail the
         coordinator replans (re-emits) the failed subtask once."""
         task = task_pb2.Task.FromString(state["task_bytes"])
-        if not should_decompose(task.title):
+        labels = await pool.fetchval(
+            "SELECT labels FROM tasks WHERE task_id=$1", uuid.UUID(task.task_id)
+        )
+        if not planner.should_decompose(task.title, list(labels or [])):  # R14: the labels too
             return {"decomposed": False}
-        subtasks = plan_subtasks(task.title)
-        ids = await emit_subtasks(pool, task.task_id, subtasks)
-        # coordinator: poll subtask states; replan failed ones once
-        replanned: set[str] = set()
+        # a blocking HTTP call to the model (up to 300 s): off the event loop,
+        # where the heartbeat runs (R12)
+        subtasks = await asyncio.to_thread(planner.plan_subtasks, task.title)
+        ids = await planner.emit_subtasks(pool, task.task_id, subtasks)
+        # coordinator: poll subtask states; replan a failed subtask once.
+        # R14: "once" is per slot — a replanned slot that fails again fails the
+        # parent (tracking ids replanned the new subtask again, for ever).
+        replanned: set[int] = set()
         while True:
-            states = await subtask_states(pool, ids)
-            failed = [t for t, s in states.items() if s == "failed"]
-            for tid in failed:
-                if tid not in replanned:
-                    replanned.add(tid)
-                    idx = ids.index(tid)
-                    log.warning("subtask %s verify-failed; replanning", tid)
-                    new_ids = await emit_subtasks(pool, task.task_id, [subtasks[idx]])
-                    ids[idx] = new_ids[0]
+            states = await planner.subtask_states(pool, ids)
             if all(states.get(t) == "done" for t in ids):
                 return {"decomposed": True, "done": True}
-            if any(states.get(t) == "failed" and t in replanned for t in ids):
-                return {"decomposed": True, "error": "subtask failed after replan"}
-            await asyncio.sleep(15)
+            for idx, tid in enumerate(list(ids)):
+                if states.get(tid) != "failed":
+                    continue
+                if idx in replanned:
+                    return {"decomposed": True, "error": "subtask failed after replan"}
+                replanned.add(idx)
+                log.warning("subtask %s verify-failed; replanning", tid)
+                new_ids = await planner.emit_subtasks(pool, task.task_id, [subtasks[idx]])
+                ids[idx] = new_ids[0]
+            await asyncio.sleep(SUBTASK_POLL_S)
 
     async def work(state: TaskState) -> TaskState:
         task = task_pb2.Task.FromString(state["task_bytes"])
-        budget = ValkeyBudget(ROLE, task.task_id, task.budget_tokens)
-        # R12: the lock lives as long as the claim, extended by the heartbeat
-        async with valkey_lock(f"task:{task.task_id}", ttl=delivery.TASK_CLAIM_STALE_S) as lock:
-            heartbeat = _inflight.get(task.task_id, {}).get("heartbeat")
-            if heartbeat is not None:
-                heartbeat.hold(lock)
-            secret = await asyncio.to_thread(lease_secret, "forgejo")
-            await run_sandboxed_aider(task, secret, budget=budget)
-        return {"done": True}
+        ctx = _inflight[task.task_id]
+        outcome = await agent_worker.run_claimed(
+            pool, ctx["m"], task, state.get("delivered", 1), ctx["heartbeat"]
+        )
+        ctx["settled"] = True  # the message has had its ack / nak / term
+        return {"outcome": outcome, "done": outcome == "done"}
 
     async def report(state: TaskState) -> TaskState:
+        """A decomposed task's outcome (single tasks were settled in `work`)."""
+        if not state.get("decomposed"):
+            return {}
         task = task_pb2.Task.FromString(state["task_bytes"])
         if state.get("done"):
-            await emit(pool, task.task_id, event_pb2.AgentEvent.PR_OPENED, status="done")
-        return state
+            await agent_worker.emit(
+                pool, task.task_id, event_pb2.AgentEvent.PR_OPENED, status="done",
+                detail="decomposed: every subtask done",
+            )  # fmt: skip
+            return {"outcome": "done"}
+        reason = f"decomposed: {state.get('error', 'subtasks did not complete')}"
+        await agent_worker.trace("failed", task.task_id, agent_worker.ROLE, detail=reason)
+        await agent_worker.emit(
+            pool, task.task_id, event_pb2.AgentEvent.FAILED, status="failed", detail=reason
+        )
+        return {"outcome": "failed"}
 
     g = StateGraph(TaskState)
     g.add_node("claim", claim)
@@ -188,33 +204,49 @@ def build_graph(pool: asyncpg.Pool):
     )
 
 
+async def approve(task_id: str) -> None:
+    """The HIL=1 pause: the operator's prompt, off the event loop (R14)."""
+    log.info("task %s paused before work (HIL); press enter to continue", task_id)
+    await asyncio.to_thread(input, f"task {task_id}: press enter to approve and continue...")
+
+
 async def consume(pool: asyncpg.Pool, graph, m) -> str:
-    """One message through the graph, to its ack / nak (R12)."""
+    """One message through the graph, to its ack / nak / term (R12, R14)."""
     task = task_pb2.Task.FromString(m.data)
     seq, delivered = delivery.info(m)
-    ctx = _inflight[task.task_id] = {"m": m, "heartbeat": None}
+    ctx = _inflight[task.task_id] = {"m": m, "heartbeat": None, "settled": False}
     config = {"configurable": {"thread_id": task.task_id}}
     try:
-        result = await graph.ainvoke({"task_bytes": m.data, "seq": seq}, config)
+        state = {"task_bytes": m.data, "seq": seq, "delivered": delivered}
+        result = await graph.ainvoke(state, config)
         if not result.get("claimed"):
-            outcome = await delivery.on_lost_claim(pool, m, task.task_id, seq, FINISHED)
+            outcome = await delivery.on_lost_claim(
+                pool, m, task.task_id, seq, agent_worker.FINISHED
+            )
             log.info("task %s: claim lost (%s)", task.task_id, outcome)
             return outcome
-        if HIL and not result.get("done"):
-            log.info("task %s paused before work (HIL); resume to continue", task.task_id)
-            # off the event loop: the heartbeat keeps the message while the operator reads
-            await asyncio.to_thread(input, "press enter to approve and continue...")
-            result = await graph.ainvoke(None, config)  # resume
+        if HIL and "outcome" not in result:  # interrupted before `work`
+            await approve(task.task_id)
+            result = await graph.ainvoke(None, config)  # resume from the checkpoint
+        if ctx["settled"]:
+            return result["outcome"]
+        # a decomposed task: report recorded it; the message is ours to settle
         if ctx["heartbeat"] is not None:
             await ctx["heartbeat"].stop()
-        await m.ack()
-        log.info("task %s -> %s", task.task_id, result)
-        return "done"
+        if result.get("outcome") == "done":
+            await m.ack()
+        else:
+            await m.term()  # removed from the work queue; morning triage (R13)
+        log.info("task %s -> %s", task.task_id, result.get("outcome"))
+        return result.get("outcome", "failed")
     except Exception as err:  # noqa: BLE001 - R12: graph errors are transient failures
         if ctx["heartbeat"] is not None:
             await ctx["heartbeat"].stop()
-        log.error("task %s failed: %s", task.task_id, err)
-        return await retry(pool, m, task, err, delivered)
+        if ctx["settled"]:
+            log.error("task %s: error after its outcome was recorded: %s", task.task_id, err)
+            return "error"
+        log.error("task %s failed in the graph: %s", task.task_id, err)
+        return await agent_worker.retry(pool, m, task, err, delivered)
     finally:
         if ctx["heartbeat"] is not None:
             await ctx["heartbeat"].stop()
@@ -228,8 +260,8 @@ async def main() -> None:
 
     nc = await nats.connect(NATS_URL)
     js = nc.jetstream()
-    sub = await js.pull_subscribe(f"swarm.tasks.{ROLE}", durable=ROLE)
-    log.info("langgraph orchestrator up (role=%s, HIL=%s)", ROLE, HIL)
+    sub = await js.pull_subscribe(f"swarm.tasks.{agent_worker.ROLE}", durable=agent_worker.ROLE)
+    log.info("langgraph orchestrator up (role=%s, HIL=%s)", agent_worker.ROLE, HIL)
 
     while True:
         try:

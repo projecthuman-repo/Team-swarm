@@ -27,7 +27,8 @@ jobs:
         # uv is pinned to the version that wrote uv.lock (DECISIONS D-002).
         run: |
           pip install --quiet uv==0.11.32
-          uv sync --frozen --group agent --group dev
+          # R14: the orchestration extra, so the LangGraph consumer's tests run
+          uv sync --frozen --group agent --group dev --extra orchestration
           uv lock --check
 
       - name: embeddings extra is torch-free (fastembed default)

@@ -1242,3 +1242,35 @@ returns the issue number); `morning_audit.open_issue` and
 `$JS.EVENT.ADVISORY.CONSUMER.MSG_TERMINATED.SWARM_TASKS.backend` with its
 sequence, `SWARM_TASKS` and `SWARM_DLQ` both empty, the reason on the row,
 and the triage pass (fake Forgejo) opened one issue with label id 7.
+
+## D-051 — R14: `make graph` runs the same task flow as `make agent`
+
+(a) *One function.* The part of `agent_worker.process` after a won claim is
+`agent_worker.run_claimed(pool, m, task, delivered, heartbeat=None)`; the
+graph's `work` node calls it with the heartbeat its `claim` node started.
+It lives in `agent_worker` so that every existing test double (they patch
+`agent_worker.run_sandboxed_aider`, `valkey_lock`, `lease_secret`, …)
+applies to both consumers.
+(b) *What stays the graph's own.* `plan` (decomposition), `report` (now
+only for a decomposed task: `done`, or `failed` with the reason and
+`term()`), checkpointing (`GRAPH_CHECKPOINT`, unchanged) and `HIL=1`
+(interrupt before `work`; the prompt in a thread; resume from the
+checkpoint). The message and heartbeat live beside the graph (by task id),
+not in its checkpointed state.
+(c) *A swarm-hard task in the graph decomposes.* That is T3.1's design and
+unchanged; with R14 the labels decide it as well as the title. So the
+escalation flag reaches the sandbox from the graph only for a task that
+reaches `work`; the test holds decomposition off to show that `work` passes
+exactly the worker's `review` and `escalate`.
+(d) *Two defects found on the way, fixed.* `plan_subtasks` is blocking HTTP
+(timeout 300 s) and ran on the event loop, starving the heartbeat: it runs
+in a thread. The coordinator's "replan once" was tracked by subtask id, so
+a replacement that failed was replanned again, polling for ever: it is
+tracked by slot, and a slot failing after its replan fails the parent.
+(e) *The environment.* The `orchestration` extra resolves beside `agent`
+and `dev` (`uv sync --dry-run`: langgraph 1.2.19, crewai 0.95.0), so
+`make ci-local` and the CI workflow sync it into the test environment and
+the graph tests run there — not skipped, and no separate environment.
+(f) *Errors.* An exception escaping the graph before the outcome was
+recorded is a transient failure (`pending`, nak on the ladder); after it
+(the message already settled) it is logged only, never a second ack/nak.

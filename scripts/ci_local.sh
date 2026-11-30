@@ -10,7 +10,8 @@ export UV_PYTHON="${UV_PYTHON:-3.12}"
 step() { echo; echo "==> $*"; }
 
 step "locked environment"
-uv sync --frozen --group agent --group dev
+# R14: with the orchestration extra, so the LangGraph consumer's tests run
+uv sync --frozen --group agent --group dev --extra orchestration
 uv lock --check
 
 step "embeddings extra is torch-free"

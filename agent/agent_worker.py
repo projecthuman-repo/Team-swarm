@@ -335,10 +335,22 @@ async def process(pool: asyncpg.Pool, m) -> str:
         await trace("takeover", task.task_id, ROLE, detail=f"took over from {claim.previous_owner}")
     log.info("claimed task %s (%s)", task.task_id, task.title)
     await trace("claimed", task.task_id, ROLE, detail=task.title)
+    return await run_claimed(pool, m, task, delivered)
+
+
+async def run_claimed(pool: asyncpg.Pool, m, task: task_pb2.Task, delivered: int,
+                      heartbeat: delivery.Heartbeat | None = None) -> str:  # fmt: skip
+    """Everything after a won claim, for `make agent` and `make graph` alike
+    (review R14): the circuit breaker, handle_task (the opt-in task flow, the
+    context pack, the lock, the lease, the sandbox, the quality, gate-timing
+    and token columns), and the outcome's row state, event, trace and
+    ack / nak / term (settle). Beats from start to outcome; `heartbeat` is
+    one the caller already started (the graph starts it at its claim node)."""
     budget = ValkeyBudget(agent=ROLE, task_id=task.task_id, limit=task.budget_tokens)
     err = None
-    heartbeat = delivery.Heartbeat(pool, m, task.task_id, WORKER_ID)
-    await heartbeat.start()
+    if heartbeat is None:
+        heartbeat = delivery.Heartbeat(pool, m, task.task_id, WORKER_ID)
+        await heartbeat.start()
     try:
         breaker = CircuitBreaker(task.task_id, await task_created_at(pool, task.task_id))
         await breaker.check(time.time())  # T5.3: trip before spending

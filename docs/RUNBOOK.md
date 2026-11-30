@@ -326,6 +326,17 @@ prompt, token spend, and check results from the trace.
 | Engine | aider | nano-claude-code | lightweight runtime | `AGENT_ENGINE=nano-claude-code` |
 | Chat ingress | Telegram | +Slack/Discord | team-channel task initiation | `CHAT_SOURCES=telegram,slack,discord` |
 
+`make graph` (review R14) runs the same task flow as `make agent`: its
+`work` node is the worker's own post-claim function (`run_claimed` —
+circuit breaker, the opt-in escalation / rubric / Codex flow, context pack,
+lock, lease, sandbox, quality, gate-timing and token columns, and the
+outcome's row state, event, trace and ack / nak / term), with the claim,
+heartbeat and lost-claim rules of §5. Decomposition looks at the task's
+stored labels as well as its title; a decomposed task completes through its
+subtasks and fails with a reason when a subtask fails again after its one
+replan. `HIL=1` waits for the operator off the event loop, so the heartbeat
+keeps the message while the prompt is open.
+
 Stage-4 operational tooling: `make dlq` (one pass: drain `SWARM_DLQ`, then
 one `needs-human` Forgejo issue per `failed` task not yet triaged — whatever
 failed it; review R13), `make sla` (completion rate, publish→claim latency, p95 pickup),
