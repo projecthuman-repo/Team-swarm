@@ -37,7 +37,8 @@ endif
         doomloop morning speculative test lint gate gen \
         models models-35b models-bf16 migrate logs footprint \
         verify-integration tools ingest-container lock sync torch-cpu-lock \
-        ci-local hooks up-lite down-lite ollama clean disk-usage perses-migrate
+        ci-local hooks up-lite down-lite ollama clean disk-usage perses-migrate \
+        profile-init
 
 quickstart: up bootstrap ## start infra and bootstrap everything
 
@@ -225,6 +226,10 @@ gate: ## license gate zones C (fail-closed) + B (denylist), Zone A table (needs 
 	python .forgejo/scripts/license_gate.py --zone C
 	python .forgejo/scripts/license_gate.py --zone B
 	python .forgejo/scripts/license_gate.py --zone A
+
+profile-init: ## propose a checks profile (.swarm/checks.toml) for TARGET=<checkout> from its manifests and print it (Q5)
+	@test -n "$(TARGET)" || { echo "usage: make profile-init TARGET=<checkout>" >&2; exit 2; }
+	python scripts/profile_init.py $(TARGET)
 
 gen: ## regenerate protobuf code from proto/ (needs grpcio-tools; or use buf)
 	python -m grpc_tools.protoc -Iproto \

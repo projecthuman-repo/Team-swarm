@@ -167,6 +167,8 @@ def parse(out: str, nonce: str) -> tuple[bool, str, dict]:
         result = json.loads(lines[-1])
         green, output = result["green"], result["output"]
         timings = {k: result.get(k) for k in ("stage1_ms", "stage2_ms")}
+        if result.get("types_ms") is not None:  # Q5
+            timings["types_ms"] = result["types_ms"]
         if not isinstance(green, bool) or not isinstance(output, str):
             raise TypeError("green must be a boolean and output a string")
         if any(v is not None and not isinstance(v, int) for v in timings.values()):

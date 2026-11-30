@@ -120,6 +120,7 @@ metadata unless noted.
 | claude-agent-sdk | 0.2.180 | MIT (the SDK). **Its wheel bundles the Claude Code CLI binary, which is under Anthropic's Commercial Terms, not MIT** | B — in no image | extra `escalation` (v4.2 T7.7): the hosted-fallback lane, opt-in and off by default (INV-027). Installing the extra accepts those terms; the gate reads only the MIT metadata. The lane is the host-run worker `make escalation` (`conventions/escalation.md`): **no image closure may contain this package** — `tests/test_r11_flow.py` asserts it on the real `uv export` of every image |
 | strix-agent | 1.7.0 | Apache-2.0; its closure includes `cvss` 3.6 (LGPL-3.0-or-later) and `caido-server-auth` 0.1.3 (no license metadata; MIT per the caido-community/sdk-py repository) | B — in no image | group `security` (v4.2 T8): the advisory security workflow and `make strix-scan`. Must stay out of every image — Zone C would block `cvss` |
 | langgraph-checkpoint-postgres | 3.2.1 | MIT | B — in no image | extra `orchestration` (review R18): durable checkpoints of `make graph` (`GRAPH_CHECKPOINT=postgres`, v4.1 T3.3) |
+| mypy, mypy-extensions, librt, ast-serialize | 2.4.1, 1.2.0, 0.17.0, 0.13.1 | MIT (each: `License-Expression`) | C — agent image (`gate` group) | code-quality round Q5: the `types` stage of a checks profile (`.swarm/checks.toml`) for Python targets and this repository |
 | ↳ psycopg / psycopg-binary / psycopg-pool | 3.3.9 / 3.3.9 / 3.3.3 | LGPL-3.0-only (each, by its PyPI metadata); `psycopg-binary` also bundles libpq and the libraries it links | B — in no image | extra `orchestration` (review R18): host-run orchestration only, imported unmodified as a library. Zone B refuses AGPL, SSPL, BUSL and Commons Clause, not LGPL; Zone C covers what is distributed and the `orchestration` extra is in no image — `tests/test_r11_flow.py` asserts no image closure contains them. `psycopg[binary]` brings its own libpq, so `make graph` needs nothing from the host |
 | @openai/codex | 0.167.0 | Apache-2.0 | C | npm, installed in the Codex lane image only (v4.2 T7.3) |
 | esbuild | ^0.25.12 | MIT | B | relay builder stage only — not in the runtime image (L1.4) |
@@ -184,15 +185,15 @@ exactly what the four rows declare.
 ## What the Zone C gate shows
 
 **Python — run for real** (`license_gate.py --zone C --python-only`,
-2026-11-30, publisher metadata for all 377 registry packages in `uv.lock`):
+2026-11-30, publisher metadata for all 381 registry packages in `uv.lock`):
 exit 0.
 
 | image | pins | SPDX `license_expression` | SPDX id in `license` | classifiers | override row |
 |---|---:|---:|---:|---:|---:|
-| agent | 120 | 43 | 35 | 39 | 3 |
+| agent | 124 | 47 | 35 | 39 | 3 |
 | ingest | 69 | 33 | 20 | 13 | 3 |
 | headroom | 92 | 46 | 24 | 17 | 5 |
-| codex (v4.2 lane) | 120 | 43 | 35 | 39 | 3 |
+| codex (v4.2 lane) | 124 | 47 | 35 | 39 | 3 |
 
 - 188 lock entries are in no image (opt-in extras, the `security` group, dev
   tools, the other resolution forks) and pass the Zone B denylist. Among

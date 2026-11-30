@@ -8,3 +8,6 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS changed_lines int;
 
 -- Q4: the pull request the pushed branch became (PR_OPENED carries it too).
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS pr_number int;
+
+-- Q5: the types stage of a repository's checks profile (.swarm/checks.toml).
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS gate_types_ms int;

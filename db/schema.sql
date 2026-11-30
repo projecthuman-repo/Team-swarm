@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   changed_files int,                              -- Q3: files the change touches against its base
   changed_lines int,                              -- Q3: lines added + removed against its base
   pr_number     int,                              -- Q4: the pull request of the pushed branch
+  gate_types_ms int,                              -- Q5: the checks profile's types stage (first pass)
   created_at    timestamptz NOT NULL DEFAULT now(), -- SLA tracking (runbook §17)
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
@@ -50,7 +51,8 @@ CREATE INDEX IF NOT EXISTS tasks_untriaged_idx ON tasks (updated_at)
 -- Code-quality round (mirrors 014_code_quality.sql).
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS changed_files int,
   ADD COLUMN IF NOT EXISTS changed_lines int,
-  ADD COLUMN IF NOT EXISTS pr_number int;
+  ADD COLUMN IF NOT EXISTS pr_number int,
+  ADD COLUMN IF NOT EXISTS gate_types_ms int;
 
 CREATE TABLE IF NOT EXISTS outbox (
   id           bigserial PRIMARY KEY,

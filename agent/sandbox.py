@@ -34,7 +34,7 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 
-from agent import sealed_gate
+from agent import checks_profile, sealed_gate
 from agent.budget import ValkeyBudget
 
 log = logging.getLogger("sandbox")
@@ -283,6 +283,7 @@ class RunResult:
     extra: dict = field(default_factory=dict)
     changed_files: int | None = None  # Q3: the change against the base commit
     changed_lines: int | None = None
+    gate_types_ms: int | None = None  # Q5: the profile's types stage (first pass)
 
 
 # Q2: this task's engine_setup() result; engine_cmd() reads it
@@ -646,9 +647,22 @@ async def check_workspace(
     escalation lane.
     Inside `own_process_groups()` (review R15, ESCALATION_GATE=host) every
     command runs in its own process group, killed when it returns.
+    Code-quality round Q5: when the base commit carries a checks profile
+    (`.swarm/checks.toml`, read from `base` — never the working tree) its
+    stages run instead (profile_gate); without one, the gate below is exactly
+    the one before. An invalid profile is red.
     """
     timings = {} if timings is None else timings
     timings["stage1_ms"] = timings["stage2_ms"] = None
+    try:
+        profile = await checks_profile.load(_run, repo, git_env or env, base)
+    except checks_profile.ProfileError as err:
+        return (
+            False,
+            f"the checks profile {checks_profile.PATH} at the base commit is invalid: {err}",
+        )
+    if profile is not None:
+        return await profile_gate(profile, repo, env, verify_cmd, timings, base, git_env)
 
     files = (
         await changed_python_files(repo, git_env or env, base) if QUALITY_FAST_CHECK.strip() else []
@@ -707,6 +721,82 @@ async def _clone(clone: list[str], remote: str, name: str, workdir: str, env: di
                     out.strip().splitlines()[-1:] if out.strip() else "")  # fmt: skip
         shutil.rmtree(os.path.join(workdir, name), ignore_errors=True)
     await _run([*clone, remote, name], workdir, env, 300)
+
+
+async def changed_files(repo: str, env: dict, base: str) -> list[str]:
+    """Every file added/copied/modified/renamed since `base`, plus untracked ones."""
+    _, diff = await _run(
+        ["git", "diff", "--name-only", "--diff-filter=ACMR", base], repo, env, 60, check=False
+    )
+    _, untracked = await _run(
+        ["git", "ls-files", "--others", "--exclude-standard"], repo, env, 60, check=False
+    )
+    return list(
+        dict.fromkeys(p.strip() for p in (diff + "\n" + untracked).splitlines() if p.strip())
+    )
+
+
+async def _stage(checks: list, repo: str, env: dict, timeout: int,
+                 files: list[str] | None = None) -> tuple[bool, list[str]]:  # fmt: skip
+    """Run one stage's checks; every one runs, any red makes the stage red.
+    `files` (the fast stage): each check gets the changed files its globs
+    match, and is skipped when there are none. A missing tool is red."""
+    green, outputs = True, []
+    for check in checks:
+        argv = list(check.run)
+        if files is not None:
+            mine = [f for f in files if checks_profile.matches(f, check.files)]
+            if not mine:
+                continue
+            argv += mine
+        shown = " ".join(shlex.quote(a) for a in argv)
+        try:
+            code, out = await _run(argv, repo, env, timeout, check=False)
+        except FileNotFoundError:
+            outputs.append(f"$ {shown}\ngate tool {argv[0]} is not installed")
+            green = False
+            continue
+        outputs.append(f"$ {shown}\n{out}")
+        if code not in check.ok:
+            green = False
+    return green, outputs
+
+
+async def profile_gate(profile, repo: str, env: dict, verify_cmd: str, timings: dict,
+                       base: str, git_env: dict | None = None) -> tuple[bool, str]:  # fmt: skip
+    """Q5: fast -> types -> full -> verify_cmd. A red stage returns at once
+    with only its own output. Timings: stage1_ms (fast), types_ms, stage2_ms
+    (full + verify_cmd); None = not run."""
+    timings["types_ms"] = None
+    timeout = profile.timeouts
+    files = await changed_files(repo, git_env or env, base)
+    start = time.monotonic()
+    green, out = await _stage(profile.fast, repo, env, timeout.get("fast", QUALITY_CHECK_TIMEOUT_S),
+                              files)  # fmt: skip
+    if out:
+        timings["stage1_ms"] = _ms_since(start)
+    if not green:
+        return False, "\n\n".join(out)
+    if profile.types:
+        start = time.monotonic()
+        green, out = await _stage(profile.types, repo, env,
+                                  timeout.get("types", QUALITY_CHECK_TIMEOUT_S))  # fmt: skip
+        timings["types_ms"] = _ms_since(start)
+        if not green:
+            return False, "\n\n".join(out)
+    start = time.monotonic()
+    green, outputs = await _stage(profile.full, repo, env,
+                                  timeout.get("full", QUALITY_CHECK_TIMEOUT_S))  # fmt: skip
+    if verify_cmd:  # per-subtask verification (T3.1)
+        argv = shlex.split(verify_cmd)
+        try:
+            code, vout = await _run(argv, repo, env, QUALITY_CHECK_TIMEOUT_S, check=False)
+        except FileNotFoundError:
+            code, vout = 127, f"gate tool {argv[0]} is not installed"
+        green = green and code == 0
+        outputs.append(f"$ {verify_cmd}\n{vout}")
+    timings["stage2_ms"] = _ms_since(start)
+    return green, "\n\n".join(outputs)
 
 
 def _remote(secret: str) -> str:
@@ -817,6 +907,7 @@ async def run_sandboxed_aider(
                     result.first_pass_green = green
                     result.gate_stage1_ms = timings["stage1_ms"]
                     result.gate_stage2_ms = timings["stage2_ms"]
+                    result.gate_types_ms = timings.get("types_ms")
                 if green:
                     break
                 result.repair_cycles += 1
@@ -1058,6 +1149,7 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
                 )
         result.gate_stage1_ms = timings["stage1_ms"]
         result.gate_stage2_ms = timings["stage2_ms"]
+        result.gate_types_ms = timings.get("types_ms")
         result.check_output = check_out[-4000:]
         if not green:
             raise PoisonError(

@@ -72,6 +72,7 @@ def main(argv: list[str] | None = None) -> int:
         "output": output[-MAX_OUTPUT:],
         "stage1_ms": timings.get("stage1_ms"),
         "stage2_ms": timings.get("stage2_ms"),
+        "types_ms": timings.get("types_ms"),  # Q5: a profile's types stage
     }
     print(f"{MARKER} {nonce} {json.dumps(result)}", flush=True)
     return 0

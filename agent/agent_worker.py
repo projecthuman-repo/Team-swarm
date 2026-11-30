@@ -302,10 +302,12 @@ _METRICS_HELD_SQL = (
     "gate_stage1_ms=$4, gate_stage2_ms=$5, tokens_spent=$6 WHERE task_id=$1 "
     "AND status='claimed' AND claimed_by=$7"
 )
-_CHANGE_SQL = "UPDATE tasks SET changed_files=$2, changed_lines=$3 WHERE task_id=$1"
+_CHANGE_SQL = (
+    "UPDATE tasks SET changed_files=$2, changed_lines=$3, gate_types_ms=$4 WHERE task_id=$1"
+)
 _CHANGE_HELD_SQL = (
-    "UPDATE tasks SET changed_files=$2, changed_lines=$3 WHERE task_id=$1 "
-    "AND status='claimed' AND claimed_by=$4"
+    "UPDATE tasks SET changed_files=$2, changed_lines=$3, gate_types_ms=$4 WHERE task_id=$1 "
+    "AND status='claimed' AND claimed_by=$5"
 )
 
 
@@ -325,12 +327,13 @@ async def record_metrics(pool, task_id: str, result, holder: str | None = None) 
             result.tokens_spent,
             *held,
         )
-        if result.changed_files is not None:  # Q3
+        if result.changed_files is not None or result.gate_types_ms is not None:  # Q3, Q5
             await conn.execute(
                 _CHANGE_HELD_SQL if held else _CHANGE_SQL,
                 uuid.UUID(task_id),
                 result.changed_files,
                 result.changed_lines,
+                result.gate_types_ms,
                 *held,
             )
 

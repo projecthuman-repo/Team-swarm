@@ -1768,3 +1768,36 @@ the opt-in flows off for the tests written before them (R11), sets
 `SWARM_OPEN_PR=0`: those tests exercise the flow as it was (push only) and
 have no Forgejo to call. `tests/test_q4_pull_requests.py` removes it and
 runs the default; no existing test was edited.
+
+## D-065 — Q5: each repository declares its checks
+
+(a) `.swarm/checks.toml`, parsed by `agent/checks_profile.py` (stdlib
+`tomllib`), is read with `git show <base>:.swarm/checks.toml` — a profile
+the change adds or edits is not the one used. Sections: `[[fast]]`
+(`run`, `files`, `ok`), `[[types]]`, `[[full]]`, `[tests]` (`paths`, `run`),
+`[protected]` (`paths`), `[timeouts]`, `[toolchain]`; unknown sections or
+keys, a non-argv `run`, a fast check without `files` are refused, and an
+invalid profile makes the gate red. `**` globs are matched by a small
+translation to a regular expression (Python 3.12 has no
+`PurePath.full_match`). (b) `sandbox.check_workspace` loads the profile and
+hands over to `profile_gate`; without one it runs the old code unchanged —
+the test records the gate's commands and they are exactly
+`ruff check --force-exclude <file>`, `ruff check .`, `pytest -q`, and the
+timings carry no new key. (c) `tasks.gate_types_ms` (migration 014);
+the sealed gate's result line carries `types_ms`. (d) *mypy joins the
+`gate` group* (MIT; it brings `mypy-extensions`, `librt`, `ast-serialize`,
+all MIT): a `types` stage for Python targets needs a type checker in the
+agent image. The lock gained those four packages and nothing else; the
+Zone C gate exits 0 (agent and codex images 124 pins).
+(e) *This repository's profile* reproduces its gate (fast: ruff on
+`**/*.py`; full: `ruff check .`, `pytest -q` with exit 5 green) and adds
+`mypy --ignore-missing-imports --follow-imports=silent` over the 26 agent
+modules that pass it cleanly today; `agent/budget.py`,
+`agent/escalation_worker.py`, `agent/sandbox.py` and
+`agent/sealed_gate_check.py` do not yet (Found, not changed). A test runs
+that command and expects exit 0.
+(f) `scripts/profile_init.py` / `make profile-init TARGET=<checkout>`
+proposes a profile from pyproject (ruff, mypy, pytest), package.json
+(eslint; a type-check script or TypeScript; the test script; the runner:
+vitest, jest or Node's own `node --test`), go.mod and Cargo.toml, and never
+prints one the parser refuses.

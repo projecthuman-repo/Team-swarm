@@ -420,3 +420,14 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `tests/swarm_fixtures.py` fake Forgejo `GET /pulls/{base}/{head}` | extended | Q4 |
 | RUNBOOK §8 | extended | Q4 |
 | `tests/test_q4_pull_requests.py` | generated (new) | Q4 |
+| `agent/checks_profile.py` | generated (new) | Q5 — parse, glob match, load from the base commit |
+| `agent/sandbox.py` `check_workspace`, `profile_gate`, `changed_files`, `RunResult.gate_types_ms` | extended | Q5 — no profile: the gate before, unchanged |
+| `agent/gate_entry.py`, `agent/sealed_gate.py` `parse` | extended | Q5 — `types_ms` |
+| `agent/agent_worker.py`, `agent/escalation_worker.py` metrics | extended | Q5 — `gate_types_ms` |
+| `db/migrations/014_code_quality.sql`, `db/schema.sql` `tasks.gate_types_ms` | extended | Q5 |
+| `pyproject.toml` `gate` group, `uv.lock`, `requirements.txt` | extended | Q5 — mypy (+3 MIT packages) |
+| `conventions/licensing.md` | extended | Q5 — the mypy row; counts 381 / 124 |
+| `.swarm/checks.toml` | generated (new) | Q5 — this repository's profile |
+| `scripts/profile_init.py`, `make profile-init` | generated (new) / extended | Q5 |
+| `conventions/checks-profile.md`; `conventions/README.md` | generated (new) / extended | Q5 |
+| `tests/test_q5_checks_profile.py` | generated (new) | Q5 |
