@@ -1,4 +1,4 @@
-# Lean & Precise (v4.1 → v4.1.1) — loop state
+# Lean & Precise (v4.1 → v4.2.0) — loop state
 
 Resume: re-paste the build-loop prompt; it continues from the first row
 whose status is not `DONE` / `DONE-DEFERRED-INTEGRATION`.
@@ -203,7 +203,7 @@ re-paste the review-round prompt; it continues from the first row that is not `D
 | R9 | An acknowledgement clears only what it declares | DONE | `judge_python`: a row clears only the family of its own license (`GPL-3.0-or-later WITH GCC-exception-3.1` → GPL, `LGPL-2.1-or-later` → LGPL); any other family in the same text or classifiers blocks with a message naming it. Before the scan five verbatim sentences of the standard GPL-3.0 text and the GCC Runtime Library Exception are removed (§13 as specified, plus four more — the real numpy and scipy texts also contain "proprietary" ×4 and "noncommercially" from those license texts, D-042). On the old gate "…The rest is Proprietary." and "Eclipse Public License" passed with an LGPL acknowledgement; now they block. 9 new tests: proprietary / EPL / AGPL classifier / AGPL outside §13 / non-commercial / Creative Commons + acknowledgement block; numpy with only its LGPL row blocks naming GPL; real numpy 1.26.4 and scipy 1.15.3 name exactly GPL and LGPL and pass; only the verbatim sentences are removed. `license_gate.py --zone C --python-only` on the real lock: exit 0, and prints `families in the publisher's text: LGPL, GPL` for both. |
 | R10 | The Strix lane runs what upstream ships | DONE-DEFERRED-INTEGRATION | One script, `scripts/strix_quick_scan.sh`, behind `make strix`, `make strix-scan`, the advisory Forgejo `security` workflow and the `verify-integration` step: the Strix CLI from the locked `security` group (`uv sync --frozen --only-group security` into its own environment), `STRIX_SCAN_MODE` default `quick`, `STRIX_TARGET` default `./`, `STRIX_TELEMETRY=false`, `LLM_API_BASE` the model gateway. `STRIX_IMAGE` is pinned to `ghcr.io/usestrix/strix-sandbox:1.3.0` — read from the installed strix-agent 1.7.0 (`strix/config/settings.py`, `RuntimeSettings.image`), in the script, `.env.example` and a Zone A row. The compose service `strix` and `deploy/k8s/strix.yaml` are **moved** to this lane (LEDGER, D-043). Ran here: `make -n strix` and `make -n strix-scan` both print `./scripts/strix_quick_scan.sh`; `docker compose config` (also with `--profile security`) rc 0; the locked CLI installed and `strix --help` lists every flag the lane passes. 5 tests (was 1): no compose/k8s file names `ghcr.io/usestrix/strix:` and no service mounts `docker.sock`; both make targets resolve to the script; the script's defaults; `STRIX_IMAGE` in the script, `.env.example` and licensing.md equals the installed package's default; the flags exist in the locked CLI. The last two read the environment `ci-local` / `ci.yaml` sync as `STRIX_ENV`. Deferred: the real scan (needs Docker and the gateway) — `verify-integration` step "Strix quick scan". |
 | R11 | Wire escalation, rubric and Codex review into their flows | DONE-DEFERRED-INTEGRATION | All three off by default, fail closed (D-044, `conventions/escalation.md`). **Escalation:** a `swarm-hard` task (label stored in `tasks.labels`, or the title marker) whose gate is red after its repair budget, with `ROUTE_API_FALLBACK=1`, raises `EscalationHandoff`; `escalation.hand_off` moves it to `escalated`, stores the failing diff and gate output in `escalations` and writes the outbox row on `swarm.tasks.escalation` in one transaction (migration `011_escalation.sql`, mirrored in `db/schema.sql`; durable consumer `escalation`). The lane is the host-run `make escalation` (`agent/escalation_worker.py`, environment `uv sync --group agent --extra escalation`): compare-and-set claim, `escalate()`, patch applied to a fresh clone, the same two-stage gate once, push of `feature/*` and `PR_OPENED` with `escalated=1`; every failure is `FAILED` with the reason → DLQ. At most one per task (primary key + `escalated_at`). **Rubric:** `RUBRIC_ENABLED=1` adds a pre-push review step (`agent/review_gate.py`); first MISS → one revision with the notes, second MISS → escalation or needs-human, counter `tasks.rubric_misses`. **Codex:** `CODEX_REVIEW=1` adds `codex_review.review` to swarm-hard reviews; its ERROR does not block unless `CODEX_REVIEW_REQUIRED=1`. Ran here: 47 tests in `tests/test_r11_flow.py` on real Postgres with a local bare repository as the remote and the real gate — good patch → gate → pushed branch, `done`, `escalated=1`; red patch, stale patch, no patch, SDK unavailable, key lease failed, Forgejo lease failed → DLQ reason, nothing pushed; flags off → the call and the `PoisonError` are what they were and the database is not touched; flag without label and label without flag → no hand-off; second escalation refused; hand-off rolls back as a whole; rubric HIT / MISS → one revision / MISS twice → needs-human or hand-off / never a third engine run / a redelivered task cannot buy another revision; Codex finding in the aggregate, BLOCK blocks, ERROR advisory by default and blocking when required; migration 011 twice over all migrations and alone on a v4.1-shaped table; the real `uv export` of all four images has no `claude-agent-sdk`. `make ci-local`: 352 passed, 2 skipped. Deferred: one real escalation run — `verify-integration` step `scripts/escalation_lane.sh --smoke`, reported as SKIP with the reason unless `ROUTE_API_FALLBACK=1` and the Claude key lease succeeds. |
-| R8 | Close-out | TODO | first half committed in `a0ef813` (OWNER_STOP rewritten, footprint refreshed); closes after R9–R11 and the adversarial review |
+| R8 | Close-out | DONE-DEFERRED-INTEGRATION | First half in `a0ef813` (OWNER_STOP rewritten, footprint refreshed). Three adversarial reviews (sections below): R1–R7, R9–R11, and a second pass over the fix commits — every confirmed finding fixed with a test (`50c284a`, `5b53d14`, `bca09a8`, `57f7fbb`, `13c8abc`). On the final tree: `make ci-local` all gates passed (pytest 444 passed, 2 skipped — the two real-fastembed tests); `REQUIRE_POSTGRES=1 pytest -q` on Postgres 16 + pgvector 440 passed, 6 skipped (fastembed, and the four Headroom/Strix environment tests that `ci-local` provides), no Postgres test skipped. OWNER_STOP: three capabilities wired and off, Strix image resolved, tag commands with the close-out hash; PR #3 description rewritten. **Deferred:** `make verify-integration` (section below). |
 
 ### Adversarial review of R1–R7 (39 agents: 4 finder dimensions, 1 skeptic per finding)
 
@@ -297,3 +297,27 @@ Also from this pass: LEDGER rows for the two-clone lane, the `task_flow`
 order, the test fixture and the lane's failure handling; the R11 row above
 describes the lane as first committed — its failure wording ("→ DLQ") and
 test count are superseded by these review sections and D-047 (d).
+
+### Review round — closed 2026-11-30 (tag `lean-review-round`)
+
+Every row R1–R11 is DONE or DONE-DEFERRED-INTEGRATION. The fixes of the
+second pass were not reviewed again. Deferred to the runtime host, all
+inside `make verify-integration` (the steps this round added or changed):
+
+- `./scripts/image_sizes.sh` and `./scripts/headroom_image_smoke.sh` — R1, R6
+- `uv run --no-sync python .forgejo/scripts/license_gate.py --zone C` and
+  `--zone B` — the syft part of R2 (code directories, both npm locks,
+  the repository)
+- `make torch-cpu-lock` — then the gate above judges the `+cpu` pins
+  against download.pytorch.org
+- `./scripts/lite_smoke_modes.sh` — R5, default mode first,
+  `HOSTPORTS=1` only on exit 3
+- the R4 `embed('hello')` against the spine's Ollama and
+  `./scripts/embeddings_shadow.sh`
+- `$(RUNTIME) build -f deploy/Containerfile.codex -t swarm-codex:dev .` and
+  `./scripts/codex_egress_audit.sh` — R7
+- `./scripts/strix_quick_scan.sh` — R10
+- `./scripts/escalation_lane.sh --smoke` — R11, SKIP unless
+  `ROUTE_API_FALLBACK=1` and the Claude key lease succeeds
+
+What only the owner can do is in [OWNER_STOP.md](OWNER_STOP.md).
