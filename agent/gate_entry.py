@@ -7,7 +7,8 @@ Started by the escalation lane in a container with no network
 any check runs, so no process the checks start can read it — then runs the
 same two-stage gate as everywhere else (sandbox.check_workspace) and prints
 one line: `SWARM-GATE-RESULT <nonce> <json>` with green, output and the two
-stage timings. Exit 2 when no nonce was given.
+stage timings. Exit 2 when no nonce was given, 3 when the process cannot be
+made non-dumpable (the nonce could not be protected); nothing runs then.
 """
 
 from __future__ import annotations
@@ -21,6 +22,25 @@ import sys
 MAX_OUTPUT = 20_000
 
 
+PR_SET_DUMPABLE = 4  # <linux/prctl.h>
+
+
+def not_dumpable() -> None:
+    """Review R17 (second reader): the checks run model-written code as this
+    process's children, with the same uid. While this process is dumpable they
+    can read the nonce from /proc/<ppid>/mem and write a forged result line to
+    /proc/<ppid>/fd/1. prctl(PR_SET_DUMPABLE, 0) makes both owned by root and
+    closed to a same-uid process without CAP_SYS_PTRACE — the container has
+    no capabilities. A child's own execve makes it dumpable again; this
+    process stays protected."""
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0:
+        errno = ctypes.get_errno()
+        raise OSError(errno, f"prctl(PR_SET_DUMPABLE, 0): {os.strerror(errno)}")
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--repo", default="/workspace")
@@ -31,6 +51,11 @@ def main(argv: list[str] | None = None) -> int:
     if not nonce:
         print("gate_entry: no nonce on stdin; nothing run", file=sys.stderr)
         return 2
+    try:
+        not_dumpable()
+    except OSError as err:
+        print(f"gate_entry: cannot protect the nonce ({err}); nothing run", file=sys.stderr)
+        return 3
 
     from agent.sandbox import check_workspace
     from agent.sealed_gate import MARKER

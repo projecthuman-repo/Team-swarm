@@ -391,3 +391,55 @@ async def test_a_graph_that_ends_without_an_outcome_is_retried_not_settled(pool,
     assert await graph_mod.consume(pool, Silent(), m) == "retry"
     assert m.calls == [("nak", delivery.retry_delay(1))]
     assert (await row(pool, task))["status"] == "pending"
+
+
+async def test_postgres_checkpoints_use_the_async_saver(pool, flow, monkeypatch):
+    # review of R12–R16, second reader: the graph runs with ainvoke/aget_state,
+    # which langgraph-checkpoint-postgres's sync PostgresSaver does not implement
+    import sys
+
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    opened = {}
+
+    class AsyncSaver(InMemorySaver):  # the async API, as AsyncPostgresSaver has it
+        @classmethod
+        @contextlib.asynccontextmanager
+        async def from_conn_string(cls, conn_string):
+            opened["dsn"] = conn_string
+            yield cls()
+            opened["closed"] = True
+
+        async def setup(self):
+            opened["setup"] = True
+
+    fake = types.ModuleType("langgraph.checkpoint.postgres.aio")
+    fake.AsyncPostgresSaver = AsyncSaver
+    monkeypatch.setitem(sys.modules, "langgraph.checkpoint.postgres", types.ModuleType("p"))
+    monkeypatch.setitem(sys.modules, "langgraph.checkpoint.postgres.aio", fake)
+    monkeypatch.setenv("GRAPH_CHECKPOINT", "postgres")
+    task = new_task()
+    await insert(pool, task)
+    async with contextlib.AsyncExitStack() as stack:
+        saver = await graph_mod.open_checkpointer(stack)
+        assert isinstance(saver, AsyncSaver) and opened == {"dsn": graph_mod.DATABASE_URL,
+                                                            "setup": True}  # fmt: skip
+        assert (
+            await graph_mod.consume(pool, graph_mod.build_graph(pool, saver), Message(task))
+            == "done"
+        )
+    assert opened["closed"] and (await row(pool, task))["status"] == "done"
+    with open(graph_mod.__file__) as f:
+        assert "PostgresSaver.from_conn_string" not in f.read().replace("AsyncPostgresSaver", "")
+
+
+async def test_without_the_postgres_package_checkpoints_stay_in_memory(monkeypatch, caplog):
+    import sys
+
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    monkeypatch.setitem(sys.modules, "langgraph.checkpoint.postgres.aio", None)  # ImportError
+    monkeypatch.setenv("GRAPH_CHECKPOINT", "postgres")
+    async with contextlib.AsyncExitStack() as stack:
+        assert isinstance(await graph_mod.open_checkpointer(stack), InMemorySaver)
+    assert "needs langgraph-checkpoint-postgres" in caplog.text

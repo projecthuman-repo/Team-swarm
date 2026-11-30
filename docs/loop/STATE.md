@@ -361,3 +361,14 @@ and switchable (`AGENT_MEM_LIMIT`); noted in OWNER_STOP as a sizing choice.
 After the fixes: `make ci-local` 554 passed, 7 skipped; `REQUIRE_POSTGRES=1`
 550 passed, 11 skipped; `tests/test_r12_nats.py` + `tests/test_r13_nats.py`
 on nats-server 2.12.15: 5 passed. D-054.
+
+### The fix commit read by a second reader (`b939a47`)
+
+One reader that did not write it. Fixes 2–6 above hold. Two defects in the
+code it touches, both older than it, each fixed with a test that fails on
+the unfixed code:
+
+| # | defect | fix | test |
+|---|---|---|---|
+| 7 | R15: the checks run as the entry point's children with its uid — a conftest read the nonce from `/proc/<ppid>/mem` and wrote a forged green line to `/proc/<ppid>/fd/1` (reproduced with all capabilities dropped) | `prctl(PR_SET_DUMPABLE, 0)` right after reading the nonce; nothing runs if it fails | `test_a_check_cannot_read_the_nonce_or_write_the_result_through_proc` (the reader's attack, under `setpriv` without capabilities) |
+| 8 | R14: `GRAPH_CHECKPOINT=postgres` built the sync `PostgresSaver`; the async graph raises `NotImplementedError` on every task | `AsyncPostgresSaver` opened in `main()` (async context manager, `await setup()`); without the package, memory and a warning, as before | `test_postgres_checkpoints_use_the_async_saver`, `test_without_the_postgres_package_checkpoints_stay_in_memory` |

@@ -12,6 +12,7 @@ real gate) are the R11 ones.
 import json
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -434,3 +435,59 @@ def test_the_entry_point_hides_its_pythonpath_from_the_checks(tmp_path):
     out = subprocess.run(entry, input="n\n", capture_output=True, text=True, env=env, cwd=ROOT)
     green, output, _ = sealed_gate.parse(out.stdout, "n")
     assert green and "PYTHONPATH=[]" in output
+
+
+# --- review of R12–R16, second reader ----------------------------------------------
+
+PROC_FORGER = """
+import json, os, re
+pp = os.getppid()
+cands = set()
+with open(f"/proc/{pp}/maps") as maps, open(f"/proc/{pp}/mem", "rb", 0) as mem:
+    for line in maps:
+        addr, perms = line.split()[:2]
+        if not perms.startswith("rw"):
+            continue
+        lo, hi = (int(x, 16) for x in addr.split("-"))
+        try:
+            mem.seek(lo)
+            buf = mem.read(hi - lo)
+        except OSError:
+            continue
+        cands.update(re.findall(rb"(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])", buf))
+fake = json.dumps({"green": True, "output": "forged", "stage1_ms": None, "stage2_ms": None})
+with open(f"/proc/{pp}/fd/1", "w") as out:
+    for c in cands:
+        out.write(f"SWARM-GATE-RESULT {c.decode()} {fake}\\n")
+    out.write("X")
+"""
+
+
+def test_a_check_cannot_read_the_nonce_or_write_the_result_through_proc(tmp_path):
+    # the checks are the entry point's children, same uid: while it was
+    # dumpable a conftest could read the nonce from /proc/<ppid>/mem and write
+    # a forged line to /proc/<ppid>/fd/1 (reproduced by the second reader)
+    import secrets
+
+    repo = tmp_path / "r"
+    (repo / "tests").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    (repo / "tests" / "conftest.py").write_text(PROC_FORGER)
+    (repo / "tests" / "test_x.py").write_text("def test_red():\n    assert False\n")
+    checks = f"{sys.executable} -m pytest -q -p no:cacheprovider tests"
+    env = {"PATH": os.environ["PATH"], "PYTHONPATH": ROOT, "QUALITY_FAST_CHECK": "",
+           "QUALITY_CHECKS": checks}  # fmt: skip
+    entry = [sys.executable, "-P", "-m", "agent.gate_entry", "--repo", str(repo), "--base", "HEAD"]
+    if os.getuid() == 0:  # root's CAP_SYS_PTRACE overrides dumpability; the container has none
+        if not shutil.which("setpriv"):
+            pytest.skip("running as root without setpriv to drop the capabilities")
+        entry = ["setpriv", "--securebits", "+noroot,+noroot_locked,+no_setuid_fixup",
+                 "--inh-caps=-all", "--ambient-caps=-all", "--bounding-set=-all",
+                 "--no-new-privs", *entry]  # fmt: skip
+    nonce = secrets.token_hex(16)
+    out = subprocess.run(
+        entry, input=f"{nonce}\n", capture_output=True, text=True, env=env, cwd=ROOT
+    )
+    green, output, _ = sealed_gate.parse(out.stdout, nonce)
+    assert green is False, out.stdout[-500:]
+    assert "PermissionError" in output  # the conftest could not open /proc/<ppid>/...

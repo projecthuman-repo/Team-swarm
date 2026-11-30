@@ -1388,3 +1388,22 @@ the operator: a failed task does reach human triage (morning triage's
 The skeptic found the limit recorded (LEDGER, D-052 (d)) and switchable
 (`AGENT_MEM_LIMIT`); tmpfs pages do count against it, so OWNER_STOP notes
 it as a sizing choice.
+*The fix commit read once more* (`b939a47`, a reader that did not write
+it): fixes (b)–(f) hold; two defects in the code it touches, both older
+than it, fixed with a test each:
+(g) *The nonce could still be read through /proc.* The checks are the
+entry point's children with the same uid; while it was dumpable a conftest
+could read the nonce from `/proc/<ppid>/mem` and write forged lines to
+`/proc/<ppid>/fd/1` (reproduced with every capability dropped). The entry
+now calls `prctl(PR_SET_DUMPABLE, 0)` right after reading the nonce and
+runs nothing if that fails; the container has no `CAP_SYS_PTRACE`. The
+test drops all capabilities with `setpriv` when the suite runs as root.
+(h) *`GRAPH_CHECKPOINT=postgres` used the sync `PostgresSaver`*, which an
+async graph (`ainvoke`, `aget_state`) cannot use: every task would have
+been retried until `SWARM_DLQ`. `main()` now opens
+langgraph-checkpoint-postgres's `AsyncPostgresSaver.from_conn_string`
+(an async context manager, then `await setup()` — read in 3.2.1's source)
+for the process's life. The package is still not in the locked
+`orchestration` extra (its psycopg is LGPL-3.0, a license review the
+owner may want); without it the graph says so and keeps the in-memory
+checkpointer, as before. Exercised with a stand-in that has the async API.

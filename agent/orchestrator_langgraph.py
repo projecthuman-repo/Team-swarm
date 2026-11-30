@@ -33,6 +33,7 @@ Review R12/R14 — the same task flow as `make agent`:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 import sys
@@ -73,29 +74,38 @@ class TaskState(TypedDict, total=False):
 
 
 def make_checkpointer():
-    """v4.1 T3.3 — durable graph checkpoints. GRAPH_CHECKPOINT=postgres
-    survives restarts (kill/restart mid-graph resumes from checkpoint);
-    the default MemorySaver keeps the zero-dependency dev path."""
-    if os.environ.get("GRAPH_CHECKPOINT", "") == "postgres":
-        try:
-            from langgraph.checkpoint.postgres import PostgresSaver
-
-            saver_cm = PostgresSaver.from_conn_string(DATABASE_URL)
-            saver = saver_cm.__enter__()  # keep open for process lifetime
-            saver.setup()
-            log.info("durable Postgres checkpointing enabled")
-            return saver
-        except ImportError:
-            log.warning(
-                "GRAPH_CHECKPOINT=postgres needs langgraph-checkpoint-postgres "
-                "(requirements-orchestration.txt); using MemorySaver"
-            )
+    """The in-memory checkpointer (the zero-dependency default). Durable
+    checkpoints (v4.1 T3.3, GRAPH_CHECKPOINT=postgres) are opened by
+    open_checkpointer(), which needs the event loop."""
     from langgraph.checkpoint.memory import MemorySaver
 
     return MemorySaver()
 
 
-def build_graph(pool: asyncpg.Pool):
+async def open_checkpointer(stack: contextlib.AsyncExitStack):
+    """GRAPH_CHECKPOINT=postgres: langgraph-checkpoint-postgres's
+    AsyncPostgresSaver (the graph runs with ainvoke/aget_state, which the
+    sync PostgresSaver does not implement — review R17), opened for the life
+    of `stack` and set up; otherwise the in-memory default. Without the
+    package it says so and falls back to memory, as before."""
+    if os.environ.get("GRAPH_CHECKPOINT", "") != "postgres":
+        return make_checkpointer()
+    try:
+        from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+    except ImportError:
+        log.warning(
+            "GRAPH_CHECKPOINT=postgres needs langgraph-checkpoint-postgres (not in the "
+            "locked orchestration extra); using MemorySaver — checkpoints do not survive "
+            "a restart"
+        )
+        return make_checkpointer()
+    saver = await stack.enter_async_context(AsyncPostgresSaver.from_conn_string(DATABASE_URL))
+    await saver.setup()
+    log.info("durable Postgres checkpointing enabled")
+    return saver
+
+
+def build_graph(pool: asyncpg.Pool, checkpointer=None):
     try:
         from langgraph.graph import END, START, StateGraph
     except ImportError as err:
@@ -200,7 +210,7 @@ def build_graph(pool: asyncpg.Pool):
     g.add_edge("work", "report")
     g.add_edge("report", END)
     return g.compile(
-        checkpointer=make_checkpointer(),
+        checkpointer=checkpointer if checkpointer is not None else make_checkpointer(),
         interrupt_before=["work"] if HIL else [],
     )
 
@@ -265,7 +275,8 @@ async def consume(pool: asyncpg.Pool, graph, m) -> str:
 async def main() -> None:
     logging.basicConfig(level="INFO")
     pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=4)
-    graph = build_graph(pool)
+    stack = contextlib.AsyncExitStack()
+    graph = build_graph(pool, await open_checkpointer(stack))
 
     nc = await nats.connect(NATS_URL)
     js = nc.jetstream()

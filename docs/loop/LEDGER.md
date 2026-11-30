@@ -345,3 +345,5 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `scripts/dlq_triage.py` `issue_body`, `replay` | extended | R17 (review) — a blank title is "(untitled)"; replay by sequence clears the reason and the triage mark |
 | `agent/agent_worker.py` (`process`, `run_claimed`, `settle`, `retry`), `agent/escalation_worker.py`, graph `claim` node | extended | R17 (review) — the heartbeat from the won claim until the outcome is recorded |
 | README (three lines), `scripts/speculative_patch.py`, `scripts/doomloop_probe.py` | extended | R17 (review) — "→ DLQ" corrected |
+| `agent/gate_entry.py` | extended | R17 (second reader) — non-dumpable after reading the nonce (`prctl(PR_SET_DUMPABLE, 0)`) |
+| `agent/orchestrator_langgraph.py` checkpointing | extended | R17 (second reader) — `open_checkpointer`: `AsyncPostgresSaver` for `GRAPH_CHECKPOINT=postgres`; `build_graph(pool, checkpointer=None)`; `make_checkpointer` kept (in-memory) |
