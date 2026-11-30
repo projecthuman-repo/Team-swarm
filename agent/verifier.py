@@ -29,15 +29,40 @@ from agent.shared_context import get_handoff
 log = logging.getLogger("verifier")
 
 
-def _default_api_base() -> str:
-    """Headroom proxy when enabled (compresses in flight), else the model."""
+AGENT_MODEL_DEFAULT = "ollama/maxwell1500/ornith-9b:Q4_K_M"  # agent/sandbox.py's MODEL
+# aider's (litellm's) provider prefixes whose model name the server lists without it
+_PROVIDERS = ("ollama", "ollama_chat", "openai", "hosted_vllm")
+
+
+def agent_endpoint() -> tuple[str, str]:
+    """(endpoint, model name) of the agent's own model (code-quality round Q1).
+
+    The endpoint is the one the agent's model is served on — the Headroom
+    proxy when enabled (compresses in flight), else Ollama's OpenAI API for an
+    `ollama/<tag>` model and OPENAI_API_BASE for an `openai/<name>` one — and
+    the name is the agent's model under that endpoint's naming: aider's
+    provider prefix dropped (`ollama/<tag>` -> `<tag>`, as Ollama lists it;
+    `openai/<name>` -> vLLM's served name)."""
+    model = os.environ.get("AIDER_MODEL") or AGENT_MODEL_DEFAULT
+    provider, _, rest = model.partition("/")
+    name = rest if rest and provider in _PROVIDERS else model
     if os.environ.get("HEADROOM_ENABLED", "") == "1":
-        return os.environ.get("HEADROOM_URL", "http://headroom:8787/v1")
-    return os.environ.get("OPENAI_API_BASE", "http://localhost:11434/v1")
+        return os.environ.get("HEADROOM_URL", "http://headroom:8787/v1"), name
+    if provider in ("ollama", "ollama_chat"):
+        ollama = os.environ.get("OLLAMA_API_BASE", "http://localhost:11434").rstrip("/")
+        return ollama + "/v1", name
+    return os.environ.get("OPENAI_API_BASE", "http://localhost:11434/v1"), name
 
 
-OPENAI_BASE = os.environ.get("VERIFIER_API_BASE") or _default_api_base()
-MODEL = os.environ.get("VERIFIER_MODEL", "Ornith-1.0-9B")
+def _default_api_base() -> str:
+    """The agent's model endpoint (Headroom when enabled) — kept for callers."""
+    return agent_endpoint()[0]
+
+
+# Q1: empty is unset; unset follows the agent (it used to be a fixed
+# "Ornith-1.0-9B" on localhost, which no container could reach — D-061)
+OPENAI_BASE = os.environ.get("VERIFIER_API_BASE") or agent_endpoint()[0]
+MODEL = os.environ.get("VERIFIER_MODEL") or agent_endpoint()[1]
 
 LENSES = {
     "architect": (
@@ -109,12 +134,11 @@ def aggregate(findings: list[dict], advisory_errors: tuple[str, ...] = ()) -> di
 # v4.2 T7.8 — rubric grading mirrors Claude Code's Performance-Outcomes
 # pattern: a rubric grader scores the result and forces exactly ONE
 # revision on a miss, then escalates rather than looping forever.
-RUBRIC = os.environ.get(
-    "VERIFIER_RUBRIC",
+RUBRIC = os.environ.get("VERIFIER_RUBRIC") or (  # Q1: empty = the built-in rubric
     "1. The diff addresses the task spec. "
     "2. It includes or updates tests. "
     "3. Scope is surgical (only files the task names). "
-    "4. No secrets, debug prints, or TODOs left behind.",
+    "4. No secrets, debug prints, or TODOs left behind."
 )
 RUBRIC_PASS_THRESHOLD = float(os.environ.get("RUBRIC_PASS_THRESHOLD", "0.75"))
 

@@ -382,3 +382,17 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `tests/fake_engine.py` | generated (new) | Q0 — the scripted engine: an `AGENT_ENGINE_CMD` that plays a JSON script (writes, appends, deletions, renames, commit or not, output with aider- or Codex-shaped token lines, exit code) and logs each prompt |
 | `tests/swarm_fixtures.py` | generated (new) | Q0 — `scripted` (bare remote on `integration`, the sandbox wired to the scripted engine) and `forge` (a fake Forgejo 11 API: labels, issues, pull requests, merge, branch protection) |
 | `tests/test_q0_scripted_engine.py` | generated (new) | Q0 |
+| `deploy/agent-settings.toml` | generated (new) | Q1 — the one list of agent settings (+ `[fixed]`, `[host_only]`) |
+| `scripts/agent_settings.py` | generated (new) | Q1 — writes the three homes; `--check` |
+| `deploy/compose.yaml` agent base `AIDER_MODEL` | moved | Q1 — into the generated agent-settings block (`${AIDER_MODEL:-ollama/maxwell1500/ornith-9b:Q4_K_M}`) |
+| `deploy/compose.yaml` agent base environment | extended | Q1 — every setting as `${NAME:-<default>}` |
+| `deploy/k8s/agent-settings.yaml` | generated (new) | Q1 — ConfigMap `swarm-agent-settings` |
+| `deploy/k8s/agent-backend.yaml`, `agent-roles.yaml` `AIDER_MODEL` | moved | Q1 — to the ConfigMap (same value) |
+| `deploy/k8s/agent-backend.yaml`, `agent-roles.yaml` | extended | Q1 — `envFrom` the ConfigMap; `OPENAI_API_BASE: http://vllm:8000/v1` (D-061 (d)) |
+| `deploy/k8s/install.sh` | extended | Q1 — applies the ConfigMap first |
+| `.env.example` | extended | Q1 — generated "Agent settings" section; verifier lines |
+| `agent/sandbox.py` `EDITOR_MODEL`, `CODEX_EXEC_FLAGS` | extended | Q1 — empty is unset |
+| `agent/verifier.py` `agent_endpoint`, `OPENAI_BASE`, `MODEL`, `RUBRIC` | extended | Q1 — follow the agent; empty is unset (D-061 (c)); restore: `VERIFIER_MODEL=Ornith-1.0-9B` + `VERIFIER_API_BASE` |
+| `tests/test_handoff.py::test_verifier_endpoint_defaults` | extended | Q1 — sets the openai/ model (D-061 (c)) |
+| RUNBOOK §5 | extended | Q1 — settings |
+| `tests/test_q1_agent_settings.py` | generated (new) | Q1 |

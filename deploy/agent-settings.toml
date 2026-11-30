@@ -1,0 +1,293 @@
+# The agent settings — code-quality round Q1. ONE list, the source of:
+#   deploy/compose.yaml        the agent base's environment (`${NAME:-<default>}`)
+#   deploy/k8s/agent-settings.yaml   the ConfigMap the Kubernetes agents read (envFrom)
+#   .env.example               the "Agent settings" section
+# Regenerate with `python scripts/agent_settings.py` (tests/test_q1_agent_settings.py
+# fails when a generated file differs). Each `default` is the code's own: with
+# nothing set, every agent behaves as before. An empty default means "the code
+# derives it" (said in `help`); the code treats empty and unset alike.
+# `k8s` is the Kubernetes value where today's manifests set another one.
+#
+# [fixed]: container constants — addresses of the swarm's services and paths —
+# that stay fixed in containers (compose.yaml / the k8s manifests set them, or
+# the code's default is the container value). [host_only]: read only by
+# host-run components (the escalation lane, `make graph`, the CLI tools) or
+# secrets that never travel in an environment list.
+
+[[setting]]
+name = "AIDER_MODEL"
+default = "ollama/maxwell1500/ornith-9b:Q4_K_M"
+k8s = "openai/Ornith-1.0-35B"
+group = "models"
+help = "the engine's model (aider name: ollama/<tag> or openai/<vLLM served name>)"
+
+[[setting]]
+name = "AIDER_EDITOR_MODEL"
+default = ""
+group = "models"
+help = "aider's editor model; empty = AIDER_MODEL"
+
+[[setting]]
+name = "CODEX_MODEL"
+default = ""
+group = "models"
+help = "the model Codex is told to use; empty = AIDER_MODEL without its ollama/ prefix"
+
+[[setting]]
+name = "VERIFIER_MODEL"
+default = ""
+group = "models"
+help = "the reviewers' model; empty = the agent's model under its endpoint's naming"
+
+[[setting]]
+name = "VERIFIER_API_BASE"
+default = ""
+group = "models"
+help = "the reviewers' endpoint; empty = the agent's model endpoint (Headroom when enabled)"
+
+[[setting]]
+name = "FORGEJO_OWNER"
+default = "swarm"
+group = "target"
+help = "the Forgejo owner of the repository the agents work on"
+
+[[setting]]
+name = "FORGEJO_REPO"
+default = "sandbox-repo"
+group = "target"
+help = "the repository the agents work on"
+
+[[setting]]
+name = "FORGEJO_BOT_USER"
+default = "swarm-bot"
+group = "target"
+help = "the bot account that pushes feature/* (its token is an OpenBao lease)"
+
+[[setting]]
+name = "AGENT_ENGINE"
+default = "aider"
+group = "engine"
+help = "aider | nano-claude-code | codex (engines promote only on comparison evidence)"
+
+[[setting]]
+name = "AGENT_ENGINE_CMD"
+default = ""
+group = "engine"
+help = "a custom engine command template, e.g. \"mytool --prompt {message}\"; empty = AGENT_ENGINE"
+
+[[setting]]
+name = "CODEX_EXEC_FLAGS"
+default = ""
+group = "engine"
+help = "the whole `codex exec` flag string; empty = the built-in default (agent/sandbox.py)"
+
+[[setting]]
+name = "TASK_TIMEOUT_S"
+default = "1800"
+group = "engine"
+help = "one engine run's time limit, seconds"
+
+[[setting]]
+name = "MAX_REPAIR_CYCLES"
+default = "2"
+group = "gate"
+help = "repair cycles after a red gate before the task fails"
+
+[[setting]]
+name = "QUALITY_FAST_CHECK"
+default = "ruff check --force-exclude"
+group = "gate"
+help = "stage 1 of the gate on the changed Python files (no checks profile)"
+
+[[setting]]
+name = "QUALITY_CHECKS"
+default = "ruff check .;pytest -q"
+group = "gate"
+help = "stage 2 of the gate, ;-separated (no checks profile)"
+
+[[setting]]
+name = "QUALITY_CHECK_TIMEOUT_S"
+default = "300"
+group = "gate"
+help = "one gate command's time limit, seconds"
+
+[[setting]]
+name = "REPRO_TEST_POLICY"
+default = "1"
+group = "gate"
+help = "1 = the task message carries the reproduction-test-first policy"
+
+[[setting]]
+name = "MAX_TASK_WALL_S"
+default = "14400"
+group = "gate"
+help = "the circuit breaker: a task older than this trips it"
+
+[[setting]]
+name = "MAX_TASK_ATTEMPTS"
+default = "8"
+group = "gate"
+help = "the circuit breaker: cumulative attempts that trip it"
+
+[[setting]]
+name = "CONTEXT_PACK"
+default = "0"
+group = "opt-in"
+help = "1 = bounded retrieval context appended to the task message"
+
+[[setting]]
+name = "CONTEXT_PACK_TOKENS"
+default = "2000"
+group = "opt-in"
+help = "the context pack's token bound"
+
+[[setting]]
+name = "RUBRIC_ENABLED"
+default = "0"
+group = "opt-in"
+help = "1 = the rubric grader before the push (one forced revision on a MISS)"
+
+[[setting]]
+name = "RUBRIC_PASS_THRESHOLD"
+default = "0.75"
+group = "opt-in"
+help = "the rubric's passing score"
+
+[[setting]]
+name = "VERIFIER_RUBRIC"
+default = ""
+group = "opt-in"
+help = "the rubric text; empty = the built-in rubric (agent/verifier.py)"
+
+[[setting]]
+name = "CODEX_REVIEW"
+default = "0"
+group = "opt-in"
+help = "1 = Codex as the fourth reviewer on swarm-hard tasks"
+
+[[setting]]
+name = "CODEX_REVIEW_REQUIRED"
+default = "0"
+group = "opt-in"
+help = "1 = a Codex review ERROR blocks the push"
+
+[[setting]]
+name = "CODEX_REVIEW_FLAGS"
+default = "--oss --local-provider ollama"
+group = "opt-in"
+help = "`codex exec` flags of the review"
+
+[[setting]]
+name = "CODEX_REVIEW_TIMEOUT_S"
+default = "600"
+group = "opt-in"
+help = "the Codex review's time limit, seconds"
+
+[[setting]]
+name = "CODEX_REVIEW_BLOCK_PRIORITY"
+default = "1"
+group = "opt-in"
+help = "findings at this priority or more urgent block (0 = P0 … 3 = P3)"
+
+[[setting]]
+name = "CODEX_REVIEW_MAX_DIFF_CHARS"
+default = "60000"
+group = "opt-in"
+help = "a larger diff is a review ERROR, never a partial review"
+
+[[setting]]
+name = "ROUTE_API_FALLBACK"
+default = "0"
+group = "opt-in"
+help = "1 = swarm-hard failures go to the escalation lane (hosted model, INV-027 opt-in)"
+
+[[setting]]
+name = "HEADROOM_ENABLED"
+default = "0"
+group = "opt-in"
+help = "1 = model traffic through the Headroom compression proxy"
+
+[[setting]]
+name = "ROUTER_ENABLED"
+default = "0"
+group = "opt-in"
+help = "1 = the RouteLLM proposal"
+
+[[setting]]
+name = "ROUTER_THRESHOLD"
+default = "0.5"
+group = "opt-in"
+help = "the router's threshold"
+
+[[setting]]
+name = "VECTOR_BACKEND"
+default = "pgvector"
+group = "opt-in"
+help = "pgvector | qdrant | chroma (lessons)"
+
+[[setting]]
+name = "TASK_HEARTBEAT_S"
+default = "20"
+group = "delivery"
+help = "interval between a running task's beats, seconds"
+
+[[setting]]
+name = "TASK_ACK_WAIT_S"
+default = "90"
+group = "delivery"
+help = "the consumers' ack wait (bootstrap), seconds"
+
+[[setting]]
+name = "TASK_CLAIM_STALE_S"
+default = ""
+group = "delivery"
+help = "a heartbeat this old lets a claim be taken over; empty = TASK_ACK_WAIT_S"
+
+[[setting]]
+name = "TASK_RETRY_LADDER_S"
+default = "1,5,60,300,600"
+group = "delivery"
+help = "nak delay for delivery 1, 2, 3, …"
+
+[[setting]]
+name = "FETCH_TIMEOUT_S"
+default = "30"
+group = "delivery"
+help = "one fetch's wait for a message, seconds"
+
+[[setting]]
+name = "WORKER_TIERS"
+default = "default"
+group = "delivery"
+help = "the tiers a worker serves (comma-separated, or auto from the capacity probe)"
+
+[[setting]]
+name = "LOG_LEVEL"
+default = "INFO"
+group = "delivery"
+help = "the worker's log level"
+
+[[setting]]
+name = "METRICS_REFRESH_S"
+default = "60"
+group = "delivery"
+help = "how often /metrics refreshes the SLA gauges, seconds"
+
+[fixed]
+names = [
+  "AGENT_ROLE", "NATS_URL", "DATABASE_URL", "VALKEY_URL", "OPENBAO_ADDR", "OPENBAO_TOKEN",
+  "OPENBAO_INJECTED_DIR", "OLLAMA_API_BASE", "OPENAI_API_BASE", "FORGEJO_URL", "HEADROOM_URL",
+  "HEADROOM_STATS_URL", "EMBEDDING_BACKEND", "EMBEDDING_API_BASE", "EMBEDDING_MODEL",
+  "EMBEDDING_DIM", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS",
+  "OPENSEARCH_URL", "QDRANT_URL", "CHROMA_PATH", "APICURIO_URL", "LANGFUSE_HOST",
+  "HEALTH_PORT", "SANDBOX_WORKDIR", "CODEX_HOME", "CODEX_EGRESS",
+]
+
+[host_only]
+names = [
+  "RUNTIME", "AGENT_PIDS_LIMIT", "AGENT_MEM_LIMIT", "ESCALATION_GATE", "ESCALATION_GATE_IMAGE",
+  "ESCALATION_GATE_TIMEOUT_S", "ESCALATION_GATE_TMPFS_SIZE", "ESCALATION_MODEL",
+  "ESCALATION_SECRET_NAME", "HIL", "GRAPH_CHECKPOINT", "PLANNER_MODEL", "PLANNER_DEFAULT_VERIFY",
+  "DEFAULT_BUDGET_TOKENS", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY",
+  "QUALITY_ALLOW_MISSING_TOOLS",
+]

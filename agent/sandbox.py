@@ -43,7 +43,8 @@ FORGEJO_OWNER = os.environ.get("FORGEJO_OWNER", "swarm")
 FORGEJO_REPO = os.environ.get("FORGEJO_REPO", "sandbox-repo")
 FORGEJO_BOT_USER = os.environ.get("FORGEJO_BOT_USER", "swarm-bot")
 MODEL = os.environ.get("AIDER_MODEL", "ollama/maxwell1500/ornith-9b:Q4_K_M")
-EDITOR_MODEL = os.environ.get("AIDER_EDITOR_MODEL", MODEL)
+# Q1: an empty value is unset (compose passes ${AIDER_EDITOR_MODEL:-})
+EDITOR_MODEL = os.environ.get("AIDER_EDITOR_MODEL") or MODEL
 OLLAMA_API_BASE = os.environ.get("OLLAMA_API_BASE", "http://localhost:11434")
 TASK_TIMEOUT_S = int(os.environ.get("TASK_TIMEOUT_S", "1800"))
 
@@ -102,10 +103,9 @@ def codex_model() -> str:
 #                                   The container is the sandbox — as for aider.
 #   --skip-git-repo-check           the clone is not a "trusted" project
 #   --color never                   plain `tokens used\n<N>` for the meter
-CODEX_EXEC_FLAGS = os.environ.get(
-    "CODEX_EXEC_FLAGS",
+CODEX_EXEC_FLAGS = os.environ.get("CODEX_EXEC_FLAGS") or (  # Q1: empty = the default
     f"--oss --local-provider ollama -m {codex_model()} "
-    "--sandbox danger-full-access --skip-git-repo-check --color never",
+    "--sandbox danger-full-access --skip-git-repo-check --color never"
 )
 
 # aider prints e.g. "Tokens: 4.2k sent, 1.1k received."

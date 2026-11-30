@@ -1620,3 +1620,40 @@ makes, with the field names of Forgejo 11's API description; the real
 calls are checked on the owner's host (`make verify-integration`). The
 existing R13 fake stays as it is (its tests are not edited); the new one
 is a superset.
+
+## D-061 — Q1: one list of agent settings; the reviewers follow the agent
+
+(a) *The list.* `deploy/agent-settings.toml` names every setting the agents
+read, with the code's default, a group and a one-line help; `[fixed]` names
+the container constants (service addresses, paths) and `[host_only]` what
+only host-run components read (the escalation lane, `make graph`, the CLI
+tools) or secrets. `scripts/agent_settings.py` generates the compose block
+(inside the `agent-env` anchor, so `codex-engine` gets it too), the ConfigMap
+and the `.env.example` section; a test fails when one is stale, and another
+when `agent/*.py` reads a variable that is in none of the three lists. The
+fixed `AIDER_MODEL` line of the compose agent base and the four Kubernetes
+`AIDER_MODEL` env entries moved into the list (the Kubernetes value,
+`openai/Ornith-1.0-35B`, is the ConfigMap's, so nothing changes there).
+(b) *Empty is unset.* Compose passes `${NAME:-}` for a setting whose default
+the code derives; four reads that took an empty value literally now treat
+it as unset: `AIDER_EDITOR_MODEL`, `CODEX_EXEC_FLAGS`, `VERIFIER_MODEL`,
+`VERIFIER_RUBRIC`. Unset, each is what it was.
+(c) *The verifier — defect fix.* Its defaults were `OPENAI_API_BASE` or
+`http://localhost:11434/v1` and the model name `Ornith-1.0-9B`: in a
+container the address is the agent itself, and Ollama lists no such name,
+so every lens call failed and a lens ERROR blocked the push. Unset, they
+now follow the agent (`verifier.agent_endpoint`): the Headroom proxy when
+enabled (as before), else Ollama's OpenAI API for an `ollama/` model and
+`OPENAI_API_BASE` for an `openai/` one; the name is the agent's model
+without aider's provider prefix. The previous behaviour is restored by
+setting `VERIFIER_MODEL=Ornith-1.0-9B` and `VERIFIER_API_BASE` to the old
+address. One test changed with the default:
+`tests/test_handoff.py::test_verifier_endpoint_defaults` asserted that with
+Headroom off `OPENAI_API_BASE` alone is the endpoint; it now sets
+`AIDER_MODEL=openai/Ornith-1.0-9B` first (the case where that is still the
+rule) and asserts the same value.
+(d) *Kubernetes: `OPENAI_API_BASE`.* The Kubernetes agents run
+`openai/Ornith-1.0-35B` with no `OPENAI_API_BASE`, so aider (litellm) and
+the verifier addressed OpenAI's hosted API, which the network policy
+blocks. Each agent Deployment now sets it to `http://vllm:8000/v1` (vLLM's
+OpenAI API; `--served-model-name=Ornith-1.0-35B`), a fixed address.

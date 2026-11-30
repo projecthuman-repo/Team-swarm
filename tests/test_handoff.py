@@ -186,5 +186,8 @@ def test_verifier_endpoint_defaults(monkeypatch):
     monkeypatch.setenv("HEADROOM_URL", "http://headroom:8787/v1")
     assert verifier._default_api_base() == "http://headroom:8787/v1"
     monkeypatch.setenv("HEADROOM_ENABLED", "0")
+    # Q1 (D-061): the endpoint is the agent's model's — OPENAI_API_BASE for an
+    # openai/ model (vLLM), Ollama's /v1 for an ollama/ one
+    monkeypatch.setenv("AIDER_MODEL", "openai/Ornith-1.0-9B")
     monkeypatch.setenv("OPENAI_API_BASE", "http://vllm:8000/v1")
     assert verifier._default_api_base() == "http://vllm:8000/v1"

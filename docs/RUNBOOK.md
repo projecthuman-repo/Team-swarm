@@ -142,6 +142,19 @@ is set and `nats stream view SWARM_TASKS` shows the message.
 (Appendix B): use subject `swarm.tasks.<role>`, add a durable consumer,
 deploy a worker with `AGENT_ROLE=<role>` — bus, outbox, relay unchanged.
 
+**Settings (code-quality round Q1).** Every documented agent setting — the
+models, the target repository (`FORGEJO_OWNER`, `FORGEJO_REPO`), the engine,
+the gate and repair settings, the opt-in flags, the delivery settings — is
+listed once, in `deploy/agent-settings.toml`. `python scripts/agent_settings.py`
+generates from it the compose agents' environment (each `${NAME:-<default>}`:
+set it in the shell or `deploy/.env` for `make swarm`), the ConfigMap the
+Kubernetes agents read (`deploy/k8s/agent-settings.yaml`, `envFrom`) and the
+"Agent settings" section of `.env.example`. Unset, every agent behaves as
+before. Service addresses stay fixed in the containers. The reviewers follow
+the agent: unset `VERIFIER_API_BASE` / `VERIFIER_MODEL` mean the agent's model
+endpoint (Headroom when enabled) and the agent's model under that endpoint's
+naming (`ollama/<tag>` -> `<tag>`, `openai/<name>` -> `<name>`).
+
 **Verify:** start two backend workers, inject one task: exactly one claims
 it, and it is delivered once however long it runs. Kill a worker mid-task:
 its heartbeat stops, the message is redelivered after the ack wait, and the
