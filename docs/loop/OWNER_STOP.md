@@ -173,6 +173,7 @@ not verify.
 | `codex-engine` runs sealed (`swarm-internal` only); `CODEX_EGRESS=1 make codex-engine` is the controlled-egress lane for an audit that fails | D-053 | `CODEX_EGRESS=1` |
 | The JetStream retry ladder (1 s … 10 m) is applied by the workers' nak delays; the consumers have a 90 s ack wait and no backoff; a running task beats every 20 s | D-049 | `TASK_ACK_WAIT_S`, `TASK_HEARTBEAT_S`, `TASK_CLAIM_STALE_S`, `TASK_RETRY_LADDER_S` |
 | Every `failed` task gets one `needs-human` issue from `make dlq` / the morning routine, whatever failed it | D-050 | — |
+| `GRAPH_CHECKPOINT=postgres` uses langgraph-checkpoint-postgres's async saver, but that package is not in the locked `orchestration` extra (its psycopg is LGPL-3.0); without it `make graph` warns and checkpoints in memory | D-054 (h) | add it to the `orchestration` extra after a license review |
 | With `RUBRIC_ENABLED=1` or `CODEX_REVIEW=1` a pre-push review step exists. A `swarm-hard` task then also gets the three verifier lenses, and a BLOCK or a lens ERROR stops the push. v4.2 had no point in the flow that consumed the verifier's verdict | D-044 (a) | — (off by default) |
 | Issue labels are stored on the task row (`tasks.labels`); `swarm-hard` is the label or `[swarm-hard]` in the title | D-044 (b) | — |
 | `AGENT_ENGINE=codex` runs Codex with its own sandbox off (`--sandbox danger-full-access`): that sandbox needs user namespaces the hardened containers do not give, and its default cannot edit files. The container is the boundary, as for aider | D-046 (b) | set `CODEX_EXEC_FLAGS` |
@@ -210,6 +211,9 @@ not verify.
   from source, with natscli 0.5.2 — not the `nats:2.12` image and not the
   bootstrap's `natsio/nats-box:0.20.2` fallback (natscli 0.5.1, whose
   `consumer edit --config` was read in its source).
+- The Postgres checkpointer of `make graph` was exercised with a stand-in
+  that has `AsyncPostgresSaver`'s API (read in 3.2.1's source), not the
+  package itself.
 - Forgejo 11's label API was read from a client generated from Forgejo's
   swagger (Codeberg and forgejo.org are refused by the session's network);
   the R13 smoke checks it on the pinned Forgejo.
