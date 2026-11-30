@@ -1260,6 +1260,17 @@ def test_no_image_closure_contains_the_claude_agent_sdk():
     assert "claude-agent-sdk" in locked  # it is locked — for the host-run lane only
 
 
+def test_no_image_closure_contains_psycopg_or_the_checkpoint_package():
+    # review R18: durable graph checkpoints (LGPL-3.0 psycopg) are host-run
+    # orchestration only — the `orchestration` extra is in no image
+    gate = _license_gate()
+    held_back = {"psycopg", "psycopg-binary", "psycopg-pool", "langgraph-checkpoint-postgres"}
+    for image, packages in gate.closures().items():
+        assert not held_back & {name for name, _ in packages}, image
+    locked = {name for name, _ in gate.locked_packages()}
+    assert held_back <= locked  # locked, for `make graph` on a host
+
+
 def test_the_lane_is_host_run_and_in_no_container():
     for path in glob.glob(os.path.join(ROOT, "deploy", "**", "*"), recursive=True):
         if os.path.isfile(path) and not path.endswith((".png", ".json")):

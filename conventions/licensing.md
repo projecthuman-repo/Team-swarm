@@ -119,6 +119,8 @@ metadata unless noted.
 | headroom-ai[proxy] → magika / sqlite-vec / watchdog | 1.0.3 / 0.1.9 / 7.1.0 | Apache-2.0 / MIT OR Apache-2.0 / Apache-2.0 | C | group `headroom-proxy` — the three packages the `proxy` extra adds to the lock (review R1) |
 | claude-agent-sdk | 0.2.180 | MIT (the SDK). **Its wheel bundles the Claude Code CLI binary, which is under Anthropic's Commercial Terms, not MIT** | B — in no image | extra `escalation` (v4.2 T7.7): the hosted-fallback lane, opt-in and off by default (INV-027). Installing the extra accepts those terms; the gate reads only the MIT metadata. The lane is the host-run worker `make escalation` (`conventions/escalation.md`): **no image closure may contain this package** — `tests/test_r11_flow.py` asserts it on the real `uv export` of every image |
 | strix-agent | 1.7.0 | Apache-2.0; its closure includes `cvss` 3.6 (LGPL-3.0-or-later) and `caido-server-auth` 0.1.3 (no license metadata; MIT per the caido-community/sdk-py repository) | B — in no image | group `security` (v4.2 T8): the advisory security workflow and `make strix-scan`. Must stay out of every image — Zone C would block `cvss` |
+| langgraph-checkpoint-postgres | 3.2.1 | MIT | B — in no image | extra `orchestration` (review R18): durable checkpoints of `make graph` (`GRAPH_CHECKPOINT=postgres`, v4.1 T3.3) |
+| ↳ psycopg / psycopg-binary / psycopg-pool | 3.3.9 / 3.3.9 / 3.3.3 | LGPL-3.0-only (each, by its PyPI metadata); `psycopg-binary` also bundles libpq and the libraries it links | B — in no image | extra `orchestration` (review R18): host-run orchestration only, imported unmodified as a library. Zone B refuses AGPL, SSPL, BUSL and Commons Clause, not LGPL; Zone C covers what is distributed and the `orchestration` extra is in no image — `tests/test_r11_flow.py` asserts no image closure contains them. `psycopg[binary]` brings its own libpq, so `make graph` needs nothing from the host |
 | @openai/codex | 0.167.0 | Apache-2.0 | C | npm, installed in the Codex lane image only (v4.2 T7.3) |
 | esbuild | ^0.25.12 | MIT | B | relay builder stage only — not in the runtime image (L1.4) |
 | pre-commit | 4.x | MIT | B | dev group (L1.3) |
@@ -192,11 +194,12 @@ exit 0.
 | headroom | 92 | 46 | 24 | 17 | 5 |
 | codex (v4.2 lane) | 120 | 43 | 35 | 39 | 3 |
 
-- 184 lock entries are in no image (opt-in extras, the `security` group, dev
+- 188 lock entries are in no image (opt-in extras, the `security` group, dev
   tools, the other resolution forks) and pass the Zone B denylist. Among
   them are the 16 proprietary NVIDIA CUDA wheels the torch extras pull in,
-  torch itself, pypdfium2, and from v4.2 `cvss` (LGPL-3.0-or-later, via
-  strix-agent) and claude-agent-sdk. They are not distributed; an operator
+  torch itself, pypdfium2, from v4.2 `cvss` (LGPL-3.0-or-later, via
+  strix-agent) and claude-agent-sdk, and from review R18 psycopg
+  (LGPL-3.0-only, the durable checkpoints of `make graph`). They are not distributed; an operator
   who installs an extra or the security group takes on its licenses.
   `make torch-cpu-lock` still removes the NVIDIA wheels from the lock. The
   lock then holds `torch <version>+cpu` from PyTorch's own index

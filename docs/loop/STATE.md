@@ -390,3 +390,19 @@ second reader were not reviewed again. Deferred to the runtime host, inside
   Postgres tests, on the spine's pgvector image
 
 What only the owner can do is in [OWNER_STOP.md](OWNER_STOP.md).
+
+## Last fixes (R18–R22)
+
+Opened 2026-11-30 on head `7690add` from an independent check of that head
+on a second machine (which confirmed the closing round, its five real-server
+scenarios on nats-server 2.10.7 included). The closing round stays closed.
+Resume: re-paste the last-fixes prompt; it continues from the first row that
+is not `DONE` / `DONE-DEFERRED-INTEGRATION`.
+
+| id | task | status | evidence / deferred command |
+|---|---|---|---|
+| R18 | Durable graph checkpoints install from the lock | DONE | `langgraph-checkpoint-postgres>=3.2` and `psycopg[binary]>=3.2` in the `orchestration` extra: `uv lock` added four packages (langgraph-checkpoint-postgres 3.2.1, psycopg 3.3.9, psycopg-binary 3.3.9 — its own libpq —, psycopg-pool 3.3.3), changed no other version; `requirements-orchestration.txt` regenerated; `uv lock --check` passes. `license_gate.py --zone C --python-only` and `--zone B --python-only` exit 0 (377 entries, 188 in no image); licensing row (LGPL-3.0-only, Zone B, in no image); `test_no_image_closure_contains_psycopg_or_the_checkpoint_package` on the real `uv export` of every image. **With the real package on real Postgres:** `open_checkpointer` set up its four tables in the test schema; a task run wrote its checkpoints; a second process opened on the same database read that task's checkpoint and handled the redelivery to `done` (`tests/test_r18_checkpoints.py`). The stand-in and fallback tests stay. `make ci-local`: 561 passed, 7 skipped; `REQUIRE_POSTGRES=1`: 557 passed, 11 skipped. D-055. |
+| R19 | The compose agents have no limit unless one is set | TODO | |
+| R20 | A worker that lost its claim touches nothing | TODO | |
+| R21 | `AGENTS.md` says what happens | TODO | |
+| R22 | Close-out | TODO | |

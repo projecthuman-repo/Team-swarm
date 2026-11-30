@@ -94,9 +94,9 @@ async def open_checkpointer(stack: contextlib.AsyncExitStack):
         from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
     except ImportError:
         log.warning(
-            "GRAPH_CHECKPOINT=postgres needs langgraph-checkpoint-postgres (not in the "
-            "locked orchestration extra); using MemorySaver — checkpoints do not survive "
-            "a restart"
+            "GRAPH_CHECKPOINT=postgres needs langgraph-checkpoint-postgres (the "
+            "orchestration extra: uv sync --frozen --group agent --extra orchestration); "
+            "using MemorySaver — checkpoints do not survive a restart"
         )
         return make_checkpointer()
     saver = await stack.enter_async_context(AsyncPostgresSaver.from_conn_string(DATABASE_URL))

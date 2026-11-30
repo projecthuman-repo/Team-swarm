@@ -1407,3 +1407,33 @@ for the process's life. The package is still not in the locked
 `orchestration` extra (its psycopg is LGPL-3.0, a license review the
 owner may want); without it the graph says so and keeps the in-memory
 checkpointer, as before. Exercised with a stand-in that has the async API.
+
+## D-055 — R18: durable graph checkpoints install from the lock
+
+(a) *Into the `orchestration` extra.* `langgraph-checkpoint-postgres>=3.2`
+and `psycopg[binary]>=3.2` resolve beside `langgraph` and `crewai`: `uv
+lock` added exactly four packages (langgraph-checkpoint-postgres 3.2.1,
+psycopg 3.3.9, psycopg-binary 3.3.9, psycopg-pool 3.3.3) and changed no
+version of any other; the agent, ingest, headroom and escalation exports
+are unchanged. So no extra of its own was needed. Read in the package's
+metadata: it requires `langgraph-checkpoint>=4.3,<5` (the lock has 4.3.1),
+`psycopg>=3.2`, `psycopg-pool>=3.2`, `orjson`. `psycopg[binary]` pulls
+`psycopg-binary`, which bundles libpq, so `make graph` needs no libpq on
+the host.
+(b) *The license review.* psycopg, psycopg-binary and psycopg-pool declare
+`LGPL-3.0-only`. Zone B refuses AGPL, SSPL, BUSL and Commons Clause, not
+LGPL; Zone C judges what is distributed, and the `orchestration` extra is in
+no image. `license_gate.py --zone C --python-only` and `--zone B
+--python-only` exit 0 on the new lock (377 entries, 188 in no image). The
+row is in `conventions/licensing.md`; a test beside the Claude SDK one
+asserts no image closure contains these packages.
+(c) *Evidence with the real package.* On real Postgres, `open_checkpointer`
+set up `checkpoints`, `checkpoint_blobs`, `checkpoint_writes` and
+`checkpoint_migrations` in the test schema (through a libpq URI whose
+`options` put that schema first on the search path); a task run wrote its
+checkpoints there; a second process (`tests/r18_graph_process.py`) opened on
+the same database read that task's checkpoint (`outcome` "retry",
+`delivered` 1) and handled the redelivery through the graph to `done` —
+what one process does since R17's per-run reset. A second `setup()` is
+harmless. The stand-in test and the fallback test (package absent → memory
+and a warning) stay.

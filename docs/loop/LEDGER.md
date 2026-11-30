@@ -347,3 +347,8 @@ where it went) or `generated` (the file stays, with a header saying so).
 | README (three lines), `scripts/speculative_patch.py`, `scripts/doomloop_probe.py` | extended | R17 (review) — "→ DLQ" corrected |
 | `agent/gate_entry.py` | extended | R17 (second reader) — non-dumpable after reading the nonce (`prctl(PR_SET_DUMPABLE, 0)`) |
 | `agent/orchestrator_langgraph.py` checkpointing | extended | R17 (second reader) — `open_checkpointer`: `AsyncPostgresSaver` for `GRAPH_CHECKPOINT=postgres`; `build_graph(pool, checkpointer=None)`; `make_checkpointer` kept (in-memory) |
+| extra `orchestration` | extended | R18 — `langgraph-checkpoint-postgres`, `psycopg[binary]`; `uv.lock` (+4 packages, nothing else changed), `requirements-orchestration.txt` regenerated |
+| `conventions/licensing.md` | extended | R18 — rows for langgraph-checkpoint-postgres and psycopg (LGPL-3.0-only, Zone B, in no image); 188 entries in no image |
+| `agent/orchestrator_langgraph.py` fallback warning | extended | R18 — names the extra to install |
+| `tests/test_r18_checkpoints.py`, `tests/r18_graph_process.py`; closure test in `tests/test_r11_flow.py` | generated (new) | R18 |
+| `.env.example` `GRAPH_CHECKPOINT`, README T3.3 row | extended | R18 |

@@ -28,7 +28,16 @@ embeddings = ["fastembed>=0.9,<1"]
 # CPU-wheel source below can apply to it — uv sources only bind direct deps.
 embeddings-torch = ["sentence-transformers>=3.0", "torch"]
 vector = ["qdrant-client>=1.12", "chromadb>=0.5"]
-orchestration = ["langgraph>=0.2", "crewai>=0.80"]
+# R18: durable graph checkpoints (GRAPH_CHECKPOINT=postgres, v4.1 T3.3).
+# psycopg[binary] brings its own libpq (psycopg-binary), so `make graph`
+# needs nothing from the host. psycopg is LGPL-3.0: host-run orchestration
+# only, in no image (conventions/licensing.md, Zone B).
+orchestration = [
+  "langgraph>=0.2",
+  "crewai>=0.80",
+  "langgraph-checkpoint-postgres>=3.2",
+  "psycopg[binary]>=3.2",
+]
 routing = ["routellm>=0.2", "torch"]
 ccompat = ["confluent-kafka[protobuf]>=2.6"]
 # v4.2 T7.7 — Claude Agent SDK escalation engine, API-fallback lane ONLY
