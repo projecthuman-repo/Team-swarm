@@ -12,7 +12,7 @@ How the review is run (checked against the pinned CLI, rust-v0.167.0):
 
     codex exec <CODEX_REVIEW_FLAGS> -m <model> -s read-only
         --skip-git-repo-check --ephemeral --json
-        --output-schema <schema> "<review prompt with the diff in it>"
+        --output-schema <schema> -      (the prompt, with the diff, on stdin)
 
 The diff against the merge base is computed here and put into the prompt:
 Codex's read-only sandbox needs user namespaces, so in the swarm's hardened
@@ -119,9 +119,9 @@ def review_model() -> str:
 def merge_base(base: str, cwd: str = ".") -> str:
     """The commit the review diffs against: the merge base of HEAD and `base`."""
     for cmd in (["git", "merge-base", "HEAD", base], ["git", "rev-parse", "--verify", base]):
-        proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=60)
+        proc = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=60)
         if proc.returncode == 0 and proc.stdout.strip():
-            return proc.stdout.strip()
+            return proc.stdout.decode(errors="replace").strip()
     raise ReviewFailed(f"cannot resolve the review base {base!r} in {cwd}")
 
 
@@ -131,33 +131,39 @@ def diff_against(sha: str, cwd: str = ".") -> str:
     with tempfile.TemporaryDirectory(prefix="codex-review-index-") as tmp:
         env = {**os.environ, "GIT_INDEX_FILE": os.path.join(tmp, "index")}
         for cmd in (["git", "read-tree", "HEAD"], ["git", "add", "-A"]):
-            subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=60)
+            subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, timeout=60)
         proc = subprocess.run(
             ["git", "diff", "--cached", sha, "--", ".", ":(exclude,glob)**/__pycache__/**"],
             cwd=cwd,
             env=env,
             capture_output=True,
-            text=True,
             timeout=60,
         )
+    # bytes, decoded leniently: a diff may touch a file that is not UTF-8
+    diff = proc.stdout.decode(errors="replace")
     if proc.returncode != 0:
-        raise ReviewFailed(f"git diff against {sha[:12]} failed: {proc.stderr[-200:]}")
-    if not proc.stdout.strip():
+        raise ReviewFailed(
+            f"git diff against {sha[:12]} failed: {proc.stderr.decode(errors='replace')[-200:]}"
+        )
+    if not diff.strip():
         raise ReviewFailed(f"nothing to review: no difference from {sha[:12]}")
-    if len(proc.stdout) > MAX_DIFF_CHARS:
+    if "\x00" in diff:
+        raise ReviewFailed("the diff contains a NUL byte; the reviewer is given text only")
+    if len(diff) > MAX_DIFF_CHARS:
         # a verdict on part of a change is not a verdict on the change
         raise ReviewFailed(
-            f"the diff ({len(proc.stdout)} characters) is larger than the reviewer is "
+            f"the diff ({len(diff)} characters) is larger than the reviewer is "
             f"given (CODEX_REVIEW_MAX_DIFF_CHARS={MAX_DIFF_CHARS})"
         )
-    return proc.stdout
+    return diff
 
 
 def run_codex_review(base: str, cwd: str = ".") -> str:
     """Run the review; returns the raw `--json` event stream (stdout).
 
     A non-zero exit raises: a reviewer that crashed has reviewed nothing.
-    stdin is closed — `codex exec` appends piped stdin to the prompt.
+    The prompt goes in on stdin (`codex exec … -`): with the diff in it, it
+    can exceed what one command-line argument may hold.
     """
     sha = merge_base(base, cwd)
     diff = diff_against(sha, cwd)
@@ -178,21 +184,20 @@ def run_codex_review(base: str, cwd: str = ".") -> str:
             "--json",
             "--output-schema",
             schema,
-            REVIEW_PROMPT.format(base=sha, diff=diff),
+            "-",
         ]
         proc = subprocess.run(
             cmd,
             cwd=cwd,
-            stdin=subprocess.DEVNULL,
+            input=REVIEW_PROMPT.format(base=sha, diff=diff).encode(),
             capture_output=True,
-            text=True,
             timeout=REVIEW_TIMEOUT_S,
         )
+    stdout = proc.stdout.decode(errors="replace")
     if proc.returncode != 0:
-        raise ReviewFailed(
-            f"codex review exited {proc.returncode}: {(proc.stderr or proc.stdout)[-300:]}"
-        )
-    return proc.stdout
+        tail = (proc.stderr.decode(errors="replace") or stdout)[-300:]
+        raise ReviewFailed(f"codex review exited {proc.returncode}: {tail}")
+    return stdout
 
 
 def final_message(stream: str) -> str:
@@ -299,11 +304,12 @@ def parse_findings(raw: str) -> list[dict]:
         data = []
         for line in raw.splitlines() if isinstance(raw, str) else []:
             line = line.strip()
-            if line.startswith("{"):
-                try:
-                    data.append(json.loads(line))
-                except json.JSONDecodeError:
-                    return _error("codex review output has a line that is not JSON")
+            if not line:
+                continue
+            try:
+                data.append(json.loads(line))
+            except json.JSONDecodeError:
+                return _error("codex review output has a line that is not JSON")
         if not data:
             return _error("codex review produced no parseable JSON findings")
 
@@ -315,6 +321,13 @@ def parse_findings(raw: str) -> list[dict]:
         return _error("codex review output is JSON but not a finding list")
     if not all(_is_finding(it) for it in items):
         return _error("codex review output is not a list of findings")
+    levels = [it.get("priority", it.get("severity", "")) for it in items]
+    if (isinstance(data, dict) and "overall_correctness" in data) or not all(
+        isinstance(level, str) for level in levels
+    ):
+        # the live review's document (integer priorities, an overall verdict):
+        # this parser would read a P0 as "not high" — judge_document() judges it
+        return _error("this is a review document; judge_document() judges it")
     blocking = [
         it
         for it in items
@@ -337,8 +350,11 @@ def review(base: str, cwd: str = ".") -> list[dict]:
         return _error("codex CLI not installed (T7.4 optional lane)")
     try:
         return [judge_document(final_message(run_codex_review(base, cwd)))]
-    except (ReviewFailed, subprocess.SubprocessError, OSError) as err:
+    except ReviewFailed as err:
         return _error(str(err))
+    except Exception as err:  # noqa: BLE001 - this lens is advisory: whatever goes
+        # wrong in it is one ERROR finding, never an exception in the task flow
+        return _error(f"{type(err).__name__}: {err}")
 
 
 def main() -> None:

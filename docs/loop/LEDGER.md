@@ -283,3 +283,13 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `agent/sandbox.py` (`lane_gate_env`, `extract_patch`, `check_workspace` `git_env`) | extended | R8 (review) — allowlist; every fenced diff; the gate's own git keeps the worker's environment |
 | `scripts/dlq_triage.py` (`make dlq-replay`) | extended | R8 (review) — a message from the escalation subject is re-injected on the task's role subject |
 | License gate: `STANDARD_PASSAGES`, `REFUSED["AGPL"]` | extended | R8 (review) — §13 literal; `Affero` without the GNU prefix |
+| `agent/sandbox.py` (`run_escalated_patch`, `_patched_clone`, `_lane_git`) | extended | R8 (review) — two clones; an absolute system git; no lane subprocess gets the worker's environment; the patch held in memory. New failure: what would be pushed is not what the gate saw |
+| `agent/agent_worker.py` (`handle_task`) | extended | R8 (review) — `task_flow` runs before the context pack; flags off: no change |
+| `agent/escalation_worker.py` (`handle`, `process`), `agent/escalation.py` (`release`), `agent/escalation_claude.py` (`escalate`) | extended | R8 (review) — every failure ends in FAILED with its reason; SDK errors are `EscalationUnavailable`; a lane stopped mid-task gives the task back |
+| `tests/conftest.py` | extended | R8 (review) — every test starts with the four opt-in flags off |
+| `agent/codex_review.py` | extended | R8 (review, second pass) — prompt on stdin, lenient decoding, no exception leaves `review()`; `parse_findings` refuses the live review's document |
+| `agent/sandbox.py` (`_parse_codex_tokens`, `prepare_engine` call) | extended | R8 (review, second pass) — whole-line token counts; engine preparation inside the failure handling |
+| `scripts/codex_egress_audit.sh` hint; `CODEX_AUDIT_IMAGE`, `CODEX_AUDIT_NETWORK` in `.env.example` | extended | R8 (review, second pass) — the build command for the image tag the audit looks for |
+| `deploy/antidoom/compose.yaml` (`UV_BIN`) | extended | R8 (review, second pass) — mandatory, no default path |
+| `deploy/k8s/embeddings-model-pull.yaml` | extended | R8 (review, second pass) — private ranges excluded; only while no agent pod runs |
+| `STRIX_FAIL_ON`, `STRIX_ROUTE` in `.env.example`; Strix promotion wording in RUNBOOK and the workflow | extended | R8 (review, second pass) |

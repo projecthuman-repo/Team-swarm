@@ -72,7 +72,8 @@ egress to fetch a model. Defaults: base `${OLLAMA_API_BASE}/v1`, model
 `all-minilm` (384-dim, matching `vector(384)`); `make models` pulls it into
 the Ollama container. Tier B gets the same model from `deploy/k8s/embeddings.yaml`;
 its pod makes the pull itself, which the default-deny egress policy blocks,
-so the one-time pull goes through a temporary policy for that pod alone:
+so the one-time pull goes through a temporary policy for that pod alone —
+applied only while no agent pod runs, because agents can call that pod:
 `kubectl apply -f deploy/k8s/embeddings-model-pull.yaml`, then
 `kubectl exec -n swarm deploy/embeddings -- ollama pull all-minilm`, then
 `kubectl delete -f deploy/k8s/embeddings-model-pull.yaml`.
@@ -434,8 +435,13 @@ Additive to everything above; `aider` stays default, `bandit` stays on.
   the host with an allowlisted environment (no swarm secrets or service
   addresses), and the push comes from a second clone that code never ran
   in — but there is no sandbox; choose the host accordingly.
-  `psql -c "SELECT task_id, outcome FROM escalations"` shows what the lane
-  did; a row with no outcome is waiting for `make escalation`.
+  `psql -c "SELECT e.task_id, t.status, e.outcome FROM escalations e JOIN
+  tasks t USING (task_id)"` shows what the lane did. No outcome and status
+  `escalated`: waiting for `make escalation`. No outcome and status
+  `claimed`: a lane is working on it — or was killed while it did (a lane
+  stopped with Ctrl-C or SIGTERM gives the task back; a killed one cannot).
+  To fail such a task by hand once no lane runs: `UPDATE tasks SET
+  status='failed' WHERE status='claimed' AND claimed_by LIKE 'escalation-%'`.
 - **Rubric (T7.8):** `RUBRIC_ENABLED=1` adds a pre-push review step that
   grades every green change (`grade_rubric`, threshold
   `RUBRIC_PASS_THRESHOLD`). First MISS: exactly one revision carrying the
@@ -455,9 +461,11 @@ Additive to everything above; `aider` stays default, `bandit` stays on.
   runs the target in its sandbox container, `STRIX_IMAGE`, pinned to the tag
   the locked strix-agent declares (`ghcr.io/usestrix/strix-sandbox:1.3.0`).
   CI runs `.forgejo/workflows/security.yaml` through the same script,
-  **advisory** first (findings posted, PR not blocked); drop
-  `continue-on-error` to promote to blocking once the false-positive rate is
-  acceptable. Strix writes `strix_runs/<run>/vulnerabilities.json`; validated
+  **advisory** first (findings printed in the job log, PR not blocked). A
+  completed scan is exit 0 whatever it finds; to promote the job to
+  blocking once the false-positive rate is acceptable, remove
+  `continue-on-error` **and** set `STRIX_FAIL_ON` (critical | high | medium
+  | low | info) — findings at or above it are then exit 2. Strix writes `strix_runs/<run>/vulnerabilities.json`; validated
   findings become `lessons(tag='strix')`, and
   `make strix-findings REPORT=<that file>` also opens needs-human issues.
   There is no Strix compose service or Kubernetes Job any more: v4.2's named

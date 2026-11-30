@@ -35,5 +35,9 @@ test what you own" rule, and to keep the swarm ethical and legal:
 - The CI security workflow (`.forgejo/workflows/security.yaml`) only ever
   scans the repo it runs in.
 
+The lane is advisory: a completed scan is exit 0 whatever it finds, and
+findings become lessons. `STRIX_FAIL_ON=<severity>` makes findings at or
+above that severity exit 2.
+
 Strix **augments** the always-on `bandit` static scan (which is never
 removed); it does not replace it.

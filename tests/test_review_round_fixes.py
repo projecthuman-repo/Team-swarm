@@ -33,10 +33,13 @@ def test_antidoom_runs_in_the_clone_and_does_not_need_pip_in_the_image():
     assert "./antidoom-src:/work/antidoom" in service["volumes"]
     assert "pip install" not in service["command"]
     assert service["command"].startswith("uv run antidoom -c configs/default.yaml")
-    # the host's uv, read-only
-    assert "${UV_BIN:-/usr/local/bin/uv}:/usr/local/bin/uv:ro" in service["volumes"]
-    readme = text("deploy", "antidoom", "README.md")
-    assert "UV_BIN=$(command -v uv) docker compose -f deploy/antidoom/compose.yaml up" in readme
+    # the host's uv, read-only — and mandatory: a default path that does not
+    # exist would make Compose create a directory there and mount that
+    (uv_mount,) = [v for v in service["volumes"] if v.endswith(":/usr/local/bin/uv:ro")]
+    assert uv_mount.startswith("${UV_BIN:?")
+    usage = "UV_BIN=$(command -v uv) docker compose -f deploy/antidoom/compose.yaml up"
+    assert usage in text("deploy", "antidoom", "README.md")
+    assert usage in text("deploy", "antidoom", "compose.yaml")
 
 
 def test_the_tier_b_embedding_model_pull_has_a_procedure_that_works_under_default_deny():
@@ -48,6 +51,13 @@ def test_the_tier_b_embedding_model_pull_has_a_procedure_that_works_under_defaul
     assert pull["spec"]["policyTypes"] == ["Egress"]
     (rule,) = pull["spec"]["egress"]
     assert rule["ports"] == [{"protocol": "TCP", "port": 443}]
+    (block,) = rule["to"]
+    assert block["ipBlock"]["cidr"] == "0.0.0.0/0"  # public addresses only:
+    assert block["ipBlock"]["except"] == ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+    # agents can call the embeddings pod, so the policy is for when none runs
+    for doc in (text("deploy", "k8s", "embeddings-model-pull.yaml"),
+                text("deploy", "k8s", "embeddings.yaml"), text("docs", "RUNBOOK.md")):  # fmt: skip
+        assert "while no agent pod runs" in " ".join(doc.replace("#", " ").lower().split())
     # no agent, relay or other workload carries the label the policy selects
     for name in os.listdir(os.path.join(ROOT, "deploy", "k8s")):
         if name.endswith(".yaml") and not name.startswith("embeddings"):

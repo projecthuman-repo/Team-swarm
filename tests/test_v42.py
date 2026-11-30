@@ -70,6 +70,14 @@ def test_codex_engine_defaults_select_the_swarms_model_and_can_edit(monkeypatch)
     assert 'FLAGS=(--oss --local-provider ollama -m "$MODEL" --sandbox danger-full-access' in audit
     assert audit.count('codex exec "${FLAGS[@]}" "$TASK"') == 2
     assert "Pull a model (make models) and re-run" not in audit  # could not fix a wrong model
+    # the audit names the build command that produces the tag it looks for —
+    # `make codex-engine` builds the image under compose's own name
+    assert 'IMAGE="${CODEX_AUDIT_IMAGE:-swarm-codex:dev}"' in audit
+    assert "build -f deploy/Containerfile.codex -t $IMAGE ." in audit
+    assert "Build the image (make codex-engine)" not in audit
+    assert "-f deploy/Containerfile.codex -t swarm-codex:dev ." in _text("Makefile")
+    for variable in ("#CODEX_AUDIT_IMAGE=swarm-codex:dev", "#CODEX_AUDIT_NETWORK="):
+        assert variable in _text(".env.example")
     default = "--oss --local-provider ollama -m maxwell1500/ornith-9b:Q4_K_M --sandbox danger-full-access --skip-git-repo-check --color never"  # noqa: E501
     assert f"#CODEX_EXEC_FLAGS={default}" in _text(".env.example")
     assert default.replace(" -m maxwell1500/ornith-9b:Q4_K_M", "") in " ".join(
@@ -82,6 +90,31 @@ def test_codex_token_meter_reads_what_exec_prints():
     out = "codex\nDone.\ntokens used\n12,345\n"
     assert sandbox._parse_codex_tokens(out) == 12345
     assert sandbox._parse_codex_tokens("no usage reported") == 0
+    # review of the fixes: the meter is given the whole transcript. Prose with
+    # "input"/"output" in it under-charged the budget, or crashed on int("")
+    transcript = (
+        "user\nFor a given input, return the output, sorted.\n"
+        "exec\n$ wc -l data.csv\ninput 3 rows, output 4 rows\ninput: see above output: none\n"
+        "codex\nDone: tokens used earlier were 7.\ntokens used\n12,345\n"
+    )
+    assert sandbox._parse_codex_tokens(transcript) == 12345
+    assert sandbox._parse_codex_tokens("for a given input, return the output, sorted") == 0
+    assert (
+        sandbox._parse_codex_tokens("tokens used\n1,000\nmore work\ntokens used\n2,500\n") == 2500
+    )
+
+
+async def test_an_engine_that_cannot_be_prepared_fails_the_task_cleanly(tmp_path, monkeypatch):
+    # review of the fixes: prepare_engine() ran outside the try — an uncreatable
+    # CODEX_HOME was an unhandled OSError and the workdir stayed behind
+    blocker = tmp_path / "file"
+    blocker.write_text("")
+    monkeypatch.setenv("CODEX_HOME", str(blocker / "home"))  # under a file: cannot exist
+    monkeypatch.setattr(sandbox, "ENGINE", "codex")
+    monkeypatch.setattr(sandbox, "SANDBOX_WORKDIR", str(tmp_path / "work"))
+    with pytest.raises(sandbox.PoisonError, match="cannot prepare the codex engine"):
+        await sandbox.run_sandboxed_aider(FakeTask(), "tok", budget=None)
+    assert os.listdir(tmp_path / "work") == []  # the task workdir was removed
 
 
 def test_codex_lane_can_start_codex(tmp_path, monkeypatch):
@@ -95,10 +128,8 @@ def test_codex_lane_can_start_codex(tmp_path, monkeypatch):
     sandbox.prepare_engine()
     sandbox.prepare_engine()  # idempotent
     assert home.is_dir()
-    assert (
-        "    prepare_engine()\n"
-        in _text("agent", "sandbox.py").split("async def run_sandboxed_aider")[1].split("try:")[0]
-    )
+    runner = _text("agent", "sandbox.py").split("async def run_sandboxed_aider")[1]
+    assert runner.index("prepare_engine()") < runner.index('"git", "clone"')  # before the first run
     service = yaml.safe_load(_text("deploy", "compose.yaml"))["services"]["codex-engine"]
     env = service["environment"]
     # Codex's `ollama` provider talks to localhost unless this is set
@@ -125,10 +156,23 @@ def test_codex_lane_image_carries_the_offline_profile():
     assert tomllib.loads(written) == profile
 
 
-async def test_engine_subprocesses_do_not_inherit_stdin(tmp_path):
-    # `codex exec "<prompt>"` appends piped stdin to the prompt and waits for EOF
+async def test_engine_subprocesses_do_not_inherit_stdin(tmp_path, monkeypatch):
+    # `codex exec "<prompt>"` appends piped stdin to the prompt and waits for EOF.
+    # Asserted on the call itself: under pytest's capture fd 0 is /dev/null
+    # anyway, so running `cat` could not tell (review of the fixes).
+    import asyncio
+
+    seen = {}
+    real = asyncio.create_subprocess_exec
+
+    async def spawn(*cmd, **kwargs):
+        seen.update(kwargs)
+        return await real(*cmd, **kwargs)
+
+    monkeypatch.setattr(sandbox.asyncio, "create_subprocess_exec", spawn)
     code, out = await sandbox._run(["cat"], str(tmp_path), dict(os.environ), 10)
     assert (code, out) == (0, "")
+    assert seen["stdin"] is asyncio.subprocess.DEVNULL
 
 
 def test_codex_flags_are_overridable(monkeypatch):
@@ -232,9 +276,11 @@ def codex(monkeypatch):
     def run(cmd, **kwargs):
         if cmd[0] == "git":
             out = fake.diff if cmd[1] == "diff" else "1a2b3c4\n"
-            return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stdout=out.encode(), stderr=b"")
         fake.calls.append((cmd, kwargs))
-        return subprocess.CompletedProcess(cmd, fake.returncode, stdout=fake.stdout, stderr="boom")
+        return subprocess.CompletedProcess(
+            cmd, fake.returncode, stdout=fake.stdout.encode(), stderr=b"boom"
+        )
 
     monkeypatch.setattr(codex_review.subprocess, "run", run)
     monkeypatch.setattr(codex_review, "codex_available", lambda: True)
@@ -262,17 +308,15 @@ def test_codex_review_invocation_matches_the_pinned_cli(codex):
     assert cmd[7:12] == ["-s", "read-only", "--skip-git-repo-check", "--ephemeral", "--json"]
     assert cmd[12] == "--output-schema" and cmd[13].endswith("review.schema.json")
     assert "review" not in cmd[:14]  # not the `exec review` subcommand
+    # the prompt goes in on stdin (`-`): with the diff in it, it can be larger
+    # than one command-line argument may be
+    assert cmd[14] == "-" and len(cmd) == 15 and "stdin" not in kwargs
+    prompt = kwargs["input"].decode()
     # the merge base is resolved here and the diff is IN the prompt: Codex's
     # read-only sandbox cannot run `git diff` in the hardened containers
-    assert "base commit 1a2b3c4" in cmd[14] and len(cmd) == 15
-    assert "```diff\ndiff --git a/app/pager.py b/app/pager.py\n+offset = page * size" in cmd[14]
-    assert kwargs["cwd"] == "/repo" and kwargs["stdin"] is codex_review_subprocess().DEVNULL
-
-
-def codex_review_subprocess():
-    from agent import codex_review
-
-    return codex_review.subprocess
+    assert "base commit 1a2b3c4" in prompt
+    assert "```diff\ndiff --git a/app/pager.py b/app/pager.py\n+offset = page * size" in prompt
+    assert kwargs["cwd"] == "/repo"
 
 
 @pytest.mark.parametrize(
@@ -339,6 +383,69 @@ def test_codex_review_never_judges_a_diff_it_was_not_given_in_full(codex, monkey
     assert codex.calls == []  # Codex was never asked
 
 
+def test_codex_review_a_large_prompt_is_not_a_command_line_argument(codex):
+    # review of the fixes: Linux caps one argument at 131072 bytes; a diff under
+    # the character limit can be larger than that in bytes
+    codex.stdout = _stream(*STARTED, _message(CLEAN_DOC), COMPLETED)
+    codex.diff = "+" + "页" * 50_000 + "\n"  # 50 001 characters, 150 002 bytes
+    assert codex.review()["verdict"] == "PASS"
+    (cmd, kwargs), = codex.calls  # fmt: skip
+    assert max(len(part.encode()) for part in cmd) < 4096
+    assert len(kwargs["input"]) > 131072
+
+
+def test_codex_review_never_raises_into_the_task_flow(tmp_path, monkeypatch):
+    # review of the fixes: a Latin-1 file in the diff raised UnicodeDecodeError
+    # out of review(); in the worker that kills the process and strands the task
+    import subprocess
+
+    from agent import codex_review
+
+    env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
+               GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")  # fmt: skip
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, env=env, check=True, capture_output=True)
+
+    (tmp_path / "a.txt").write_bytes(b"caf\xe9 one\n")
+    git("init", "-q", "-b", "integration")
+    git("add", "-A")
+    git("commit", "-qm", "init")
+    (tmp_path / "a.txt").write_bytes(b"caf\xe9 two\n")
+    diff = codex_review.diff_against("HEAD", str(tmp_path))
+    assert "+caf\ufffd two" in diff  # decoded leniently, not an exception
+    monkeypatch.setattr(codex_review, "codex_available", lambda: True)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "codex").write_text("#!/bin/sh\ncat >/dev/null\nexit 3\n")
+    (bin_dir / "codex").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    (found,) = codex_review.review("HEAD", str(tmp_path))
+    assert found["verdict"] == "ERROR" and "exited 3" in found["notes"]
+    # anything unforeseen inside the lane is an ERROR finding too
+
+    def boom(base, cwd="."):
+        raise ValueError("embedded null byte")
+
+    monkeypatch.setattr(codex_review, "run_codex_review", boom)
+    (found,) = codex_review.review("HEAD", str(tmp_path))
+    assert found == {"lens": "codex", "verdict": "ERROR", "notes": "ValueError: embedded null byte"}
+
+
+def test_codex_review_a_nul_byte_in_the_diff_is_not_reviewed(monkeypatch):
+    import subprocess
+
+    from agent import codex_review
+
+    def run(cmd, **kwargs):
+        out = b"+a\x00b\n" if cmd[1] == "diff" else b"abc\n"
+        return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr=b"")
+
+    monkeypatch.setattr(codex_review.subprocess, "run", run)
+    with pytest.raises(codex_review.ReviewFailed, match="NUL byte"):
+        codex_review.diff_against("abc")
+
+
 def test_codex_review_diff_covers_new_files_and_leaves_the_index_alone(tmp_path):
     import subprocess
 
@@ -391,6 +498,13 @@ def test_legacy_findings_parser_no_longer_passes_what_is_not_a_finding_list():
     # ...and still reads the documents it was written for
     assert parse_findings('{"findings": []}')[0]["verdict"] == "PASS"
     assert parse_findings('[{"title": "nit", "priority": "low"}]')[0]["verdict"] == "PASS"
+    # review of the fixes: prose around a finding line, and the live review's own
+    # document — where it would read a P0 as "not high" — are not its to pass
+    assert parse_findings('Reviewing...\n{"title": "nit", "priority": "low"}')[0]["verdict"] == (
+        "ERROR"
+    )
+    assert parse_findings(_doc(0, "patch is incorrect"))[0]["verdict"] == "ERROR"
+    assert parse_findings('[{"title": "x", "priority": 0}]')[0]["verdict"] == "ERROR"
 
 
 def test_codex_review_defaults_are_documented_as_they_are():
@@ -698,6 +812,14 @@ def test_strix_lane_blocks_only_when_asked_and_can_skip_routing(tmp_path):
     assert "[high] SQL injection in /login" in done.stdout
     workflow = _text(".forgejo", "workflows", "security.yaml")
     assert 'STRIX_ROUTE: "0"' in workflow  # the runner has no route to the swarm's Postgres
+    # removing continue-on-error alone no longer blocks: every place that says how says both
+    assert "remove this and set STRIX_FAIL_ON" in workflow
+    assert "drop continue-on-" not in workflow and "remove to promote to blocking" not in workflow
+    runbook = " ".join(_text("docs", "RUNBOOK.md").split())
+    assert "remove `continue-on-error` **and** set `STRIX_FAIL_ON`" in runbook
+    assert "drop `continue-on-error` to promote" not in runbook
+    for variable in ("#STRIX_FAIL_ON=", "#STRIX_ROUTE=1"):
+        assert variable in _text(".env.example")
 
 
 def test_make_strix_and_strix_scan_share_the_script():

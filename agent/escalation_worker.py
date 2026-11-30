@@ -146,7 +146,16 @@ async def process(pool, m, escalate_fn=escalate, lease=lease_secret) -> bool | N
         return None
     log.info("claimed escalated task %s (%s)", task.task_id, task.title)
     emit_trace("claimed", task.task_id, ROLE, detail=f"escalated {task.title}")
-    if await handle(pool, task, escalate_fn, lease):
+    try:
+        ok = await handle(pool, task, escalate_fn, lease)
+    except BaseException:
+        # Stopped mid-task (Ctrl-C, SIGTERM -> CancelledError): handle() records
+        # every failure, so this is not one. Give the task back; the un-acked
+        # message is redelivered and the next lane claims it.
+        await escalation.release(pool, task.task_id, WORKER_ID)
+        log.warning("task %s released: the lane was stopped mid-escalation", task.task_id)
+        raise
+    if ok:
         await m.ack()
         return True
     await m.term()

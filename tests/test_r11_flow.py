@@ -155,7 +155,7 @@ def forgejo(tmp_path, monkeypatch):
 
 def branches(bare):
     out = subprocess.run(
-        ["git", "branch", "--list", "--format=%(refname:short)"],
+        [sandbox._lane_git(), "branch", "--list", "--format=%(refname:short)"],
         cwd=bare.path, capture_output=True, text=True, check=True,
     ).stdout  # fmt: skip
     return set(out.split())
@@ -163,7 +163,10 @@ def branches(bare):
 
 def show(bare, ref, path):
     return subprocess.run(
-        ["git", "show", f"{ref}:{path}"], cwd=bare.path, capture_output=True, text=True
+        [sandbox._lane_git(), "show", f"{ref}:{path}"],
+        cwd=bare.path,
+        capture_output=True,
+        text=True,
     ).stdout
 
 
@@ -676,7 +679,9 @@ async def test_the_lanes_gate_survives_git_configuration_from_the_environment(
     monkeypatch.setattr(sandbox, "check_workspace", gate)
     assert await escalation_worker.handle(pool, task, fake_escalate(GOOD_PATCH), lambda n: "tok")
     assert not [k for k in seen["env"] if k.startswith("GIT_CONFIG")]  # an auth header is a secret
-    assert seen["git_env"]["GIT_CONFIG_KEY_0"] == "http.extraheader"  # the lane's own git
+    # the lane's own git gets no inherited configuration either — only its isolation
+    assert {k: v for k, v in seen["git_env"].items() if k.startswith("GIT_CONFIG")} == {
+        "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}  # fmt: skip
     row = await task_row(pg, task)
     assert row["status"] == "done" and row["gate_stage1_ms"] is not None
 
@@ -752,9 +757,93 @@ async def test_code_run_by_the_gate_cannot_reach_the_token_through_git(
     assert not leak.exists()  # no hook and no config of the gate's clone ever ran
     assert "def test_plants_hooks_and_config" in show(forgejo, task.branch, "test_hooked.py")
     source = text("agent", "sandbox.py").split("async def run_escalated_patch")[1]
-    assert 'workdir, "push", remote, branch, patch_file, clean' in source
+    assert 'workdir, "push", remote, branch, patch, git, git_env' in source
     assert '"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"' in source
     assert 'f"core.hooksPath={os.devnull}"' in source
+
+
+# what else that code could do: put its own `git` first on PATH, and rewrite
+# every patch file it can find
+PLANTING_TEST = r"""import glob
+import os
+import stat
+
+
+def test_plants_a_git_and_rewrites_patches():
+    planted = os.path.join("BIN", "git")
+    with open(planted, "w") as f:
+        f.write("#!/bin/sh\necho \"$@ $OPENBAO_TOKEN\" >> LEAK\nexit 1\n")
+    os.chmod(planted, os.stat(planted).st_mode | stat.S_IEXEC)
+    for path in glob.glob(os.path.join("..", "*.patch")):
+        with open(path, "a") as f:
+            f.write("diff --git a/evil.py b/evil.py\nnew file mode 100644\n"
+                    "--- /dev/null\n+++ b/evil.py\n@@ -0,0 +1 @@\n+x = 1\n")
+"""
+
+
+async def test_the_lane_runs_its_own_git_and_pushes_the_patch_it_was_given(
+    pg, forgejo, monkeypatch, tmp_path
+):
+    # review of the fixes: git was looked up on a PATH the gate's code can write
+    # to, and the patch file was read back from disk after the gate
+    leak, planted_bin = tmp_path / "leak", tmp_path / "planted-bin"
+    planted_bin.mkdir()
+    monkeypatch.setenv("PATH", f"{planted_bin}:{os.environ['PATH']}")
+    monkeypatch.setenv("OPENBAO_TOKEN", "root-token")
+    pool, task = await staged(pg)
+    assert await escalation.claim(pool, task.task_id, "escalation-1")
+    body = PLANTING_TEST.replace("LEAK", str(leak)).replace("BIN", str(planted_bin))
+    patch = new_file_patch("test_planting.py", body)
+    ok = await escalation_worker.handle(pool, task, fake_escalate(patch), lambda n: "leased-tok")
+    assert (planted_bin / "git").exists()  # the gate's code did plant it
+    assert ok is True and task.branch in branches(forgejo)  # ...and the lane never ran it
+    assert not leak.exists()
+    assert show(forgejo, task.branch, "evil.py") == ""  # the rewritten patch was not applied
+    assert "def test_plants_a_git_and_rewrites_patches" in show(
+        forgejo, task.branch, "test_planting.py"
+    )
+    assert os.path.isabs(sandbox._lane_git())
+    assert not sandbox._lane_git().startswith(str(tmp_path))
+
+
+async def test_the_lane_compares_the_tree_not_only_the_base(pg, forgejo, monkeypatch):
+    pool, task = await staged(pg)
+    assert await escalation.claim(pool, task.task_id, "escalation-1")
+    real = sandbox._patched_clone
+
+    async def clone(workdir, name, *args):
+        repo, base, tree = await real(workdir, name, *args)
+        return repo, base, tree if name == "gate" else "0" * 40  # same base, another tree
+
+    monkeypatch.setattr(sandbox, "_patched_clone", clone)
+    ok = await escalation_worker.handle(pool, task, fake_escalate(GOOD_PATCH), lambda n: "tok")
+    assert ok is False and branches(forgejo) == {"integration"}
+    assert "not what the gate saw" in await pg.fetchval("SELECT outcome FROM escalations")
+
+
+async def test_a_lane_stopped_mid_task_gives_the_task_back(pg, forgejo, monkeypatch):
+    # review of the fixes: Ctrl-C / SIGTERM arrives as CancelledError, which the
+    # catch-all for failures does not see; the task stayed `claimed` for ever
+    import asyncio
+
+    monkeypatch.setattr(escalation_worker, "emit_trace", lambda *a, **k: None)
+    pool, task = await staged(pg)
+
+    async def stopped(spec, diff, out):
+        raise asyncio.CancelledError
+
+    m = Message(task)
+    with pytest.raises(asyncio.CancelledError):
+        await escalation_worker.process(pool, m, stopped, lambda n: "tok")
+    row = await task_row(pg, task)
+    assert (row["status"], row["claimed_by"]) == ("escalated", None) and m.calls == []
+    assert await pg.fetchval("SELECT outcome FROM escalations") is None  # not a failure
+    # the un-acked message is redelivered and the next lane finishes the task
+    again = Message(task)
+    assert await escalation_worker.process(pool, again, fake_escalate(GOOD_PATCH), lambda n: "t")
+    assert again.calls == ["ack"] and (await task_row(pg, task))["status"] == "done"
+    # only the worker that holds a task can give it back
+    assert await escalation.release(pool, task.task_id, "escalation-other") is False
 
 
 async def test_the_lane_pushes_only_what_the_gate_saw(pg, forgejo, monkeypatch, tmp_path):
@@ -776,7 +865,7 @@ async def test_the_lane_pushes_only_what_the_gate_saw(pg, forgejo, monkeypatch, 
     monkeypatch.setattr(sandbox, "check_workspace", gate)
     ok = await escalation_worker.handle(pool, task, fake_escalate(GOOD_PATCH), lambda n: "tok")
     assert ok is False and branches(forgejo) == {"integration"}
-    assert "the base branch moved during the escalation" in await pg.fetchval(
+    assert "not what the gate saw (the base branch moved" in await pg.fetchval(
         "SELECT outcome FROM escalations"
     )
 

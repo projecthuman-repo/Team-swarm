@@ -43,8 +43,11 @@ if [ -n "$RUNTIME" ] \
   in_image=1
 elif ! command -v codex >/dev/null 2>&1; then
   echo "Neither the lane image $IMAGE on network $NETWORK nor a codex CLI on this host."
-  echo "Build the image (make codex-engine) and start the spine, or install the"
-  echo "pinned CLI (see requirements-codex.md), then re-run."
+  echo "Build the image under that tag and start the spine:"
+  echo "  ${RUNTIME:-podman} build -f deploy/Containerfile.codex -t $IMAGE ."
+  echo "(make codex-engine builds the same image under compose's own name; CODEX_AUDIT_IMAGE"
+  echo "selects another tag, CODEX_AUDIT_NETWORK another network) — or install the pinned CLI"
+  echo "(see requirements-codex.md), then re-run."
   echo "AUDIT RESULT: SKIPPED (codex absent)"
   exit 2
 fi

@@ -101,6 +101,20 @@ async def claim(pool, task_id: str, worker_id: str) -> bool:
     return row is not None
 
 
+async def release(pool, task_id: str, worker_id: str) -> bool:
+    """Give a claimed task back to the lane (claimed -> escalated) — only the
+    worker that holds it can. For a lane stopped mid-task: the message is
+    redelivered and the next claim succeeds, instead of the task staying
+    `claimed` with nobody working on it."""
+    row = await pool.fetchrow(
+        "UPDATE tasks SET status='escalated', claimed_by=NULL, updated_at=now() "
+        "WHERE task_id=$1 AND status='claimed' AND claimed_by=$2 RETURNING task_id",
+        uuid.UUID(task_id),
+        worker_id,
+    )
+    return row is not None
+
+
 async def finish(pool, task_id: str, outcome: str) -> None:
     await pool.execute(
         "UPDATE escalations SET outcome=$2, finished_at=now() WHERE task_id=$1",

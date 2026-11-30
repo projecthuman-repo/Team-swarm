@@ -1082,3 +1082,45 @@ may leave for a hosted model; it is read from the task as ingested.
 (h) *Tests ignore the caller's opt-in flags.* An autouse fixture clears
 `ROUTE_API_FALLBACK`, `RUBRIC_ENABLED`, `CODEX_REVIEW` and
 `CODEX_REVIEW_REQUIRED`; tests that need one set it themselves.
+
+**D-048 · Second pass over the fix commits (R8).** 18 findings, all
+confirmed; the table is in STATE. Decisions:
+(a) *Nothing the Codex lens does may raise.* It is advisory by default, so
+`codex_review.review()` turns every exception into one ERROR finding. The
+diff is read as bytes and decoded leniently; a NUL in it is an ERROR. The
+prompt goes to `codex exec` on stdin (`-`), because one argument is capped
+at 131072 bytes.
+(b) *The token meter trusts only whole lines.* For the pinned CLI the last
+`tokens used` total is the count; the `input: N output: M` form remains
+for other versions, as a full line with digits.
+(c) *The lane hands its subprocesses nothing.* Correcting D-047 (f), which
+closed hooks and config of the gate's clone but still looked `git` up on
+the worker's PATH and gave the first clone the whole environment: every
+lane subprocess — the gate's checks and each git call — now runs with the
+allowlisted environment, git by an absolute path from the system
+directories with user and system config and hooks off, and the patch is
+written from memory for each clone. The leased token exists only as an
+argument of that git's clone and push. What stays true and stays in
+OWNER_STOP: the gate's code runs as the lane's user and can do what that
+user can; this is damage limitation, not a sandbox.
+(d) *A stopped lane gives its task back.* Correcting D-047 (a): a lane
+interrupted mid-task (Ctrl-C, SIGTERM) also left a task `claimed`. It now
+returns it to `escalated` and the redelivered message is claimed again. A
+killed lane cannot do that; the RUNBOOK has the query that shows such a
+task and the statement that fails it by hand. A liveness check between
+lanes was not added: a redelivery while a slow escalation is still running
+is normal (the consumer's ack-wait is shorter than an escalation), so
+"claimed by another lane" cannot be told from "claimed by a dead one"
+without a heartbeat.
+(e) *Tier B model pull.* The temporary policy excludes the private ranges
+and is documented as "only while no agent pod runs": agents may call the
+embeddings pod, and its API will pull from any registry host a request
+names.
+(f) *The audit's image.* The audit looks for `swarm-codex:dev`, which the
+`verify-integration` build produces; `make codex-engine` builds the same
+image under compose's own name. Giving the compose service that tag was
+tried and withdrawn: an existing test requires a Zone A row for every
+`image:` in compose, and this image is swarm-built (Zone C), not a pulled
+service. The audit now prints the build command for the tag it wants.
+(g) *Not reviewed again.* This pass's fixes have tests and no further
+independent review.

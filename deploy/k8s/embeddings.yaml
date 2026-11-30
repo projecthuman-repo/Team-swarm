@@ -6,9 +6,11 @@
 # between tiers without a re-embed.
 #
 # The model is NOT pulled automatically: the pull is made by this pod, and
-# the namespace's default-deny egress policy blocks it. Pull it once, with
-# the temporary policy that lets only this pod reach the registry over
-# HTTPS, and remove that policy again:
+# the namespace's default-deny egress policy blocks it. Pull it once, while
+# no agent pod runs (install.sh applies this file before the agents: pull
+# between the two, or scale the agent deployments to 0), with the temporary
+# policy that lets only this pod reach the registry over HTTPS, and remove
+# that policy again:
 #   kubectl apply  -f deploy/k8s/embeddings-model-pull.yaml
 #   kubectl exec -n swarm deploy/embeddings -- ollama pull all-minilm
 #   kubectl delete -f deploy/k8s/embeddings-model-pull.yaml

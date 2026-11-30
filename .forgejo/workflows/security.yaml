@@ -3,10 +3,11 @@
 # SEPARATE from ci.yaml — the always-on bandit static gate there is
 # UNTOUCHED. This adds dynamic DAST/pentest depth on the diff.
 #
-# Starts ADVISORY (continue-on-error: findings are posted, the PR is not
-# blocked) for a burn-in window. Promote to blocking (drop continue-on-
-# error) once the false-positive rate is acceptable on the swarm's own
-# history. Inference stays self-hosted via LLM_API_BASE (Ornith).
+# Starts ADVISORY (continue-on-error: findings are printed in the job log,
+# the PR is not blocked) for a burn-in window. To promote to blocking once
+# the false-positive rate is acceptable on the swarm's own history: remove
+# continue-on-error AND set STRIX_FAIL_ON — without it a completed scan is
+# exit 0 whatever it finds. Inference stays self-hosted via LLM_API_BASE (Ornith).
 name: security
 on:
   pull_request:
@@ -28,7 +29,7 @@ jobs:
 
       - name: strix dynamic scan (advisory — burn-in)
         id: strix
-        continue-on-error: true # ADVISORY: remove to promote to blocking
+        continue-on-error: true # ADVISORY: to block, remove this and set STRIX_FAIL_ON below
         env:
           LLM_API_BASE: ${{ env.LLM_API_BASE }} # self-hosted Ornith gateway
           STRIX_LLM: ${{ env.STRIX_LLM }} # model id at that gateway

@@ -1,6 +1,6 @@
 # Antidoom offline training env (v4.2 T9.1) — runs on a SEPARATE GPU host,
 # outside the swarm runtime path. Never brought up by the main stack.
-#   docker compose -f deploy/antidoom/compose.yaml up
+#   UV_BIN=$(command -v uv) docker compose -f deploy/antidoom/compose.yaml up
 services:
   antidoom:
     image: nvidia/cuda:12.4.0-runtime-ubuntu22.04
@@ -22,7 +22,9 @@ services:
     volumes:
       - ./work:/work
       - ./antidoom-src:/work/antidoom # git clone Liquid4All/antidoom here
-      - ${UV_BIN:-/usr/local/bin/uv}:/usr/local/bin/uv:ro # the host's uv binary (`command -v uv`)
+      # the host's uv binary. Mandatory: with a default that does not exist,
+      # Compose would create a directory there and mount that
+      - ${UV_BIN:?set UV_BIN to the host's uv, e.g. UV_BIN=$(command -v uv)}:/usr/local/bin/uv:ro
     deploy:
       resources:
         reservations:

@@ -107,9 +107,15 @@ CODEX_EXEC_FLAGS = os.environ.get(
 _TOKENS_RE = re.compile(r"Tokens:\s*([\d.]+)(k?)\s*sent,\s*([\d.]+)(k?)\s*received")
 # Codex prints its total on two lines at shutdown — "tokens used" then
 # "12,345" (exec's human output at rust-v0.167.0); _CODEX_TOTAL_RE reads that.
-# The "input: … output: …" form is kept for other versions (v4.2 T7.2).
-_CODEX_TOTAL_RE = re.compile(r"tokens?\s*(?:used|total)\s*[:=]?\s*([\d,]+)", re.I)
-_CODEX_IO_RE = re.compile(r"input[:=]?\s*([\d,]+).*?output[:=]?\s*([\d,]+)", re.I | re.S)
+# The "input: … output: …" form is kept for other versions (v4.2 T7.2). Both
+# are whole lines that hold a number: the text they are searched in is the
+# entire transcript — prompt, agent messages, command output.
+_CODEX_TOTAL_RE = re.compile(
+    r"^[ \t]*tokens?[ \t]+(?:used|total)[ \t]*[:=]?[ \t]*\n?[ \t]*(\d[\d,]*)[ \t]*$", re.I | re.M
+)
+_CODEX_IO_RE = re.compile(
+    r"^[ \t]*input[:=][ \t]*(\d[\d,]*)[ \t]+output[:=][ \t]*(\d[\d,]*)[ \t]*$", re.I | re.M
+)
 
 
 def reap_orphans(
@@ -286,16 +292,18 @@ def _parse_codex_tokens(output: str) -> int:
     """Codex-shaped token accounting (v4.2 T7.2).
 
     Codex does not print aider's "Tokens: Xk sent, Yk received" line, so
-    the aider regex would meter only the floor. Handle "input:/output:"
-    pairs and a bare "tokens used: N" total; sum all occurrences.
+    the aider regex would meter only the floor. The total exec prints at
+    shutdown wins — the last "tokens used" line, a cumulative figure; without
+    one, "input: N output: M" lines are summed. Words like "input" and
+    "output" elsewhere in the transcript are not counts.
     """
-    total = 0
-    for inp, outp in _CODEX_IO_RE.findall(output):
-        total += int(inp.replace(",", "")) + int(outp.replace(",", ""))
-    if total == 0:
-        for m in _CODEX_TOTAL_RE.findall(output):
-            total += int(m.replace(",", ""))
-    return total
+    totals = _CODEX_TOTAL_RE.findall(output)
+    if totals:
+        return int(totals[-1].replace(",", ""))
+    return sum(
+        int(inp.replace(",", "")) + int(outp.replace(",", ""))
+        for inp, outp in _CODEX_IO_RE.findall(output)
+    )
 
 
 def parse_tokens(output: str) -> int:
@@ -494,9 +502,12 @@ async def run_sandboxed_aider(
     env = build_env()
     message = build_message(task)
     result = RunResult(branch=branch)
-    prepare_engine()
 
     try:
+        try:
+            prepare_engine()
+        except OSError as err:
+            raise PoisonError(f"cannot prepare the {ENGINE} engine: {err}") from err
         await _run(["git", "clone", "--depth", "1", remote, "repo"], workdir, env, 300)
         repo = os.path.join(workdir, "repo")
         await _run(["git", "checkout", "-b", branch], repo, env, 60)
@@ -633,23 +644,38 @@ def lane_gate_env(env: dict) -> dict:
     return {k: v for k, v in env.items() if k in _LANE_GATE_ENV or k.startswith("LC_")}
 
 
+def _lane_git() -> str:
+    """The git the escalation lane runs: an absolute path from the system
+    directories, never whatever comes first on PATH.
+
+    The gate's code runs as the lane's user and can write to directories on
+    the worker's PATH (its virtualenv is the first entry); a `git` planted
+    there would otherwise be handed the token-bearing URL.
+    """
+    return shutil.which("git", path=os.defpath) or shutil.which("git") or "git"
+
+
 async def _patched_clone(
-    workdir: str, name: str, remote: str, branch: str, patch_file: str, env: dict
+    workdir: str, name: str, remote: str, branch: str, patch: str, git: list[str], env: dict
 ) -> tuple[str, str, str]:
     """A fresh clone on `branch` with the patch applied to its index.
 
     Returns (repo, base commit, tree of the patched index). The stored
-    remote carries no token.
+    remote carries no token. The patch is written to a new file each time:
+    nothing the gate could have touched is read back.
     """
-    await _run(["git", "clone", "--depth", "1", remote, name], workdir, env, 300)
+    await _run([*git, "clone", "--depth", "1", remote, name], workdir, env, 300)
     repo = os.path.join(workdir, name)
-    await _run(["git", "remote", "set-url", "origin", _remote("")], repo, env, 60)
-    await _run(["git", "checkout", "-b", branch], repo, env, 60)
-    _, base = await _run(["git", "rev-parse", "HEAD"], repo, env, 60)
-    code, out = await _run(["git", "apply", "--index", patch_file], repo, env, 60, check=False)
+    await _run([*git, "remote", "set-url", "origin", _remote("")], repo, env, 60)
+    await _run([*git, "checkout", "-b", branch], repo, env, 60)
+    _, base = await _run([*git, "rev-parse", "HEAD"], repo, env, 60)
+    fd, patch_file = tempfile.mkstemp(prefix=f"{name}-", suffix=".patch", dir=workdir)
+    with os.fdopen(fd, "w") as f:
+        f.write(patch)
+    code, out = await _run([*git, "apply", "--index", patch_file], repo, env, 60, check=False)
     if code:
         raise PoisonError(f"escalation patch does not apply; not pushing.\n{out[-1500:]}")
-    _, tree = await _run(["git", "write-tree"], repo, env, 60)
+    _, tree = await _run([*git, "write-tree"], repo, env, 60)
     return repo, base.strip(), tree.strip()
 
 
@@ -661,12 +687,17 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
     and pushes the feature/* branch only on green. Anything else is a
     PoisonError with the reason, and nothing is pushed.
 
-    Two clones. The gate runs model-written code in the first, with
-    lane_gate_env() and no token in its stored remote. That code can write
-    a hook or `.git/config` there, so nothing that holds a secret runs in
-    that clone afterwards: the commit and the push happen in a second,
-    untouched clone, with hooks off and no user or system git config, and
-    only when its base commit and patched tree are the ones that were gated.
+    The gate runs model-written code on this host. What the lane does about
+    that:
+    - no subprocess of the lane gets the worker's environment: the gate and
+      every git call run with lane_gate_env(), git with user and system
+      config and hooks switched off;
+    - git is an absolute system path (_lane_git), not a PATH lookup;
+    - the token is only ever an argument of that git's clone and push;
+    - two clones: code the gate ran can write a hook or `.git/config` in its
+      clone, so the commit and the push happen in a second, untouched one,
+      and only when its base commit and patched tree are the ones that were
+      gated. The patch is held in memory, not re-read from disk.
     """
     branch = task.branch or f"feature/{task.task_id}"
     if not branch.startswith("feature/"):
@@ -675,19 +706,27 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
         raise PoisonError("escalation returned no patch; nothing to apply")
     os.makedirs(SANDBOX_WORKDIR, exist_ok=True)
     workdir = tempfile.mkdtemp(prefix=f"task-{task.task_id[:8]}-esc-", dir=SANDBOX_WORKDIR)
-    env = build_env()
-    gate_env = lane_gate_env(env)
+    gate_env = lane_gate_env(build_env())
+    git_env = {**gate_env, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    git = [
+        _lane_git(),
+        "-c",
+        f"core.hooksPath={os.devnull}",
+        "-c",
+        f"user.name={FORGEJO_BOT_USER}",
+        "-c",
+        f"user.email={FORGEJO_BOT_USER}@swarm",
+    ]
     remote = _remote(secret)
     result = RunResult(branch=branch, first_pass_green=False)
     try:
-        patch_file = os.path.join(workdir, "escalation.patch")
-        with open(patch_file, "w") as f:
-            f.write(patch)
-        repo, base, tree = await _patched_clone(workdir, "gate", remote, branch, patch_file, env)
+        repo, base, tree = await _patched_clone(
+            workdir, "gate", remote, branch, patch, git, git_env
+        )
 
         timings: dict = {}
         green, check_out = await check_workspace(
-            repo, gate_env, task.verify_cmd, timings, base, git_env=env
+            repo, gate_env, task.verify_cmd, timings, base, git_env=git_env
         )
         result.gate_stage1_ms = timings["stage1_ms"]
         result.gate_stage2_ms = timings["stage2_ms"]
@@ -698,27 +737,17 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
             )
 
         # From here on, never the gate's clone (see the docstring).
-        clean = {**env, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
         push_repo, push_base, push_tree = await _patched_clone(
-            workdir, "push", remote, branch, patch_file, clean
+            workdir, "push", remote, branch, patch, git, git_env
         )
         if (push_base, push_tree) != (base, tree):
             raise PoisonError(
-                "the base branch moved during the escalation: what would be pushed is not "
-                "what the gate saw; not pushing"
+                "what would be pushed is not what the gate saw (the base branch moved, or "
+                "the patched tree differs); not pushing"
             )
         title = (task.title or f"task {task.task_id}").splitlines()[0][:72]
-        git = [
-            "git",
-            "-c",
-            f"core.hooksPath={os.devnull}",
-            "-c",
-            f"user.name={FORGEJO_BOT_USER}",
-            "-c",
-            f"user.email={FORGEJO_BOT_USER}@swarm",
-        ]
-        await _run([*git, "commit", "-m", f"escalated: {title}"], push_repo, clean, 60)
-        await _run([*git, "push", remote, f"HEAD:refs/heads/{branch}"], push_repo, clean, 300)
+        await _run([*git, "commit", "-m", f"escalated: {title}"], push_repo, git_env, 60)
+        await _run([*git, "push", remote, f"HEAD:refs/heads/{branch}"], push_repo, git_env, 300)
         return result
     except (RuntimeError, FileNotFoundError, TimeoutError) as err:
         # the lane makes one attempt: a timeout is a failure with a reason too
