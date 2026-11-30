@@ -1,7 +1,7 @@
 # OWNER_STOP — what only the owner can do
 
-The Lean & Precise loop and its review round (R1–R11) stop here: v4.1 →
-v4.2.0. Everything a dev session can prove is proven and recorded in
+The Lean & Precise loop, its review round (R1–R11) and its closing round
+(R12–R17) stop here: v4.1 → v4.2.0. Everything a dev session can prove is proven and recorded in
 [STATE.md](STATE.md). The six steps below need your credentials or your
 runtime host. They are one batch, in order; none asks for a decision.
 What you may want to look at afterwards is in "For your information".
@@ -25,7 +25,8 @@ git tag lean-phase-1 6ab3dfd
 git tag lean-phase-2 22bd2ef
 git tag lean-phase-3 056a89c
 git tag lean-review-round dd3a611
-git push origin lean-phase-0 lean-phase-1 lean-phase-2 lean-phase-3 lean-review-round
+git tag lean-closing-round CLOSING_COMMIT
+git push origin lean-phase-0 lean-phase-1 lean-phase-2 lean-phase-3 lean-review-round lean-closing-round
 ```
 
 ## 3. Run the integration checks on the runtime host
@@ -36,7 +37,7 @@ On the Podman / GPU / spine host, in a checkout of the merged `main`:
 # once — the two tools the dev session could not install or run:
 #   syft    https://github.com/anchore/syft     (license gate: code directories, both npm locks, repository)
 #   percli  https://github.com/perses/perses    (dashboard lint; v0.55.1, the pinned Perses)
-uv sync --frozen --group agent --group dev
+uv sync --frozen --group agent --group dev --extra orchestration   # as `make ci-local` (R14)
 export LITE_SMOKE_FORGEJO_TOKEN=<the Forgejo bot token of step 5>
 make verify-integration
 ```
@@ -63,7 +64,8 @@ The steps, in order:
 | `make torch-cpu-lock` | the torch extras resolve to CPU-only wheels (removes the NVIDIA wheels from the lock) | download.pytorch.org |
 | license gate zone C, zone B | Python from pypi.org metadata (already green in the session; a `+cpu` torch from the step above is judged by its public version) plus syft over the code directories, `relay/package-lock.json`, `deploy/codex/package-lock.json` and the repository | syft, pypi.org |
 | lite spine | host reaches 5432 / 4222 / 6379 / 8200; no outbound connection from the postgres container; one task reaches `done`. Runs the default network mode first and `HOSTPORTS=1` only if the ports are unreachable | Ollama models, Forgejo with a `swarm/sandbox-repo` the bot can push `feature/*` to, the token |
-| real-Postgres tests | hybrid retrieval, embedder isolation, codex index, retention, SLA queries, the escalation hand-off and lane, migration 011 — on the spine's pgvector image | spine up |
+| real-Postgres tests | hybrid retrieval, embedder isolation, codex index, retention, SLA queries, the escalation hand-off and lane, migrations 011–013, the claim / heartbeat / takeover, triage, replay and the `make graph` flow — on the spine's pgvector image | spine up |
+| queue scenarios (R12, R13) | on a **throwaway** `nats:2.12` the script starts on 127.0.0.1:14222 (never the spine's NATS — the test recreates the `SWARM_*` streams): a task running three ack waits is delivered once; a killed holder's task is taken over within two ack waits; a transient failure is retried; five go to `SWARM_DLQ`; a terminated task raises `MSG_TERMINATED`, is not in `SWARM_DLQ`, and is triaged. Already green in the session on nats-server 2.12.15 | container runtime, the spine's Postgres |
 | fastembed option | `embed('hello')` is a 384-vector in process | huggingface.co or a seeded cache |
 | api embedder | `embed('hello')` is a 384-vector from the spine's Ollama | `all-minilm` pulled (the lite smoke does it) |
 | embedder shadow-eval | ten-task golden pack per embedder; the api default and fastembed are at least as green as the v4.1 baseline; writes `eval/last_report.md` | all of the above + torch for the baseline run |
@@ -71,8 +73,10 @@ The steps, in order:
 | `percli lint` | the Perses dashboard validates | percli |
 | Codex lane image | `deploy/Containerfile.codex` builds from the two locks; the build runs `codex --version` and fails if a bundled bubblewrap or voice runtime is left in the image | container runtime, registry.npmjs.org |
 | Codex egress audit | Codex completes a task on the internal network with no callout, with the swarm's model and the offline profile | the image above, the spine's Ollama (≥ 0.13.4) with the Ornith model |
+| R13 triage on the spine | a task whose verify command is `false` ends `failed` with a reason, its `MSG_TERMINATED` advisory is published, and `make dlq` opens a `needs-human` issue for it on Forgejo 11 | the spine, the swarm profile (a backend worker), Forgejo, the token |
 | Strix quick scan | Strix runs from the locked `security` group; a completed scan passes whatever it finds, and findings become lessons | Docker, `ghcr.io/usestrix/strix-sandbox:1.3.0`, the model gateway (`make litellm`) |
-| real escalation run | a staged hand-off goes through the lane: SDK call, patch, gate, `feature/*` branch, `PR_OPENED escalated=1` | **SKIP** unless `ROUTE_API_FALLBACK=1` and a Claude key is at OpenBao `secret/swarm/claude` (`api_key`); then the spine with the relay, and Forgejo |
+| sealed escalation gate (R15) | `escalation_lane.sh --sealed-check`: a patch whose test opens a socket and looks for a host process is red in the gate container; builds `swarm-agent:dev` when absent | container runtime, Forgejo, the token; the lane run as a non-root user |
+| real escalation run | a staged hand-off goes through the lane: SDK call, patch, the gate **in its container**, `feature/*` branch, `PR_OPENED escalated=1` | **SKIP** unless `ROUTE_API_FALLBACK=1` and a Claude key is at OpenBao `secret/swarm/claude` (`api_key`); then the spine with the relay, Forgejo and a container runtime |
 
 If the summary prints `host network mode: HOSTPORTS=1`, start the stack on
 that host with `make up HOSTPORTS=1` / `make up-lite HOSTPORTS=1` from then on.
@@ -129,14 +133,20 @@ CREATE INDEX lessons_embedding_idx ON lessons USING hnsw (embedding vector_cosin
 Then, in this order:
 
 ```bash
-make migrate                                  # 002–011; never the optional bge-m3 switch; stops on the first error
-make bootstrap                                # idempotent; keeps stored secrets; adds the `escalation` consumer
+make migrate                                  # 002–013; never the optional bge-m3 switch; stops on the first error
+make bootstrap                                # idempotent; keeps stored secrets; adds the `escalation` consumer;
+                                              # brings every existing SWARM_TASKS consumer to the 90 s ack wait
+                                              # with no backoff, in place (R12) — do this before starting the workers
 make models                                   # the Ornith model and the embedding model (all-minilm)
 python scripts/seed_knowledge.py --reembed    # stored vectors only match once they carry the current embedder
 ```
 
 `--reembed` refuses to run when the embedder is unreachable and never
 clears a vector. `make sla` then shows one embedder for all lessons.
+
+Tasks ingested before migration 013 carry no stored payload: `make
+dlq-replay TASK=<id>` refuses them (re-inject from the source);
+`make dlq-replay SEQ=<n>` still works while the message is in `SWARM_TASKS`.
 
 ---
 
@@ -150,7 +160,7 @@ not verify.
 
 | to turn on | what it needs |
 |---|---|
-| Escalation — `ROUTE_API_FALLBACK=1` for the agents, and `ROUTE_API_FALLBACK=1 make escalation` on a host | a Claude key at OpenBao `secret/swarm/claude` (`api_key`); issues labelled `swarm-hard`; `make migrate` and `make bootstrap` (step 6). The lane is host-run by design: it is in no image |
+| Escalation — `ROUTE_API_FALLBACK=1` for the agents, and `ROUTE_API_FALLBACK=1 make escalation` on a host | a Claude key at OpenBao `secret/swarm/claude` (`api_key`); issues labelled `swarm-hard`; `make migrate` and `make bootstrap` (step 6); a container runtime on the lane's host and a non-root lane user — the lane is host-run (the SDK is in no image), but its gate runs sealed in a container from the agent image (R15), and without a runtime the lane refuses to start |
 | Rubric — `RUBRIC_ENABLED=1` | nothing else; one more model call per task |
 | Codex as fourth reviewer — `CODEX_REVIEW=1` | a `codex` binary where the worker runs (the Codex lane image has it; the agent image does not, and reports that as a non-blocking ERROR) |
 
@@ -158,7 +168,11 @@ not verify.
 
 | what | where | to reverse |
 |---|---|---|
-| The escalation lane's gate runs model-written code **on the host**, outside the container seal. Its environment is an allowlist (no swarm secret, no service address) and the bot token is not in the clone, but it is not sandboxed | D-044 (g), D-047 (b) | run `make escalation` only on a host or VM where that is acceptable, or leave `ROUTE_API_FALLBACK=0` |
+| The escalation lane's gate runs **sealed in a container** (no network, read-only, no capabilities, the clone its only mount); `ESCALATION_GATE=host` keeps the gate on the lane's host (each check in its own process group, a warning at start) | D-052, D-054 (a) | `ESCALATION_GATE=host` |
+| The compose agents now have a memory limit, 2g (and 512 pids), shared with the sealed gate; the `/tmp` tmpfs cap stays 4g, and tmpfs pages count against the memory limit | D-052 (d) | `AGENT_MEM_LIMIT`, `AGENT_PIDS_LIMIT` |
+| `codex-engine` runs sealed (`swarm-internal` only); `CODEX_EGRESS=1 make codex-engine` is the controlled-egress lane for an audit that fails | D-053 | `CODEX_EGRESS=1` |
+| The JetStream retry ladder (1 s … 10 m) is applied by the workers' nak delays; the consumers have a 90 s ack wait and no backoff; a running task beats every 20 s | D-049 | `TASK_ACK_WAIT_S`, `TASK_HEARTBEAT_S`, `TASK_CLAIM_STALE_S`, `TASK_RETRY_LADDER_S` |
+| Every `failed` task gets one `needs-human` issue from `make dlq` / the morning routine, whatever failed it | D-050 | — |
 | With `RUBRIC_ENABLED=1` or `CODEX_REVIEW=1` a pre-push review step exists. A `swarm-hard` task then also gets the three verifier lenses, and a BLOCK or a lens ERROR stops the push. v4.2 had no point in the flow that consumed the verifier's verdict | D-044 (a) | — (off by default) |
 | Issue labels are stored on the task row (`tasks.labels`); `swarm-hard` is the label or `[swarm-hard]` in the title | D-044 (b) | — |
 | `AGENT_ENGINE=codex` runs Codex with its own sandbox off (`--sandbox danger-full-access`): that sandbox needs user namespaces the hardened containers do not give, and its default cannot edit files. The container is the boundary, as for aider | D-046 (b) | set `CODEX_EXEC_FLAGS` |
@@ -172,32 +186,33 @@ not verify.
 
 **Found, not changed**
 
-- **A poisoned task does not reach `SWARM_DLQ`.** The worker ends it with
-  `term()`. JetStream then publishes a `MSG_TERMINATED` advisory; the
-  `SWARM_DLQ` stream subscribes only to `MAX_DELIVERIES`. So `make dlq`
-  (and the needs-human issue it opens) sees tasks that exhaust
-  `max-deliver` — crash loops, repeated transient failures — and not the
-  tasks the gate, the breaker, the review step or the escalation lane
-  fail. Those are recorded: `tasks.status = 'failed'` and a `FAILED` event
-  with the reason. This is how the normal path has behaved since v4.0; the
-  session has no NATS to prove a change. To check on your host: poison a
-  task and watch `nats sub '$JS.EVENT.ADVISORY.CONSUMER.>'`. If you want
-  them in triage, the options are to add
-  `$JS.EVENT.ADVISORY.CONSUMER.MSG_TERMINATED.SWARM_TASKS.*` to the stream
-  and teach `scripts/dlq_triage.py` that the terminated message is gone
-  from the work queue, or to let triage read failed tasks from Postgres.
-  (D-047 (d))
-- The LangGraph orchestrator option calls the sandbox the old way: the
-  three capabilities are not wired there (D-044 (h)).
-- `codex-engine` sits on the `egress` network, as v4.2 designed the lane.
-  With Codex's sandbox off, model-run commands there can reach the
-  internet. The egress audit decides whether Codex can run sealed instead.
+- `AGENTS.md` still says that failing a task "routes it to the DLQ for human
+  triage". A failed task does reach human triage — morning triage's
+  `needs-human` issue — but terminated tasks never pass through
+  `SWARM_DLQ`. The wording is yours to change (D-054 (f)).
+- A worker whose claim was taken over (its heartbeat found it no longer
+  holds the row) logs it and finishes its step; recording its outcome is
+  not conditional on still holding the claim (D-049 (h)).
+- The triage pass can open a second issue for one failure if the process
+  dies between Forgejo creating the issue and the database commit;
+  Forgejo's API has no idempotency key, and a duplicate was preferred to a
+  lost failure (D-050 (c)).
 
 **Not verified — no way to check from the session**
 
 - Nothing that needs a container runtime ran: image builds, both network
-  modes, the smokes. `docker compose config` validated every file
-  combination; that is all.
+  modes, the smokes, **the sealed escalation gate** (R15 — its tests use a
+  fake runtime that runs the real entry point; the real flags were read in
+  Docker's and Podman's docs, not exercised, Podman's `--userns keep-id`
+  included). `docker compose config` validated every file combination,
+  `codex-engine` with and without the egress override included.
+- The queue changes (R12, R13) ran against a real nats-server 2.12.15 built
+  from source, with natscli 0.5.2 — not the `nats:2.12` image and not the
+  bootstrap's `natsio/nats-box:0.20.2` fallback (natscli 0.5.1, whose
+  `consumer edit --config` was read in its source).
+- Forgejo 11's label API was read from a client generated from Forgejo's
+  swagger (Codeberg and forgejo.org are refused by the session's network);
+  the R13 smoke checks it on the pinned Forgejo.
 - **Codex was never executed.** Flags, defaults, event shapes, config keys
   and exit codes were read from `openai/codex` at tag `rust-v0.167.0` and
   re-checked by a second reader. Open: whether Ollama lists the model
