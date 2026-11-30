@@ -21,7 +21,7 @@ GAUGES = {
     "swarm_first_pass_green_ratio": "first-pass green rate of measured tasks (north star)",
     "swarm_tokens_per_merged_pr": "engine tokens per task that opened its PR (done)",
     "swarm_headroom_savings_ratio": "input tokens saved by the Headroom proxy (1 - post/pre)",
-    "swarm_dlq_depth": "tasks failed to the DLQ in the window",
+    "swarm_dlq_depth": "tasks failed in the window (terminated or MAX_DELIVERIES)",
     "swarm_snowball_total": "snowball circuit-breaker terminations in the window",
     "swarm_gate_stage1_ms_median": "median first-pass stage-1 (fast lint) gate time, ms",
     "swarm_outbox_rows": "rows in the transactional outbox",
@@ -113,7 +113,8 @@ async def tokens_per_done(pool, hours: int) -> float | None:
 async def dlq_and_snowball(pool, hours: int) -> tuple[int, int]:
     """(tasks failed in the window, of which snowball terminations).
 
-    A failed task is one the worker terminated to the DLQ; the snowball
+    A failed task is one the worker terminated, or whose message ran out of
+    deliveries (morning triage marks it failed); the snowball
     breaker writes `reason=snowball` into its FAILED event (outbox payload).
     """
     row = await pool.fetchrow(

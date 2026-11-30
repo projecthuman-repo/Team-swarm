@@ -43,7 +43,8 @@ class SnowballError(Exception):
     """v4.1 T5.3 — expensive-failure circuit breaker tripped.
 
     A task exceeded its wall-clock or cumulative-attempt budget. The
-    worker term()s the message with reason=snowball -> DLQ, countering
+    worker fails the task with reason=snowball and term()s the message
+    (morning triage opens the needs-human issue — R13), countering
     the documented token-snowball failure mode (retries quietly burning
     the budget on an unsolvable task).
     """

@@ -19,7 +19,7 @@ dependency:
 2. On **MISS** (score < `RUBRIC_PASS_THRESHOLD`, default 0.75): force one
    revision with the rubric notes as grounded feedback.
 3. On a **second MISS**: stop revising — escalate (API-fallback lane if
-   `ROUTE_API_FALLBACK=1`, else DLQ → needs-human). Doom loops are the
+   `ROUTE_API_FALLBACK=1`, else `failed` → morning triage's needs-human issue). Doom loops are the
    failure mode T5.3/T9 guard; the rubric never becomes one.
 
 Wired into the task flow behind `RUBRIC_ENABLED=1` (review R11): the

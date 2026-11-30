@@ -27,7 +27,6 @@ import sys
 import uuid
 
 import asyncpg
-import requests
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -78,14 +77,13 @@ def finding_lesson(it: dict) -> str:
     )
 
 
-def open_needs_human_issue(token: str, it: dict, lesson: str) -> None:
+def open_needs_human_issue(token: str, it: dict, lesson: str) -> int:
+    """R13: through agent/forgejo_issues.py, which sends the label's id —
+    Forgejo refused the label name with 422, so this issue was never opened."""
+    from agent import forgejo_issues
+
     title = f"[strix] {it.get('title') or it.get('name') or 'validated finding'}"
-    requests.post(
-        f"{FORGEJO}/api/v1/repos/{OWNER}/{REPO}/issues",
-        headers={"Authorization": f"token {token}"},
-        json={"title": title, "body": lesson, "labels": ["needs-human"]},
-        timeout=30,
-    ).raise_for_status()
+    return forgejo_issues.open_needs_human_issue(token, title, lesson)
 
 
 async def process(report: dict, open_issues: bool) -> int:

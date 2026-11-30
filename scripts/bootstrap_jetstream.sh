@@ -94,8 +94,11 @@ for role in "${ROLES[@]}"; do
 done
 
 # Escalation lane (review R11; v4.2 T7.7): a dedicated subject with its own
-# durable consumer, inside SWARM_TASKS (work-queue retention; a message
-# that exhausts max-deliver reaches SWARM_DLQ, as for every consumer here).
+# durable consumer, inside SWARM_TASKS (work-queue retention). A message
+# that exhausts max-deliver reaches SWARM_DLQ, as for every consumer here;
+# a failed escalation is terminated instead, which removes the message and
+# raises a MSG_TERMINATED advisory — it never reaches SWARM_DLQ, and morning
+# triage finds it by its `failed` row (review R13).
 # Only the host-run `make escalation` worker binds it; nothing is published
 # there unless ROUTE_API_FALLBACK=1.
 add_consumer escalation swarm.tasks.escalation

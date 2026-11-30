@@ -104,19 +104,6 @@ async def ingest(issues: list[dict]) -> int:
                 title = it["title"]
                 if spec_text:
                     title = f"{title}\n\n{spec_text}"
-                await conn.execute(
-                    "INSERT INTO tasks(task_id, role, status, ext_id, title, "
-                    "spec_ref, branch, budget_tokens, labels) "
-                    "VALUES($1, $2, 'pending', $3, $4, $5, $6, $7, $8)",
-                    uuid.UUID(tid),
-                    role,
-                    ext_id,
-                    it["title"],
-                    spec_ref or None,
-                    f"feature/{tid}",
-                    DEFAULT_BUDGET,
-                    labels_of(it),
-                )
                 task = task_pb2.Task(
                     task_id=tid,
                     role=role,
@@ -125,6 +112,21 @@ async def ingest(issues: list[dict]) -> int:
                     branch=f"feature/{tid}",
                     budget_tokens=DEFAULT_BUDGET,
                     tier=tier,
+                )
+                # R13: the message as published, for `make dlq-replay TASK=`
+                await conn.execute(
+                    "INSERT INTO tasks(task_id, role, status, ext_id, title, "
+                    "spec_ref, branch, payload, budget_tokens, labels) "
+                    "VALUES($1, $2, 'pending', $3, $4, $5, $6, $7, $8, $9)",
+                    uuid.UUID(tid),
+                    role,
+                    ext_id,
+                    it["title"],
+                    spec_ref or None,
+                    f"feature/{tid}",
+                    task.SerializeToString(),
+                    DEFAULT_BUDGET,
+                    labels_of(it),
                 )
                 await conn.execute(
                     "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",

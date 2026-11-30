@@ -60,6 +60,7 @@ is applied by hand and never by `make migrate`.
 | `009_task_tokens.sql` | `tasks.tokens_spent` (source of the `swarm_tokens_per_merged_pr` gauge) |
 | `011_escalation.sql` | `tasks.labels` (issue labels as ingested), `tasks.rubric_misses`, `tasks.escalated_at`; table `escalations` (one row per escalated task: reason, failing diff, gate output, outcome) — review R11 |
 | `012_task_heartbeat.sql` | `tasks.heartbeat_at` (the holder's last heartbeat), `tasks.claim_seq` (the stream sequence of the message the claim was made from) — review R12; after it, re-run `make bootstrap`, which brings the existing consumers to the new ack wait in place |
+| `013_task_triage.sql` | `tasks.failure_reason`, `tasks.triaged_at`, `tasks.triage_issue` (morning triage: one `needs-human` issue per failed task), `tasks.payload` (the serialized task as published, for `make dlq-replay TASK=<id>`) — review R13. Rows ingested before it have no payload |
 | `010_lessons_embedder.sql` | `lessons.embedder` (`<backend>:<model>` that wrote each vector); `match_lessons_hybrid()` takes the caller's embedder and ranks dense candidates only among its rows (the four-argument function is dropped) |
 
 **Verify:** `\df match_lessons_hybrid` lists the function; `make
@@ -114,7 +115,11 @@ the column, and refuses to null a vector when the embedder is down).
   published there unless `ROUTE_API_FALLBACK=1`;
 - `SWARM_EVENTS` — limits retention, 168h;
 - `SWARM_DLQ` — captures the `MAX_DELIVERIES` advisory (JetStream has no
-  built-in DLQ).
+  built-in DLQ). Only that: a task a worker ends with `term()` (poison, the
+  snowball breaker, the review step, the escalation lane) is removed from
+  the work queue and raises a `MSG_TERMINATED` advisory, which this stream
+  does not capture. Such a task is `failed` with its reason in
+  `tasks.failure_reason`, and morning triage finds it there (review R13).
 
 Semantics: work-queue + durable pull = at-least-once with load-balancing;
 "exactly-once" is really at-least-once **plus** the outbox dedupe
@@ -321,8 +326,9 @@ prompt, token spend, and check results from the trace.
 | Engine | aider | nano-claude-code | lightweight runtime | `AGENT_ENGINE=nano-claude-code` |
 | Chat ingress | Telegram | +Slack/Discord | team-channel task initiation | `CHAT_SOURCES=telegram,slack,discord` |
 
-Stage-4 operational tooling: `make dlq` (DLQ → `needs-human` Forgejo
-issues), `make sla` (completion rate, publish→claim latency, p95 pickup),
+Stage-4 operational tooling: `make dlq` (one pass: drain `SWARM_DLQ`, then
+one `needs-human` Forgejo issue per `failed` task not yet triaged — whatever
+failed it; review R13), `make sla` (completion rate, publish→claim latency, p95 pickup),
 `make seed` (Appendix C knowledge packs into vector memory).
 
 ## v4.1 operations
@@ -346,11 +352,15 @@ issues), `make sla` (completion rate, publish→claim latency, p95 pickup),
   off they fail closed to JetStream retry and never egress.
 - **Duplicate-delivery drill (T5.1):** force a redelivery (kill a worker
   mid-task); the CAS claim + `UNIQUE(msg_id)` mean no double-claim and no
-  duplicate outbox row. Replay a DLQ'd task: `make dlq-replay SEQ=<n>`.
+  duplicate outbox row. Replay a DLQ'd task: `make dlq-replay SEQ=<n>`, or
+  any failed task by id: `make dlq-replay TASK=<task_id>` (from the payload
+  stored at ingest; a task ingested before migration 013 has none and is
+  refused — re-inject it from its source).
 - **Adoption rule:** any default flip (model, scaffold, flag) must first
   beat the current default on `make shadow-eval` — leaderboards don't
   transfer.
-- **Morning Operator Routine:** `make morning` = DLQ triage → SLA report
+- **Morning Operator Routine:** `make morning` = triage (`SWARM_DLQ`, then
+  every untriaged `failed` task → one `needs-human` issue) → SLA report
   (green rate + measured Headroom savings) → verifier audit of last
   night's merges → `headroom learn` dry-run (corrections ship as a
   feature/* PR, never a direct context write).
@@ -442,8 +452,8 @@ Additive to everything above; `aider` stays default, `bandit` stays on.
   PR. With the flag off it fails closed to local retry — no egress.
   *The flow (review R11, `conventions/escalation.md`):* a `swarm-hard` task
   (issue label, or `[swarm-hard]` in the title) whose gate is still red
-  after its repair budget is handed to the escalation lane instead of the
-  DLQ. One Postgres transaction sets the task to `escalated`, stores the
+  after its repair budget is handed to the escalation lane instead of
+  failing. One Postgres transaction sets the task to `escalated`, stores the
   failing diff and the gate output in `escalations`, and writes the outbox
   row on `swarm.tasks.escalation` (durable consumer `escalation`, created
   by `make bootstrap`). The lane is a **host-run** worker:
@@ -470,7 +480,7 @@ Additive to everything above; `aider` stays default, `bandit` stays on.
   grades every green change (`grade_rubric`, threshold
   `RUBRIC_PASS_THRESHOLD`). First MISS: exactly one revision carrying the
   grader's notes. Second MISS: the escalation lane when it is enabled for
-  the task, otherwise needs-human (DLQ). The counter is
+  the task, otherwise `failed` → morning triage's needs-human issue. The counter is
   `tasks.rubric_misses`; there is never a third round.
 - **Codex as the fourth reviewer (T7.4):** `CODEX_REVIEW=1` adds
   `codex_review.review` to `swarm-hard` reviews beside Architect, Security

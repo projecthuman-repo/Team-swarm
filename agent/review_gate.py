@@ -10,7 +10,8 @@ flag asks for it:
                      (verifier.grade_rubric). A first MISS forces exactly
                      one revision carrying the grader's notes; a second
                      MISS escalates when escalation is enabled for the task
-                     and otherwise takes the needs-human path (DLQ). The
+                     and otherwise fails the task for a human (FAILED, term(),
+                     morning triage's needs-human issue — R13). The
                      counter is tasks.rubric_misses, so a redelivery cannot
                      buy a third round.
   CODEX_REVIEW=1     swarm-hard reviews get codex_review.review as a fourth

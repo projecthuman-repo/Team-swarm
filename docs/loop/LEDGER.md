@@ -306,3 +306,15 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `TASK_HEARTBEAT_S`, `TASK_ACK_WAIT_S`, `TASK_CLAIM_STALE_S`, `TASK_RETRY_LADDER_S` | generated (new) | R12 — `.env.example` |
 | `tests/test_r12_delivery.py`, `tests/test_r12_nats.py`, `tests/r12_worker.py`, `scripts/r12_queue_scenarios.sh` | generated (new) | R12 — the last is a `make verify-integration` step |
 | RUNBOOK §3, §5, v4.1 operations; README failure semantics | extended | R12 |
+| `db/migrations/013_task_triage.sql`; `failure_reason`, `triaged_at`, `triage_issue`, `payload` in `db/schema.sql` | generated (new) | R13 |
+| `agent/agent_worker.py` / `agent/escalation_worker.py` `emit()` | extended | R13 — a `failed` status stores its detail as `failure_reason` in the same statement |
+| `agent/forgejo_issues.py` | generated (new) | R13 — the one `needs-human` issue helper; label resolved by name to its id, created when missing |
+| `scripts/dlq_triage.py` | extended | R13 — advisories record the failure; one labelled issue per untriaged `failed` row (`triage_failed`); advisory resolved by `claim_seq` once its message expired; `--replay-task` |
+| `make dlq-replay` | extended | R13 — `SEQ=<n>` kept; `TASK=<task_id>` added |
+| `make dlq`, `make morning` | extended | R13 — the same script: drain, then triage every failed task |
+| `scripts/morning_audit.py` `open_issue`, `scripts/strix_findings.py` `open_needs_human_issue` | extended | R13 — through the helper: the label by id (the Strix call sent a name, which Forgejo refuses with 422) |
+| `agent/planner.py`, `scripts/inject_task.py`, `ingest/chat_ingress.py`, `ingest/forgejo_issue_sync.py`, `scripts/escalation_lane.sh` (smoke staging insert) | extended | R13 — store the serialized task in `tasks.payload` in the same transaction |
+| `scripts/inject_task.py` `--verify-cmd` | extended | R13 |
+| Comments and docs that said a terminated task reaches `SWARM_DLQ` (`agent_worker`, `budget`, `escalation`, `escalation_claude`, `escalation_worker`, `review_gate`, `sandbox`, `sla_metrics`, `bootstrap_jetstream.sh`, RUNBOOK, README, `conventions/escalation.md`, `enforcement-patterns.md`, `orchestration.md`) | extended | R13 — corrected |
+| `scripts/r13_triage_smoke.py` | generated (new) | R13 — `make verify-integration` step |
+| `tests/test_r13_triage.py`, `tests/test_r13_nats.py`; `poison` mode in `tests/r12_worker.py` | generated (new) | R13 — the real-server test runs in `scripts/r12_queue_scenarios.sh` |

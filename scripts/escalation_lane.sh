@@ -73,9 +73,9 @@ async def main() -> int:
         task_id=tid, role="backend", title=TITLE, branch=f"feature/{tid}", budget_tokens=1
     )
     await pool.execute(
-        "INSERT INTO tasks(task_id, role, status, claimed_by, title, branch, budget_tokens, labels) "
-        "VALUES($1, 'backend', 'claimed', 'escalation-smoke', $2, $3, 1, '{swarm-hard}')",
-        uuid.UUID(tid), TITLE, task.branch,
+        "INSERT INTO tasks(task_id, role, status, claimed_by, title, branch, budget_tokens, labels, "
+        "payload) VALUES($1, 'backend', 'claimed', 'escalation-smoke', $2, $3, 1, '{swarm-hard}', $4)",
+        uuid.UUID(tid), TITLE, task.branch, task.SerializeToString(),
     )
     staged = await escalation.hand_off(
         pool, task, "smoke: staged repair-budget failure", "",

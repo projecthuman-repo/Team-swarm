@@ -121,14 +121,16 @@ async def emit_subtasks(pool: asyncpg.Pool, parent_task_id: str, subtasks: list[
         )
         async with pool.acquire() as conn:
             async with conn.transaction():
+                # R13: the message as published, for `make dlq-replay TASK=`
                 await conn.execute(
                     "INSERT INTO tasks(task_id, role, status, title, branch, "
-                    "budget_tokens) VALUES($1, $2, 'pending', $3, $4, $5)",
+                    "budget_tokens, payload) VALUES($1, $2, 'pending', $3, $4, $5, $6)",
                     uuid.UUID(tid),
                     sub["role"],
                     sub["title"],
                     f"feature/{tid}",
                     DEFAULT_BUDGET,
+                    task.SerializeToString(),
                 )
                 await conn.execute(
                     "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",

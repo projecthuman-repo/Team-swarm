@@ -142,10 +142,13 @@ async def emit(
     )
     async with pool.acquire() as conn:
         async with conn.transaction():
+            # R13: a failure's detail is its reason, recorded with the status
             await conn.execute(
-                "UPDATE tasks SET status=$2, updated_at=now() WHERE task_id=$1",
+                "UPDATE tasks SET status=$2, updated_at=now(), failure_reason=CASE "
+                "WHEN $2='failed' THEN $3 ELSE failure_reason END WHERE task_id=$1",
                 uuid.UUID(task_id),
                 status,
+                detail[:4000],
             )
             await conn.execute(
                 "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
@@ -178,11 +181,12 @@ async def task_flow(pool: asyncpg.Pool, task: task_pb2.Task):
 
 
 async def try_hand_off(pool: asyncpg.Pool, task: task_pb2.Task, err: Exception) -> bool:
-    """True when a failure went to the escalation lane instead of the DLQ (R11).
+    """True when a failure went to the escalation lane instead of failing (R11).
 
     Only an EscalationHandoff can — the sandbox raises one solely for a
     swarm-hard task with ROUTE_API_FALLBACK=1 — and only once per task: a
-    refused hand-off returns False and the caller takes the DLQ path.
+    refused hand-off returns False and the caller fails the task (FAILED,
+    term(), then morning triage — R13).
     The hand-off itself is one transaction (agent/escalation.py).
     """
     if not isinstance(err, EscalationHandoff):

@@ -2,7 +2,9 @@
 # Review R12 — the four queue scenarios (tests/test_r12_nats.py) on a
 # THROWAWAY JetStream server: two workers on one durable, a task running for
 # three ack waits, a killed holder taken over, a transient failure retried,
-# five transient failures in SWARM_DLQ. A `make verify-integration` step.
+# five transient failures in SWARM_DLQ — and (review R13, tests/test_r13_nats.py)
+# a terminated task: MSG_TERMINATED advisory, not in SWARM_DLQ, triaged from
+# its `failed` row. A `make verify-integration` step.
 #
 # The test deletes and re-creates the SWARM_* streams of the server it is
 # given, so it never runs against the spine's NATS: this script starts its
@@ -22,4 +24,4 @@ for _ in $(seq 1 50); do
 done
 
 NATS_TEST_URL="nats://127.0.0.1:$PORT" REQUIRE_NATS=1 REQUIRE_POSTGRES=1 \
-  uv run --no-sync pytest -q tests/test_r12_nats.py
+  uv run --no-sync pytest -q tests/test_r12_nats.py tests/test_r13_nats.py

@@ -14,7 +14,7 @@ the API-fallback lane (DR-3 / T4.3):
 
 claude-agent-sdk is optional (opt-in requirements); absent, this raises a
 clear SystemExit rather than an ImportError, and the task simply stays on
-the normal local retry/DLQ path.
+the normal local retry/failure path.
 
     ROUTE_API_FALLBACK=1 python -m agent.escalation_claude <task_id>
 """

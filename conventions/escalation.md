@@ -42,8 +42,9 @@ A task is `swarm-hard` when its issue carries that label (stored in
 5. **At most one escalation per task.** `escalations.task_id` is the
    primary key and `escalated_at` is never cleared: a second hand-off is
    refused and the task fails as it would without the flag. `make
-   dlq-replay` of a message from the lane's subject re-injects the task on
-   its role's subject — a normal attempt.
+   dlq-replay TASK=<id>` of a failed escalated task re-injects it on its
+   role's subject — a normal attempt (a terminated escalation leaves no
+   message in `SWARM_DLQ` to replay by sequence).
 
 The lane's gate executes model-written code on the host, outside the
 container seal. Three things limit what that code is handed: its
@@ -56,10 +57,14 @@ hooks and user git config off, and only if that clone's base and patched
 tree are the ones the gate saw. None of this is a sandbox: the code runs
 as the lane's user. Run the lane on a host where that is acceptable.
 
-"DLQ" in this file means what the normal path does with a poisoned task:
-status `failed`, a `FAILED` event with the reason, `term()`. The
-`SWARM_DLQ` stream itself captures only messages that exhaust
-`max-deliver`.
+"Fails" in this file means what the normal path does with a poisoned
+task: status `failed` with the reason in `tasks.failure_reason`, a `FAILED`
+event, `term()`. A terminated message is removed from the work queue and
+raises a `MSG_TERMINATED` advisory; it does **not** reach `SWARM_DLQ`, which
+captures only messages that exhaust `max-deliver`. Every `failed` task —
+terminated or not — gets one `needs-human` issue from the next `make dlq` /
+morning routine (review R13), and `make dlq-replay TASK=<id>` re-injects it
+from the payload stored at ingest.
 
 ## Rubric (T7.8)
 

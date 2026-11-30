@@ -76,10 +76,13 @@ async def emit(pool, task_id: str, kind: int, status: str, detail: str) -> None:
     )
     async with pool.acquire() as conn:
         async with conn.transaction():
+            # R13: a failure's detail is its reason, recorded with the status
             await conn.execute(
-                "UPDATE tasks SET status=$2, updated_at=now() WHERE task_id=$1",
+                "UPDATE tasks SET status=$2, updated_at=now(), failure_reason=CASE "
+                "WHEN $2='failed' THEN $3 ELSE failure_reason END WHERE task_id=$1",
                 uuid.UUID(task_id),
                 status,
+                detail[:4000],
             )
             await conn.execute(
                 "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
@@ -90,7 +93,7 @@ async def emit(pool, task_id: str, kind: int, status: str, detail: str) -> None:
 
 
 async def handle(pool, task, escalate_fn=escalate, lease=lease_secret) -> bool:
-    """Run one claimed escalation to its end. True = PR path, False = DLQ.
+    """Run one claimed escalation to its end. True = PR path, False = failed.
 
     Never raises for a task-level failure: every outcome is recorded on the
     task row, in `escalations` and as an outbox event.
@@ -108,7 +111,7 @@ async def handle(pool, task, escalate_fn=escalate, lease=lease_secret) -> bool:
             raise PoisonError(f"escalation unavailable: {err}") from err
         try:
             secret = await asyncio.to_thread(lease, "forgejo")  # blocking HTTP
-        except Exception as err:  # noqa: BLE001 - any lease failure is the DLQ reason
+        except Exception as err:  # noqa: BLE001 - any lease failure is the failure reason
             raise PoisonError(f"could not lease the Forgejo token: {err}") from err
         result = await run_escalated_patch(task, secret, extract_patch(reply))
     except Exception as err:  # noqa: BLE001 - whatever went wrong, the task must not

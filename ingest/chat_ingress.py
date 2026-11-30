@@ -60,17 +60,6 @@ async def create_task(pool: asyncpg.Pool, ext_id: str, title: str) -> str | None
             tid = str(uuid.uuid4())
             spec_text, spec_ref = prepare_spec(tid, title)
             stored_title = spec_text if spec_ref else title
-            await conn.execute(
-                "INSERT INTO tasks(task_id, role, status, ext_id, title, spec_ref, "
-                "branch, budget_tokens) VALUES($1, $2, 'pending', $3, $4, $5, $6, $7)",
-                uuid.UUID(tid),
-                role,
-                ext_id,
-                title[:500],
-                spec_ref or None,
-                f"feature/{tid}",
-                DEFAULT_BUDGET,
-            )
             task = task_pb2.Task(
                 task_id=tid,
                 role=role,
@@ -78,6 +67,20 @@ async def create_task(pool: asyncpg.Pool, ext_id: str, title: str) -> str | None
                 spec_ref=spec_ref,
                 branch=f"feature/{tid}",
                 budget_tokens=DEFAULT_BUDGET,
+            )
+            # R13: the message as published, for `make dlq-replay TASK=`
+            await conn.execute(
+                "INSERT INTO tasks(task_id, role, status, ext_id, title, spec_ref, "
+                "branch, budget_tokens, payload) "
+                "VALUES($1, $2, 'pending', $3, $4, $5, $6, $7, $8)",
+                uuid.UUID(tid),
+                role,
+                ext_id,
+                title[:500],
+                spec_ref or None,
+                f"feature/{tid}",
+                DEFAULT_BUDGET,
+                task.SerializeToString(),
             )
             await conn.execute(
                 "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",

@@ -25,6 +25,10 @@ CREATE TABLE IF NOT EXISTS tasks (
   escalated_at  timestamptz,                      -- R11 (T7.7): handed to the escalation lane; never cleared
   heartbeat_at  timestamptz,                      -- R12: last heartbeat of the worker holding the claim
   claim_seq     bigint,                           -- R12: stream sequence of the message the claim was made from
+  failure_reason text,                            -- R13: why it failed (FAILED detail, or max-deliveries)
+  triaged_at    timestamptz,                      -- R13: its needs-human issue is open
+  triage_issue  int,                              -- R13: that issue's number
+  payload       bytea,                            -- R13: the serialized Task as published
   created_at    timestamptz NOT NULL DEFAULT now(), -- SLA tracking (runbook §17)
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
@@ -33,6 +37,13 @@ CREATE TABLE IF NOT EXISTS tasks (
 -- safe on a database created before R12.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS heartbeat_at timestamptz,
   ADD COLUMN IF NOT EXISTS claim_seq bigint;
+-- Review R13 (mirrors 013_task_triage.sql).
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS failure_reason text,
+  ADD COLUMN IF NOT EXISTS triaged_at timestamptz,
+  ADD COLUMN IF NOT EXISTS triage_issue int,
+  ADD COLUMN IF NOT EXISTS payload bytea;
+CREATE INDEX IF NOT EXISTS tasks_untriaged_idx ON tasks (updated_at)
+  WHERE status = 'failed' AND triaged_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS outbox (
   id           bigserial PRIMARY KEY,

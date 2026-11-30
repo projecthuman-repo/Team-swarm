@@ -11,7 +11,8 @@ after the engine run, `ruff check` + `pytest -q` execute inside the
 workspace. On red, the ACTUAL tool output (never "please re-check
 yourself" — intrinsic self-correction is verified not to work) is
 appended to a repair message and the engine re-runs, at most
-MAX_REPAIR_CYCLES times. Still red -> PoisonError -> no push, DLQ.
+MAX_REPAIR_CYCLES times. Still red -> PoisonError -> no push, the task
+fails (term(); morning triage opens a needs-human issue — review R13).
 
 Executable *skills* remain a separate, stricter boundary
 (skills/run_skill.sh; gVisor/Kata on Tier B). Never on the host kernel.
@@ -171,7 +172,9 @@ def _heartbeat(workdir: str) -> None:
 
 
 class PoisonError(Exception):
-    """Non-transient task failure: terminate -> MAX_DELIVERIES -> DLQ."""
+    """Non-transient task failure: `failed` with the reason, term() — the
+    message leaves the work queue (a MSG_TERMINATED advisory, not SWARM_DLQ)
+    and morning triage opens the needs-human issue (review R13)."""
 
 
 class EscalationHandoff(PoisonError):
@@ -179,7 +182,7 @@ class EscalationHandoff(PoisonError):
 
     Raised instead of a plain PoisonError only when the caller asked for it
     (`escalate=True`: a swarm-hard task with ROUTE_API_FALLBACK=1). It IS a
-    PoisonError: a caller that does not hand it off sends it to the DLQ.
+    PoisonError: a caller that does not hand it off fails the task.
     """
 
     def __init__(self, reason: str, failing_diff: str, gate_output: str):
@@ -573,7 +576,7 @@ async def run_sandboxed_aider(
 
         result.check_output = check_out[-4000:]
         if not green:
-            # T2.6: repair cap exceeded -> DLQ -> needs-human. Never push red.
+            # T2.6: repair cap exceeded -> failed -> needs-human (R13). Never push red.
             reason = (
                 f"red after {MAX_REPAIR_CYCLES} repair cycle(s); not pushing. "
                 f"Last check output:\n{check_out[-1500:]}"
@@ -590,8 +593,8 @@ async def run_sandboxed_aider(
         await _run(["git", "push", "-u", "origin", branch], repo, env, 300)
         return result
     except (RuntimeError, FileNotFoundError) as err:
-        # Deterministic tool failure -> let JetStream retry; after
-        # max-deliver the advisory routes it to the DLQ.
+        # Deterministic tool failure (a git or engine command exited non-zero,
+        # a tool is missing): poison — failed, term(), morning triage (R13).
         raise PoisonError(str(err)) from err
     finally:
         shutil.rmtree(workdir, ignore_errors=True)

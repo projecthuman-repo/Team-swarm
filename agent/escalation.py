@@ -1,7 +1,7 @@
 """Escalation lane hand-off (review R11; v4.2 T7.7) — the Postgres side.
 
 A swarm-hard task that exhausts its repair budget (or misses the rubric
-twice) is handed to the escalation lane instead of the DLQ — only when
+twice) is handed to the escalation lane instead of failing — only when
 ROUTE_API_FALLBACK=1 (hosted fallback is opt-in and off by default,
 INV-027). The hand-off is ONE transaction: the task row moves to
 `escalated`, the failing diff and the gate output are stored in
@@ -12,7 +12,8 @@ durable consumer and claims the task by compare-and-set (Hard Rule 3).
 
 At most one escalation per task: `escalations.task_id` is the primary key
 and `tasks.escalated_at` is never cleared, so a second hand-off is refused
-and the task takes the DLQ path it would have taken without the flag.
+and the task fails as it would have without the flag (FAILED, term(),
+morning triage).
 
 This module has no SDK import: the sealed agent containers run it, and the
 Claude Agent SDK is in none of their images.

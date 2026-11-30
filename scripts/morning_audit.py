@@ -74,13 +74,11 @@ def finding_actions(pr: dict, result: dict) -> tuple[str | None, str | None]:
     return lesson, issue
 
 
-def open_issue(token: str, title: str, body: str) -> None:
-    requests.post(
-        f"{FORGEJO}/api/v1/repos/{OWNER}/{REPO}/issues",
-        headers={"Authorization": f"token {token}"},
-        json={"title": title, "body": body},
-        timeout=30,
-    ).raise_for_status()
+def open_issue(token: str, title: str, body: str) -> int:
+    """A `needs-human` issue (R13: the label by id — agent/forgejo_issues.py)."""
+    from agent.forgejo_issues import open_needs_human_issue
+
+    return open_needs_human_issue(token, title, body)
 
 
 async def audit(since_hours: int) -> int:

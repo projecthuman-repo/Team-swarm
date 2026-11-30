@@ -125,11 +125,11 @@ inject: ## inject a synthetic task through the outbox
 qualify: ## stage-1 qualification checks (after: inject_task.py --count 100)
 	python scripts/qualify_stage1.py
 
-dlq: ## DLQ -> human triage pass (Stage 4 requirement)
+dlq: ## triage pass: drain SWARM_DLQ, then one needs-human issue per failed task (Stage 4; R13)
 	python scripts/dlq_triage.py
 
-dlq-replay: ## re-inject a fixed task by stream sequence (SEQ=<n>)
-	python scripts/dlq_triage.py --replay $(SEQ)
+dlq-replay: ## re-inject a fixed task: by stream sequence (SEQ=<n>) or by task id (TASK=<id>)
+	python scripts/dlq_triage.py $(if $(TASK),--replay-task $(TASK),--replay $(SEQ))
 
 sla: ## operational SLA report (completion, latency, green rate, headroom savings)
 	python scripts/sla_report.py
@@ -254,12 +254,13 @@ verify-integration: ## run every deferred integration check (runtime host)
 	@$(VI) "L3.1/R2 license gate zone B (publisher metadata + syft over the repository, denylist)" uv run --no-sync python .forgejo/scripts/license_gate.py --zone B
 	@$(VI) "L1.5/R5 lite spine: host reaches the ports, spine has no egress (HOSTPORTS=1 only if needed), one task reaches done" ./scripts/lite_smoke_modes.sh
 	@$(VI) "L2.2+ real-Postgres tests (hybrid retrieval SQL) on the spine" env REQUIRE_POSTGRES=1 uv run --no-sync pytest -q
-	@$(VI) "R12 queue on a throwaway nats:2.12: long task delivered once, killed holder taken over, transient failure retried, five failures in SWARM_DLQ" ./scripts/r12_queue_scenarios.sh
+	@$(VI) "R12 queue on a throwaway nats:2.12: long task delivered once, killed holder taken over, transient failure retried, five failures in SWARM_DLQ; R13 a terminated task is not in SWARM_DLQ and is triaged" ./scripts/r12_queue_scenarios.sh
 	@$(VI) "L2.3 fastembed option embeds: embed('hello') is a 384-vector" env EMBEDDING_BACKEND=fastembed EMBEDDING_MODEL=BAAI/bge-small-en-v1.5 uv run --frozen --group agent --extra embeddings python -c "from agent.lessons import embed; v = embed('hello'); assert v is not None and len(v) == 384, v; print('384-dim ok')"
 	@$(VI) "R4 api embedder against the spine's Ollama: embed('hello') is a 384-vector" env EMBEDDING_BACKEND=api EMBEDDING_API_BASE=http://localhost:11434/v1 EMBEDDING_MODEL=$(EMBED_MODEL) uv run --no-sync python -c "from agent.lessons import embed; v = embed('hello'); assert v is not None and len(v) == 384, v; print('384-dim ok')"
 	@$(VI) "L2.3/L3.3/R4 shadow-eval, full ten-task golden pack per embedder: api default and fastembed first-pass green rate >= the v4.1 baseline" ./scripts/embeddings_shadow.sh
 	@$(VI) "L3.2 observability: gauges scraped, task span in Jaeger, Perses dashboard" ./scripts/observability_smoke.sh
 	@$(VI) "L3.2 percli lint of the Perses dashboard (needs percli)" percli lint -f deploy/observability/perses-sla.json
+	@$(VI) "R13 triage on the running spine: a task with verify_cmd false ends failed with a reason, its MSG_TERMINATED advisory is published, make dlq opens a needs-human issue for it" uv run --no-sync python scripts/r13_triage_smoke.py
 	@$(VI) "R7 v4.2 Codex lane image builds (the build itself runs codex --version)" $(RUNTIME) build -f deploy/Containerfile.codex -t swarm-codex:dev .
 	@$(VI) "R7 v4.2 Codex offline-egress audit (the lane image on the internal network; needs the spine's Ollama with a model)" ./scripts/codex_egress_audit.sh
 	@$(VI) "R7 v4.2 Strix quick scan from the locked security group (needs Docker + the model gateway)" ./scripts/strix_quick_scan.sh

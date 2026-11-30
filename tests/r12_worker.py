@@ -5,7 +5,7 @@ step scripted and Valkey / OpenBao stubbed — what is under test is the
 claim, the heartbeat and the ack / nak / term.
 
     R12_WORKER_ID  the worker's id (claimed_by)
-    R12_MODE       slow:<seconds> | fail-once:<marker dir> | fail-always
+    R12_MODE       slow:<seconds> | fail-once:<marker dir> | fail-always | poison
     R12_SCHEMA     the Postgres schema the test created
     NATS_URL, DATABASE_URL, TASK_* settings as for a real worker
 
@@ -25,7 +25,7 @@ from nats.errors import TimeoutError as NatsTimeoutError  # noqa: E402
 
 from agent import agent_worker, delivery  # noqa: E402
 from agent.budget import BudgetExceeded  # noqa: E402
-from agent.sandbox import RunResult  # noqa: E402
+from agent.sandbox import PoisonError, RunResult  # noqa: E402
 
 MODE = os.environ["R12_MODE"]
 
@@ -41,6 +41,8 @@ async def step(task, secret, budget, **kw):
             raise BudgetExceeded("scripted transient failure")
     elif kind == "fail-always":
         raise BudgetExceeded("scripted transient failure")
+    elif kind == "poison":  # review R13: terminated, not redelivered
+        raise PoisonError("scripted: red after 2 repair cycle(s); not pushing.")
     return RunResult(branch=task.branch)
 
 
