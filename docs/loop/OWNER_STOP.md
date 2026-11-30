@@ -24,7 +24,7 @@ git tag lean-phase-0 af5dcd3
 git tag lean-phase-1 6ab3dfd
 git tag lean-phase-2 22bd2ef
 git tag lean-phase-3 056a89c
-git tag lean-review-round R8_COMMIT
+git tag lean-review-round dd3a611
 git push origin lean-phase-0 lean-phase-1 lean-phase-2 lean-phase-3 lean-review-round
 ```
 
