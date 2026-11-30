@@ -1461,3 +1461,48 @@ variables when set (`sealed_gate.limits()`, unchanged code).
 `base["mem_limit"] == "${AGENT_MEM_LIMIT:-2g}"`. It now asserts the base has
 neither key, and that the override files carry `${AGENT_PIDS_LIMIT}` and
 `${AGENT_MEM_LIMIT}`; its assertion on the gate's defaults is unchanged.
+
+## D-057 — R20: a worker that lost its claim touches nothing
+
+(a) *One statement decides.* `emit` (both consumers') and
+`escalation.hand_off` take the holder: the status update carries `AND
+status='claimed' AND claimed_by=<holder>`, in the transaction with the
+event (and, on the lane, with `escalations.outcome`, which moved into that
+transaction); no row → `ClaimLost`, the transaction rolls back, no event.
+The retry reset already carried the guard; when it changes nothing and
+another worker holds the row, nothing else happens (no nak). The guard is
+applied when a consumer passes its holder — `settle`, `retry`, `handle_task`
+(from `run_claimed`), the lane's `handle` (from `process`), the graph's
+`report`; direct calls without a holder (existing tests, the escalation
+smoke) keep the old statement.
+(b) *Order in `handle_task`.* The `done` outcome is written first, under the
+guard; the quality, gate-timing and token columns after it. An existing
+test reads the metrics statement as the first one executed with `emit`
+stubbed; it still is.
+(c) *A beat that finds the claim gone.* `lost_to` reads the row: lost only
+when another worker's id is in `claimed_by` (or the row is gone) — this
+worker's own `done`, `failed`, `escalated` or retry reset is not a loss.
+Then the heartbeat stops for good (no +WPI, no lock extension, no row
+update) and calls `on_lost`, which cancels the step. The step runs as its
+own task inside `own_process_groups()`, so each command it starts is in a
+group of its own; `_run` now kills the command and its group when it is
+cancelled (it did on a timeout already), and the sealed gate removes its
+container (`rm -f`, shielded). A cancellation of the consumer itself
+(shutdown) is told apart by `Task.cancelling()` and still releases the
+task as before.
+(d) *The graph.* Each invocation runs as a task the heartbeat can cancel —
+the whole run while `plan` coordinates subtasks, the step while `work`
+runs (`run_claimed` narrows `on_lost` to it).
+(e) *`claim-lost`* is the trace kind and the consumers' return value; its
+detail names the new holder. The message gets no ack, nak or term from the
+loser: it is the message the new holder works under.
+(f) *An R12 test changed with the behaviour.*
+`test_a_heartbeat_does_not_touch_a_claim_it_lost` asserted the row was
+untouched and `len(m.beats) == 1` (a +WPI still sent). It now asserts
+`len(m.beats) == 0` and `lost_to == "someone-else"`; the row assertion is
+unchanged.
+(g) *Evidence.* `tests/test_r20_claim_lost.py`, 13 tests, 11 of them fail on
+the pre-R20 modules; the sixth real-server scenario (SIGSTOP the holder
+past the stale limit, the rescuer finishes, SIGCONT) passes three times on
+nats-server 2.12.15 and fails on the pre-R20 code (the old holder carried
+on).

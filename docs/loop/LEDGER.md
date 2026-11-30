@@ -356,3 +356,10 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `Makefile` `COMPOSE` | extended | R19 — the two override files when their variable is set |
 | `.env.example` `AGENT_PIDS_LIMIT`, `AGENT_MEM_LIMIT`; RUNBOOK §5; `conventions/escalation.md` | extended | R19 — unset = no agent limit; tmpfs pages count against a memory limit |
 | `tests/test_r19_agent_limits.py` | generated (new) | R19 |
+| `agent/delivery.py` (`ClaimLost`, `lost_to`, `Heartbeat.lost_to` / `on_lost`) | extended | R20 |
+| `agent/agent_worker.py` (`emit` holder, `handle_task` holder, `claim_lost`, `run_claimed` step task, `settle`, `retry`) | extended | R20 — outcomes only under the claim guard; a lost claim cancels the step |
+| `agent/escalation.py` `hand_off` holder; `agent/escalation_worker.py` (`emit` holder and outcome, `handle` holder, `lane_claim_lost`) | extended | R20 — `escalations.outcome` written in the outcome's transaction (`finish` kept) |
+| `agent/orchestrator_langgraph.py` (`_run_graph`, guarded `report`) | extended | R20 |
+| `agent/sandbox.py` `_run`; `agent/sealed_gate.py` `run_gate` | extended | R20 — a cancelled command takes its group with it; a cancelled gate removes its container |
+| `tests/test_r20_claim_lost.py`; the sixth scenario in `tests/test_r12_nats.py` | generated (new) / extended | R20 |
+| RUNBOOK §5 | extended | R20 |

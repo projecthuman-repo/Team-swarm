@@ -48,7 +48,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "gen"))
 
 from swarm.v1 import event_pb2, task_pb2  # noqa: E402
 
-from agent import agent_worker, delivery  # noqa: E402
+from agent import agent_worker, delivery, sandbox  # noqa: E402
 
 log = logging.getLogger("langgraph-orchestrator")
 
@@ -124,6 +124,9 @@ def build_graph(pool: asyncpg.Pool, checkpointer=None):
             ctx["heartbeat"] = await delivery.Heartbeat(
                 pool, ctx["m"], task.task_id, agent_worker.WORKER_ID
             ).start()
+            # R20: a lost claim cancels the graph run (the work node narrows
+            # this to its own step while it runs)
+            ctx["heartbeat"].on_lost = ctx.get("cancel")
             if won.took_over:
                 log.warning("took over task %s from %s", task.task_id, won.previous_owner)
                 await agent_worker.trace(
@@ -181,16 +184,18 @@ def build_graph(pool: asyncpg.Pool, checkpointer=None):
         if not state.get("decomposed"):
             return {}
         task = task_pb2.Task.FromString(state["task_bytes"])
+        holder = agent_worker.WORKER_ID  # R20: only while this worker holds the claim
         if state.get("done"):
             await agent_worker.emit(
                 pool, task.task_id, event_pb2.AgentEvent.PR_OPENED, status="done",
-                detail="decomposed: every subtask done",
+                detail="decomposed: every subtask done", holder=holder,
             )  # fmt: skip
             return {"outcome": "done"}
         reason = f"decomposed: {state.get('error') or 'subtasks did not complete'}"
         await agent_worker.emit(
-            pool, task.task_id, event_pb2.AgentEvent.FAILED, status="failed", detail=reason
-        )
+            pool, task.task_id, event_pb2.AgentEvent.FAILED, status="failed", detail=reason,
+            holder=holder,
+        )  # fmt: skip
         await agent_worker.trace("failed", task.task_id, agent_worker.ROLE, detail=reason)
         return {"outcome": "failed"}
 
@@ -221,6 +226,20 @@ async def approve(task_id: str) -> None:
     await asyncio.to_thread(input, f"task {task_id}: press enter to approve and continue...")
 
 
+async def _run_graph(graph, state, config, ctx):
+    """One graph invocation as its own task, so that a lost claim (R20) can
+    cancel it — every command it starts in its own process group."""
+    with sandbox.own_process_groups():
+        run = asyncio.create_task(graph.ainvoke(state, config))
+    ctx["cancel"] = run.cancel
+    if ctx.get("heartbeat") is not None:
+        ctx["heartbeat"].on_lost = run.cancel
+    try:
+        return await run
+    finally:
+        ctx["cancel"] = None
+
+
 async def consume(pool: asyncpg.Pool, graph, m) -> str:
     """One message through the graph, to its ack / nak / term (R12, R14)."""
     task = task_pb2.Task.FromString(m.data)
@@ -233,7 +252,7 @@ async def consume(pool: asyncpg.Pool, graph, m) -> str:
         # must not pass for this one's.
         state = {"task_bytes": m.data, "seq": seq, "delivered": delivered, "claimed": False,
                  "decomposed": False, "done": False, "error": "", "outcome": ""}  # fmt: skip
-        result = await graph.ainvoke(state, config)
+        result = await _run_graph(graph, state, config, ctx)
         if not result.get("claimed"):
             outcome = await delivery.on_lost_claim(
                 pool, m, task.task_id, seq, agent_worker.FINISHED
@@ -243,7 +262,7 @@ async def consume(pool: asyncpg.Pool, graph, m) -> str:
         # interrupted before `work`: asked of the graph, not inferred from keys
         if HIL and (await graph.aget_state(config)).next == ("work",):
             await approve(task.task_id)
-            result = await graph.ainvoke(None, config)  # resume from the checkpoint
+            result = await _run_graph(graph, None, config, ctx)  # resume from the checkpoint
         if ctx["settled"]:
             return result["outcome"]
         if not (result.get("decomposed") and result.get("outcome") in ("done", "failed")):
@@ -258,6 +277,14 @@ async def consume(pool: asyncpg.Pool, graph, m) -> str:
             await m.term()  # removed from the work queue; morning triage (R13)
         log.info("task %s -> %s", task.task_id, result["outcome"])
         return result["outcome"]
+    except delivery.ClaimLost:
+        return await agent_worker.claim_lost(pool, task, ctx["heartbeat"])
+    except asyncio.CancelledError:
+        heartbeat = ctx["heartbeat"]
+        current = asyncio.current_task()
+        if heartbeat is not None and heartbeat.lost and not (current and current.cancelling()):
+            return await agent_worker.claim_lost(pool, task, heartbeat)
+        raise
     except Exception as err:  # noqa: BLE001 - R12: graph errors are transient failures
         if ctx["heartbeat"] is not None:
             await ctx["heartbeat"].stop()

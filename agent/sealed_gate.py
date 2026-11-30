@@ -34,6 +34,7 @@ acceptable; the lane logs at start that the gate is not sealed.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import secrets
@@ -192,6 +193,10 @@ async def run_gate(run, repo: str, base: str, verify_cmd: str, env: dict) -> tup
                            stdin_data=f"{nonce}\n".encode())  # fmt: skip
     except TimeoutError:
         await run([rt, "rm", "-f", name], "/", dict(os.environ), 60, check=False)
+        raise
+    except asyncio.CancelledError:
+        # R20: the lane lost its claim — the container must not outlive the step
+        await asyncio.shield(run([rt, "rm", "-f", name], "/", dict(os.environ), 60, check=False))
         raise
     except FileNotFoundError as err:
         raise GateUnavailable(f"{rt} is not runnable: {err}") from err

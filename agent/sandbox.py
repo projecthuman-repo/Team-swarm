@@ -384,6 +384,14 @@ async def _run(
         if own_group:
             _kill_group(proc.pid)
         raise TimeoutError(f"{cmd[0]} exceeded {timeout}s") from err
+    except asyncio.CancelledError:
+        # R20: the step was cancelled (its claim was lost): the command and
+        # everything in its group go with it
+        if proc.returncode is None:
+            proc.kill()
+        if own_group:
+            _kill_group(proc.pid)
+        raise
     if own_group:
         _kill_group(proc.pid)
     out = out_bytes.decode(errors="replace")

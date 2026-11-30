@@ -62,6 +62,25 @@ def retry_delay(num_delivered: int) -> float:
     return TASK_RETRY_LADDER_S[index]
 
 
+class ClaimLost(Exception):
+    """Review R20: this worker no longer holds the task's claim — another worker
+    took it over. Its outcome is not written and its message is left alone."""
+
+
+async def lost_to(pool, task_id: str, worker_id: str) -> str | None:
+    """Who holds the task instead of `worker_id` — None while this worker
+    still holds it or finished it itself (its own done/failed/escalated or
+    retry reset). Another holder, or no row at all, is a lost claim."""
+    row = await pool.fetchrow(
+        "SELECT status, claimed_by FROM tasks WHERE task_id = $1", uuid.UUID(task_id)
+    )
+    if row is None:
+        return "(no row)"
+    if row["claimed_by"] is not None and row["claimed_by"] != worker_id:
+        return row["claimed_by"]
+    return None
+
+
 @dataclass
 class Claim:
     won: bool
@@ -171,6 +190,15 @@ class Heartbeat:
         self.lock = None
         self.beats = 0
         self._task: asyncio.Task | None = None
+        # R20: set when a beat finds another worker holds the claim; then
+        # on_lost (the consumer's "cancel the step") is called once, and the
+        # heartbeat stops: no +WPI, no lock extension, no row update after.
+        self.lost_to: str | None = None
+        self.on_lost = None
+
+    @property
+    def lost(self) -> bool:
+        return self.lost_to is not None
 
     def hold(self, lock) -> None:
         """Extend this Valkey lock with every beat (agent.budget.valkey_lock)."""
@@ -183,6 +211,8 @@ class Heartbeat:
             log.debug("task %s: in-progress ack not sent: %s", self.task_id, err)
 
     async def beat(self) -> None:
+        if self.lost:
+            return
         held = await self.pool.execute(
             "UPDATE tasks SET heartbeat_at = now() "
             "WHERE task_id = $1 AND status = 'claimed' AND claimed_by = $2",
@@ -190,17 +220,20 @@ class Heartbeat:
             self.worker_id,
         )
         if held == "UPDATE 0":
-            log.error(
-                "task %s: this worker no longer holds the claim (taken over or finished)",
-                self.task_id,
-            )
+            holder = await lost_to(self.pool, self.task_id, self.worker_id)
+            if holder is not None:
+                self.lost_to = holder
+                log.error("task %s: claim lost to %s; stopping", self.task_id, holder)
+                if self.on_lost is not None:
+                    self.on_lost()
+                return
         await self._progress()
         if self.lock is not None and not await self.lock.extend():
             log.error("task %s: the task lock expired or changed owner", self.task_id)
         self.beats += 1
 
     async def _loop(self) -> None:
-        while True:
+        while not self.lost:
             await asyncio.sleep(self.interval)
             try:
                 await self.beat()

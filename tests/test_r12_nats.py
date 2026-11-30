@@ -4,7 +4,9 @@
   2. the worker holding a task is killed: the other takes it over within two
      ack waits and finishes it;
   3. a task that fails transiently once is retried and ends `done`;
-  4. a task that fails transiently five times reaches SWARM_DLQ.
+  4. a task that fails transiently five times reaches SWARM_DLQ;
+  5. (review R20) a holder stopped past the stale limit, resumed after the
+     other worker finished the task, leaves no outcome.
 
 The streams and consumers come from the real scripts/bootstrap_jetstream.sh
 (with a 2 s ack wait). The test DELETES the SWARM_* streams of the server it
@@ -174,6 +176,39 @@ async def test_a_killed_workers_task_is_taken_over(pg, js_server, workers):
     )
     assert took <= 2 * ACK_WAIT + 1, f"took {took:.1f}s"
     assert row["attempt"] == 1  # the takeover added an attempt
+
+
+async def test_a_stalled_holder_that_lost_its_claim_leaves_no_outcome(pg, js_server, workers):
+    # review R20: the holder is stopped (SIGSTOP) past the stale limit, the
+    # other worker takes the task over and finishes it, the first is resumed
+    import signal
+
+    workers.start("holder", "slow:20")
+    task, _ = await inject(pg, js_server)
+    assert await wait_for(lambda: _claimed_by(pg, task, "holder"), 10)
+    workers.start("rescuer", "slow:0.3")
+    holder = workers.procs["holder"]
+    os.kill(holder.pid, signal.SIGSTOP)
+    try:
+        row = await wait_for(lambda: _done(pg, task), 2 * ACK_WAIT + 4)
+        assert row and row["claimed_by"] == "rescuer", workers.log("rescuer")
+    finally:
+        os.kill(holder.pid, signal.SIGCONT)
+    assert await wait_for(lambda: _logged(workers, "holder", "outcome claim-lost"), 10), (
+        workers.log("holder")
+    )
+    row = await status(pg, task)
+    assert (row["status"], row["claimed_by"]) == ("done", "rescuer")  # done once, by the rescuer
+    events = await pg.fetch("SELECT payload FROM outbox WHERE subject='swarm.events.agent'")
+    outcomes = [agent_worker.event_pb2.AgentEvent.FromString(e["payload"]) for e in events]
+    assert len([e for e in outcomes if e.task_id == task.task_id]) == 1  # the rescuer's only
+    info = await js_server.consumer_info("SWARM_TASKS", "backend")
+    assert info.num_ack_pending == 0 and info.num_pending == 0
+    assert (await js_server.stream_info("SWARM_TASKS")).state.messages == 0  # acked once
+
+
+async def _logged(workers, name, text):
+    return text in workers.log(name)
 
 
 async def test_a_transient_failure_is_retried(pg, js_server, workers, tmp_path):

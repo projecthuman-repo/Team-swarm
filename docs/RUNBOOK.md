@@ -160,6 +160,16 @@ on the ladder; nothing ends the worker. The task lock in Valkey lives for
 `TASK_CLAIM_STALE_S` and is extended by the heartbeat, so a dead worker's
 lock expires with its claim.
 
+Review R20, a worker whose claim was taken over while it was still alive
+(a stall longer than `TASK_CLAIM_STALE_S`) touches nothing: every outcome —
+the row, the event, the hand-off, the ack / nak / term — is written by one
+statement guarded by `status = 'claimed' AND claimed_by = <this worker>`,
+and a beat that finds another worker holding the row cancels the running
+step (its commands' process groups are killed; the sealed gate's container
+is removed). It writes a `claim-lost` trace naming the new holder and
+leaves the row and the message to it. The same in `make agent`,
+`make escalation` and `make graph`.
+
 **Limits (review R19).** The compose agents have no pids or memory limit
 unless `AGENT_PIDS_LIMIT` / `AGENT_MEM_LIMIT` is set; then `make up` / `make
 swarm` add `deploy/compose.agent-pids-limit.yaml` /

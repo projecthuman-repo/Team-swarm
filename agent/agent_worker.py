@@ -60,6 +60,7 @@ from agent.sandbox import (  # noqa: E402
     EscalationHandoff,
     PoisonError,
     missing_gate_tools,
+    own_process_groups,
     reap_orphans,
     run_sandboxed_aider,
 )
@@ -142,10 +143,14 @@ async def emit(
     kind: int,
     status: str,
     detail: str = "",
+    holder: str | None = None,
 ) -> None:
     """Write the task state change and the event outbox row in ONE tx.
 
     Never publishes to JetStream directly — the relay does (Hard Rule 2).
+    Review R20: with `holder` the row changes only while that worker holds
+    the claim; otherwise ClaimLost is raised and the transaction — the event
+    with it — is rolled back.
     """
     ev = event_pb2.AgentEvent(
         task_id=task_id,
@@ -157,13 +162,22 @@ async def emit(
     async with pool.acquire() as conn:
         async with conn.transaction():
             # R13: a failure's detail is its reason, recorded with the status
-            await conn.execute(
+            sql = (
                 "UPDATE tasks SET status=$2, updated_at=now(), failure_reason=CASE "
-                "WHEN $2='failed' THEN $3 ELSE failure_reason END WHERE task_id=$1",
-                uuid.UUID(task_id),
-                status,
-                detail[:4000],
+                "WHEN $2='failed' THEN $3 ELSE failure_reason END WHERE task_id=$1"
             )
+            if holder is None:
+                await conn.execute(sql, uuid.UUID(task_id), status, detail[:4000])
+            else:  # R20: one statement decides
+                won = await conn.fetchval(
+                    sql + " AND status='claimed' AND claimed_by=$4 RETURNING 1",
+                    uuid.UUID(task_id),
+                    status,
+                    detail[:4000],
+                    holder,
+                )
+                if won is None:
+                    raise delivery.ClaimLost(f"task {task_id}: {holder} no longer holds it")
             await conn.execute(
                 "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
                 "swarm.events.agent",
@@ -205,7 +219,10 @@ async def try_hand_off(pool: asyncpg.Pool, task: task_pb2.Task, err: Exception) 
     """
     if not isinstance(err, EscalationHandoff):
         return False
-    if not await escalation.hand_off(pool, task, str(err), err.failing_diff, err.gate_output, ROLE):
+    handed = await escalation.hand_off(
+        pool, task, str(err), err.failing_diff, err.gate_output, ROLE, holder=WORKER_ID
+    )
+    if not handed:
         log.error("task %s: escalation refused (already escalated once)", task.task_id)
         return False
     log.warning("task %s handed to the escalation lane: %s", task.task_id, err)
@@ -214,7 +231,11 @@ async def try_hand_off(pool: asyncpg.Pool, task: task_pb2.Task, err: Exception) 
 
 
 async def handle_task(
-    pool: asyncpg.Pool, task: task_pb2.Task, budget: ValkeyBudget, heartbeat=None
+    pool: asyncpg.Pool,
+    task: task_pb2.Task,
+    budget: ValkeyBudget,
+    heartbeat=None,
+    holder: str | None = None,
 ) -> None:
     # R11: decided on the task as ingested — before the context pack below
     # appends retrieved text to the title, which may itself contain the marker.
@@ -233,6 +254,17 @@ async def handle_task(
         # R11: with every opt-in flag off this is the call it always was.
         flow = {"review": review, "escalate": escalate} if (escalate or review) else {}
         result = await run_sandboxed_aider(task, secret, budget=budget, **flow)
+        if holder is not None:
+            # R20: the outcome first, under the claim guard; the metrics only
+            # once it is this worker's to record
+            await emit(
+                pool,
+                task.task_id,
+                event_pb2.AgentEvent.PR_OPENED,
+                status="done",
+                detail=f"branch={task.branch or f'feature/{task.task_id}'}",
+                holder=holder,
+            )
         async with pool.acquire() as conn:  # v4.1 T2.1 quality metrics
             await conn.execute(
                 "UPDATE tasks SET first_pass_green=$2, repair_cycles=$3, "
@@ -244,13 +276,14 @@ async def handle_task(
                 result.gate_stage2_ms,
                 result.tokens_spent,
             )
-        await emit(
-            pool,
-            task.task_id,
-            event_pb2.AgentEvent.PR_OPENED,
-            status="done",
-            detail=f"branch={task.branch or f'feature/{task.task_id}'}",
-        )
+        if holder is None:
+            await emit(
+                pool,
+                task.task_id,
+                event_pb2.AgentEvent.PR_OPENED,
+                status="done",
+                detail=f"branch={task.branch or f'feature/{task.task_id}'}",
+            )
 
 
 async def task_created_at(pool: asyncpg.Pool, task_id: str) -> float:
@@ -266,11 +299,30 @@ async def _stop(heartbeat) -> None:
         await heartbeat.stop()
 
 
+async def claim_lost(pool, task: task_pb2.Task, heartbeat, holder: str | None = None) -> str:
+    """Review R20: another worker holds the task now. This one writes nothing
+    to the row, no event, and leaves the message alone (no ack, nak or term:
+    it is the message the new holder works under); a `claim-lost` trace."""
+    await _stop(heartbeat)
+    holder = holder or (heartbeat.lost_to if heartbeat is not None else None)
+    if holder is None:
+        try:
+            holder = await delivery.lost_to(pool, task.task_id, WORKER_ID)
+        except Exception:  # noqa: BLE001 - only for the trace
+            holder = None
+    holder = holder or "another worker"
+    log.error("task %s: claim lost to %s; nothing recorded", task.task_id, holder)
+    await trace("claim-lost", task.task_id, ROLE, detail=f"claim lost to {holder}")
+    return "claim-lost"
+
+
 async def retry(pool: asyncpg.Pool, m, task: task_pb2.Task, err: BaseException, delivered: int,
                 heartbeat: delivery.Heartbeat | None = None):  # fmt: skip
     """A transient failure: the row back to `pending` (only while this worker
     holds it), attempt + 1, a nak on the ladder and a `retry` trace (R12).
-    The heartbeat (if any) stops once the row is recorded, before the nak."""
+    The heartbeat (if any) stops once the row is recorded, before the nak.
+    Review R20: when the reset finds the claim held by another worker,
+    nothing else happens (claim_lost)."""
     detail = (
         str(err)
         if isinstance(err, (BudgetExceeded, TimeoutError))
@@ -278,13 +330,17 @@ async def retry(pool: asyncpg.Pool, m, task: task_pb2.Task, err: BaseException, 
     )
     log.warning("task %s transient failure: %s", task.task_id, detail)
     try:
-        await pool.execute(
+        reset = await pool.execute(
             "UPDATE tasks SET status='pending', attempt=attempt+1, claimed_by=NULL, "
             "heartbeat_at=NULL, updated_at=now() "
             "WHERE task_id=$1 AND status='claimed' AND claimed_by=$2",
             uuid.UUID(task.task_id),
             WORKER_ID,
         )
+        if reset == "UPDATE 0":
+            holder = await delivery.lost_to(pool, task.task_id, WORKER_ID)
+            if holder is not None:
+                return await claim_lost(pool, task, heartbeat, holder)
     except Exception as db_err:  # noqa: BLE001 - the nak still goes; a stale claim is taken over
         log.error("task %s: could not reset the row: %s", task.task_id, db_err)
     await _stop(heartbeat)
@@ -298,7 +354,18 @@ async def settle(pool: asyncpg.Pool, m, task: task_pb2.Task, budget, err, delive
     """The outcome of a claimed task -> row state, event, ack/nak/term, trace.
 
     Review R17: the heartbeat runs until the outcome is recorded on the row and
-    stops before the message is acked, nak'd or terminated."""
+    stops before the message is acked, nak'd or terminated. Review R20: every
+    outcome is written by one statement guarded by this worker's claim; a
+    ClaimLost from it (or from handle_task's `done`) means claim_lost."""
+    try:
+        return await _settle(pool, m, task, budget, err, delivered, heartbeat)
+    except delivery.ClaimLost:
+        return await claim_lost(pool, task, heartbeat)
+
+
+async def _settle(pool, m, task, budget, err, delivered, heartbeat) -> str:
+    if isinstance(err, delivery.ClaimLost):
+        raise err
     if err is None:  # handle_task recorded `done`
         await _stop(heartbeat)
         await m.ack()
@@ -317,6 +384,7 @@ async def settle(pool: asyncpg.Pool, m, task: task_pb2.Task, budget, err, delive
             event_pb2.AgentEvent.FAILED,
             status="failed",
             detail=f"reason=snowball {err}",
+            holder=WORKER_ID,
         )
         await _stop(heartbeat)
         await m.term()  # removed from the work queue; MSG_TERMINATED advisory
@@ -334,6 +402,7 @@ async def settle(pool: asyncpg.Pool, m, task: task_pb2.Task, budget, err, delive
             event_pb2.AgentEvent.FAILED,
             status="failed",
             detail=str(err),
+            holder=WORKER_ID,
         )
         await _stop(heartbeat)
         await m.term()  # removed from the work queue; MSG_TERMINATED advisory
@@ -377,27 +446,57 @@ async def run_claimed(pool: asyncpg.Pool, m, task: task_pb2.Task, delivered: int
     context pack, the lock, the lease, the sandbox, the quality, gate-timing
     and token columns), and the outcome's row state, event, trace and
     ack / nak / term (settle). Beats until the outcome is recorded;
-    `heartbeat` is one the caller started at its claim."""
+    `heartbeat` is one the caller started at its claim.
+
+    Review R20: the step runs as its own task, every command it starts in its
+    own process group. A beat that finds the claim held by another worker
+    cancels the step — its commands and their groups are killed, nothing
+    further is pushed — and the outcome is claim_lost."""
     budget = ValkeyBudget(agent=ROLE, task_id=task.task_id, limit=task.budget_tokens)
     err = None
     if heartbeat is None:
         heartbeat = await delivery.Heartbeat(pool, m, task.task_id, WORKER_ID).start()
-    try:
+
+    async def step() -> None:
         breaker = CircuitBreaker(task.task_id, await task_created_at(pool, task.task_id))
         await breaker.check(time.time())  # T5.3: trip before spending
-        await handle_task(pool, task, budget, heartbeat)
+        await handle_task(pool, task, budget, heartbeat, holder=WORKER_ID)
+
+    with own_process_groups():  # the step task inherits the setting
+        running = asyncio.create_task(step())
+    heartbeat.on_lost = running.cancel
+    try:
+        await running
+    except asyncio.CancelledError:
+        if heartbeat.lost and not _cancelling():
+            return await claim_lost(pool, task, heartbeat)
+        await heartbeat.stop()
+        await release(pool, task.task_id)
+        raise
     except Exception as caught:  # noqa: BLE001 - settle() maps every outcome
         err = caught
     except BaseException:
         # Stopped mid-task (Ctrl-C, SIGTERM): give the task back; the un-acked
         # message is redelivered after the ack wait and claimed again.
+        running.cancel()
         await heartbeat.stop()
         await release(pool, task.task_id)
         raise
+    finally:
+        heartbeat.on_lost = None
+    if heartbeat.lost and err is not None and not isinstance(err, delivery.ClaimLost):
+        return await claim_lost(pool, task, heartbeat)  # the step failed because it was cut short
     try:
         return await settle(pool, m, task, budget, err, delivered, heartbeat)
     finally:
         await heartbeat.stop()
+
+
+def _cancelling() -> bool:
+    """True when this task itself is being cancelled (a shutdown), not only
+    the step it awaited."""
+    current = asyncio.current_task()
+    return bool(current and current.cancelling())
 
 
 async def release(pool: asyncpg.Pool, task_id: str) -> None:

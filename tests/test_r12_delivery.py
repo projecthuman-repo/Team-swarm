@@ -196,8 +196,11 @@ async def test_a_heartbeat_does_not_touch_a_claim_it_lost(pool):
     await insert(pool, task, status="claimed", claimed_by="someone-else", heartbeat_age=50)
     before = (await row(pool, task))["heartbeat_at"]
     m = Message(task)
-    await delivery.Heartbeat(pool, m, task.task_id, "me").beat()
-    assert (await row(pool, task))["heartbeat_at"] == before and len(m.beats) == 1
+    beat = delivery.Heartbeat(pool, m, task.task_id, "me")
+    await beat.beat()
+    # R20: a lost claim also leaves the message alone — no +WPI (was: one sent)
+    assert (await row(pool, task))["heartbeat_at"] == before and len(m.beats) == 0
+    assert beat.lost_to == "someone-else"
 
 
 # --- the claim ---------------------------------------------------------------

@@ -46,10 +46,17 @@ def _text(value: str, limit: int) -> str:
 
 
 async def hand_off(
-    pool, task, reason: str, failing_diff: str, gate_output: str, agent: str
+    pool,
+    task,
+    reason: str,
+    failing_diff: str,
+    gate_output: str,
+    agent: str,
+    holder: str | None = None,
 ) -> bool:
     """Hand a claimed task to the escalation lane. False = refused (it was
-    escalated before, or this worker no longer holds it) and nothing changed."""
+    escalated before, or this worker no longer holds it) and nothing changed.
+    Review R20: with `holder`, only while that worker holds the claim."""
     task_id = uuid.UUID(task.task_id)
     event = event_pb2.AgentEvent(
         task_id=task.task_id,
@@ -63,8 +70,9 @@ async def hand_off(
             row = await conn.fetchrow(
                 "UPDATE tasks SET status='escalated', escalated_at=now(), updated_at=now() "
                 "WHERE task_id=$1 AND status='claimed' AND escalated_at IS NULL "
-                "RETURNING task_id",
+                "AND ($2::text IS NULL OR claimed_by=$2) RETURNING task_id",
                 task_id,
+                holder,
             )
             if row is None:
                 return False

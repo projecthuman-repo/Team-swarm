@@ -60,7 +60,13 @@ from agent import delivery, escalation, sealed_gate  # noqa: E402
 from agent.agent_worker import DATABASE_URL, NATS_URL, require_gate_tools  # noqa: E402
 from agent.escalation_claude import EscalationUnavailable, escalate  # noqa: E402
 from agent.openbao import lease_secret  # noqa: E402
-from agent.sandbox import PoisonError, _run, extract_patch, run_escalated_patch  # noqa: E402
+from agent.sandbox import (  # noqa: E402
+    PoisonError,
+    _run,
+    extract_patch,
+    own_process_groups,
+    run_escalated_patch,
+)
 from agent.tracing import emit_trace  # noqa: E402
 
 log = logging.getLogger("escalation")
@@ -70,9 +76,19 @@ WORKER_ID = f"{ROLE}-{uuid.uuid4().hex[:8]}"
 FETCH_TIMEOUT_S = int(os.environ.get("FETCH_TIMEOUT_S", "30"))
 
 
-async def emit(pool, task_id: str, kind: int, status: str, detail: str) -> None:
+async def emit(
+    pool,
+    task_id: str,
+    kind: int,
+    status: str,
+    detail: str,
+    holder: str | None = None,
+    outcome: str | None = None,
+) -> None:
     """State change + outbox event in one transaction (Hard Rule 2), with
-    this lane as the event's agent."""
+    this lane as the event's agent. Review R20: with `holder` only while that
+    lane holds the claim (else ClaimLost, nothing written); `outcome` is the
+    escalation's record, written in the same transaction."""
     import time
 
     ev = event_pb2.AgentEvent(
@@ -81,13 +97,28 @@ async def emit(pool, task_id: str, kind: int, status: str, detail: str) -> None:
     async with pool.acquire() as conn:
         async with conn.transaction():
             # R13: a failure's detail is its reason, recorded with the status
-            await conn.execute(
+            sql = (
                 "UPDATE tasks SET status=$2, updated_at=now(), failure_reason=CASE "
-                "WHEN $2='failed' THEN $3 ELSE failure_reason END WHERE task_id=$1",
-                uuid.UUID(task_id),
-                status,
-                detail[:4000],
+                "WHEN $2='failed' THEN $3 ELSE failure_reason END WHERE task_id=$1"
             )
+            if holder is None:
+                await conn.execute(sql, uuid.UUID(task_id), status, detail[:4000])
+            else:
+                won = await conn.fetchval(
+                    sql + " AND status='claimed' AND claimed_by=$4 RETURNING 1",
+                    uuid.UUID(task_id),
+                    status,
+                    detail[:4000],
+                    holder,
+                )
+                if won is None:
+                    raise delivery.ClaimLost(f"task {task_id}: {holder} no longer holds it")
+            if outcome is not None:
+                await conn.execute(
+                    "UPDATE escalations SET outcome=$2, finished_at=now() WHERE task_id=$1",
+                    uuid.UUID(task_id),
+                    outcome.replace("\x00", "")[:2000],
+                )
             await conn.execute(
                 "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
                 "swarm.events.agent",
@@ -96,7 +127,7 @@ async def emit(pool, task_id: str, kind: int, status: str, detail: str) -> None:
             )
 
 
-async def handle(pool, task, escalate_fn=escalate, lease=lease_secret) -> bool:
+async def handle(pool, task, escalate_fn=escalate, lease=lease_secret, holder=None) -> bool:
     """Run one claimed escalation to its end. True = PR path, False = failed.
 
     Never raises for a task-level failure: every outcome is recorded on the
@@ -124,20 +155,20 @@ async def handle(pool, task, escalate_fn=escalate, lease=lease_secret) -> bool:
         detail = str(err) if isinstance(err, PoisonError) else f"{type(err).__name__}: {err}"
         reason = f"reason=escalation-failed {detail}"
         log.error("task %s: %s", task.task_id, reason)
-        await escalation.finish(pool, task.task_id, detail)
-        await emit(pool, task.task_id, event_pb2.AgentEvent.FAILED, "failed", reason)
+        await emit(pool, task.task_id, event_pb2.AgentEvent.FAILED, "failed", reason,
+                   holder=holder, outcome=detail)  # fmt: skip
         await trace("failed", task.task_id, ROLE, detail=reason)
         return False
 
+    detail = f"branch={result.branch} escalated=1"
+    await emit(pool, task.task_id, event_pb2.AgentEvent.PR_OPENED, "done", detail,
+               holder=holder, outcome="pr_opened")  # fmt: skip
     await pool.execute(
         "UPDATE tasks SET gate_stage1_ms=$2, gate_stage2_ms=$3 WHERE task_id=$1",
         uuid.UUID(task.task_id),
         result.gate_stage1_ms,
         result.gate_stage2_ms,
     )
-    await escalation.finish(pool, task.task_id, "pr_opened")
-    detail = f"branch={result.branch} escalated=1"
-    await emit(pool, task.task_id, event_pb2.AgentEvent.PR_OPENED, "done", detail)
     await trace("done", task.task_id, ROLE, detail=f"escalated {task.title}")
     log.info("task %s done (escalated)", task.task_id)
     return True
@@ -175,8 +206,22 @@ async def process(pool, m, escalate_fn=escalate, lease=lease_secret) -> bool | N
         await trace("takeover", task.task_id, ROLE, detail=f"took over from {claim.previous_owner}")
     log.info("claimed escalated task %s (%s)", task.task_id, task.title)
     await trace("claimed", task.task_id, ROLE, detail=f"escalated {task.title}")
+    # R20: the step runs as its own task, its commands in their own process
+    # groups; a beat that finds another lane holds the claim cancels it
+    with own_process_groups():
+        running = asyncio.create_task(handle(pool, task, escalate_fn, lease, WORKER_ID))
+    heartbeat.on_lost = running.cancel
     try:
-        ok = await handle(pool, task, escalate_fn, lease)
+        ok = await running
+    except delivery.ClaimLost:
+        return await lane_claim_lost(pool, task, heartbeat)
+    except asyncio.CancelledError:
+        if heartbeat.lost and not _cancelling():
+            return await lane_claim_lost(pool, task, heartbeat)
+        await heartbeat.stop()
+        await escalation.release(pool, task.task_id, WORKER_ID)
+        log.warning("task %s released: the lane was stopped mid-escalation", task.task_id)
+        raise
     except Exception as err:  # noqa: BLE001 - handle() records task failures; this is
         # the lane's own trouble (the database while recording): give the task
         # back to the lane and retry the message on the ladder (R12).
@@ -197,12 +242,35 @@ async def process(pool, m, escalate_fn=escalate, lease=lease_secret) -> bool | N
         await escalation.release(pool, task.task_id, WORKER_ID)
         log.warning("task %s released: the lane was stopped mid-escalation", task.task_id)
         raise
+    finally:
+        heartbeat.on_lost = None
     await heartbeat.stop()
     if ok:
         await m.ack()
         return True
     await m.term()
     return False
+
+
+async def lane_claim_lost(pool, task, heartbeat) -> None:
+    """Review R20: another lane holds the task — nothing recorded, the message
+    left alone, a `claim-lost` trace."""
+    await heartbeat.stop()
+    holder = heartbeat.lost_to
+    if holder is None:
+        try:
+            holder = await delivery.lost_to(pool, task.task_id, WORKER_ID)
+        except Exception:  # noqa: BLE001 - only for the trace
+            holder = None
+    holder = holder or "another lane"
+    log.error("escalated task %s: claim lost to %s; nothing recorded", task.task_id, holder)
+    await trace("claim-lost", task.task_id, ROLE, detail=f"claim lost to {holder}")
+    return None
+
+
+def _cancelling() -> bool:
+    current = asyncio.current_task()
+    return bool(current and current.cancelling())
 
 
 async def consume(pool, m) -> bool | None:
