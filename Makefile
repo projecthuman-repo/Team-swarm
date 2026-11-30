@@ -17,6 +17,13 @@ HOSTPORTS_NET := ./scripts/hostports_network.sh
 else
 HOSTPORTS_NET := @true
 endif
+# R19: the compose agents get a pids / memory limit only when one is set
+ifneq ($(AGENT_PIDS_LIMIT),)
+COMPOSE += -f deploy/compose.agent-pids-limit.yaml
+endif
+ifneq ($(AGENT_MEM_LIMIT),)
+COMPOSE += -f deploy/compose.agent-mem-limit.yaml
+endif
 
 .PHONY: quickstart up down bootstrap swarm forgejo chat vllm qdrant \
         observability openobserve headroom litellm strix codex-engine \

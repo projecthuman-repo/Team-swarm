@@ -160,6 +160,16 @@ on the ladder; nothing ends the worker. The task lock in Valkey lives for
 `TASK_CLAIM_STALE_S` and is extended by the heartbeat, so a dead worker's
 lock expires with its claim.
 
+**Limits (review R19).** The compose agents have no pids or memory limit
+unless `AGENT_PIDS_LIMIT` / `AGENT_MEM_LIMIT` is set; then `make up` / `make
+swarm` add `deploy/compose.agent-pids-limit.yaml` /
+`deploy/compose.agent-mem-limit.yaml` and that limit applies to every agent.
+Task workdirs live in the agents' `/tmp` tmpfs (`SANDBOX_TMPFS_SIZE`, 4g),
+and **tmpfs pages count against a memory limit**: a limit below
+`SANDBOX_TMPFS_SIZE` plus the processes' own memory ends tasks early — the
+kernel's OOM killer, not the tmpfs cap. The escalation lane's sealed gate
+always has limits: 512 pids and 2g, or the two variables when set.
+
 ## 6. Skills
 
 `skills/run_skill.sh <name>` — Tier A podman sandbox (no network,

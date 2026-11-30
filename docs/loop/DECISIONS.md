@@ -1437,3 +1437,27 @@ the same database read that task's checkpoint (`outcome` "retry",
 what one process does since R17's per-run reset. A second `setup()` is
 harmless. The stand-in test and the fallback test (package absent → memory
 and a warning) stay.
+
+## D-056 — R19: the compose agents have no limit unless one is set
+
+(a) *Default.* The agent base in `deploy/compose.yaml` carries no
+`pids_limit` and no `mem_limit`, as before R15. A set `AGENT_PIDS_LIMIT` /
+`AGENT_MEM_LIMIT` reaches every compose agent through
+`deploy/compose.agent-pids-limit.yaml` / `deploy/compose.agent-mem-limit.yaml`,
+which the Makefile adds (one file per variable, so either can be set
+alone), the way it adds `compose.codex-egress.yaml`. Rendered here with
+`docker compose config`: no limit with nothing set; the set value on all
+four agents otherwise, nothing else of the service changed, and the
+overrides start no agent outside `--profile swarm`.
+(b) *Why.* Task workdirs live in the `/tmp` tmpfs (4g, L1.6) and tmpfs
+pages count against the memory cgroup, so R15's 2g default ended any task
+whose workspace passed about 1.5 GB with the OOM killer instead of the
+tmpfs cap. `.env.example` and RUNBOOK §5 say so.
+(c) *The sealed gate* keeps 512 pids and 2g by default and follows the two
+variables when set (`sealed_gate.limits()`, unchanged code).
+(d) *An R15 test changed with the default.*
+`test_compose_agents_have_the_same_limits` asserted
+`base["pids_limit"] == "${AGENT_PIDS_LIMIT:-512}"` and
+`base["mem_limit"] == "${AGENT_MEM_LIMIT:-2g}"`. It now asserts the base has
+neither key, and that the override files carry `${AGENT_PIDS_LIMIT}` and
+`${AGENT_MEM_LIMIT}`; its assertion on the gate's defaults is unchanged.

@@ -352,3 +352,7 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `agent/orchestrator_langgraph.py` fallback warning | extended | R18 — names the extra to install |
 | `tests/test_r18_checkpoints.py`, `tests/r18_graph_process.py`; closure test in `tests/test_r11_flow.py` | generated (new) | R18 |
 | `.env.example` `GRAPH_CHECKPOINT`, README T3.3 row | extended | R18 |
+| compose agent base `pids_limit`, `mem_limit` | moved | R19 — from the agent base (R15 defaults 512 / 2g) to `deploy/compose.agent-pids-limit.yaml` / `deploy/compose.agent-mem-limit.yaml`, added by the Makefile only when `AGENT_PIDS_LIMIT` / `AGENT_MEM_LIMIT` is set; no limit by default |
+| `Makefile` `COMPOSE` | extended | R19 — the two override files when their variable is set |
+| `.env.example` `AGENT_PIDS_LIMIT`, `AGENT_MEM_LIMIT`; RUNBOOK §5; `conventions/escalation.md` | extended | R19 — unset = no agent limit; tmpfs pages count against a memory limit |
+| `tests/test_r19_agent_limits.py` | generated (new) | R19 |

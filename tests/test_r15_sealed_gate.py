@@ -135,10 +135,16 @@ def test_docker_gets_no_userns_flag():
 def test_compose_agents_have_the_same_limits():
     import yaml
 
+    # R19: the agent base has no limits; the two override files carry the
+    # variables the sealed gate also follows (old: the base itself carried
+    # ${AGENT_PIDS_LIMIT:-512} / ${AGENT_MEM_LIMIT:-2g})
     with open(os.path.join(ROOT, "deploy", "compose.yaml")) as f:
         base = yaml.safe_load(f)["x-agent-base"]
-    assert base["pids_limit"] == "${AGENT_PIDS_LIMIT:-512}"
-    assert base["mem_limit"] == "${AGENT_MEM_LIMIT:-2g}"
+    assert "pids_limit" not in base and "mem_limit" not in base
+    with open(os.path.join(ROOT, "deploy", "compose.agent-pids-limit.yaml")) as f:
+        assert yaml.safe_load(f)["x-agent-pids"]["pids_limit"] == "${AGENT_PIDS_LIMIT}"
+    with open(os.path.join(ROOT, "deploy", "compose.agent-mem-limit.yaml")) as f:
+        assert yaml.safe_load(f)["x-agent-mem"]["mem_limit"] == "${AGENT_MEM_LIMIT}"
     assert sealed_gate.limits() == ("512", "2g") or os.environ.get("AGENT_PIDS_LIMIT")
 
 

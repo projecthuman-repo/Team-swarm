@@ -91,7 +91,9 @@ def is_podman(rt: str) -> bool:
 
 
 def limits() -> tuple[str, str]:
-    """(pids, memory) — the same variables the compose agents use."""
+    """(pids, memory): 512 and 2g, or AGENT_PIDS_LIMIT / AGENT_MEM_LIMIT when
+    set — the variables that also limit the compose agents (review R19: the
+    agents have no limit when they are unset; the gate always has one)."""
     return os.environ.get("AGENT_PIDS_LIMIT", "512"), os.environ.get("AGENT_MEM_LIMIT", "2g")
 
 

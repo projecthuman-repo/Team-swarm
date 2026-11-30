@@ -51,8 +51,9 @@ The lane's gate executes model-written code. Since review R15 it runs
 the default; `ESCALATION_GATE_IMAGE`, default `swarm-agent:dev`, which
 `make escalation` builds from `deploy/Containerfile.agent` when absent): no
 network, a read-only root, all capabilities dropped, no-new-privileges, the
-lane's non-root user, the compose agents' pids and memory limits
-(`AGENT_PIDS_LIMIT`, `AGENT_MEM_LIMIT`), the gate clone as its only
+lane's non-root user, a pids and a memory limit (512 and 2g, or
+`AGENT_PIDS_LIMIT` / `AGENT_MEM_LIMIT` when set — the variables that also
+limit the compose agents), the gate clone as its only
 writable mount, a tmpfs `/tmp`, the allowlisted environment, removed when
 it exits. Inside, `python -m agent.gate_entry` runs the same
 `check_workspace` and returns one result line bound to a one-time nonce;
