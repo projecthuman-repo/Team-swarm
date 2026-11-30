@@ -321,3 +321,21 @@ inside `make verify-integration` (the steps this round added or changed):
   `ROUTE_API_FALLBACK=1` and the Claude key lease succeeds
 
 What only the owner can do is in [OWNER_STOP.md](OWNER_STOP.md).
+
+## Closing round (R12–R17)
+
+Opened 2026-11-30 on head `4a9bffa` from an independent check of that head
+and a reading of the queue path against NATS's and Forgejo's own
+documentation (v4.1 T2.6, T5.1, T5.3; v4.2 T7.1–T7.3, T7.7, T8.3). The
+review round above stays closed. Resume: re-paste the closing-round prompt;
+it continues from the first row that is not `DONE` /
+`DONE-DEFERRED-INTEGRATION`.
+
+| id | task | status | evidence / deferred command |
+|---|---|---|---|
+| R12 | A task being worked on keeps its message; a dead worker's task is taken over | DONE | Migration `012_task_heartbeat.sql` (`heartbeat_at`, `claim_seq`; mirrored in `db/schema.sql`), idempotent on real Postgres. `agent/delivery.py`: one compare-and-set claim that also takes over a claim whose heartbeat is `TASK_CLAIM_STALE_S` old (attempt + 1, `takeover` trace naming the old holder, stream sequence stored); the heartbeat (`heartbeat_at`, then +WPI, then the Valkey lock's compare-and-extend) every `TASK_HEARTBEAT_S` in all three consumers; the lost-claim rules; the nak ladder by delivery count. Blocking calls (OpenBao lease, trace sinks, `HIL` prompt, the lane's key lease) run off the event loop. No exception ends a worker. `make bootstrap`: ack wait `TASK_ACK_WAIT_S`, no backoff, existing consumers edited in place. **Ran here on nats-server 2.12.15** (built from source with `go install`; compose pins `nats:2.12`) and natscli 0.5.2: the old bootstrap's consumers (1 s ack wait + backoff) → 90 s / no backoff in place, a fresh server the same, a re-run "No difference" ×13; `tests/test_r12_nats.py`, three runs, 4/4 each — two workers on one durable: a task running three ack waits delivered once (`num_redelivered` 0) and `done`; the holder SIGKILLed → the other took it over within two ack waits (attempt 1) and finished it; a transient failure once → two deliveries, `done`; five → the `MAX_DELIVERIES` advisory for its sequence in `SWARM_DLQ`. 36 tests in `tests/test_r12_delivery.py` (beats during a slow step and none after the outcome; a blocking lease does not stop the beats; stale claim taken over, fresh not, four concurrent claims → one winner; each lost-claim case; ladder; unexpected exception / failed lease / database down → `pending`, nak, loop goes on; dead owner's lock expires; the lane's takeover and retry; `dlq_triage` leaves a `done` row). `make ci-local`: 480 passed, 6 skipped (fastembed ×2, the four scenarios without `NATS_TEST_URL`); `REQUIRE_POSTGRES=1`: 476 passed, 10 skipped. Also a `verify-integration` step: `./scripts/r12_queue_scenarios.sh` (throwaway `nats:2.12`). D-049. |
+| R13 | Every task that ends `failed` reaches morning triage, labelled, exactly once | TODO | |
+| R14 | `make graph` runs the same task flow as `make agent` | TODO | |
+| R15 | The escalation lane's gate runs sealed | TODO | |
+| R16 | The Codex engine runs sealed by default | TODO | |
+| R17 | Close-out | TODO | |

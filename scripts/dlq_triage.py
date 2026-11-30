@@ -65,6 +65,17 @@ def open_forgejo_issue(token: str, task: task_pb2.Task, deliveries: int) -> None
     log.info("opened Forgejo issue #%s", resp.json().get("number"))
 
 
+async def record_max_deliveries(pool, task_id: str) -> bool:
+    """The advisory's task is `failed` — unless it is already `done` (review
+    R12: a task that finished while its message ran out of deliveries keeps
+    its outcome). True when the row was changed."""
+    result = await pool.execute(
+        "UPDATE tasks SET status='failed', updated_at=now() WHERE task_id=$1 AND status <> 'done'",
+        uuid.UUID(task_id),
+    )
+    return result != "UPDATE 0"
+
+
 async def triage(watch: bool) -> None:
     from agent.openbao import lease_secret
 
@@ -103,10 +114,7 @@ async def triage(watch: bool) -> None:
                 task.title,
                 deliveries,
             )
-            await pool.execute(
-                "UPDATE tasks SET status='failed', updated_at=now() WHERE task_id=$1",
-                uuid.UUID(task.task_id),
-            )
+            await record_max_deliveries(pool, task.task_id)
             if token:
                 open_forgejo_issue(token, task, deliveries)
             await m.ack()

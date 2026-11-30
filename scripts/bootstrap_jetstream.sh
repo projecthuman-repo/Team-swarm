@@ -1,15 +1,24 @@
 #!/usr/bin/env bash
 # Create the JetStream streams and durable pull consumers (runbook §5,
-# v4.1 T4.2 tier subjects + T5.1 geometric backoff ladder). Idempotent.
+# v4.1 T4.2 tier subjects, T5.1 retry ladder). Idempotent: an existing
+# consumer is brought to the settings below in place (review R12).
 #
 #   REPLICAS=1 (Tier A default) | 3 (Tier B HA)
 #   NATS_URL=nats://localhost:4222
 #   TIERS="9b-q4 35b-q4"   model tiers to pre-create consumers for
+#   TASK_ACK_WAIT_S=90     the SWARM_TASKS consumers' ack wait, in seconds
 #
 # Subjects: swarm.tasks.<role> is the v4.0/default tier (backward
 # compatible); swarm.tasks.<role>.<tier> routes capacity-labelled tasks
-# (T4.2). Consumers use the explicit backoff ladder 1s,5s,1m,5m,10m with
-# max-deliver=5 (T5.1) — the 5th failure emits MAX_DELIVERIES -> SWARM_DLQ.
+# (T4.2).
+#
+# Review R12: every SWARM_TASKS consumer has an explicit ack wait and NO
+# server-side backoff. A backoff replaces the ack wait — its first entry,
+# 1 s, became the wait before a running task's message was redelivered —
+# and does not delay a nak. The workers keep a message alive with an
+# in-progress ack every TASK_HEARTBEAT_S and nak a transient failure with
+# the ladder 1s,5s,1m,5m,10m themselves (agent/delivery.py). max-deliver
+# stays 5: the 5th failed delivery emits MAX_DELIVERIES -> SWARM_DLQ.
 set -euo pipefail
 
 NATS_URL="${NATS_URL:-nats://localhost:4222}"
@@ -27,31 +36,42 @@ else
   # host network so the container can reach the compose-published port;
   # mount the config dir so --config files are visible inside.
   NATS=("$RUNTIME" run --rm --network=host -v "$CFG_DIR:$CFG_DIR:ro" \
-    natsio/nats-box:latest nats -s "$NATS_URL")
+    natsio/nats-box:0.20.2 nats -s "$NATS_URL")  # natscli 0.5.1
 fi
 
 stream_exists() { "${NATS[@]}" stream info "$1" >/dev/null 2>&1; }
 consumer_exists() { "${NATS[@]}" consumer info "$1" "$2" >/dev/null 2>&1; }
 
-# Geometric backoff ladder in nanoseconds: 1s, 5s, 1m, 5m, 10m (T5.1)
-BACKOFF_NS='[1000000000, 5000000000, 60000000000, 300000000000, 600000000000]'
+# The ack wait in nanoseconds (the JSON API's unit for durations)
+ACK_WAIT_NS="$(( ${TASK_ACK_WAIT_S:-90} * 1000000000 ))"
 
+# name, max_waiting (the server's default) and an empty metadata map are
+# spelled out so that a second run finds nothing to change.
 write_consumer_cfg() { # $1=durable $2=filter subject
   cat > "$CFG_DIR/$1.json" <<EOF
 {
+  "name": "$1",
   "durable_name": "$1",
   "filter_subject": "$2",
   "ack_policy": "explicit",
+  "ack_wait": $ACK_WAIT_NS,
   "max_deliver": 5,
-  "backoff": $BACKOFF_NS,
-  "max_ack_pending": 8
+  "max_ack_pending": 8,
+  "max_waiting": 512,
+  "metadata": {}
 }
 EOF
 }
 
 add_consumer() { # $1=durable $2=filter
-  if ! consumer_exists SWARM_TASKS "$1"; then
-    write_consumer_cfg "$1" "$2"
+  write_consumer_cfg "$1" "$2"
+  if consumer_exists SWARM_TASKS "$1"; then
+    # natscli `consumer edit --config` sends the whole file as the new
+    # configuration (no backoff key = no backoff); ack wait, backoff and
+    # max-deliver are among what nats-server lets an update change. --force
+    # skips the confirmation prompt; an unchanged consumer is left as it is.
+    "${NATS[@]}" consumer edit SWARM_TASKS "$1" --config "$CFG_DIR/$1.json" --force
+  else
     "${NATS[@]}" consumer add SWARM_TASKS "$1" --config "$CFG_DIR/$1.json"
   fi
 }

@@ -90,15 +90,19 @@ async def hand_off(
     return True
 
 
-async def claim(pool, task_id: str, worker_id: str) -> bool:
-    """The lane's atomic claim (Hard Rule 3): escalated -> claimed, one winner."""
-    row = await pool.fetchrow(
-        "UPDATE tasks SET status='claimed', claimed_by=$2, updated_at=now() "
-        "WHERE task_id=$1 AND status='escalated' RETURNING task_id",
-        uuid.UUID(task_id),
-        worker_id,
+async def claim_task(pool, task_id: str, worker_id: str, seq: int | None = None):
+    """The lane's atomic claim (Hard Rule 3): escalated -> claimed, one winner.
+    Review R12: like a role worker's claim it also takes over a `claimed`
+    escalated task whose lane stopped beating. -> agent.delivery.Claim"""
+    from agent import delivery
+
+    return await delivery.claim(
+        pool, task_id, worker_id, seq, claimable="escalated", extra="AND t.escalated_at IS NOT NULL"
     )
-    return row is not None
+
+
+async def claim(pool, task_id: str, worker_id: str, seq: int | None = None) -> bool:
+    return (await claim_task(pool, task_id, worker_id, seq)).won
 
 
 async def release(pool, task_id: str, worker_id: str) -> bool:

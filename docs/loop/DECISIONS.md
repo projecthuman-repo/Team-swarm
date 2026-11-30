@@ -1124,3 +1124,74 @@ tried and withdrawn: an existing test requires a Zone A row for every
 service. The audit now prints the build command for the tag it wants.
 (g) *Not reviewed again.* This pass's fixes have tests and no further
 independent review.
+
+## D-049 — R12: a task keeps its message; a dead worker's task is taken over
+
+(a) *Ack wait, not backoff.* Every `SWARM_TASKS` consumer gets an explicit
+ack wait (`TASK_ACK_WAIT_S`, 90 s) and no `backoff`. NATS: a backoff
+replaces the ack wait (its first entry, 1 s, was the wait before a running
+task's message was redelivered) and does not delay a nak. The ladder
+1 s / 5 s / 1 m / 5 m / 10 m moves to the workers' nak delay by delivery
+count (`TASK_RETRY_LADDER_S`). `max_deliver` stays 5.
+(b) *Updating existing consumers.* `make bootstrap` runs `nats consumer
+edit SWARM_TASKS <name> --config <file> --force` on an existing consumer.
+Read in the sources: natscli 0.5.1/0.5.2 `consumer edit` takes `--config`
+and sends that file as the whole new configuration; nats-server 2.12.15
+`checkNewConsumerConfig` lets an update change the ack wait, the backoff
+and max-deliver. The file spells out `name`, `max_waiting` (512, the
+server default) and an empty `metadata` so that a second run reports "No
+difference". Run here against nats-server 2.12.15 built from source with
+`go install` (the pinned compose image is `nats:2.12`): the old script's
+consumers (1 s ack wait, five-step backoff) became 90 s / no backoff in
+place; a fresh server got the same; a re-run left all 13 consumers alone.
+(c) *nats-box pinned.* The bootstrap's container fallback ran
+`natsio/nats-box:latest`; it is now `0.20.2` (natscli 0.5.1, read from that
+tag's `docker-bake.hcl`), so the CLI whose flags were read is the one run.
+(d) *Heartbeat order.* Each beat writes `heartbeat_at` first, then sends
+the in-progress ack, then extends the Valkey lock. The ack wait restarted by
+the +WPI then never outlasts the staleness the next claimer measures, so a
+redelivery after a holder dies finds its claim stale (`<=` the threshold).
+The first +WPI is sent right after the claim, which set `heartbeat_at`.
+(e) *Blocking calls off the loop.* The worker's blocking steps are the
+OpenBao lease (HTTP, 10 s timeout), the trace sinks (up to four HTTP posts
+of 5 s each) and, in `make graph`, the `HIL` prompt; the escalation lane's
+lease and the SDK call's key lease. They run in `asyncio.to_thread`. The
+engine, the gate and git were already asynchronous subprocesses; the
+review step already ran the verifier in a thread.
+(f) *The claim.* One `UPDATE … FROM tasks prev … RETURNING prev.*`: it wins
+a `pending` row (the lane: `escalated`) or a `claimed` row whose
+`COALESCE(heartbeat_at, updated_at)` is `TASK_CLAIM_STALE_S` old; `prev`
+reports the worker taken over from. The lane's takeover is limited to rows
+with `escalated_at` set. A test runs four concurrent claims of one stale row:
+one winner.
+(g) *Lost claim, cases the plan leaves open.* A row seen `pending` or stale
+right after a lost claim (it changed between the two statements) → nak by
+one second, never ack. A `claimed` row without `claim_seq` (claimed before
+migration 012) counts as "same sequence": nak, never delete. On the lane's
+consumer, `pending` counts as finished (the task was replayed to its role).
+(h) *Resets are conditional.* The transient-failure reset and the release
+on shutdown change the row only while this worker holds it
+(`claimed_by = me`), so a worker whose claim was taken over cannot reset
+the new holder's row. A worker that finds at a beat that it no longer holds
+the claim logs it and finishes its step; recording its outcome is not
+conditional (the plan does not ask for it). Listed for R17's review.
+(i) *The lane's own trouble.* An exception escaping the lane's `handle()`
+(which records every task failure itself) gives the task back to
+`escalated`, adds an attempt and naks on the ladder — the lane's analogue
+of "back to `pending`".
+(j) *The lock.* `valkey_lock` now sets `PX` (milliseconds) so the claim's
+staleness can be fractional in tests; it yields a `ValkeyLock` whose
+`extend()` is compare-and-extend on the owner's token. The task lock no
+longer lasts until the task's deadline: it lives `TASK_CLAIM_STALE_S` and is
+extended by the heartbeat.
+(k) *An R11 test's precondition.* `test_migration_011_is_idempotent_on_real_postgres`
+asserted that 011 was the last migration; R12 must add 012. The assertion
+now requires 011 to be among the migrations; the test still applies every
+migration twice and checks the same data. No other existing test changed.
+(l) *Real-server evidence here.* The four scenarios ran in this session on
+nats-server 2.12.15 (three runs, all green): `tests/test_r12_nats.py` with
+worker processes (`tests/r12_worker.py`) on one durable. The test publishes
+the task message itself, standing in for the relay. It deletes the
+`SWARM_*` streams, so it needs `NATS_TEST_URL` and never defaults to the
+spine; `scripts/r12_queue_scenarios.sh` starts a throwaway `nats:2.12` for
+`make verify-integration`.

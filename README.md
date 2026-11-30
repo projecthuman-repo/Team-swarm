@@ -138,8 +138,9 @@ scripts/               # bootstrap, schema registration, task injection, qualifi
 | Failure | Response |
 |---|---|
 | Two agents grab the same task | compare-and-set claim → exactly one owner |
-| Skill throws repeatedly | `max-deliver=5` + backoff → `MAX_DELIVERIES` → `SWARM_DLQ` |
-| Agent crashes mid-task | message un-acked → redelivered after ack-wait |
+| Skill throws repeatedly | `max-deliver=5` + the workers' nak ladder (1s→10m) → `MAX_DELIVERIES` → `SWARM_DLQ` |
+| Agent crashes mid-task | heartbeat stops → message redelivered after the ack wait (90 s) → the stale claim is taken over |
+| Task runs for minutes | in-progress ack + `heartbeat_at` every 20 s keep the message; a duplicate never deletes it (review R12) |
 | Event published but state lost | impossible — state + event commit in one tx |
 | Relay crashes mid-batch | `Nats-Msg-Id` + 2m dupe window dedupes at the server |
 | Leaked secret | short-TTL OpenBao lease, auto-revoked |

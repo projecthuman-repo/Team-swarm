@@ -293,3 +293,16 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `deploy/antidoom/compose.yaml` (`UV_BIN`) | extended | R8 (review, second pass) — mandatory, no default path |
 | `deploy/k8s/embeddings-model-pull.yaml` | extended | R8 (review, second pass) — private ranges excluded; only while no agent pod runs |
 | `STRIX_FAIL_ON`, `STRIX_ROUTE` in `.env.example`; Strix promotion wording in RUNBOOK and the workflow | extended | R8 (review, second pass) |
+| `scripts/bootstrap_jetstream.sh` — consumer backoff ladder 1s,5s,1m,5m,10m | moved | R12 — from the consumers' `backoff` to the workers' nak delay by delivery count (`agent/delivery.py`, `TASK_RETRY_LADDER_S`); the consumers get an explicit ack wait (`TASK_ACK_WAIT_S`) and existing ones are updated in place by `make bootstrap` |
+| `scripts/bootstrap_jetstream.sh` — container fallback | extended | R12 — `natsio/nats-box:0.20.2` instead of `latest` |
+| `db/migrations/012_task_heartbeat.sql`; `tasks.heartbeat_at`, `tasks.claim_seq` in `db/schema.sql` | generated (new) | R12 |
+| `agent/delivery.py` | generated (new) | R12 — claim with takeover, heartbeat, lost-claim rules, retry ladder |
+| `agent/agent_worker.py` (`process`, `pg_claim`, `handle_task`, `main` loop) | extended | R12 — `pg_claim` keeps its signature (wraps `claim_task`); `process` beats, settles every exception; `consume` keeps the loop alive; the transient nak `delay=30` moved to the ladder |
+| `agent/budget.py` `valkey_lock` | extended | R12 — `PX`, yields `ValkeyLock` with compare-and-extend; the task lock lives `TASK_CLAIM_STALE_S` (was: until the task's deadline, else 1 h) |
+| `agent/escalation.py` `claim`; `agent/escalation_worker.py` `process` | extended | R12 — same claim rule (from `escalated`), heartbeat, lost-claim rules, own trouble → back to `escalated` and nak; `claim` keeps its signature |
+| `agent/orchestrator_langgraph.py` | extended | R12 — claim with sequence, heartbeat through the graph run, lost-claim rules, exceptions → `pending` + ladder, `HIL` prompt off the loop |
+| `agent/escalation_claude.py` Claude key lease | extended | R12 — off the event loop |
+| `scripts/dlq_triage.py` | extended | R12 — a MAX_DELIVERIES advisory leaves a `done` row as it is (`record_max_deliveries`) |
+| `TASK_HEARTBEAT_S`, `TASK_ACK_WAIT_S`, `TASK_CLAIM_STALE_S`, `TASK_RETRY_LADDER_S` | generated (new) | R12 — `.env.example` |
+| `tests/test_r12_delivery.py`, `tests/test_r12_nats.py`, `tests/r12_worker.py`, `scripts/r12_queue_scenarios.sh` | generated (new) | R12 — the last is a `make verify-integration` step |
+| RUNBOOK §3, §5, v4.1 operations; README failure semantics | extended | R12 |

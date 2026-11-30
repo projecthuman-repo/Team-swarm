@@ -10,7 +10,9 @@ image closure may contain (conventions/licensing.md).
 One task at a time, from the durable consumer `escalation` on
 `swarm.tasks.escalation`:
 
-  1. claim it by compare-and-set (escalated -> claimed);
+  1. claim it by compare-and-set (escalated -> claimed, or a stale claim of
+     a lane that stopped beating — review R12) and beat until the outcome
+     is recorded (agent/delivery.py);
   2. read the failing diff and the gate output the normal path stored;
   3. escalate() -> a patch (the key is an OpenBao lease);
   4. apply it to a fresh clone of the base branch and run the same
@@ -21,7 +23,8 @@ One task at a time, from the durable consumer `escalation` on
      anything else — the patch does not apply, the gate is red or times
      out, the SDK is not installed or fails, a key lease fails — FAILED
      with the reason (status `failed`, the event, `escalations.outcome`)
-     and term(); nothing is pushed.
+     and term(); nothing is pushed. A terminated message leaves the work
+     queue and does not reach SWARM_DLQ.
 
 There is no second escalation: a task reaches this lane at most once
 (agent/escalation.py), and this worker never hands anything back.
@@ -49,7 +52,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "gen"))
 
 from swarm.v1 import event_pb2, task_pb2  # noqa: E402
 
-from agent import escalation  # noqa: E402
+from agent import delivery, escalation  # noqa: E402
 from agent.agent_worker import DATABASE_URL, NATS_URL, require_gate_tools  # noqa: E402
 from agent.escalation_claude import EscalationUnavailable, escalate  # noqa: E402
 from agent.openbao import lease_secret  # noqa: E402
@@ -104,7 +107,7 @@ async def handle(pool, task, escalate_fn=escalate, lease=lease_secret) -> bool:
         except EscalationUnavailable as err:
             raise PoisonError(f"escalation unavailable: {err}") from err
         try:
-            secret = lease("forgejo")
+            secret = await asyncio.to_thread(lease, "forgejo")  # blocking HTTP
         except Exception as err:  # noqa: BLE001 - any lease failure is the DLQ reason
             raise PoisonError(f"could not lease the Forgejo token: {err}") from err
         result = await run_escalated_patch(task, secret, extract_patch(reply))
@@ -116,7 +119,7 @@ async def handle(pool, task, escalate_fn=escalate, lease=lease_secret) -> bool:
         log.error("task %s: %s", task.task_id, reason)
         await escalation.finish(pool, task.task_id, detail)
         await emit(pool, task.task_id, event_pb2.AgentEvent.FAILED, "failed", reason)
-        emit_trace("failed", task.task_id, ROLE, detail=reason)
+        await trace("failed", task.task_id, ROLE, detail=reason)
         return False
 
     await pool.execute(
@@ -128,38 +131,84 @@ async def handle(pool, task, escalate_fn=escalate, lease=lease_secret) -> bool:
     await escalation.finish(pool, task.task_id, "pr_opened")
     detail = f"branch={result.branch} escalated=1"
     await emit(pool, task.task_id, event_pb2.AgentEvent.PR_OPENED, "done", detail)
-    emit_trace("done", task.task_id, ROLE, detail=f"escalated {task.title}")
+    await trace("done", task.task_id, ROLE, detail=f"escalated {task.title}")
     log.info("task %s done (escalated)", task.task_id)
     return True
+
+
+# Review R12: on the lane's consumer a message for a task in one of these
+# states is a duplicate (`pending`: replayed to its role after a failure).
+FINISHED = {"done", "failed", "pending"}
+
+
+async def trace(*args, **kwargs) -> None:
+    """emit_trace off the event loop (blocking HTTP sinks; R12)."""
+    await asyncio.to_thread(emit_trace, *args, **kwargs)
 
 
 async def process(pool, m, escalate_fn=escalate, lease=lease_secret) -> bool | None:
     """One message from the escalation consumer, to its end.
 
-    None: not ours (another instance holds the task, or it is finished) —
-    acked. True: PR path — acked. False: failed — term(), no redelivery;
-    the record is the FAILED event and `escalations.outcome`.
+    None: not ours (another lane holds the task, or it is finished) — acked,
+    or nak'd when acking could delete a live holder's message (R12).
+    True: PR path — acked. False: failed — term(), no redelivery; the record
+    is the FAILED event and `escalations.outcome`.
     """
     task = task_pb2.Task.FromString(m.data)
-    if not await escalation.claim(pool, task.task_id, WORKER_ID):
-        await m.ack()
+    seq, delivered = delivery.info(m)
+    claim = await escalation.claim_task(pool, task.task_id, WORKER_ID, seq)
+    if not claim.won:
+        outcome = await delivery.on_lost_claim(pool, m, task.task_id, seq, FINISHED)
+        log.info("escalated task %s: claim lost (%s)", task.task_id, outcome)
         return None
+    if claim.took_over:
+        log.warning("took over escalated task %s from %s", task.task_id, claim.previous_owner)
+        await trace("takeover", task.task_id, ROLE, detail=f"took over from {claim.previous_owner}")
     log.info("claimed escalated task %s (%s)", task.task_id, task.title)
-    emit_trace("claimed", task.task_id, ROLE, detail=f"escalated {task.title}")
+    await trace("claimed", task.task_id, ROLE, detail=f"escalated {task.title}")
+    heartbeat = delivery.Heartbeat(pool, m, task.task_id, WORKER_ID)
+    await heartbeat.start()
     try:
         ok = await handle(pool, task, escalate_fn, lease)
+    except Exception as err:  # noqa: BLE001 - handle() records task failures; this is
+        # the lane's own trouble (the database while recording): give the task
+        # back to the lane and retry the message on the ladder (R12).
+        await heartbeat.stop()
+        await escalation.release(pool, task.task_id, WORKER_ID)
+        await pool.execute(
+            "UPDATE tasks SET attempt=attempt+1 WHERE task_id=$1", uuid.UUID(task.task_id)
+        )
+        log.error("escalated task %s: %s: %s — retrying", task.task_id, type(err).__name__, err)
+        await trace("retry", task.task_id, ROLE, detail=f"{type(err).__name__}: {err}")
+        await m.nak(delay=delivery.retry_delay(delivered))
+        return None
     except BaseException:
         # Stopped mid-task (Ctrl-C, SIGTERM -> CancelledError): handle() records
         # every failure, so this is not one. Give the task back; the un-acked
         # message is redelivered and the next lane claims it.
+        await heartbeat.stop()
         await escalation.release(pool, task.task_id, WORKER_ID)
         log.warning("task %s released: the lane was stopped mid-escalation", task.task_id)
         raise
+    await heartbeat.stop()
     if ok:
         await m.ack()
         return True
     await m.term()
     return False
+
+
+async def consume(pool, m) -> bool | None:
+    """process(), and nothing that escapes it ends the lane (R12)."""
+    try:
+        return await process(pool, m)
+    except Exception as err:  # noqa: BLE001
+        log.exception("escalation message dropped by an error: %s", err)
+        try:
+            await m.nak(delay=delivery.retry_delay(delivery.info(m)[1]))
+        except Exception:  # noqa: BLE001
+            pass
+        return None
 
 
 async def main(once: bool = False) -> int:
@@ -188,7 +237,7 @@ async def main(once: bool = False) -> int:
                 return 1
             continue
         for m in msgs:
-            outcome = await process(pool, m)
+            outcome = await consume(pool, m)
             if once and outcome is not None:
                 return 0 if outcome else 1
 

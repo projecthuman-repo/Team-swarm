@@ -1199,7 +1199,8 @@ async def test_migration_011_is_idempotent_on_real_postgres(pg):
     await pg.execute("UPDATE tasks SET rubric_misses = 1")
     assert await escalation.hand_off(Pool(pg), task, "r", "d", "g", "b")
     migrations = sorted(glob.glob(os.path.join(ROOT, "db", "migrations", "*.sql")))
-    assert os.path.basename(migrations[-1]) == "011_escalation.sql"
+    # 011 and every migration after it (R12 added 012): all applied, twice
+    assert "011_escalation.sql" in [os.path.basename(m) for m in migrations]
     for _ in range(2):
         for path in migrations:
             with open(path) as f:

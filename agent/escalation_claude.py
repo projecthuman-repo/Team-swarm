@@ -83,7 +83,8 @@ async def escalate(spec: str, failing_diff: str, check_output: str) -> str:
     from agent.openbao import lease_secret
 
     try:
-        key = lease_secret(CLAUDE_SECRET, field="api_key")
+        # a blocking HTTP call, off the event loop: the lane's heartbeat runs on it (R12)
+        key = await asyncio.to_thread(lease_secret, CLAUDE_SECRET, field="api_key")
     except Exception as err:  # noqa: BLE001 - lease failure must be explicit
         raise EscalationUnavailable(f"could not lease Claude key: {err}") from err
 

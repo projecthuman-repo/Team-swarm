@@ -23,9 +23,16 @@ CREATE TABLE IF NOT EXISTS tasks (
   labels        text[] NOT NULL DEFAULT '{}',     -- R11: issue labels as ingested (swarm-hard)
   rubric_misses int NOT NULL DEFAULT 0,           -- R11 (T7.8): 1 = one forced revision, 2 = escalate / needs-human
   escalated_at  timestamptz,                      -- R11 (T7.7): handed to the escalation lane; never cleared
+  heartbeat_at  timestamptz,                      -- R12: last heartbeat of the worker holding the claim
+  claim_seq     bigint,                           -- R12: stream sequence of the message the claim was made from
   created_at    timestamptz NOT NULL DEFAULT now(), -- SLA tracking (runbook §17)
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
+
+-- Review R12 (mirrors 012_task_heartbeat.sql): keeps a re-applied schema.sql
+-- safe on a database created before R12.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS heartbeat_at timestamptz,
+  ADD COLUMN IF NOT EXISTS claim_seq bigint;
 
 CREATE TABLE IF NOT EXISTS outbox (
   id           bigserial PRIMARY KEY,

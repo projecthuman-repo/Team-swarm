@@ -10,12 +10,21 @@ Event-driven consumer of the SWARM_TASKS work-queue stream:
   4. Emit the state change AND the AgentEvent outbox row in ONE Postgres
      transaction. The relay is the only publisher into JetStream.
 
+While it works, the worker beats (review R12, agent/delivery.py): the row's
+heartbeat_at and the message's in-progress acknowledgement every
+TASK_HEARTBEAT_S, so the message is not redelivered while the task runs.
+
 Failure semantics (Hard Rules / runbook §8):
-  - transient failure (budget/timeout) -> nak(delay=30)  -> JetStream retry
-    with backoff, up to --max-deliver=5.
-  - poison task -> term() -> MAX_DELIVERIES advisory -> SWARM_DLQ.
-  - worker crash mid-task -> message un-acked -> redelivered after ack-wait
-    to another instance.
+  - transient failure (budget, timeout, or any exception not named below)
+    -> row back to `pending`, nak with the ladder delay for this delivery
+    (TASK_RETRY_LADDER_S) -> JetStream redelivers, up to max_deliver=5; the
+    MAX_DELIVERIES advisory then puts it in SWARM_DLQ.
+  - poison task / snowball -> row `failed` with the reason -> term(). A
+    terminated message is removed from the work queue and does NOT reach
+    SWARM_DLQ (it raises a MSG_TERMINATED advisory instead).
+  - worker crash mid-task -> no more heartbeats -> the message is
+    redelivered after the ack wait and the next instance takes the stale
+    claim over.
 """
 
 from __future__ import annotations
@@ -35,7 +44,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "gen"))
 
 from swarm.v1 import event_pb2, task_pb2  # noqa: E402
 
-from agent import escalation, review_gate  # noqa: E402
+from agent import delivery, escalation, review_gate  # noqa: E402
 from agent.budget import (  # noqa: E402
     BudgetExceeded,
     CircuitBreaker,
@@ -92,17 +101,25 @@ WORKER_TIERS = os.environ.get("WORKER_TIERS", "default")
 WORKER_ID = f"{ROLE}-{uuid.uuid4().hex[:8]}"
 
 
-async def pg_claim(pool: asyncpg.Pool, task_id: str) -> bool:
-    """Atomic compare-and-set claim (Hard Rule 3). One RETURNING row wins."""
-    row = await pool.fetchrow(
-        """
-        UPDATE tasks SET status='claimed', claimed_by=$2, updated_at=now()
-        WHERE task_id=$1 AND status='pending' RETURNING task_id
-        """,
-        uuid.UUID(task_id),
-        WORKER_ID,
-    )
-    return row is not None
+# Review R12: a role consumer's message for a task in one of these states is
+# a duplicate — the task is finished here (or on the escalation lane).
+FINISHED = {"done", "failed", "escalated"}
+
+
+async def claim_task(pool: asyncpg.Pool, task_id: str, seq: int | None = None) -> delivery.Claim:
+    """Atomic compare-and-set claim (Hard Rule 3). One RETURNING row wins:
+    a `pending` row, or a `claimed` one whose holder stopped beating (R12)."""
+    return await delivery.claim(pool, task_id, WORKER_ID, seq)
+
+
+async def pg_claim(pool: asyncpg.Pool, task_id: str, seq: int | None = None) -> bool:
+    return (await claim_task(pool, task_id, seq)).won
+
+
+async def trace(*args, **kwargs) -> None:
+    """emit_trace off the event loop: its sinks are blocking HTTP calls, up to
+    5 s each, and the heartbeat must keep running (R12)."""
+    await asyncio.to_thread(emit_trace, *args, **kwargs)
 
 
 async def emit(
@@ -174,12 +191,13 @@ async def try_hand_off(pool: asyncpg.Pool, task: task_pb2.Task, err: Exception) 
         log.error("task %s: escalation refused (already escalated once)", task.task_id)
         return False
     log.warning("task %s handed to the escalation lane: %s", task.task_id, err)
-    emit_trace("escalated", task.task_id, ROLE, detail=str(err))
+    await trace("escalated", task.task_id, ROLE, detail=str(err))
     return True
 
 
-async def handle_task(pool: asyncpg.Pool, task: task_pb2.Task, budget: ValkeyBudget) -> None:
-    ttl = max(60, int(task.deadline_unix - time.time())) if task.deadline_unix else 3600
+async def handle_task(
+    pool: asyncpg.Pool, task: task_pb2.Task, budget: ValkeyBudget, heartbeat=None
+) -> None:
     # R11: decided on the task as ingested — before the context pack below
     # appends retrieved text to the title, which may itself contain the marker.
     escalate, review = await task_flow(pool, task)
@@ -187,8 +205,13 @@ async def handle_task(pool: asyncpg.Pool, task: task_pb2.Task, budget: ValkeyBud
         from agent.context_pack import build_context
 
         task.title += await build_context(pool, task.title, ROLE)
-    async with valkey_lock(f"task:{task.task_id}", ttl=ttl):
-        secret = lease_secret("forgejo")  # leased, short TTL, never persisted
+    # R12: the lock lives as long as the claim — TASK_CLAIM_STALE_S, extended
+    # by the heartbeat — so a dead worker's lock never blocks a takeover.
+    async with valkey_lock(f"task:{task.task_id}", ttl=delivery.TASK_CLAIM_STALE_S) as lock:
+        if heartbeat is not None:
+            heartbeat.hold(lock)
+        # leased, short TTL, never persisted; a blocking HTTP call, off the loop
+        secret = await asyncio.to_thread(lease_secret, "forgejo")
         # R11: with every opt-in flag off this is the call it always was.
         flow = {"review": review, "escalate": escalate} if (escalate or review) else {}
         result = await run_sandboxed_aider(task, secret, budget=budget, **flow)
@@ -220,46 +243,44 @@ async def task_created_at(pool: asyncpg.Pool, task_id: str) -> float:
     return float(row["ts"]) if row else time.time()
 
 
-async def process(pool: asyncpg.Pool, m) -> None:
-    """One message from a task consumer, to its end: claim, work, and the
-    ack / nak / term that matches the outcome."""
-    task = task_pb2.Task.FromString(m.data)
-    claimed = await pg_claim(pool, task.task_id)
-    if not claimed:
-        # Another instance owns it (or it's already done): drop ours.
-        await m.ack()
-        return
-
-    log.info("claimed task %s (%s)", task.task_id, task.title)
-    emit_trace("claimed", task.task_id, ROLE, detail=task.title)
-    budget = ValkeyBudget(agent=ROLE, task_id=task.task_id, limit=task.budget_tokens)
-    breaker = CircuitBreaker(task.task_id, await task_created_at(pool, task.task_id))
+async def retry(pool: asyncpg.Pool, m, task: task_pb2.Task, err: BaseException, delivered: int):
+    """A transient failure: the row back to `pending` (only while this worker
+    holds it), attempt + 1, a `retry` trace, and a nak on the ladder (R12)."""
+    detail = (
+        str(err)
+        if isinstance(err, (BudgetExceeded, TimeoutError))
+        else (f"{type(err).__name__}: {err}")
+    )
+    log.warning("task %s transient failure: %s", task.task_id, detail)
+    await trace("retry", task.task_id, ROLE, detail=detail)
     try:
-        await breaker.check(time.time())  # T5.3: trip before spending
-        await handle_task(pool, task, budget)
+        await pool.execute(
+            "UPDATE tasks SET status='pending', attempt=attempt+1, claimed_by=NULL, "
+            "heartbeat_at=NULL, updated_at=now() "
+            "WHERE task_id=$1 AND status='claimed' AND claimed_by=$2",
+            uuid.UUID(task.task_id),
+            WORKER_ID,
+        )
+    except Exception as db_err:  # noqa: BLE001 - the nak still goes; a stale claim is taken over
+        log.error("task %s: could not reset the row: %s", task.task_id, db_err)
+    await m.nak(delay=delivery.retry_delay(delivered))
+    return "retry"
+
+
+async def settle(pool: asyncpg.Pool, m, task: task_pb2.Task, budget, err, delivered: int) -> str:
+    """The outcome of a claimed task -> row state, event, trace, ack/nak/term."""
+    if err is None:
         await m.ack()
-        emit_trace(
-            "done",
-            task.task_id,
-            ROLE,
-            detail=task.title,
-            tokens_spent=await budget.spent(),
+        await trace(
+            "done", task.task_id, ROLE, detail=task.title, tokens_spent=await budget.spent()
         )
         log.info("task %s done", task.task_id)
-    except (BudgetExceeded, TimeoutError) as err:
-        log.warning("task %s transient failure: %s", task.task_id, err)
-        emit_trace("retry", task.task_id, ROLE, detail=str(err))
-        await pool.execute(
-            "UPDATE tasks SET status='pending', attempt=attempt+1, "
-            "claimed_by=NULL, updated_at=now() WHERE task_id=$1",
-            uuid.UUID(task.task_id),
-        )
-        await m.nak(delay=30)  # retry with backoff
-    except SnowballError as err:
-        # T5.3: expensive-failure circuit breaker -> DLQ, reason
-        # recorded so morning triage sees the snowball explicitly.
+        return "done"
+    if isinstance(err, SnowballError):
+        # T5.3: expensive-failure circuit breaker; the reason is recorded so
+        # morning triage sees the snowball explicitly.
         log.error("task %s snowballed: %s", task.task_id, err)
-        emit_trace("failed", task.task_id, ROLE, detail=f"reason=snowball {err}")
+        await trace("failed", task.task_id, ROLE, detail=f"reason=snowball {err}")
         await emit(
             pool,
             task.task_id,
@@ -267,13 +288,14 @@ async def process(pool: asyncpg.Pool, m) -> None:
             status="failed",
             detail=f"reason=snowball {err}",
         )
-        await m.term()
-    except PoisonError as err:
+        await m.term()  # removed from the work queue; MSG_TERMINATED advisory
+        return "failed"
+    if isinstance(err, PoisonError):
         if await try_hand_off(pool, task, err):
-            await m.ack()  # R11: on the escalation lane now, not the DLQ
-            return
+            await m.ack()  # R11: on the escalation lane now
+            return "escalated"
         log.error("task %s poisoned: %s", task.task_id, err)
-        emit_trace("failed", task.task_id, ROLE, detail=str(err))
+        await trace("failed", task.task_id, ROLE, detail=str(err))
         await emit(
             pool,
             task.task_id,
@@ -281,7 +303,78 @@ async def process(pool: asyncpg.Pool, m) -> None:
             status="failed",
             detail=str(err),
         )
-        await m.term()  # -> MAX_DELIVERIES advisory -> SWARM_DLQ
+        await m.term()  # removed from the work queue; MSG_TERMINATED advisory
+        return "failed"
+    # BudgetExceeded, TimeoutError, and anything else (R12: no exception ends a worker)
+    return await retry(pool, m, task, err, delivered)
+
+
+async def process(pool: asyncpg.Pool, m) -> str:
+    """One message from a task consumer, to its end: claim, work while
+    beating, and the ack / nak / term that matches the outcome. Returns the
+    outcome; never raises for an Exception (R12)."""
+    task = task_pb2.Task.FromString(m.data)
+    seq, delivered = delivery.info(m)
+    try:
+        claim = await claim_task(pool, task.task_id, seq)
+    except Exception as err:  # noqa: BLE001 - the database is away: retry the message
+        log.error("task %s: claim failed: %s", task.task_id, err)
+        await m.nak(delay=delivery.retry_delay(delivered))
+        return "retry"
+    if not claim.won:
+        outcome = await delivery.on_lost_claim(pool, m, task.task_id, seq, FINISHED)
+        log.info("task %s: claim lost (%s)", task.task_id, outcome)
+        return outcome
+
+    if claim.took_over:
+        log.warning("took over task %s from %s", task.task_id, claim.previous_owner)
+        await trace("takeover", task.task_id, ROLE, detail=f"took over from {claim.previous_owner}")
+    log.info("claimed task %s (%s)", task.task_id, task.title)
+    await trace("claimed", task.task_id, ROLE, detail=task.title)
+    budget = ValkeyBudget(agent=ROLE, task_id=task.task_id, limit=task.budget_tokens)
+    err = None
+    heartbeat = delivery.Heartbeat(pool, m, task.task_id, WORKER_ID)
+    await heartbeat.start()
+    try:
+        breaker = CircuitBreaker(task.task_id, await task_created_at(pool, task.task_id))
+        await breaker.check(time.time())  # T5.3: trip before spending
+        await handle_task(pool, task, budget, heartbeat)
+    except Exception as caught:  # noqa: BLE001 - settle() maps every outcome
+        err = caught
+    except BaseException:
+        # Stopped mid-task (Ctrl-C, SIGTERM): give the task back; the un-acked
+        # message is redelivered after the ack wait and claimed again.
+        await heartbeat.stop()
+        await release(pool, task.task_id)
+        raise
+    await heartbeat.stop()
+    return await settle(pool, m, task, budget, err, delivered)
+
+
+async def release(pool: asyncpg.Pool, task_id: str) -> None:
+    try:
+        await pool.execute(
+            "UPDATE tasks SET status='pending', claimed_by=NULL, heartbeat_at=NULL, "
+            "updated_at=now() WHERE task_id=$1 AND status='claimed' AND claimed_by=$2",
+            uuid.UUID(task_id),
+            WORKER_ID,
+        )
+    except Exception as err:  # noqa: BLE001 - shutting down; a stale claim is taken over
+        log.error("task %s: could not give the task back: %s", task_id, err)
+
+
+async def consume(pool: asyncpg.Pool, m) -> str:
+    """process(), and whatever escapes it (a failed ack, a database error while
+    recording an outcome) is logged and the message nak'd — the loop goes on."""
+    try:
+        return await process(pool, m)
+    except Exception as err:  # noqa: BLE001 - R12: no exception ends a worker
+        log.exception("message dropped by an error: %s", err)
+        try:
+            await m.nak(delay=delivery.retry_delay(delivery.info(m)[1]))
+        except Exception:  # noqa: BLE001
+            pass
+        return "error"
 
 
 async def main() -> None:
@@ -331,7 +424,7 @@ async def main() -> None:
                 continue  # nothing pending on this tier; try the next
 
         for m in msgs:
-            await process(pool, m)
+            await consume(pool, m)
 
     health.cancel()
 

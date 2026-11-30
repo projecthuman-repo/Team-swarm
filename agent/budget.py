@@ -117,16 +117,43 @@ class CircuitBreaker:
             raise SnowballError(f"task {self.task_id}: wall clock exceeded {self.max_wall_s}s")
 
 
+class ValkeyLock:
+    """A held lock: its key, its owner's token and its time to live (seconds)."""
+
+    _EXTEND = """
+    if redis.call('get', KEYS[1]) == ARGV[1] then
+        return redis.call('pexpire', KEYS[1], ARGV[2])
+    else
+        return 0
+    end
+    """
+
+    def __init__(self, key: str, token: str, ttl: float) -> None:
+        self.key = key
+        self.token = token
+        self.ttl = ttl
+
+    async def extend(self) -> bool:
+        """Compare-and-extend (review R12): restart the time to live only while
+        this owner still holds the lock. False = it expired or changed owner."""
+        ms = max(1, int(self.ttl * 1000))
+        return bool(await client().eval(self._EXTEND, 1, self.key, self.token, ms))
+
+
 @asynccontextmanager
-async def valkey_lock(name: str, ttl: int = 3600):
-    """SET NX EX distributed lock; released only by its owner."""
+async def valkey_lock(name: str, ttl: float = 3600):
+    """SET NX PX distributed lock; released only by its owner.
+
+    Review R12: the task lock is taken for TASK_CLAIM_STALE_S and extended by
+    the task's heartbeat (ValkeyLock.extend), so a dead worker's lock is gone
+    by the time its claim can be taken over."""
     token = uuid.uuid4().hex
     key = f"lock:{name}"
-    acquired = await client().set(key, token, nx=True, ex=ttl)
+    acquired = await client().set(key, token, nx=True, px=max(1, int(ttl * 1000)))
     if not acquired:
         raise TimeoutError(f"lock {key} already held")
     try:
-        yield
+        yield ValkeyLock(key, token, ttl)
     finally:
         # Delete only if we still own it (compare-and-delete).
         release = """

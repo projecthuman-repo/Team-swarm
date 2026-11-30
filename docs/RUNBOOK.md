@@ -59,6 +59,7 @@ is applied by hand and never by `make migrate`.
 | `008_lessons_source.sql` | `lessons.source`, `lessons.content_sha` + a unique index on `source` for `tag='codex-index'` (incremental signature index) |
 | `009_task_tokens.sql` | `tasks.tokens_spent` (source of the `swarm_tokens_per_merged_pr` gauge) |
 | `011_escalation.sql` | `tasks.labels` (issue labels as ingested), `tasks.rubric_misses`, `tasks.escalated_at`; table `escalations` (one row per escalated task: reason, failing diff, gate output, outcome) — review R11 |
+| `012_task_heartbeat.sql` | `tasks.heartbeat_at` (the holder's last heartbeat), `tasks.claim_seq` (the stream sequence of the message the claim was made from) — review R12; after it, re-run `make bootstrap`, which brings the existing consumers to the new ack wait in place |
 | `010_lessons_embedder.sql` | `lessons.embedder` (`<backend>:<model>` that wrote each vector); `match_lessons_hybrid()` takes the caller's embedder and ranks dense candidates only among its rows (the four-argument function is dropped) |
 
 **Verify:** `\df match_lessons_hybrid` lists the function; `make
@@ -100,8 +101,14 @@ the column, and refuses to null a vector when the embedder is down).
 `scripts/bootstrap_jetstream.sh` creates:
 
 - `SWARM_TASKS` — work-queue retention, `swarm.tasks.*`, 2m dupe window;
-- one durable pull consumer per role (`--max-deliver=5 --backoff=linear
-  --ack-wait=10m --max-pending=8`);
+- one durable pull consumer per role and tier (`max_deliver` 5, ack wait
+  `TASK_ACK_WAIT_S` = 90 s, no server-side backoff, `max_ack_pending` 8).
+  A re-run brings existing consumers to these settings in place (review
+  R12): the workers keep a running task's message with an in-progress ack
+  every `TASK_HEARTBEAT_S` (20 s) and nak a transient failure with the
+  ladder 1 s, 5 s, 1 m, 5 m, 10 m themselves (`TASK_RETRY_LADDER_S`) —
+  a consumer backoff replaces the ack wait, and its 1 s first step had a
+  running task's message redelivered after one second;
 - the durable consumer `escalation` on `swarm.tasks.escalation` — bound
   only by the host-run `make escalation` worker (v4.2 T7.7); nothing is
   published there unless `ROUTE_API_FALLBACK=1`;
@@ -131,7 +138,22 @@ is set and `nats stream view SWARM_TASKS` shows the message.
 deploy a worker with `AGENT_ROLE=<role>` — bus, outbox, relay unchanged.
 
 **Verify:** start two backend workers, inject one task: exactly one claims
-it. Kill a worker mid-task: after ack-wait (10m) it redelivers to the other.
+it, and it is delivered once however long it runs. Kill a worker mid-task:
+its heartbeat stops, the message is redelivered after the ack wait, and the
+other worker takes the stale claim over (`TASK_CLAIM_STALE_S`, default the
+ack wait) — within two ack waits. The trace shows `takeover` naming the
+worker taken over from. `./scripts/r12_queue_scenarios.sh` runs these
+checks on a throwaway server (a `make verify-integration` step).
+
+Review R12, the rules a worker follows when its claim is lost (another
+worker holds the task): row finished → ack (a duplicate); row `claimed`,
+heartbeat fresh, another stream sequence → ack (a duplicate message, the
+holder's own is intact); same sequence → nak by one ack wait (the holder is
+alive and this is its message). Any exception the worker does not name is a
+transient failure: the row goes back to `pending` and the message is nak'd
+on the ladder; nothing ends the worker. The task lock in Valkey lives for
+`TASK_CLAIM_STALE_S` and is extended by the heartbeat, so a dead worker's
+lock expires with its claim.
 
 ## 6. Skills
 
@@ -311,7 +333,9 @@ issues), `make sla` (completion rate, publish→claim latency, p95 pickup),
   upgrading — the task stream subject widens to `swarm.tasks.>` (edit the
   stream with `nats stream edit SWARM_TASKS --subjects='swarm.tasks.>'`
   on live deployments) and consumers gain the 1s→10m backoff ladder +
-  tier consumers.
+  tier consumers. (Since review R12 the ladder is applied by the workers'
+  nak delays and the consumers have an ack wait and no backoff; re-running
+  `make bootstrap` updates existing consumers — see §3.)
 - **Headroom chain:** `scripts/seed_headroom_assets.sh` (egress host) →
   `make headroom` → per-role `HEADROOM_ENABLED=1`. Budgets meter what the
   engine actually sends (post-compression); the pre/post pair in traces
