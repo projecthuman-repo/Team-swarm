@@ -405,4 +405,24 @@ is not `DONE` / `DONE-DEFERRED-INTEGRATION`.
 | R19 | The compose agents have no limit unless one is set | DONE | The agent base carries no `pids_limit` / `mem_limit` (as before R15); a set `AGENT_PIDS_LIMIT` / `AGENT_MEM_LIMIT` applies to every compose agent through `deploy/compose.agent-pids-limit.yaml` / `compose.agent-mem-limit.yaml`, which the Makefile adds. The sealed gate keeps 512 / 2g and follows the variables when set. `.env.example` and RUNBOOK §5: tmpfs pages count against a memory limit. **Ran here** (`docker compose config`): nothing set → no limit on any agent; either set → that limit on all four, nothing else changed, no agent outside `--profile swarm`; the gate's command line 512 / 2g by default, the set values otherwise; `make -n up` in each form. 8 tests in `tests/test_r19_agent_limits.py`; one R15 assertion replaced (D-056 (d)). `make ci-local`: 569 passed, 7 skipped; `REQUIRE_POSTGRES=1`: 565 passed, 11 skipped. D-056. |
 | R20 | A worker that lost its claim touches nothing | DONE | Every outcome — row, event, hand-off, ack/nak/term — is written by one statement guarded by `status='claimed' AND claimed_by=<holder>` in the event's transaction (`ClaimLost` rolls it back); a beat that finds another worker on the row stops beating and cancels the step, whose commands run in their own process groups and are killed with it (the sealed gate's container removed); then a `claim-lost` trace and nothing else — in `make agent`, `make escalation` and `make graph`. 13 tests in `tests/test_r20_claim_lost.py` (11 fail on the pre-R20 modules): taken over mid-task → step cancelled, its child process gone, the row keeps the new holder's state, no event, no ack/nak/term; the guarded statement refuses `done`, poison, snowball, hand-off and retry; the holder's own outcomes unchanged; the lane mid-escalation and on its failure path; the graph's work node and its subtask coordinator; a cancelled sealed gate removes its container. **On nats-server 2.12.15**, the sixth scenario in `tests/test_r12_nats.py` (holder SIGSTOPped past the stale limit, the other worker takes over and finishes, SIGCONT): `done` once, by the second worker, one event, the message acked once, the first leaves `claim-lost` and no outcome — three runs green; it fails on the pre-R20 code. One R12 assertion replaced (D-057 (f)). `make ci-local`: 582 passed, 8 skipped; `REQUIRE_POSTGRES=1`: 578 passed, 12 skipped. D-057. |
 | R21 | `AGENTS.md` says what happens | DONE | Rule 7 reads as given (one line changed; agents-md gate 2096 bytes ✓). `tests/test_r21_agents_md.py` asserts it names morning triage and the `needs-human` issue and not the DLQ (fails on the old text). `make ci-local`: 583 passed, 8 skipped; `REQUIRE_POSTGRES=1`: 579 passed, 12 skipped. D-058. |
-| R22 | Close-out | TODO | |
+| R22 | Close-out | DONE-DEFERRED-INTEGRATION | Each of R18–R20 read once by an agent that did not write it; ten defects confirmed, each fixed with a test that fails on the code read (D-059): R18 — a stale count in `conventions/licensing.md`; the acceptance test skipped under `REQUIRE_POSTGRES=1` without the extra (`b05bc13`). R19 — a limit in `deploy/.env` was ignored; the smokes started their agent without the overrides; a broken override was a skip (`5a381a0`). R20 — a loss found before the cancel was wired let the step run to its push; the lane's retry path wrote and nak'd after a loss; `retry` nak'd a task the new holder had let go; a cancelled step left the Codex review's commands running; the rubric counter and the coordinator's subtasks were not guarded (`82c1561`). That ended reviewing. **On the final tree:** `make ci-local` 604 passed, 8 skipped; `REQUIRE_POSTGRES=1 pytest` 600 passed, 12 skipped; the six real-server scenarios (`tests/test_r12_nats.py`, `tests/test_r13_nats.py`) 6 passed on nats-server 2.12.15. `OWNER_STOP.md` reordered: nothing is merged before `make verify-integration` has run once on `feature/lean-precise` (`f081cec`). Deferred: `make verify-integration` on the runtime host (below). D-059. |
+
+### Last fixes — closed 2026-11-30 (tag `lean-last-fixes`)
+
+Every row R18–R22 is DONE or DONE-DEFERRED-INTEGRATION. The second
+readers' fixes were not reviewed again. Deferred to the runtime host,
+inside `make verify-integration`, run on a checkout of `feature/lean-precise`
+before the merge (OWNER_STOP step 3):
+
+- `env REQUIRE_POSTGRES=1 uv run --no-sync pytest -q` — now also R18's
+  checkpoints with the real package (the `orchestration` extra synced; a
+  missing package is an error there, not a skip) and R20's lost-claim tests,
+  on the spine's pgvector image
+- `./scripts/r12_queue_scenarios.sh` — the six queue scenarios on a
+  throwaway `nats:2.12`, R20's stalled holder included (green here on
+  nats-server 2.12.15 built from source)
+- `./scripts/lite_smoke.sh` / `./scripts/observability_smoke.sh` — with
+  `AGENT_PIDS_LIMIT` / `AGENT_MEM_LIMIT` set (shell or `deploy/.env`), their
+  agent starts with the limit overrides (R19)
+
+What only the owner can do is in [OWNER_STOP.md](OWNER_STOP.md).
