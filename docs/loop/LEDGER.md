@@ -604,3 +604,5 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `tests/test_q16_equivalence_seen.py` | generated (new) | Q16 — D-084 |
 | `agent/sandbox.py` `FAN_OUT` (set by `agent/candidates.py` `run`), `change_measured` measures a fan-out whatever its n | extended | Q16 — C48 (D-084 (b)) |
 | `tests/test_q16_equivalence_fanout.py` | generated (new) | Q16 — D-084 (b) |
+| `docs/loop/OWNER_STOP.md` rewritten per §6 (the earlier rounds' text in its history, `git show fb32d6a:docs/loop/OWNER_STOP.md`) | extended | Q16 |
+| `docs/loop/STATE.md` Q16 row; the round closed | extended | Q16 |

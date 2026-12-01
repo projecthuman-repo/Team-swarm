@@ -2207,6 +2207,18 @@ lock) and `"v4.2.0" in title`, new `"4.3.0"` and `"v4.3.0"`;
 `tests/test_review_round_fixes.py::test_version_labels_follow_the_release` —
 old `Overnight Agent Swarm v4.2.0` / `Swarm SLA — v4.2.0`, new `v4.3.0`.
 
+(c) *The review* (finders, one skeptic per finding): 53 findings over Q0–Q15
+and the standing rules, 51 confirmed by reproduction, 2 refuted: that
+`profile_init`'s node-direct proposals need a restoring switch (the npm
+proposals they replaced could never run in the swarm's images, which carry
+no npm — D-068 (c)); and that the reviewers' model default lost its
+restoring value (on compose and Kubernetes the old default called
+`localhost` inside the agent container for a model Ollama never lists, so
+every lens was an ERROR — a defect fixed by D-061). The 51 are fixed in D-077–D-084, each with a test; each fix commit
+was read once by a reader that did not write it, and what the reader
+confirmed was fixed in one follow-up commit per group, which ended the
+reviewing. `OWNER_STOP.md` is rewritten per §6; the earlier rounds' notes
+stay in its history.
 ## D-077 — Q16: guidance and settings
 
 (a) *C01 — the swarm's `AGENTS.override.md` reached the branch.* Codex's
