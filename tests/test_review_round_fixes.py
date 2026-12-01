@@ -77,8 +77,8 @@ def test_the_tier_b_embedding_model_pull_has_a_procedure_that_works_under_defaul
 
 
 def test_version_labels_follow_the_release():
-    assert 'description = "Overnight Agent Swarm v4.2.0 ' in text("pyproject.toml")
-    assert '"name": "Swarm SLA — v4.2.0"' in text("deploy", "observability", "perses-sla.json")
+    assert 'description = "Overnight Agent Swarm v4.3.0 ' in text("pyproject.toml")
+    assert '"name": "Swarm SLA — v4.3.0"' in text("deploy", "observability", "perses-sla.json")
 
 
 def test_licensing_md_describes_the_gate_as_it_is():

@@ -511,3 +511,6 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `tests/swarm_fixtures.py` FakeForgejo `GET /issues/{n}/comments` | extended | Q15 |
 | `deploy/agent-settings.toml` (+ generated) | extended | Q15 |
 | `tests/test_q15_outcome_lessons.py` | generated (new) | Q15 |
+| `tests/test_q16_equivalence.py`, `tests/equivalence_driver.py` | generated (new) | Q16 — §7 as a test |
+| version 4.3.0: `pyproject.toml`, `uv.lock` (the project line), `relay/package.json`, `relay/package-lock.json`, `deploy/observability/perses-sla.json`, README title; `tests/test_docs_consistency.py`, `tests/test_review_round_fixes.py` (D-076 (b)) | extended | Q16 |
+| README "v4.3 code-quality round" + options rows; RUNBOOK §5 (Q2, Q5, Q12, Q14, Q15) and "Code-quality round operations (v4.3)" | extended | Q16 |

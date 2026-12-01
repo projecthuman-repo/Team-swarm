@@ -1,4 +1,4 @@
-# Team-swarm — Overnight Agent Swarm v4.2.0 "Elevation+" on "Lean & Precise"
+# Team-swarm — Overnight Agent Swarm v4.3.0 "Elevation+" on "Lean & Precise", code-quality round
 
 A self-hosted, licence-clean multi-agent coding swarm: autonomous agents
 (backend / frontend / review / triage) pick up tasks overnight, write code
@@ -204,6 +204,45 @@ docs ships runnable:
 | SLA tracking (≥70% / <10 min) | — | `make sla` |
 | Knowledge-pack seeding (Appendix C) | — | `make seed` after dropping docs in `knowledge/` |
 | Karpathy coding guidelines (Appendix D) | — | vendored as `karpathy-guidelines.md`, imported by `AGENTS.md` + aider; refresh with `scripts/update_karpathy.sh` |
+| Guidance off (code-quality round Q2) | the swarm's guidance + the target's `AGENTS.md` given to every engine | `SWARM_GUIDANCE_FILES=` (empty) |
+| aider's own sampling (Q2) | the maker's sampling for Ornith | `SWARM_MODEL_SETTINGS=0` |
+| Engine commits only (Q3) | the sandbox commits the engine's work | `SWARM_COMMIT_WORK=0`; `ALLOW_EMPTY_CHANGE=1` gates an unchanged tree |
+| No pull request / no auto-merge (Q4) | one pull request into `integration`, armed when checks are required | `SWARM_OPEN_PR=0` / `SWARM_AUTO_MERGE=0`; `FORGEJO_BASE_BRANCH` |
+| A repository's own checks (Q5) | `QUALITY_FAST_CHECK` / `QUALITY_CHECKS` | commit `.swarm/checks.toml` (`make profile-init TARGET=<checkout>`) |
+| Existing tests editable (Q6) | protected, restored from the base | `PROTECT_TESTS=0`; per task: label `swarm-tests-change` |
+| No fail-to-pass / no blocked exit (Q7) | a bug fix's new test must fail on the base; `SWARM_BLOCKED.md` ends the task | `REPRO_ENFORCE=0` / `BLOCKED_EXIT=0` |
+| Target image (Q8) | the agent image | `make target-image TARGET=<checkout>` + `AGENT_IMAGE=<tag>` |
+| Architect mode off (Q13) | `--architect` | `SWARM_ARCHITECT=0` |
+| mini-swe-agent engine, sealed (Q12) | aider | `make engine-image ENGINE=mini` + `make engines` (`AGENT_ENGINE=mini-swe-agent`; on a host only with `ENGINE_ON_HOST=1`) |
+| Candidates for swarm-hard tasks (Q14) | one run | `SPECULATIVE_CANDIDATES=3` (`make speculative TASK=<id>` for one task) |
+| Lessons from outcomes (Q15) | none | `LESSONS_FROM_OUTCOMES=1` (`LESSONS_MAX_PER_TAG`) |
+
+## v4.3 code-quality round — the work committed, judged by the target, measured
+
+| Area | What runs |
+|---|---|
+| Settings | one list, `deploy/agent-settings.toml`, generates the compose agents' environment, the Kubernetes ConfigMap and `.env.example` |
+| What the engine is given | the swarm's guidance and the target's `AGENTS.md`, in each engine's own form; the model maker's sampling for Ornith |
+| What reaches the branch | the engine's work is committed; an unchanged tree is red and never pushed |
+| Pull requests | a green task becomes one pull request into `integration`, armed to merge when its required checks pass |
+| Judged by the target | `.swarm/checks.toml` (read from the base commit) — fast, types, full stages; existing tests are protected; a bug fix's new test must fail on the base; an impossible task writes `SWARM_BLOCKED.md` |
+| The target's stack | a target image per repository: its toolchain and dependency caches, no network at task time |
+| Measured | mined task packs with held-out tests; resolved rate over repeated runs with Miller's paired comparison and its interval; the reviewers' catch rate; a baseline and eleven comparisons; a default changes only on `ADOPT` (`conventions/evaluation.md`) |
+| Engines to compare | mini-swe-agent, sealed in its own image; OpenHands kept but not evaluable (licence gate) |
+| Off by default | candidates for swarm-hard tasks (`SPECULATIVE_CANDIDATES`), lessons from outcomes (`LESSONS_FROM_OUTCOMES`) |
+
+| Target | Does |
+|---|---|
+| `make profile-init TARGET=<checkout>` | propose a checks profile from the repository's manifests |
+| `make target-image TARGET=<checkout>` | build a target image (`AGENT_IMAGE=<tag>` for the agents) |
+| `make mine-pack TARGET=<checkout> PACK=<name> [MAX=100]` | mine a task pack with held-out tests |
+| `make baseline PACK=<name>\|smoke [RUNS=3]` | record the environment and run the pack under today's defaults |
+| `make compare PACK=<name> [A="K=V,…"] B="K=V,…" [NAME=]` | one paired comparison: a report and a row in `eval/reports/DECISIONS.md` |
+| `make compare-all PACK=<name> [DRY_RUN=1]` | the eleven comparisons, in order, resumable, with a time estimate |
+| `make review-eval [REVIEWER=lenses,rubric,codex] [RUNS=3] [REPORT="A B"]` | the reviewers' catch and false-block rates on `eval/review/` |
+| `make models REVIEW_MODEL=<tag>` | also pull a second model for the reviewers |
+| `make engine-image [ENGINE=mini]` / `make engines` | build / run the sealed mini-swe-agent worker |
+| `make speculative TASK=<id>` | candidates for one swarm-hard task (the flow's own function) |
 
 ## v4.1.1 "Lean & Precise" — smaller footprint, sharper code generation
 

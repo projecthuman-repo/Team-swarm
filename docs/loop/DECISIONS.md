@@ -2177,3 +2177,32 @@ searches the role's tag; it now also searches `human-triage:<role>` (two
 results, inside the same token cap). Nothing writes that tag unless the
 flag is on, so with it off the pack is as before. The task message never
 carries a lesson.
+
+## D-076 — Q16: close-out
+
+(a) *The equivalence of §7, as a test* (`tests/test_q16_equivalence.py`,
+`tests/equivalence_driver.py`): feature/lean-precise's head (fb32d6a) is
+exported with `git archive` and both trees run the same three
+scripted-engine scenarios — an engine that commits its own work, red then
+repaired, red to the end — in their own processes, with every switch of the
+round at its restoring value (`SWARM_GUIDANCE_FILES=`,
+`SWARM_MODEL_SETTINGS=0`, `SWARM_COMMIT_WORK=0`, `ALLOW_EMPTY_CHANGE=1`,
+`SWARM_OPEN_PR=0`, `SWARM_AUTO_MERGE=0`, `PROTECT_TESTS=0`,
+`REPRO_ENFORCE=0`, `BLOCKED_EXIT=0`, `SPECULATIVE_CANDIDATES=1`,
+`LESSONS_FROM_OUTCOMES=0`, `SWARM_ARCHITECT=1`, no `SWARM_DEPS_ROOT`, no
+profile). The outcome, the counters both trees have, every prompt the engine
+received, and the remote afterwards (branches, commit subjects and authors,
+the pushed tree's blobs) are equal. It skips where the commit is not in the
+clone's history.
+(b) *Version 4.3.0* in `pyproject.toml`, `relay/package.json` and its lock
+(the package's own two lines; `split2` 4.2.0 is a dependency and stays),
+the README title, the project description and the Perses dashboard's name.
+`uv lock` after the bump re-resolved the forks and dropped package entries
+(authlib 1.9.2, filelock 3.32.7, joserfc 1.7.7, litellm 1.106.6): reverted;
+the lock carries only the project's version line changed, which `uv lock
+--check` and `scripts/lock_export.sh` accept unchanged. Two tests pin the
+release and change with it, as R7's did: `tests/test_docs_consistency.py::
+test_versions_and_title` — old `== "4.2.0"` (pyproject, relay package and
+lock) and `"v4.2.0" in title`, new `"4.3.0"` and `"v4.3.0"`;
+`tests/test_review_round_fixes.py::test_version_labels_follow_the_release` —
+old `Overnight Agent Swarm v4.2.0` / `Swarm SLA — v4.2.0`, new `v4.3.0`.

@@ -156,6 +156,29 @@ the agent: unset `VERIFIER_API_BASE` / `VERIFIER_MODEL` mean the agent's model
 endpoint (Headroom when enabled) and the agent's model under that endpoint's
 naming (`ollama/<tag>` -> `<tag>`, `openai/<name>` -> `<name>`).
 
+**Guidance and sampling (Q2).** Every engine is given the swarm's guidance
+files (`SWARM_GUIDANCE_FILES`, default `AGENTS.md` and its four imports, from
+the agent's own code) and the target repository's own `AGENTS.md` when its
+base commit has one, together within 32 KiB: aider as `--read` files, Codex
+as an untracked, git-excluded `AGENTS.override.md`, mini-swe-agent in its
+system template, OpenHands as its system message suffix. For an Ornith model
+the maker's documented sampling (temperature 0.6, top_p 0.95, top_k 20, the
+`<think>` reasoning tag) is passed as an aider model-settings file.
+`SWARM_GUIDANCE_FILES=` (empty) and `SWARM_MODEL_SETTINGS=0` restore the
+flow before.
+
+**The checks profile (Q5).** A target repository says how its changes are
+judged in `.swarm/checks.toml` (`conventions/checks-profile.md`): the fast
+stage (lint the changed files), types, the full stage (tests), its test
+paths and test command, protected paths, timeouts and `[toolchain]`. The
+gate reads it **from the task's base commit**, never from the working tree,
+so a task cannot weaken its own gate; stages run fast → types → full →
+`verify_cmd`, a red stage returns at once with its own output, and an
+invalid profile is red. Without a profile the gate is exactly the one
+before (`QUALITY_FAST_CHECK`, `QUALITY_CHECKS`). `make profile-init
+TARGET=<checkout>` proposes one from the repository's manifests and prints
+it — review it and commit it to that repository.
+
 **What reaches the branch (Q3).** After every engine run the sandbox commits
 whatever the engine left uncommitted — one commit, the bot's identity, the
 task's first title line — so Codex's or a custom engine's work is on the
@@ -212,6 +235,36 @@ lockfile or manifest (`dependency change needs a rebuilt target image`).
 Commands in a TypeScript profile run tools with `node` (no npm in the
 image): `node node_modules/typescript/bin/tsc --noEmit`, `node --test
 "build/test/**/*.test.js"`.
+
+**Engines that run commands the model writes (Q12).** `AGENT_ENGINE=mini-swe-agent`
+(mini-swe-agent 2.4.6) and `AGENT_ENGINE=openhands` (the OpenHands SDK 1.65.0)
+are there to be compared, never defaults. Each is locked in its own
+dependency group and installed in its own environment; both run in process
+on the task's clone, with steps = the task's budget / `ENGINE_STEP_TOKENS`
+and wall time `TASK_TIMEOUT_S`. They run only in the sealed engine image
+(`make engine-image ENGINE=mini`, then `make engines`: the `mini-engine`
+service on `swarm-internal` only); anywhere else the worker refuses to start
+and the sandbox refuses the task, unless `ENGINE_ON_HOST=1`. OpenHands is
+not evaluable: the license gate refuses its closure, so no image is built
+for it (`docs/loop/OWNER_STOP.md`).
+
+**Candidates (Q14).** `SPECULATIVE_CANDIDATES=3` (default 1) makes a
+swarm-hard task, when its budget passes the pre-check, run that many times,
+each in its own workspace and through the whole gate. Among the green
+candidates the one that passes most of the others' new test files wins,
+then the smaller change, then the lower token cost; only the winner is
+pushed, on the task's own branch, and its pull request lists every
+candidate and its score. `make speculative TASK=<id>` runs the same function
+for one task (three candidates when the variable is unset).
+
+**Lessons from outcomes (Q15).** `LESSONS_FROM_OUTCOMES=1` (default 0): a
+task red at its first check and then green writes one lesson, tagged with
+its role, from a fixed template (the check that failed, its first error
+lines, the files the repair changed); the morning routine turns the closing
+comment of each closed `needs-human` issue into a lesson tagged
+`human-triage:<role>`. A text already present for its tag is not written
+again; `LESSONS_MAX_PER_TAG` (50) caps them per tag, oldest dropped. They
+reach an engine only through the context pack (`CONTEXT_PACK=1`).
 
 **Verify:** start two backend workers, inject one task: exactly one claims
 it, and it is delivered once however long it runs. Kill a worker mid-task:
@@ -453,6 +506,58 @@ Stage-4 operational tooling: `make dlq` (one pass: drain `SWARM_DLQ`, then
 one `needs-human` Forgejo issue per `failed` task not yet triaged — whatever
 failed it; review R13), `make sla` (completion rate, publish→claim latency, p95 pickup),
 `make seed` (Appendix C knowledge packs into vector memory).
+
+## Code-quality round operations (v4.3)
+
+**Onboarding a target repository.** For each repository the swarm writes
+code for, on the owner's host:
+
+1. `make profile-init TARGET=<checkout>` — review the proposed
+   `.swarm/checks.toml` and commit it to that repository (on `integration`).
+2. `make target-image TARGET=<checkout> [TARGET_IMAGE=<tag>]` — the agent
+   image plus its toolchain and a dependency cache per lockfile; rebuild it
+   whenever a lockfile changes (a task that changes one fails with
+   `dependency change needs a rebuilt target image`).
+3. Set `FORGEJO_OWNER`, `FORGEJO_REPO` and `AGENT_IMAGE=<tag>` for the
+   agents (`deploy/.env`, or the ConfigMap and `install.sh` on Kubernetes).
+4. Protect that repository's `integration` branch with required status
+   checks: the swarm arms auto-merge only where checks are required, and
+   never into any other branch.
+
+**The pull-request flow.** A green task's branch becomes one pull request
+into `FORGEJO_BASE_BRANCH` (default `integration`), armed to merge when its
+checks pass — only into `integration`, only where its protection requires
+a status check; the body says why when it is not armed. A redelivered task
+rebuilds its own branch from the base and reuses its open pull request.
+`SWARM_OPEN_PR=0` / `SWARM_AUTO_MERGE=0` restore the flow before (§8).
+
+**Baseline and comparisons** (`conventions/evaluation.md`). A default
+changes only on an `ADOPT` from a paired comparison on a mined pack:
+
+1. `make mine-pack TARGET=<checkout> PACK=<name> MAX=100` — tasks with
+   held-out tests from the repository's history; aim for fifty or more
+   valid ones (`eval/packs/<name>/`, the rejects in `rejected.jsonl`). Run it
+   where the target's dependencies are installed.
+2. `make baseline PACK=<name> [RUNS=3]` — records the environment
+   (`eval/reports/<name>/environment.json`: capacity probe, `ollama show`,
+   vLLM arguments, engine versions, settings) and runs the pack under
+   today's defaults.
+3. `make compare-all PACK=<name> DRY_RUN=1` lists the eleven comparisons
+   with their settings and the time estimate; `make compare-all
+   PACK=<name>` runs them overnight, resumable (rerun the same command after
+   an interruption). One comparison: `make compare PACK=<name>
+   B="K=V,…" [A="K=V,…"] [NAME=<report>]`. Comparisons that need a second
+   model read `EVAL_REVIEW_MODEL` (pulled with `make models
+   REVIEW_MODEL=<tag>`) and `EVAL_MAKER_MODEL`.
+4. Reports: `eval/reports/<name>/<comparison>.md`; one row per comparison
+   in `eval/reports/DECISIONS.md`. Paste that file into the build session:
+   each `ADOPT` becomes one commit changing that default, with its row as
+   evidence. `REJECT` and `NO DIFFERENCE DETECTED` change nothing.
+
+The reviewers are measured apart: `make review-eval REVIEWER=lenses
+RUNS=3` (catch rate on 20 seeded defects, false-block rate on 10 clean
+changes, `eval/review/`), and `make review-eval REPORT="A.jsonl B.jsonl"`
+for the paired comparison of two reviewer models.
 
 ## v4.1 operations
 
