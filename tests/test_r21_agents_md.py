@@ -16,9 +16,11 @@ def rule(number: int) -> str:
 
 def test_rule_7_names_morning_triage_and_the_needs_human_issue():
     seven = rule(7)
+    # Code-quality round Q7 (D-067 (e)): the rule now says how to fail it
     assert seven == (
-        "If a task is impossible or underspecified, fail it with a clear reason — "
-        "that routes it to morning triage as a `needs-human` issue. Do not thrash."
+        "If a task is impossible, contradicted by the existing tests, or underspecified, "
+        "change nothing else and write `SWARM_BLOCKED.md` at the repository root with the "
+        "reason — that routes it to morning triage as a `needs-human` issue. Do not thrash."
     )
     assert "morning triage" in seven and "`needs-human` issue" in seven
     assert "DLQ" not in seven

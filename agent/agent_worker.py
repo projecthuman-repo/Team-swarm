@@ -305,11 +305,12 @@ _METRICS_HELD_SQL = (
 )
 _CHANGE_SQL = (
     "UPDATE tasks SET changed_files=$2, changed_lines=$3, gate_types_ms=$4, "
-    "protected_restored=$5 WHERE task_id=$1"
+    "protected_restored=$5, new_tests_fail_on_base=$6, blocked=$7 WHERE task_id=$1"
 )
 _CHANGE_HELD_SQL = (
     "UPDATE tasks SET changed_files=$2, changed_lines=$3, gate_types_ms=$4, "
-    "protected_restored=$5 WHERE task_id=$1 AND status='claimed' AND claimed_by=$6"
+    "protected_restored=$5, new_tests_fail_on_base=$6, blocked=$7 WHERE task_id=$1 "
+    "AND status='claimed' AND claimed_by=$8"
 )
 
 
@@ -329,7 +330,9 @@ async def record_metrics(pool, task_id: str, result, holder: str | None = None) 
             result.tokens_spent,
             *held,
         )
-        if result.changed_files is not None or result.gate_types_ms is not None:  # Q3, Q5, Q6
+        # the code-quality round's columns (migration 014), in their own statement
+        round_fields = (result.changed_files, result.gate_types_ms, result.new_tests_fail_on_base)
+        if any(v is not None for v in round_fields) or result.blocked or result.protected_restored:
             await conn.execute(
                 _CHANGE_HELD_SQL if held else _CHANGE_SQL,
                 uuid.UUID(task_id),
@@ -337,6 +340,8 @@ async def record_metrics(pool, task_id: str, result, holder: str | None = None) 
                 result.changed_lines,
                 result.gate_types_ms,
                 result.protected_restored,
+                result.new_tests_fail_on_base,
+                result.blocked,
                 *held,
             )
 

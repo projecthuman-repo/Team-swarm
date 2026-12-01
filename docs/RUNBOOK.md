@@ -182,6 +182,20 @@ profile or CI — and its pull request lists them. `tasks.protected_restored`
 counts restores (`swarm_protected_restored_total` on `/metrics`, a line in
 `make sla`). `PROTECT_TESTS=0` restores the flow before.
 
+**A bug fix proves its test; an impossible task says so (Q7).** For a bug
+task (label `bug`, or a title starting `Bug:`) a green gate also needs the
+change's new test files — run with the profile's `tests.run` (else
+`pytest -q`) on a scratch worktree of the base plus only those files — to
+fail there; if they pass, or no test was added, the gate is red with that
+reason. Every other task's new tests are run the same way and the result
+recorded (`tasks.new_tests_fail_on_base`). The task message tells the
+engine: if the task cannot be done as specified, change nothing else and
+write `SWARM_BLOCKED.md` at the repository root with the reason. Finding it,
+the sandbox runs no gate and no repair and pushes nothing; the task is
+`failed` with `blocked: <reason>` (the triage issue carries the text),
+`tasks.blocked`, `swarm_blocked_total`. `REPRO_ENFORCE=0` and
+`BLOCKED_EXIT=0` restore the flow before.
+
 **Verify:** start two backend workers, inject one task: exactly one claims
 it, and it is delivered once however long it runs. Kill a worker mid-task:
 its heartbeat stops, the message is redelivered after the ack wait, and the

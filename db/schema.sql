@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   pr_number     int,                              -- Q4: the pull request of the pushed branch
   gate_types_ms int,                              -- Q5: the checks profile's types stage (first pass)
   protected_restored int NOT NULL DEFAULT 0,      -- Q6: protected files restored from the base
+  new_tests_fail_on_base boolean,                 -- Q7: the change's new tests fail on the base
+  blocked       boolean NOT NULL DEFAULT false,   -- Q7: the engine wrote SWARM_BLOCKED.md
   created_at    timestamptz NOT NULL DEFAULT now(), -- SLA tracking (runbook §17)
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
@@ -54,7 +56,9 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS changed_files int,
   ADD COLUMN IF NOT EXISTS changed_lines int,
   ADD COLUMN IF NOT EXISTS pr_number int,
   ADD COLUMN IF NOT EXISTS gate_types_ms int,
-  ADD COLUMN IF NOT EXISTS protected_restored int NOT NULL DEFAULT 0;
+  ADD COLUMN IF NOT EXISTS protected_restored int NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS new_tests_fail_on_base boolean,
+  ADD COLUMN IF NOT EXISTS blocked boolean NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS outbox (
   id           bigserial PRIMARY KEY,

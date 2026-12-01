@@ -134,7 +134,7 @@ async def test_the_restores_are_on_metrics_and_the_sla_report(pg):
         "($1, 'backend', 1, 3), ($2, 'backend', 1, 0), ($3, 'backend', 1, 1)",
         uuid.uuid4(), uuid.uuid4(), uuid.uuid4(),
     )  # fmt: skip
-    assert (await sla_metrics.quality(pg, 24)) == {"swarm_protected_restored_total": 4}
+    assert (await sla_metrics.quality(pg, 24))["swarm_protected_restored_total"] == 4
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(

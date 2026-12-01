@@ -29,8 +29,10 @@ and any file matching the area you are changing.
 5. Auto-merge targets `integration` only. A human promotes to `main`.
 6. When you learn something reusable (a failure cause, a repo quirk, a
    better approach), write it to vector memory as a lesson.
-7. If a task is impossible or underspecified, fail it with a clear reason —
-   that routes it to morning triage as a `needs-human` issue. Do not thrash.
+7. If a task is impossible, contradicted by the existing tests, or
+   underspecified, change nothing else and write `SWARM_BLOCKED.md` at the
+   repository root with the reason — that routes it to morning triage as a
+   `needs-human` issue. Do not thrash.
 8. Existing tests and the repository's checks are read-only. Never edit,
    delete, skip or weaken one to make a check pass. New tests are welcome.
 

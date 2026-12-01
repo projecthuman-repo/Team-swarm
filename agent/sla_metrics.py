@@ -76,6 +76,7 @@ async def first_pass(pool, hours: int):
 # Code-quality round (Q6 on): the round's own gauges, beside the SLA ones.
 QUALITY_GAUGES = {
     "swarm_protected_restored_total": "protected files restored from the base before the gate",
+    "swarm_blocked_total": "tasks the engine declared impossible (SWARM_BLOCKED.md)",
 }
 
 
@@ -83,11 +84,15 @@ async def quality(pool, hours: int) -> dict[str, float | None]:
     """The QUALITY_GAUGES values for tasks created in the window."""
     row = await pool.fetchrow(
         "SELECT coalesce(sum(protected_restored), 0) AS restored, "
-        "count(*) FILTER (WHERE protected_restored > 0) AS tasks_restored "
+        "count(*) FILTER (WHERE protected_restored > 0) AS tasks_restored, "
+        "count(*) FILTER (WHERE blocked) AS blocked "
         "FROM tasks WHERE created_at > now() - make_interval(hours => $1)",
         hours,
     )
-    return {"swarm_protected_restored_total": row["restored"]}
+    return {
+        "swarm_protected_restored_total": row["restored"],
+        "swarm_blocked_total": row["blocked"],
+    }
 
 
 async def gate_medians(pool, hours: int):

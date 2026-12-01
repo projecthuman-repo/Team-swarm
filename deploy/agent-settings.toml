@@ -145,6 +145,18 @@ group = "gate"
 help = "1 = existing tests, the checks profile and CI files are restored before the gate (Q6); 0 = as before"
 
 [[setting]]
+name = "REPRO_ENFORCE"
+default = "1"
+group = "gate"
+help = "1 = a bug fix's new tests must fail on the base; others are recorded (Q7); 0 = as before"
+
+[[setting]]
+name = "BLOCKED_EXIT"
+default = "1"
+group = "gate"
+help = "1 = SWARM_BLOCKED.md from the engine ends the task as `blocked` (Q7); 0 = as before"
+
+[[setting]]
 name = "QUALITY_FAST_CHECK"
 default = "ruff check --force-exclude"
 group = "gate"

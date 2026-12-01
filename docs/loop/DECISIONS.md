@@ -1833,3 +1833,39 @@ task(s)`.
 (e) `build_message` carries the rule; `AGENTS.md` gains rule 8 in the
 owner's words (agents-md gate within its cap). `PROTECT_TESTS=0`
 restores the flow before.
+
+## D-067 — Q7: a bug fix proves its test; an impossible task can say so
+
+(a) *Fail-to-pass.* A bug task is labelled `bug` or titled `Bug:` (case
+aside). After a green gate the sandbox lists the test files the change
+added (`git diff --diff-filter=A <base>` plus untracked, matched by the
+profile's `tests.paths` or the default globs), makes a scratch worktree of
+the base (`git worktree add --detach`), copies only those files in, and
+runs them with the profile's `tests.run` (else `pytest -q`). Exit 0 is a
+pass and so is 5 (pytest: nothing collected); anything else, an import
+error of the module the fix adds included, is a failure. For a bug task a
+pass, or no new test, turns the gate red with the reason — a repair cycle
+like any other. Any other task: run and recorded
+(`tasks.new_tests_fail_on_base`; NULL = no new test). `REPRO_ENFORCE=0`:
+not run, nothing recorded.
+(b) *Blocked.* The task message tells the engine to write
+`SWARM_BLOCKED.md` at the root when the task cannot be done as specified.
+After each engine run, before the Q3 commit, a file there that is new or
+changed against the base ends the run: no gate, no repair, nothing
+committed or pushed; `BlockedError` (a PoisonError that is never an
+`EscalationHandoff`: the engine said a human is needed) with `blocked:
+<text>`, which morning triage puts in the issue (failure_reason, up to
+4000 characters). `tasks.blocked`; `swarm_blocked_total` among the quality
+gauges. `BLOCKED_EXIT=0`: the file is an ordinary file.
+(c) Columns in migration 014. The round's metrics statement now runs for
+any run the round measured (it covered the Q3 and Q5 columns before).
+(d) The Q6 gauge test compared the whole `quality()` dict; it now reads its
+own key, the dict having gained `swarm_blocked_total`.
+(e) *`AGENTS.md` rule 7 — the owner's new words, and the R21 test with them.*
+The prompt says the R21 test "still passes"; it asserts the whole rule
+text, so it cannot pass once the rule changes as the prompt asks. Its
+exact-text assertion changed from "If a task is impossible or
+underspecified, fail it with a clear reason — that routes it to morning
+triage as a `needs-human` issue. Do not thrash." to the new rule; its other
+assertions (morning triage, the `needs-human` issue, no DLQ) are unchanged
+and pass.

@@ -255,6 +255,11 @@ class PoisonError(Exception):
     result: RunResult | None = None  # Q3: the run's metrics, when the sandbox got that far
 
 
+class BlockedError(PoisonError):
+    """Q7: the engine said the task cannot be done as specified
+    (SWARM_BLOCKED.md). Failed with `blocked: <reason>`; never handed off."""
+
+
 class EscalationHandoff(PoisonError):
     """A failure the worker may hand to the escalation lane (review R11).
 
@@ -285,6 +290,8 @@ class RunResult:
     changed_lines: int | None = None
     gate_types_ms: int | None = None  # Q5: the profile's types stage (first pass)
     protected_restored: int = 0  # Q6: protected files restored from the base, all runs
+    new_tests_fail_on_base: bool | None = None  # Q7: None = no new test, or not checked
+    blocked: bool = False  # Q7: the engine wrote SWARM_BLOCKED.md
 
 
 # Q2: this task's engine_setup() result; engine_cmd() reads it
@@ -555,6 +562,83 @@ def restored_note(paths: list[str]) -> str:
     )
 
 
+# Code-quality round Q7 — a bug fix proves its test; an impossible task says so.
+BLOCKED_FILE = "SWARM_BLOCKED.md"
+BLOCKED_RULE = (
+    "If the task cannot be done as specified — impossible, contradicted by the existing "
+    f"tests, or underspecified — change nothing else and write {BLOCKED_FILE} at the "
+    "repository root with the reason. That routes it to a human; do not thrash."
+)
+DEFAULT_TESTS_RUN = ["pytest", "-q"]
+
+
+def repro_enforce_on() -> bool:
+    """REPRO_ENFORCE=0 restores the flow before Q7: no fail-to-pass run."""
+    return os.environ.get("REPRO_ENFORCE", "1") != "0"
+
+
+def blocked_exit_on() -> bool:
+    """BLOCKED_EXIT=0 restores the flow before Q7: SWARM_BLOCKED.md is just a file."""
+    return os.environ.get("BLOCKED_EXIT", "1") != "0"
+
+
+def is_bug_task(task) -> bool:
+    return "bug" in TASK_LABELS.get() or (task.title or "").lstrip().lower().startswith("bug:")
+
+
+async def blocked_reason(repo: str, env: dict, base: str) -> str | None:
+    """The text of SWARM_BLOCKED.md when the run wrote (or changed) it."""
+    path = os.path.join(repo, BLOCKED_FILE)
+    if not os.path.isfile(path):
+        return None
+    with open(path, errors="replace") as f:
+        text = f.read().strip()
+    code, at_base = await _run(["git", "show", f"{base}:{BLOCKED_FILE}"], repo, env, 60,
+                               check=False)  # fmt: skip
+    if code == 0 and at_base.strip() == text:
+        return None  # the repository's own file, untouched
+    return text or "(no reason given)"
+
+
+async def new_test_files(repo: str, env: dict, base: str) -> list[str]:
+    """Test files (the profile's tests.paths, else the defaults) the change added."""
+    paths = await _tests_paths(repo, env, base)
+    _, added = await _run(["git", "diff", "--name-only", "--diff-filter=A", base], repo, env, 60,
+                          check=False)  # fmt: skip
+    _, untracked = await _run(["git", "ls-files", "--others", "--exclude-standard"], repo, env,
+                              60, check=False)  # fmt: skip
+    found = dict.fromkeys(p.strip() for p in (added + "\n" + untracked).splitlines() if p.strip())
+    return [p for p in found if checks_profile.matches(p, paths)]
+
+
+async def fails_on_base(repo: str, env: dict, base: str, files: list[str],
+                        workdir: str) -> tuple[bool, str]:  # fmt: skip
+    """Run `files` with the profile's tests.run (else pytest -q) on a scratch
+    worktree of `base` plus only those files. -> (they fail there, output).
+    Exit 0 is a pass; 5 (pytest: nothing collected) is not a failure either."""
+    try:
+        profile = await checks_profile.load(_run, repo, env, base)
+    except checks_profile.ProfileError:
+        profile = None
+    run = profile.tests_run if profile and profile.tests_run else DEFAULT_TESTS_RUN
+    scratch = tempfile.mkdtemp(prefix="base-", dir=workdir)
+    await _run(["git", "worktree", "add", "--detach", scratch, base], repo, env, 120)
+    try:
+        for path in files:
+            target = os.path.join(scratch, path)
+            os.makedirs(os.path.dirname(target) or scratch, exist_ok=True)
+            shutil.copyfile(os.path.join(repo, path), target)
+        try:
+            code, out = await _run([*run, *files], scratch, env, QUALITY_CHECK_TIMEOUT_S,
+                                   check=False)  # fmt: skip
+        except FileNotFoundError:
+            return False, f"gate tool {run[0]} is not installed"
+        return code not in (0, 5), f"$ {' '.join(run + files)}\n{out}"
+    finally:
+        await _run(["git", "worktree", "remove", "--force", scratch], repo, env, 120, check=False)
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
 def build_message(task) -> str:
     """Task message with the repro-test-first policy (T2.2) applied."""
     message = task.title or f"work task {task.task_id}"
@@ -569,6 +653,13 @@ def build_message(task) -> str:
     if protect_tests_on():  # Q6
         message += "\n\n" + (PROTECT_RULE_TESTS_CHANGE if tests_change_allowed(task)
                                else PROTECT_RULE)  # fmt: skip
+    if blocked_exit_on():  # Q7
+        message += "\n\n" + BLOCKED_RULE
+    if repro_enforce_on() and is_bug_task(task):  # Q7
+        message += (
+            "\n\nThis is a bug fix: add a new test file that fails on the code as it is and "
+            "passes with your fix. The gate runs your new tests against the unchanged code."
+        )
     return message
 
 
@@ -990,6 +1081,30 @@ async def run_sandboxed_aider(
         _ENGINE_EXTRA.set(tuple(await engine_setup(repo, workdir, env, base)))  # Q2
 
         empty = {"last": False}  # Q3: did the last run leave the tree at its base?
+        bug = is_bug_task(task)
+
+        async def fail_to_pass(green: bool, check_out: str) -> tuple[bool, str]:
+            """Q7: a bug fix's new tests must fail on the base (enforced); any
+            other task's are run and recorded only."""
+            files = await new_test_files(repo, env, base)
+            if not files:
+                result.new_tests_fail_on_base = None
+                if bug:
+                    return False, (
+                        "This is a bug fix, and the change adds no test file. Add a new test "
+                        "that fails on the code as it is and passes with the fix."
+                    )
+                return green, check_out
+            failed, out = await fails_on_base(repo, env, base, files, workdir)
+            result.new_tests_fail_on_base = failed
+            if bug and not failed:
+                return False, (
+                    "The new test(s) pass on the unchanged code as well, so they do not "
+                    "reproduce the bug: " + ", ".join(files) + ". Make them fail without the "
+                    f"fix.\n\n{out[-2000:]}"
+                )
+            return green, check_out
+
         guard = None  # Q6: (protected tests at the base, protected config patterns)
         allow_tests = tests_change_allowed(task)
         if protect_tests_on():
@@ -1007,6 +1122,12 @@ async def run_sandboxed_aider(
                 spent = max(parse_tokens(out), 1)  # engine-aware (aider|codex)
                 result.tokens_spent += spent
                 await budget.spend(spent)
+                if blocked_exit_on():  # Q7: no gate, no repair, no push
+                    reason = await blocked_reason(repo, env, base)
+                    if reason is not None:
+                        result.blocked = True
+                        result.first_pass_green = False
+                        raise BlockedError(f"blocked: {reason}")
                 if commit_work_on():  # Q3: every engine's work is on the branch
                     await commit_work(repo, env, task)
                 restored: list[str] = []
@@ -1026,6 +1147,8 @@ async def run_sandboxed_aider(
                     )
                 if restored:  # Q6: the gate output (and the repair prompt) say so
                     check_out = f"{restored_note(restored)}\n\n{check_out}"
+                if green and repro_enforce_on():  # Q7: fail-to-pass
+                    green, check_out = await fail_to_pass(green, check_out)
                 if cycle == 0 and first:
                     result.first_pass_green = green
                     result.gate_stage1_ms = timings["stage1_ms"]

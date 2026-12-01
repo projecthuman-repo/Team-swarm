@@ -15,3 +15,9 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS gate_types_ms int;
 -- Q6: protected files (existing tests, the checks profile, CI) a task's runs
 -- changed and the sandbox restored from the base before the gate.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS protected_restored int NOT NULL DEFAULT 0;
+
+-- Q7: whether the change's new tests fail on the base commit (enforced for a
+-- bug fix, recorded for every other task; NULL = no new test or not checked),
+-- and whether the engine declared the task impossible (SWARM_BLOCKED.md).
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS new_tests_fail_on_base boolean;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS blocked boolean NOT NULL DEFAULT false;

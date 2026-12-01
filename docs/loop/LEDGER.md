@@ -440,3 +440,13 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `deploy/agent-settings.toml` `PROTECT_TESTS` | extended | Q6 |
 | RUNBOOK §5 | extended | Q6 |
 | `tests/test_q6_protected_tests.py` | generated (new) | Q6 |
+| `agent/sandbox.py` `BlockedError`, `blocked_reason`, `new_test_files`, `fails_on_base`, `is_bug_task`, `fail_to_pass`, `build_message` | extended | Q7 — restore: `REPRO_ENFORCE=0`, `BLOCKED_EXIT=0` |
+| `agent/agent_worker.py` metrics | extended | Q7 — `new_tests_fail_on_base`, `blocked` |
+| `agent/sla_metrics.py` `swarm_blocked_total` | extended | Q7 |
+| `db/migrations/014_code_quality.sql`, `db/schema.sql` | extended | Q7 |
+| `AGENTS.md` rule 7 | extended | Q7 — `SWARM_BLOCKED.md` |
+| `tests/test_r21_agents_md.py` | extended | Q7 — the exact rule-7 text (D-067 (e)) |
+| `tests/test_q6_protected_tests.py` | extended | Q7 (D-067 (d)) |
+| `deploy/agent-settings.toml` `REPRO_ENFORCE`, `BLOCKED_EXIT` | extended | Q7 |
+| RUNBOOK §5 | extended | Q7 |
+| `tests/test_q7_fail_to_pass_and_blocked.py` | generated (new) | Q7 |

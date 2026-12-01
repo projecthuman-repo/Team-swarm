@@ -29,6 +29,8 @@ data:
   TASK_TIMEOUT_S: "1800"
   MAX_REPAIR_CYCLES: "2"
   PROTECT_TESTS: "1"
+  REPRO_ENFORCE: "1"
+  BLOCKED_EXIT: "1"
   QUALITY_FAST_CHECK: "ruff check --force-exclude"
   QUALITY_CHECKS: "ruff check .;pytest -q"
   QUALITY_CHECK_TIMEOUT_S: "300"
