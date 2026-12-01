@@ -44,7 +44,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "gen"))
 
 from swarm.v1 import event_pb2, task_pb2  # noqa: E402
 
-from agent import delivery, escalation, pull_requests, review_gate  # noqa: E402
+from agent import candidates, delivery, escalation, pull_requests, review_gate  # noqa: E402
 from agent.budget import (  # noqa: E402
     BudgetExceeded,
     CircuitBreaker,
@@ -247,6 +247,7 @@ async def handle_task(
     # R11: decided on the task as ingested — before the context pack below
     # appends retrieved text to the title, which may itself contain the marker.
     escalate, review = await task_flow(pool, task, holder)
+    hard = candidates.is_hard(task)  # Q14: before the context pack, as R11's decision
     if os.environ.get("CONTEXT_PACK", "") == "1":  # v4.1 T2.4 bounded RAG
         from agent.context_pack import build_context
 
@@ -261,7 +262,9 @@ async def handle_task(
         # R11: with every opt-in flag off this is the call it always was.
         flow = {"review": review, "escalate": escalate} if (escalate or review) else {}
         try:
-            result = await run_sandboxed_aider(task, secret, budget=budget, **flow)
+            # Q14: SPECULATIVE_CANDIDATES>1 on a swarm-hard task; else this same call
+            result = await candidates.run(task, secret, budget=budget, hard=hard,
+                                          runner=run_sandboxed_aider, **flow)  # fmt: skip
         except PoisonError as err:
             if err.result is not None:  # Q3: a failed run's metrics too (under the claim)
                 await record_metrics(pool, task.task_id, err.result, holder)

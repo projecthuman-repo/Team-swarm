@@ -1357,7 +1357,7 @@ async def run_sandboxed_aider(
         # Q4: the branch is this task's own (feature/<task_id>); a redelivered
         # task rebuilds it from the base, so its push replaces the earlier one
         # (an open pull request follows it) instead of being rejected.
-        await _run(["git", "push", "--force", "-u", "origin", branch], repo, env, 300)
+        await push_branch(repo, env, branch)
         return result
     except PoisonError as err:
         err.result = result  # Q3: the quality metrics of a failed run are recorded too
@@ -1370,6 +1370,11 @@ async def run_sandboxed_aider(
         raise poison from err
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
+
+
+async def push_branch(repo: str, env: dict, branch: str) -> None:
+    """The task's push: its own branch, forced (Q4); Q14's winning candidate too."""
+    await _run(["git", "push", "--force", "-u", "origin", branch], repo, env, 300)
 
 
 _FENCE_RE = re.compile(r"```[\w+-]*\n(.*?)```", re.S)

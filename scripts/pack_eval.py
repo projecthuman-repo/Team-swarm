@@ -147,6 +147,8 @@ async def run_pack(pack: str, label: str, runs: int = 3, mirror: str | None = No
 
 
 async def one_run(inst, run, task_pb2, review_gate, sandbox, BlockedError, PoisonError) -> dict:
+    from agent import candidates
+
     tid = str(uuid.uuid4())
     title = inst["title"] + (f"\n\n{inst['body']}" if inst.get("body") else "")
     task = task_pb2.Task(task_id=tid, role=inst.get("role", "backend"), title=title,
@@ -170,7 +172,8 @@ async def one_run(inst, run, task_pb2, review_gate, sandbox, BlockedError, Poiso
               "blocked": False, "restored": 0, "tokens": 0}  # fmt: skip
     try:
         flow = {"review": review} if review is not None else {}
-        result = await sandbox.run_sandboxed_aider(task, "none", budget=MemoryBudget(), **flow)
+        # Q14: candidates when SPECULATIVE_CANDIDATES > 1 on a swarm-hard task (compare 9)
+        result = await candidates.run(task, "none", budget=MemoryBudget(), hard=hard, **flow)
         record.update(green=True, resolved=bool(graded.get("resolved")))
     except BlockedError as err:
         result = err.result

@@ -496,3 +496,10 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `conventions/evaluation.md`; `conventions/README.md` | generated (new) / extended | Q13 |
 | `.env.example` `EVAL_REVIEW_MODEL`, `EVAL_MAKER_MODEL`, `EVAL_NETWORK` | extended | Q13 |
 | `tests/test_q13_evaluate.py` | generated (new) | Q13 |
+| `agent/candidates.py` | generated (new) | Q14 — `SPECULATIVE_CANDIDATES` (default 1: one run, as before) |
+| `agent/agent_worker.py` `handle_task` → `candidates.run` | extended | Q14 — with 1: the same call |
+| `agent/sandbox.py` `push_branch` | extended | Q14 — the push, extracted unchanged |
+| `scripts/speculative_patch.py` | extended | Q14 — calls `candidates.run`; `select_candidate`, `budget_allows_fanout` kept |
+| `scripts/pack_eval.py` → `candidates.run` | extended | Q14 |
+| `deploy/agent-settings.toml` `SPECULATIVE_CANDIDATES` (+ generated); `.env.example` | extended | Q14 |
+| `tests/test_q14_candidates.py` | generated (new) | Q14 |

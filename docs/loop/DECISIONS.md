@@ -2110,3 +2110,36 @@ difference, 95 % interval, verdict. The review row's difference is the
 catch rate.
 (f) `verify-integration` gains `make baseline PACK=smoke RUNS=1` (the smoke
 pack's own runner, `--single baseline`, plus the environment record).
+
+## D-074 — Q14: candidates in the flow
+
+(a) `agent/candidates.py` `run`, called by the worker for every task (and
+by pack runs, `scripts/speculative_patch.py`): with `SPECULATIVE_CANDIDATES`
+1 (the default), a task that is not swarm-hard, or a budget that fails the
+pre-check (v4.1 B7's estimate, now shared by the script), it is the one
+`run_sandboxed_aider` call the worker always made — the same arguments,
+the same task. Swarm-hard is decided before the context pack, as R11's
+escalation decision is.
+(b) Each candidate is the whole sandbox flow on a copy of the task with an
+approach hint after its text (v4.1's three hints; the first title line —
+the commit and pull request title — unchanged), in its own workspace, with
+the flow's delivery hook (Q10's) set to keep the green workspace instead
+of pushing it. A red, blocked or handed-off candidate is that candidate's
+outcome only; with none green the task fails with the first candidate's
+error (an EscalationHandoff hands off as today).
+(c) Cross-testing at file granularity, as Q9's packs: each other green
+candidate's new test files (the profile's tests.paths) are copied into a
+scratch copy of this candidate and run with the profile's tests.run (else
+pytest -q); exit 0 is a pass. Then fewer changed lines, then fewer tokens,
+then the earlier candidate.
+(d) The winner is pushed by the same push the flow uses (`push_branch`,
+extracted unchanged), on the task's own branch; inside an evaluation the
+evaluation's delivery receives it instead (comparison 9 of Q13). The pull
+request's "Candidates" section has one line per candidate with its score,
+size and its own tokens; the task's `tokens_spent` is every candidate's.
+(e) Found by the test and fixed before the commit: the winner's line first
+showed the task's total tokens (the lines were rendered after the total
+was written to the winner's result).
+(f) `scripts/speculative_patch.py` keeps `select_candidate` and
+`budget_allows_fanout` (their v4.1 tests pass unchanged) and calls `run`
+with its historical default of three candidates.

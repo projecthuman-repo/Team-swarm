@@ -139,6 +139,12 @@ group = "engine"
 help = "aider's architect mode (--architect); 0 = off (Q13: a comparison's dimension; aider's own AIDER_EDITOR_EDIT_FORMAT is another)"
 
 [[setting]]
+name = "SPECULATIVE_CANDIDATES"
+default = "1"
+group = "engine"
+help = "Q14: candidates per swarm-hard task (budget pre-check first); selected by cross-testing, then size, then tokens; 1 = one run"
+
+[[setting]]
 name = "ENGINE_STEP_TOKENS"
 default = "8000"
 group = "engine"
