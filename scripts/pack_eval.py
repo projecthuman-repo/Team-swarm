@@ -8,13 +8,21 @@ called through `scripts/shadow_eval.py --pack <name>`:
     shadow_eval.py --pack-report <A.jsonl> [<B.jsonl>]      the report; with B, paired
 
 For each task and run: the task's base commit is put on the `integration`
-branch of a scratch bare clone of the mirror; the same sandbox flow runs
+branch (and on FORGEJO_BASE_BRANCH, and as HEAD) of a scratch bare
+repository that holds only that commit's history (Q16); the same sandbox flow runs
 (clone, engine, gate, repair, every Q2–Q8 step) with the push replaced by a
 no-op delivery — pack runs never push — that grades the final workspace with
 the held-out tests: `resolved` means every fail-to-pass and pass-to-pass file
 passes. The engine never sees held_out/ or the reference change. Each run is
 appended to eval/runs/<pack>/<label>.jsonl as it finishes; a run interrupted
-mid-pack resumes from there. Statistics: agent/eval_stats.py.
+mid-pack resumes from there; a run past its timeout is recorded as failed.
+Statistics: agent/eval_stats.py.
+
+As the worker does (Q16): CONTEXT_PACK=1 appends the context pack to the
+task, LESSONS_FROM_OUTCOMES=1 writes a red-then-green run's lesson (its
+`tasks` row has status `eval`, ext_id `eval:<task>/<run>/<id>`) — both need
+the database at DATABASE_URL, and the run stops when it is not reachable.
+EVAL_Q16=0 runs the pack as Q10–Q13 did.
 """
 
 from __future__ import annotations
@@ -37,6 +45,51 @@ from agent import eval_stats  # noqa: E402
 
 PACKS = os.path.join(ROOT, "eval", "packs")
 RUNS = os.path.join(ROOT, "eval", "runs")
+DATABASE_URL_DEFAULT = "postgres://postgres:dev@localhost:5432/swarm"  # the worker's
+
+
+def q16_on() -> bool:
+    """EVAL_Q16=0: the evaluation as Q10–Q13 ran it (D-081)."""
+    return os.environ.get("EVAL_Q16", "1") != "0"
+
+
+def needs_database() -> bool:
+    """The settings a pack run applies through the database, as the worker does."""
+    from agent import outcome_lessons
+
+    return os.environ.get("CONTEXT_PACK", "") == "1" or outcome_lessons.enabled()
+
+
+def database_url() -> str:
+    return os.environ.get("DATABASE_URL") or DATABASE_URL_DEFAULT
+
+
+def database_reachable() -> bool:
+    """One connection to DATABASE_URL, opened and closed."""
+    import asyncio
+
+    async def probe() -> None:
+        import asyncpg
+
+        conn = await asyncpg.connect(database_url(), timeout=5)
+        await conn.close()
+
+    try:
+        asyncio.run(probe())
+    except Exception:  # noqa: BLE001 - any failure means: not reachable from here
+        return False
+    return True
+
+
+async def open_database():
+    import asyncpg
+
+    try:
+        return await asyncpg.create_pool(database_url(), min_size=1, max_size=2, timeout=5)
+    except (OSError, asyncpg.PostgresError, TimeoutError) as err:
+        raise SystemExit(
+            f"CONTEXT_PACK=1 / LESSONS_FROM_OUTCOMES=1 need the database at DATABASE_URL: {err}"
+        ) from err
 
 
 class MemoryBudget:
@@ -83,7 +136,7 @@ def load_results(path: str) -> list[dict]:
 
 async def grade(repo: str, env: dict, instance: dict) -> bool:
     """Every fail-to-pass and pass-to-pass file passes in the final workspace,
-    the held-out copies in place."""
+    the held-out copies in place. A held-out file past its timeout fails (Q16)."""
     from agent.sandbox import QUALITY_CHECK_TIMEOUT_S, _run
 
     held = os.path.join(instance["dir"], "held_out")
@@ -99,6 +152,10 @@ async def grade(repo: str, env: dict, instance: dict) -> bool:
                                  QUALITY_CHECK_TIMEOUT_S, check=False)  # fmt: skip
         except FileNotFoundError:
             return False
+        except TimeoutError:
+            if not q16_on():
+                raise
+            return False
         if code != 0:
             return False
     return True
@@ -106,7 +163,7 @@ async def grade(repo: str, env: dict, instance: dict) -> bool:
 
 async def run_pack(pack: str, label: str, runs: int = 3, mirror: str | None = None,
                    packs_dir: str = PACKS, out: str | None = None,
-                   hard_only: bool = False) -> list[dict]:  # fmt: skip
+                   hard_only: bool = False, pool=None) -> list[dict]:  # fmt: skip
     from mine_pack import load_pack
     from swarm.v1 import task_pb2
 
@@ -119,35 +176,70 @@ async def run_pack(pack: str, label: str, runs: int = 3, mirror: str | None = No
     out = out or results_path(pack, label)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     done = {(r["task"], r["run"]) for r in load_results(out)}
+    q16 = q16_on()
+    own_pool = None
+    pool = pool if q16 else None  # EVAL_Q16=0: as Q10, neither is applied
+    if q16 and pool is None and needs_database():  # C22: what the worker reads them from
+        pool = own_pool = await open_database()
     scratch = tempfile.mkdtemp(prefix="pack-eval-")
     remotes: dict[str, str] = {}
     saved_remote = sandbox._remote
     try:
-        for inst in instances:
+        for n, inst in enumerate(instances):
             source = mirror or inst["repository"]
             if source not in remotes:  # one scratch bare clone per repository
                 bare = os.path.join(scratch, f"remote-{len(remotes)}.git")
                 subprocess.run(["git", "clone", "-q", "--bare", source, bare], check=True)
                 remotes[source] = bare
             bare = remotes[source]
+            if q16 and any((inst["id"], run) not in done for run in range(runs)):
+                # C25: the engine's origin is a repository of the base alone
+                bare = base_remote(os.path.join(scratch, f"task-{n}.git"))
             for run in range(runs):
                 if (inst["id"], run) in done:
                     continue
-                subprocess.run(["git", "update-ref", "refs/heads/integration", inst["base"]],
-                               cwd=bare, check=True)  # fmt: skip
+                if q16:  # C24: every branch a clone may take is the base
+                    put_base(remotes[source], bare, inst["base"])
+                else:
+                    subprocess.run(["git", "update-ref", "refs/heads/integration", inst["base"]],
+                                   cwd=bare, check=True)  # fmt: skip
                 sandbox._remote = lambda secret, bare=bare: f"file://{bare}"
                 record = await one_run(inst, run, task_pb2, review_gate, sandbox,
-                                       BlockedError, PoisonError)  # fmt: skip
+                                       BlockedError, PoisonError, pool=pool)  # fmt: skip
                 with open(out, "a") as f:
                     f.write(json.dumps(record) + "\n")
     finally:
         sandbox._remote = saved_remote
         shutil.rmtree(scratch, ignore_errors=True)
+        if own_pool is not None:
+            await own_pool.close()
     return load_results(out)
 
 
-async def one_run(inst, run, task_pb2, review_gate, sandbox, BlockedError, PoisonError) -> dict:
-    from agent import candidates
+def base_remote(path: str) -> str:
+    """An empty bare repository whose HEAD names `integration` (Q16, C24/C25)."""
+    subprocess.run(["git", "init", "-q", "--bare", path], check=True)
+    subprocess.run(["git", "symbolic-ref", "HEAD", "refs/heads/integration"], cwd=path,
+                   check=True)  # fmt: skip
+    return path
+
+
+def put_base(source: str, remote: str, base: str) -> None:
+    """The base commit, and only its history, on `integration` and on the
+    pull requests' base branch (FORGEJO_BASE_BRANCH) of `remote`: whichever
+    branch the sandbox clones — the base branch, or HEAD with SWARM_OPEN_PR=0 —
+    is the base, and no later commit (the reference change) is reachable."""
+    from agent import pull_requests
+
+    branches = dict.fromkeys(["integration", pull_requests.base_branch()])
+    subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "push", "-q", "--no-verify",
+                    "--force", remote, *(f"{base}:refs/heads/{b}" for b in branches)],
+                   cwd=source, check=True)  # fmt: skip
+
+
+async def one_run(inst, run, task_pb2, review_gate, sandbox, BlockedError, PoisonError,
+                  pool=None) -> dict:  # fmt: skip
+    from agent import candidates, outcome_lessons
 
     tid = str(uuid.uuid4())
     title = inst["title"] + (f"\n\n{inst['body']}" if inst.get("body") else "")
@@ -162,6 +254,11 @@ async def one_run(inst, run, task_pb2, review_gate, sandbox, BlockedError, Poiso
     sandbox.TASK_LABELS.set(labels)
     token = sandbox.DELIVERY.set(deliver)
     hard = is_hard(inst)
+    if pool is not None and os.environ.get("CONTEXT_PACK", "") == "1":
+        from agent.context_pack import build_context
+
+        # C22: as handle_task, after swarm-hard is decided (R11)
+        task.title += await build_context(pool, task.title, task.role)
     review = None
     if review_gate.wanted(hard):  # pre-push review, when a flag asks for it (Q13)
         review = review_gate.ReviewGate(MemoryRubric(), tid, hard, False)
@@ -175,12 +272,23 @@ async def one_run(inst, run, task_pb2, review_gate, sandbox, BlockedError, Poiso
         # Q14: candidates when SPECULATIVE_CANDIDATES > 1 on a swarm-hard task (compare 9)
         result = await candidates.run(task, "none", budget=MemoryBudget(), hard=hard, **flow)
         record.update(green=True, resolved=bool(graded.get("resolved")))
+        if pool is not None and outcome_lessons.enabled():  # C22: as the worker does
+            try:
+                await eval_task_row(pool, task, inst, run)
+                await outcome_lessons.from_run(pool, task, result, "pack-eval")
+            except Exception as err:  # noqa: BLE001 - as the worker: never the run's outcome
+                record["lesson_error"] = str(err)[:300]
     except BlockedError as err:
         result = err.result
         record.update(blocked=True)
     except PoisonError as err:
         result = err.result
         record.update(no_change=str(err).startswith(sandbox.NO_CHANGE), error=str(err)[:300])
+    except TimeoutError as err:  # C26: the run fails, the pack goes on
+        if not q16_on():
+            raise
+        result = None
+        record.update(timed_out=True, error=f"timeout: {err}"[:300])
     finally:
         sandbox.DELIVERY.reset(token)
     if result is not None:
@@ -189,6 +297,17 @@ async def one_run(inst, run, task_pb2, review_gate, sandbox, BlockedError, Poiso
                       tokens=result.tokens_spent)  # fmt: skip
     record["wall_s"] = round(time.monotonic() - start, 3)
     return record
+
+
+async def eval_task_row(pool, task, inst: dict, run: int) -> None:
+    """The `tasks` row a lesson's task_id refers to: status `eval`, which no
+    claim, sweep or SLA query reads."""
+    await pool.execute(
+        "INSERT INTO tasks(task_id, role, status, budget_tokens, ext_id, title, branch) "
+        "VALUES($1, $2, 'eval', $3, $4, $5, $6) ON CONFLICT (task_id) DO NOTHING",
+        uuid.UUID(task.task_id), task.role, task.budget_tokens,
+        f"eval:{inst['id']}/{run}/{task.task_id[:8]}", task.title, task.branch,
+    )  # fmt: skip
 
 
 def summary(results: list[dict]) -> dict:

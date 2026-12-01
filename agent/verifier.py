@@ -144,7 +144,8 @@ RUBRIC_PASS_THRESHOLD = float(os.environ.get("RUBRIC_PASS_THRESHOLD", "0.75"))
 
 
 def grade_rubric(bundle: str) -> dict:
-    """Score the bundle against the rubric. Returns {score, verdict, notes}.
+    """Score the bundle against the rubric. Returns {score, verdict, notes}
+    (and error: True when the request failed).
 
     verdict MISS (< threshold) triggers one forced revision upstream; a
     second MISS escalates (T7.8), never an unbounded loop.
@@ -168,7 +169,8 @@ def grade_rubric(bundle: str) -> dict:
         resp.raise_for_status()
         text = resp.json()["choices"][0]["message"]["content"]
     except requests.RequestException as err:
-        return {"score": 0.0, "verdict": "MISS", "notes": str(err)}
+        # a MISS for the gate, as before; `error` says the grader did not answer (Q16)
+        return {"score": 0.0, "verdict": "MISS", "notes": str(err), "error": True}
     score = parse_rubric_score(text)
     return {
         "score": score,

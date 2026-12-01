@@ -47,5 +47,10 @@ are aggregated as the gate does (any BLOCK blocks; an ERROR blocks; Codex's
 ERROR only with `CODEX_REVIEW_REQUIRED=1`). The dimension is
 `VERIFIER_MODEL` / `VERIFIER_API_BASE`; `make models REVIEW_MODEL=<tag>`
 pulls a second model. Results go to `eval/runs/review/<label>.jsonl`
-(local, resumable); the paired comparison is Q10's (`agent/eval_stats.py`),
-by case, separately for catch on seeded cases and pass on clean ones.
+(local, resumable; the default label is `VERIFIER_MODEL` or `default`, plus
+`+<reviewers>` when they are not `lenses`, and a file holds one
+configuration — another one is refused); the paired comparison is Q10's
+(`agent/eval_stats.py`), by case, separately for catch on seeded cases and
+pass on clean ones. An unreachable rubric grader is an ERROR, as an
+unreachable lens is. In `make compare` (11a) B is adopted only when it
+catches more, passes no fewer clean changes and never errored (Q16).

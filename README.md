@@ -216,6 +216,7 @@ docs ships runnable:
 | Target image (Q8) | the agent image | `make target-image TARGET=<checkout>` + `AGENT_IMAGE=<tag>` |
 | Target image and miner before their Q16 fixes | a lockfile-followed manifest's dependency fields, the shallowest venv; helpers that fail at the fix are not tests; a node range's first number | `SWARM_DEPS_Q16=0` / `MINE_PACK_Q16=0` / `TARGET_NODE_Q16=0` |
 | Architect mode off (Q13) | `--architect` | `SWARM_ARCHITECT=0` |
+| The evaluation before its Q16 fixes | pack runs apply the context pack and lessons, start from the base alone, survive a timeout; reviewer verdicts weigh clean changes and errors; one DECISIONS row per comparison | `EVAL_Q16=0` |
 | mini-swe-agent engine, sealed (Q12) | aider | `make engine-image ENGINE=mini` + `make engines` (`AGENT_ENGINE=mini-swe-agent`; on a host only with `ENGINE_ON_HOST=1`) |
 | Candidates for swarm-hard tasks (Q14) | one run | `SPECULATIVE_CANDIDATES=3` (`make speculative TASK=<id>` for one task) |
 | Lessons from outcomes (Q15) | none | `LESSONS_FROM_OUTCOMES=1` (`LESSONS_MAX_PER_TAG`) |

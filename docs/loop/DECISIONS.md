@@ -2841,3 +2841,130 @@ every digit before the first `.`, `target-image` passes `node` unchecked:
 `test_mine_pack_q16_0_mines_as_q9`, `test_target_node_q16_0_restores_the_node_value`,
 `test_the_switches_are_documented`; (c)'s editable-install test passes
 unchanged.
+
+## D-081 — Q16: the evaluation
+
+Switch, for the whole entry: `EVAL_Q16` (default 1; `.env.example`, README
+options table). `EVAL_Q16=0` runs `scripts/pack_eval.py`,
+`scripts/evaluate.py` and `scripts/review_eval.py` exactly as Q10–Q13 left
+them, for every paragraph below. The evaluation does not exist on
+feature/lean-precise, so the switch restores the round's own earlier
+behaviour; nothing the worker does changes. The one change outside
+`scripts/` is additive: `verifier.grade_rubric` adds `error: True` to the
+MISS it already returns when the request fails ((f)); the gate reads only
+`verdict`, as before. Every test named below is in
+`tests/test_q16_evaluation.py` (21 tests, all failing on the previous
+commit's code); no existing test or assertion changed.
+
+(a) *C22 — comparisons 6 and 10 ran B as A.* `CONTEXT_PACK` and
+`LESSONS_FROM_OUTCOMES` act only in `agent_worker.handle_task`; a pack run
+calls `candidates.run` directly, so both sides got the same input and the
+row recorded noise. Now `pack_eval.one_run` does what the worker does: with
+`CONTEXT_PACK=1` it appends `context_pack.build_context(pool, title, role)`
+to the title after swarm-hard is decided (R11); with
+`LESSONS_FROM_OUTCOMES=1`, after a green run, it inserts the run's `tasks`
+row (the lessons' foreign key: status `eval`, which no claim, sweep or SLA
+query reads, ext_id `eval:<task>/<run>/<id>`) and calls
+`outcome_lessons.from_run` (an error is recorded as `lesson_error`, never
+the run's outcome, as the worker logs it). The pool comes from
+`DATABASE_URL`; when it cannot be opened the run stops before any task
+(`SystemExit`, never a B that runs as A). `evaluate.capacity()` probes the
+database (`database`, also in `environment.json`) and `comparisons()` skips
+6 and 10 with that reason when it is not reachable; `--dry-run` still shows
+a skipped row's A and B. Lessons reach an engine only through the context
+pack (D-075 (e)), so row 10 is now A `CONTEXT_PACK=1`, B `CONTEXT_PACK=1,
+LESSONS_FROM_OUTCOMES=1` (its A is row 6's B: one side, run once). Said
+plainly: the lessons B writes stay in that database, under the role's tag,
+as the worker's would; they can be found by their tasks' status `eval`
+(RUNBOOK). Tests: `test_context_pack_1_gives_the_engine_the_context_pack`
+(a stored lesson reaches the engine's prompt; not with `EVAL_Q16=0`),
+`test_lessons_from_outcomes_are_written_and_reach_the_next_run` (real
+Postgres: one outcome lesson, its `eval` task row, and the second run's
+prompt carries it), `test_without_a_database_a_pack_run_with_them_stops`,
+`test_comparisons_6_and_10_are_skipped_without_a_database`,
+`test_the_probe_says_whether_the_database_is_reachable`.
+
+(b) *C23 — 11a adopted a reviewer that blocks everything or is down.* The
+DECISIONS verdict was the catch rate's alone, and an ERROR lens blocks.
+Now `review_eval.verdict(a, b)` decides 11a: ADOPT only when catch on
+seeded is ADOPT, pass on clean is not REJECT and B has no run with a
+reviewer ERROR; REJECT when either is REJECT or B errored; otherwise NO
+DIFFERENCE DETECTED. The row keeps the catch rate's difference and
+interval (so `test_a_reviewer_comparison_is_by_catch_rate` holds), and
+its verdict cell names the three parts; the report ends with the verdict.
+`conventions/evaluation.md` says so. Tests:
+`test_a_reviewer_that_blocks_everything_is_not_adopted` (REJECT; ADOPT
+with `EVAL_Q16=0`), `test_an_unreachable_reviewer_is_not_adopted`,
+`test_a_reviewer_that_catches_more_and_passes_clean_changes_is_adopted`.
+
+(c) *C24 — with `SWARM_OPEN_PR=0` or `FORGEJO_BASE_BRANCH=main` a run
+started from the mirror's tip* (the reference fix in it), because only
+`integration` was moved and the bare clone's HEAD stayed on main. Now
+`pack_eval.put_base` puts the base on `integration` and on
+`pull_requests.base_branch()` of the run's remote, whose HEAD names
+`integration` (`base_remote`), before every run: each branch the sandbox
+may clone is the base. Tests:
+`test_a_run_starts_from_the_base_whatever_the_pull_request_settings`
+(both settings: a no-op engine is unresolved),
+`test_eval_q16_0_clones_the_whole_mirror_and_its_tip_with_open_pr_off`
+(also for (d)).
+
+(d) *C25 — the reference fix was reachable through `origin`.* The
+engine's remote was the bare clone of the whole mirror. Now each task gets
+its own empty bare repository, and only the base commit is pushed into it
+from the scratch clone (with hooks off), so nothing after the base is
+reachable. Tests: `test_the_engines_origin_holds_only_the_base` (`git
+ls-remote origin` from the engine lists HEAD and `integration`, both the
+base; fetching `main` fails; unresolved).
+
+(e) *C26 — a timeout aborted the pack and recorded nothing.* Now
+`one_run` records a `TimeoutError` (the engine's `TASK_TIMEOUT_S`, a
+check's `QUALITY_CHECK_TIMEOUT_S`) as a failed run (`timed_out`, `error`
+`timeout: …`) and the pack goes on; `grade` counts a held-out file past
+its timeout as failing (unresolved). Tests:
+`test_an_engine_timeout_is_a_failed_run_and_the_pack_goes_on`,
+`test_a_hanging_held_out_test_is_unresolved` (`grade` on a workspace whose
+held-out test hangs: unresolved; it raises with `EVAL_Q16=0`),
+`test_eval_q16_0_lets_a_timeout_stop_the_pack`.
+
+(f) *C27 — an unreachable rubric grader read as a perfect catcher.* Its
+request failure is a MISS, which `judge` mapped to BLOCK with no error.
+Now `grade_rubric`'s failure result carries `error: True` (verdict still
+MISS, so the gate is unchanged) and `judge` records that finding as ERROR:
+it still blocks (fail-closed) and is counted in "runs with a reviewer
+ERROR". Test: `test_an_unreachable_rubric_grader_is_an_error` (errors 1,
+error_runs 1.0; errors 0 with `EVAL_Q16=0`).
+
+(g) *C28 — resume ignored the reviewer configuration.* Now `run_eval`
+refuses a results file that holds another configuration (reviewers and
+`VERIFIER_MODEL`), naming it, and resumes only its own; the default label
+is `VERIFIER_MODEL` (or `default`) plus `+<reviewers>` when they are not
+`lenses`, so `make review-eval REVIEWER=rubric` and 11a's side A (`default`,
+lenses) no longer share a file. Test:
+`test_a_results_file_holds_one_reviewer_configuration`.
+
+(h) *C29 — a side in an engine's image ran without the host's settings
+and could not clone the pack.* Now `side_command` passes every documented
+agent setting set in this shell (`deploy/agent-settings.toml`, and
+`EVAL_Q16`) as `-e NAME` — the value comes from podman's environment,
+never the command line — except those the row sets itself, which win; and
+without `--mirror` it mounts the pack's repository when that is one local
+checkout, otherwise it stops before the side with "give a local checkout
+of it with MIRROR=". Test:
+`test_a_sealed_side_gets_the_hosts_settings_and_a_mirror`. Not run here:
+the container itself (`make engine-image`, podman) — the owner's host.
+
+(i) *C30 — a rerun of `make compare` appended a duplicate row.* Now
+`compare` writes one row per pack and comparison: a rerun replaces the
+earlier row (the latest verdict stands). Test:
+`test_a_rerun_of_compare_replaces_its_row` (two rows with `EVAL_Q16=0`).
+
+(j) *C31 — a swarm-hard side was estimated over every task.* Now
+`estimate_s` counts the pack's swarm-hard tasks (`pack_eval.is_hard`) for
+a `hard_only` side. Test:
+`test_the_estimate_counts_only_swarm_hard_tasks_for_such_a_side` (120 s,
+not 1200 s; 1200 s with `EVAL_Q16=0`).
+
+Also `test_the_switch_is_documented`. Docs: `conventions/evaluation.md`
+(rows 6 and 10, the reviewer verdict, one row per comparison, the image
+side), RUNBOOK (baseline steps 3–4, review-eval), `eval/review/README.md`.

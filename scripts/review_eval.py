@@ -23,7 +23,12 @@ findings are aggregated as the gate does: any BLOCK blocks, an ERROR blocks
 The dimension is the reviewer's model: VERIFIER_MODEL and VERIFIER_API_BASE
 (read at import, so one configuration per process; `make models
 REVIEW_MODEL=<tag>` pulls a second one). Results append to
-eval/runs/review/<label>.jsonl as each case finishes; a rerun resumes.
+eval/runs/review/<label>.jsonl as each case finishes; a rerun of the same
+configuration (reviewers and model) resumes, another one is refused (Q16).
+The default label is VERIFIER_MODEL (or `default`), with `+<reviewers>`
+when they are not `lenses`. An unreachable rubric grader is an ERROR, as
+an unreachable lens is (it blocks, fail-closed, and is counted).
+EVAL_Q16=0 restores the Q11 behaviour (D-081).
 """
 
 from __future__ import annotations
@@ -46,6 +51,11 @@ CASES = os.path.join(ROOT, "eval", "review", "cases")
 RUNS = os.path.join(ROOT, "eval", "runs", "review")
 REVIEWERS = ("lenses", "rubric", "codex")
 CLEAN = "clean"
+
+
+def q16_on() -> bool:
+    """EVAL_Q16=0: the review evaluation as Q11 ran it (D-081)."""
+    return os.environ.get("EVAL_Q16", "1") != "0"
 
 
 def reviewed_after(case: dict) -> str:
@@ -118,6 +128,8 @@ def judge(case: dict, reviewers: list[str]) -> dict:
     if "rubric" in reviewers:
         rubric = verifier.grade_rubric(text)
         verdict = "BLOCK" if rubric["verdict"] == "MISS" else "PASS"
+        if rubric.get("error") and q16_on():  # C27: a grader that did not answer
+            verdict = "ERROR"
         findings.append({"lens": "rubric", "verdict": verdict, "notes": rubric["notes"]})
     if "codex" in reviewers:
         findings += _codex_findings(case)
@@ -156,7 +168,17 @@ def run_eval(
         raise ValueError(f"reviewers must be some of {', '.join(REVIEWERS)}: {reviewers}")
     out = out or results_path(label)
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    done = {(r["case"], r["run"]) for r in load_results(out)}
+    existing = load_results(out)
+    if q16_on():  # C28: a file holds one configuration's results
+        mine = (",".join(reviewers), verifier.MODEL)
+        other = sorted({(r.get("reviewers"), r.get("model")) for r in existing} - {mine})
+        if other:
+            raise SystemExit(
+                f"{out} holds results of another reviewer configuration "
+                f"({', '.join(f'{r} on {m}' for r, m in other)}), not {mine[0]} on {mine[1]}: "
+                "give this one its own --label"
+            )
+    done = {(r["case"], r["run"]) for r in existing}
     for case in load_cases(cases_dir):
         for run in range(runs):
             if (case["id"], run) in done:
@@ -222,6 +244,25 @@ def paired(a: list[dict], b: list[dict], seeded: bool) -> eval_stats.Comparison:
     return eval_stats.paired(
         eval_stats.per_task(_by_case(subset(a)), "correct"),
         eval_stats.per_task(_by_case(subset(b)), "correct"),
+    )
+
+
+def verdict(a: list[dict], b: list[dict]) -> str:
+    """A reviewer comparison's verdict (Q16, C23): ADOPT only when B catches
+    more seeded defects, passes no fewer clean changes and never errored;
+    REJECT when it catches fewer, passes fewer, or its reviewer errored;
+    otherwise NO DIFFERENCE DETECTED. The parts follow in brackets."""
+    caught, passed = paired(a, b, seeded=True), paired(a, b, seeded=False)
+    errors = sum(1 for r in b if r["errors"])
+    if errors or eval_stats.REJECT in (caught.verdict, passed.verdict):
+        final = eval_stats.REJECT
+    elif caught.verdict == eval_stats.ADOPT:
+        final = eval_stats.ADOPT
+    else:
+        final = eval_stats.NO_DIFFERENCE
+    return (
+        f"{final} (catch on seeded: {caught.verdict}; pass on clean: {passed.verdict}; "
+        f"B runs with a reviewer ERROR: {errors})"
     )
 
 
@@ -291,9 +332,11 @@ def main(argv: list[str] | None = None) -> int:
         extra = (labels[1], runs[1]) if len(runs) > 1 else ()
         print(report(labels[0], runs[0], *extra))
         return 0
-    label = args.label or os.environ.get("VERIFIER_MODEL") or "default"
-    label = label.replace("/", "_").replace(":", "_")
     reviewers = [r.strip() for r in args.reviewer.split(",") if r.strip()]
+    label = args.label or os.environ.get("VERIFIER_MODEL") or "default"
+    if not args.label and q16_on() and reviewers != ["lenses"]:  # C28: its own file
+        label += "+" + "+".join(reviewers)
+    label = label.replace("/", "_").replace(":", "_")
     results = run_eval(reviewers, label, args.runs, args.cases)
     print(report(label, results))
     print(f"\nresults: {results_path(label)}")

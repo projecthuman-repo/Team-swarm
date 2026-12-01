@@ -561,3 +561,15 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `scripts/profile_init.py` `_node`; `scripts/target_image.py` `toolchain` (`TARGET_NODE_Q16`) | extended | Q16 — C21 switch (D-080 (j)) |
 | `eval/packs/README.md`, RUNBOOK (target image, onboarding, baseline), README options table | extended | Q16 — D-080 (j) |
 | `tests/test_q16_target_and_packs.py` (one assertion, D-080 (j)); `tests/test_q16_target_and_packs_2.py` | extended; generated (new) | Q16 — D-080 (j) |
+| `scripts/pack_eval.py` `q16_on` (`EVAL_Q16`), `needs_database`, `database_url`, `database_reachable`, `open_database`, `run_pack` (`pool`), `one_run` (context pack, outcome lessons), `eval_task_row` | generated (new) / extended | Q16 — C22: pack runs apply `CONTEXT_PACK` / `LESSONS_FROM_OUTCOMES` as the worker does (D-081 (a)) |
+| `scripts/evaluate.py` `capacity` (`database`), `comparisons` (row 10's A, 6 and 10 skipped without a database), `compare_all` (a skipped row's A and B) | extended | Q16 — C22 (D-081 (a)) |
+| `scripts/review_eval.py` `verdict`; `scripts/evaluate.py` `compare` (the 11a verdict) | generated (new) / extended | Q16 — C23 (D-081 (b)) |
+| `scripts/pack_eval.py` `base_remote`, `put_base`, `run_pack` | generated (new) / extended | Q16 — C24 / C25: each task's remote holds only its base, on every branch a clone may take (D-081 (c), (d)) |
+| `scripts/pack_eval.py` `one_run`, `grade` (`TimeoutError`) | extended | Q16 — C26 (D-081 (e)) |
+| `agent/verifier.py` `grade_rubric` (`error`); `scripts/review_eval.py` `judge` | extended | Q16 — C27 (D-081 (f)) |
+| `scripts/review_eval.py` `q16_on`, `run_eval` (one configuration per file), `main` (the default label) | extended | Q16 — C28 (D-081 (g)) |
+| `scripts/evaluate.py` `agent_setting_names`, `pack_repository`, `side_command` | generated (new) / extended | Q16 — C29 (D-081 (h)) |
+| `scripts/evaluate.py` `compare` (the row replaced) | extended | Q16 — C30 (D-081 (i)) |
+| `scripts/evaluate.py` `estimate_s` | extended | Q16 — C31 (D-081 (j)) |
+| `EVAL_Q16`: `.env.example` (by hand), README options row; `conventions/evaluation.md`, RUNBOOK baseline steps, `eval/review/README.md` | extended | Q16 — D-081 |
+| `tests/test_q16_evaluation.py` | generated (new) | Q16 — D-081 |

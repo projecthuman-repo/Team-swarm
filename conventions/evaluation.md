@@ -37,9 +37,11 @@ default and keep a switch that restores the old behaviour.
 - **`compare`** runs one paired comparison: side A and side B, each in its
   own process — an engine with its own image (Codex's lane, the sealed
   `swarm-engine-mini`) inside that image on the spine's internal network —
-  then the comparison. It writes `eval/reports/<pack>/<name>.md` and appends
-  one row to `eval/reports/DECISIONS.md`: date, pack, comparison, A, B,
-  tasks, difference, interval, verdict.
+  then the comparison. It writes `eval/reports/<pack>/<name>.md` and one
+  row in `eval/reports/DECISIONS.md`: date, pack, comparison, A, B,
+  tasks, difference, interval, verdict — a rerun replaces that row. A side
+  in an engine's image gets this shell's agent settings and the pack's
+  repository as its mirror (or `MIRROR=`).
 - **`compare-all`** runs the comparisons below in order, printing a time
   estimate from the baseline's wall time first and before each one. It is
   resumable twice over: a side's runs are appended as they finish and a
@@ -55,16 +57,20 @@ default and keep a switch that restores the old behaviour.
 | 3 | test protection and fail-to-pass on | `PROTECT_TESTS=0, REPRO_ENFORCE=0` |
 | 4 | the editor edits whole files | `AIDER_EDITOR_EDIT_FORMAT=editor-diff` (aider's own option; with architect mode the editor does the editing) |
 | 5 | architect mode | `SWARM_ARCHITECT=0` |
-| 6 | context pack off | `CONTEXT_PACK=1` |
+| 6 | context pack off | `CONTEXT_PACK=1` (needs the database) |
 | 7 | aider | each other evaluable engine: `AGENT_ENGINE=codex`, `AGENT_ENGINE=mini-swe-agent` (OpenHands is not evaluable: the license gate refuses its closure) |
 | 8 | the default model | each tier and precision the capacity probe says the host serves (`AIDER_MODEL=…`); the maker's own GGUF against the community tag where both exist (`EVAL_MAKER_MODEL`) |
 | 9 | one candidate | `SPECULATIVE_CANDIDATES=3`, on the pack's `swarm-hard` tasks only (Q14) |
-| 10 | lessons from outcomes off | `LESSONS_FROM_OUTCOMES=1` (Q15) |
+| 10 | lessons from outcomes off, context pack on | `CONTEXT_PACK=1, LESSONS_FROM_OUTCOMES=1` (Q15: lessons reach an engine only through the context pack; needs the database) |
 | 11 | reviewers | by catch rate on the review pack: the author's model vs another family (`EVAL_REVIEW_MODEL`; `make models REVIEW_MODEL=<tag>` pulls it); and by resolved and green-but-unresolved with pre-push review on: none vs the author's model (`RUBRIC_ENABLED=1`), the author's model vs another family |
 
 A comparison that cannot run on this host is listed with the reason
 (no other tier served, no second reviewer model named, an engine that is
-not evaluable) and skipped.
+not evaluable, no database for 6 and 10) and skipped. A pack run applies
+`CONTEXT_PACK` and `LESSONS_FROM_OUTCOMES` as the worker does, starts every
+run from the task's base on a remote that holds nothing later, and records
+a run past its timeout as failed. `EVAL_Q16=0` restores the Q10–Q13
+behaviour (D-081).
 
 ## Reading a verdict
 
@@ -86,6 +92,12 @@ change), no-change, blocked and tokens per resolved task are reported
 beside it, by size tercile of the reference change and by role, to explain
 a verdict, not to overturn one. A point estimate never adopts; neither
 does a comparison of fewer than two tasks.
+
+A reviewer comparison (11a) is decided by three things together: **ADOPT**
+only when catch on seeded cases is ADOPT, pass on clean cases is not
+REJECT and B's reviewer never errored; **REJECT** when either is REJECT or
+B errored; otherwise NO DIFFERENCE DETECTED. The row's difference and
+interval are the catch rate's; its verdict cell names the three parts.
 
 ## Applying an ADOPT
 

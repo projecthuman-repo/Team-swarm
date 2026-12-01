@@ -600,16 +600,23 @@ changes only on an `ADOPT` from a paired comparison on a mined pack:
    an interruption). One comparison: `make compare PACK=<name>
    B="K=V,…" [A="K=V,…"] [NAME=<report>]`. Comparisons that need a second
    model read `EVAL_REVIEW_MODEL` (pulled with `make models
-   REVIEW_MODEL=<tag>`) and `EVAL_MAKER_MODEL`.
+   REVIEW_MODEL=<tag>`) and `EVAL_MAKER_MODEL`. Comparisons 6 and 10 (the
+   context pack, lessons) read and write the database at `DATABASE_URL` —
+   start the spine first, or they are skipped; their eval tasks' rows have
+   status `eval` (their lessons: `task_id` in `SELECT task_id FROM tasks
+   WHERE status = 'eval'`). A side in an engine's own image (7a, 7b) gets
+   this shell's agent settings and mounts the pack's repository unless
+   `MIRROR=` names a checkout. A run past its timeout is recorded as failed.
 4. Reports: `eval/reports/<name>/<comparison>.md`; one row per comparison
-   in `eval/reports/DECISIONS.md`. Paste that file into the build session:
+   in `eval/reports/DECISIONS.md` (a rerun replaces it). Paste that file into the build session:
    each `ADOPT` becomes one commit changing that default, with its row as
    evidence. `REJECT` and `NO DIFFERENCE DETECTED` change nothing.
 
 The reviewers are measured apart: `make review-eval REVIEWER=lenses
 RUNS=3` (catch rate on 20 seeded defects, false-block rate on 10 clean
 changes, `eval/review/`), and `make review-eval REPORT="A.jsonl B.jsonl"`
-for the paired comparison of two reviewer models.
+for the paired comparison of two reviewer models. `EVAL_Q16=0` runs the
+evaluation as Q10–Q13 did (D-081).
 
 ## v4.1 operations
 

@@ -18,14 +18,19 @@ settings over the current environment (the agent reads its settings at
 import) — an engine that runs commands the model writes in its sealed
 image — resumable (scripts/pack_eval.py's run files), then Q10's paired
 comparison (agent/eval_stats.py). It writes eval/reports/<pack>/<name>.md
-and appends one row (A, B, tasks, difference, interval, verdict) to
-eval/reports/DECISIONS.md. A default changes only on ADOPT
-(conventions/evaluation.md).
+and one row (A, B, tasks, difference, interval, verdict) in
+eval/reports/DECISIONS.md — a rerun replaces that comparison's row. A
+default changes only on ADOPT (conventions/evaluation.md). A reviewer
+comparison adopts only when B catches more seeded defects, passes no fewer
+clean changes and its reviewer never errored.
 
 `compare-all` runs the eleven comparisons in order, each resumable (a
 comparison with a report is done), with a time estimate from the baseline
 before it starts; `--dry-run` lists them with their settings and runs
-nothing.
+nothing. Comparisons 6 and 10 (the context pack, lessons) need the
+database at DATABASE_URL and are skipped where it is not reachable.
+
+EVAL_Q16=0 restores the Q13 behaviour these Q16 fixes changed (D-081).
 """
 
 from __future__ import annotations
@@ -115,12 +120,15 @@ def capacity() -> dict:
         "cpus": cpus,
         "ollama_spill": spill,
         "can_serve": cap.compute_tiers(free, spill),
+        # Q16 (C22): comparisons 6 and 10 run only where the database is reachable
+        "database": pack_eval.database_reachable(),
     }
 
 
 def comparisons(env: dict | None = None, caps: dict | None = None) -> list[dict]:
     """The eleven comparisons of compare-all, in order. A = today's defaults
-    unless said; B = the candidate. `skip` names why a row cannot run here."""
+    unless said; B = the candidate. `skip` names why a row cannot run here
+    (caps["database"] False: 6 and 10, which read and write the database)."""
     from agent import engines
 
     env = os.environ if env is None else env
@@ -229,6 +237,14 @@ def comparisons(env: dict | None = None, caps: dict | None = None) -> list[dict]
             "title": "lessons from outcomes off vs on (Q15)",
             "a": {},
             "b": {"LESSONS_FROM_OUTCOMES": "1"},
+        }
+        if not pack_eval.q16_on()
+        else {  # Q16 (C22): lessons reach an engine only through the context pack
+            "n": "10",
+            "name": "lessons",
+            "title": "lessons from outcomes off vs on, with the context pack (Q15)",
+            "a": {"CONTEXT_PACK": "1"},
+            "b": {"CONTEXT_PACK": "1", "LESSONS_FROM_OUTCOMES": "1"},
         },
         {
             "n": "11a",
@@ -259,6 +275,12 @@ def comparisons(env: dict | None = None, caps: dict | None = None) -> list[dict]
                 "set EVAL_REVIEW_MODEL to a model of another family (make models "
                 "REVIEW_MODEL=<tag>)"
             )
+        if row["name"] in ("context-pack", "lessons") and caps.get("database") is False:
+            if pack_eval.q16_on():  # C22: never a B that runs as A
+                row["skip"] = (
+                    "the database at DATABASE_URL is not reachable: the context pack and "
+                    "lessons are read from it and written to it"
+                )
     return rows
 
 
@@ -301,8 +323,16 @@ def side_command(
             "-e",
             "OLLAMA_API_BASE=http://ollama:11434",
         ]
-        if args.mirror:
-            cmd += ["-v", f"{os.path.abspath(args.mirror)}:/mirror:ro"]
+        mirror = args.mirror
+        if pack_eval.q16_on():
+            # C29: the host's agent settings reach the image (their values from
+            # podman's environment, never this command line); the row's own win
+            for name in agent_setting_names():
+                if name in os.environ and name not in settings:
+                    cmd += ["-e", name]
+            mirror = mirror or pack_repository(pack, args)
+        if mirror:
+            cmd += ["-v", f"{os.path.abspath(mirror)}:/mirror:ro"]
             tail += ["--mirror", "/mirror"]
         for key, value in settings.items():
             cmd += ["-e", f"{key}={value}"]
@@ -312,6 +342,29 @@ def side_command(
         tail += ["--mirror", args.mirror]
     script = os.path.join(ROOT, "scripts", "shadow_eval.py")
     return [sys.executable, script, *tail], {**os.environ, **settings}
+
+
+def agent_setting_names() -> list[str]:
+    """The documented agent settings (deploy/agent-settings.toml), and EVAL_Q16."""
+    with open(os.path.join(ROOT, "deploy", "agent-settings.toml"), "rb") as f:
+        return [s["name"] for s in tomllib.load(f)["setting"]] + ["EVAL_Q16"]
+
+
+def pack_repository(pack: str, args) -> str:
+    """The pack's repository when it is a local checkout (mounted as the
+    mirror of a side in an image), else stop: that side needs MIRROR=."""
+    from mine_pack import load_pack
+
+    try:
+        repos = {i["repository"] for i in load_pack(os.path.join(args.packs_dir, pack))}
+    except (OSError, ValueError, KeyError):
+        repos = set()
+    if len(repos) == 1 and os.path.isdir(next(iter(repos))):
+        return next(iter(repos))
+    raise SystemExit(
+        f"an engine in its own image cannot reach the pack's repository ({', '.join(repos)}): "
+        "give a local checkout of it with MIRROR= (--mirror)"
+    )
 
 
 def run_side(pack, settings, runs, args, kind="pack", hard_only=False) -> list[dict]:
@@ -491,10 +544,16 @@ def estimate_s(pack: str, sides: list[tuple[dict, bool]], runs: int, args) -> fl
         return None
     per_run = eval_stats.mean([r["wall_s"] for r in base])
     tasks = len({r["task"] for r in base})
+    hard_tasks = tasks
+    if pack_eval.q16_on() and any(hard for _, hard in sides):  # C31: only swarm-hard tasks run
+        from mine_pack import load_pack
+
+        instances = load_pack(os.path.join(args.packs_dir, pack))
+        hard_tasks = sum(1 for i in instances if pack_eval.is_hard(i))
     total = 0.0
     for settings, hard in sides:
         done = len(load_side(pack, settings, args, "pack", hard))
-        total += max(tasks * runs - done, 0) * per_run
+        total += max((hard_tasks if hard else tasks) * runs - done, 0) * per_run
     return total
 
 
@@ -519,9 +578,13 @@ def compare(args, row: dict | None = None) -> int:
     print(f"compare {row['n']} {row['name']}: A {show(a_s)} | B {show(b_s)}", flush=True)
     a = run_side(args.pack, a_s, args.runs, args, kind, hard)
     b = run_side(args.pack, b_s, args.runs, args, kind, hard)
+    verdict = None
     if kind == "review":
         text = review_eval.report("A", a, "B", b)
         comparison = review_eval.paired(a, b, seeded=True)
+        if pack_eval.q16_on():  # C23: catch, pass on clean and B's errors decide together
+            verdict = review_eval.verdict(a, b)
+            text += f"\n\n**Verdict: {verdict}**"
     else:
         text, comparison = pack_eval.report("A", a, "B", b)
     out_dir = os.path.join(args.reports_dir, args.pack)
@@ -538,12 +601,23 @@ def compare(args, row: dict | None = None) -> int:
         with open(decisions, "w") as f:
             f.write(DECISIONS_HEAD)
     today = datetime.date.today().isoformat()
-    with open(decisions, "a") as f:
-        f.write(
-            f"| {today} | {args.pack} | {row['n']} {row['name']} | {show(a_s)} | "
-            f"{show(b_s)} | {comparison.tasks} | {comparison.mean:+.3f} | "
-            f"[{comparison.low:+.3f}, {comparison.high:+.3f}] | {comparison.verdict} |\n"
-        )
+    line = (
+        f"| {today} | {args.pack} | {row['n']} {row['name']} | {show(a_s)} | "
+        f"{show(b_s)} | {comparison.tasks} | {comparison.mean:+.3f} | "
+        f"[{comparison.low:+.3f}, {comparison.high:+.3f}] | {verdict or comparison.verdict} |\n"
+    )
+    if pack_eval.q16_on():  # C30: one row per comparison — a rerun replaces it
+        with open(decisions) as f:
+            kept = [
+                old
+                for old in f.readlines()
+                if old.split(" | ")[1:3] != [args.pack, f"{row['n']} {row['name']}"]
+            ]
+        with open(decisions, "w") as f:
+            f.writelines([*kept, line])
+    else:
+        with open(decisions, "a") as f:
+            f.write(line)
     print(f"  {comparison.row()} -> {path}")
     return 0
 
@@ -561,6 +635,10 @@ def compare_all(args) -> int:
     print(f"compare-all on {args.pack}, {args.runs} run(s) per task; estimate {_minutes(total)}")
     for row in rows:
         line = f"{row['n']:>4}  {row['name']:18} {row['title']}"
+        if row.get("skip") and pack_eval.q16_on() and row["b"]:  # what would run, and why not
+            print(f"{line}\n        A: {show(row['a'])}\n        B: {show(row['b'])}"
+                  f"\n        skipped: {row['skip']}")  # fmt: skip
+            continue
         if row.get("skip"):
             print(f"{line}\n        skipped: {row['skip']}")
             continue
