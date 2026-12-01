@@ -35,6 +35,7 @@ conventions/checks-profile.md:
 
 from __future__ import annotations
 
+import os
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -151,9 +152,18 @@ def matches(path: str, patterns: list[str]) -> bool:
     return any(_compile(p).match(path) for p in patterns)
 
 
+def enabled() -> bool:
+    """SWARM_CHECKS_PROFILE=0 restores the gate before Q5 (Q16 C12): no profile
+    is read, so every repository is judged as one without `.swarm/checks.toml`."""
+    return os.environ.get("SWARM_CHECKS_PROFILE", "1") != "0"
+
+
 async def load(run, repo: str, env: dict, base: str) -> Profile | None:
-    """The profile at `base`, or None when the base commit has none.
-    `run` is agent.sandbox._run (no import cycle). Invalid -> ProfileError."""
+    """The profile at `base`, or None when the base commit has none (or
+    SWARM_CHECKS_PROFILE=0). `run` is agent.sandbox._run (no import cycle).
+    Invalid -> ProfileError."""
+    if not enabled():
+        return None
     code, out = await run(["git", "show", f"{base}:{PATH}"], repo, env, 60, check=False)
     if code != 0:
         exists, _ = await run(["git", "cat-file", "-e", f"{base}:{PATH}"], repo, env, 60,

@@ -182,7 +182,10 @@ gate reads it **from the task's base commit**, never from the working tree,
 so a task cannot weaken its own gate; stages run fast → types → full →
 `verify_cmd`, a red stage returns at once with its own output, and an
 invalid profile is red. Without a profile the gate is exactly the one
-before (`QUALITY_FAST_CHECK`, `QUALITY_CHECKS`). `make profile-init
+before (`QUALITY_FAST_CHECK`, `QUALITY_CHECKS`); `SWARM_CHECKS_PROFILE=0`
+ignores a profile, so the gate is that one everywhere. Reads from the base
+ignore `git replace` objects (`GIT_NO_REPLACE_OBJECTS=1` in the engine's and
+the gate's environment). `make profile-init
 TARGET=<checkout>` proposes one from the repository's manifests and prints
 it — review it and commit it to that repository.
 
@@ -215,14 +218,22 @@ are kept. A task labelled `swarm-tests-change` (or with
 `[swarm-tests-change]` in its title) may change existing tests — never the
 profile or CI — and its pull request lists them. `tasks.protected_restored`
 counts restores (`swarm_protected_restored_total` on `/metrics`, a line in
-`make sla`). `PROTECT_TESTS=0` restores the flow before.
+`make sla`). When the change touches a file that can change what pytest
+collects (`conftest.py`, `__init__.py`, `pytest.ini`, `pyproject.toml`,
+`tox.ini`, `setup.cfg`, …), a green gate is followed by a pass-to-pass run:
+every test that passes on the base must run and pass with the change, so a
+new `conftest.py` cannot skip or leave out an existing test. The escalation
+lane restores protected files in its patch and runs the same checks.
+`PROTECT_TESTS=0` restores the flow before.
 
 **A bug fix proves its test; an impossible task says so (Q7).** For a bug
 task (label `bug`, or a title starting `Bug:`) a green gate also needs the
 change's new test files — run with the profile's `tests.run` (else
 `pytest -q`) on a scratch worktree of the base plus only those files — to
 fail there; if they pass, or no test was added, the gate is red with that
-reason. Every other task's new tests are run the same way and the result
+reason. With pytest only the new Python files are run and only a test
+failure (exit 1) counts — a collection or usage error does not, so the new
+test must fail as a test. The escalation lane enforces the same. Every other task's new tests are run the same way and the result
 recorded (`tasks.new_tests_fail_on_base`). The task message tells the
 engine: if the task cannot be done as specified, change nothing else and
 write `SWARM_BLOCKED.md` at the repository root with the reason. Finding it,

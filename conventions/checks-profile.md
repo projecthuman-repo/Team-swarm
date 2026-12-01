@@ -62,7 +62,14 @@ carries only what failed. A tool that is not installed is red ("gate tool
 red. Timings: `tasks.gate_stage1_ms` (fast), `tasks.gate_types_ms`,
 `tasks.gate_stage2_ms` (full + `verify_cmd`). The escalation lane's sealed
 gate (R15) reads the same file from the same base commit inside its
-container.
+container. `SWARM_CHECKS_PROFILE=0` ignores the file: the gate before Q5.
+
+`tests.run` with pytest: a bug fix's new test files (only the Python ones)
+must fail on the base with exit 1 — a collection or usage error is not a
+failure (Q7, D-079); and when a change touches a file that can change
+collection, every test that passes on the base must still pass, read from a
+`--junitxml` report (Q6, D-079). Another runner keeps "any exit but 0 and 5
+fails" and has no pass-to-pass check.
 
 This repository's own profile is `.swarm/checks.toml`: the gate as it is,
 plus `mypy` over the agent modules that pass it cleanly today.

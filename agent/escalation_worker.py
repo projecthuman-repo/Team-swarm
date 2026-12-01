@@ -66,6 +66,7 @@ from agent.agent_worker import (  # noqa: E402
 from agent.escalation_claude import EscalationUnavailable, escalate  # noqa: E402
 from agent.openbao import lease_secret  # noqa: E402
 from agent.sandbox import (  # noqa: E402
+    TASK_LABELS,
     PoisonError,
     _run,
     extract_patch,
@@ -166,6 +167,9 @@ async def handle(pool, task, escalate_fn=escalate, lease=lease_secret, holder=No
         )
         if row is None:
             raise PoisonError("no escalation record for this task")
+        labels = await pool.fetchval("SELECT labels FROM tasks WHERE task_id=$1",
+                                     uuid.UUID(task.task_id))  # fmt: skip
+        TASK_LABELS.set(tuple(labels or ()))  # Q16 (C11): Q6/Q7 read them, as in the worker
         try:
             reply = await escalate_fn(task.title, row["failing_diff"], row["gate_output"])
         except EscalationUnavailable as err:
@@ -200,13 +204,16 @@ async def handle(pool, task, escalate_fn=escalate, lease=lease_secret, holder=No
     else:
         await pool.execute(
             "UPDATE tasks SET gate_stage1_ms=$2, gate_stage2_ms=$3, changed_files=$4, "
-            "changed_lines=$5, gate_types_ms=$6 WHERE task_id=$1",
+            "changed_lines=$5, gate_types_ms=$6, protected_restored=$7, "
+            "new_tests_fail_on_base=$8 WHERE task_id=$1",
             uuid.UUID(task.task_id),
             result.gate_stage1_ms,
             result.gate_stage2_ms,
             result.changed_files,
             result.changed_lines,
             result.gate_types_ms,
+            result.protected_restored,  # Q16 (C11)
+            result.new_tests_fail_on_base,
         )
     await trace("done", task.task_id, ROLE, detail=f"escalated {task.title}")
     log.info("task %s done (escalated)", task.task_id)

@@ -530,3 +530,11 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `tests/test_q16_push_and_pr.py` | generated (new) | Q16 — D-078 |
 | `agent/candidates.py` `run` (the winner's refused push carries its result) | extended | Q16 — C06 (reader of 5f7d591): a refused candidate push records the failed run's metrics (D-078 (f)) |
 | `tests/test_q16_candidate_push_metrics.py` | generated (new) | Q16 — D-078 (f) |
+| `agent/sandbox.py` `COLLECTION_FILES`, `can_change_collection`, `base_outcomes`, `pass_to_pass`, `junit_outcomes`, `_suite`, `_tests_run`, `_is_pytest`, `_base_worktree`; the worker's gate step | generated (new) / extended | Q16 — C07: the base's passing tests must still pass (D-079 (a)) |
+| `agent/sandbox.py` `build_env` (`GIT_NO_REPLACE_OBJECTS`) | extended | Q16 — C08: reads from the base ignore `git replace` (D-079 (b)) |
+| `agent/sandbox.py` `_git_paths`; `protection`, `touched_paths`, `restore_protected`, `new_test_files`, `changed_files`, `lockfiles_at` | generated (new) / extended | Q16 — C09: paths read with `-z`, never C-quoted (D-079 (c)) |
+| `agent/sandbox.py` `fails_on_base`, `fail_to_pass` | extended | Q16 — C10: with pytest only exit 1 fails on the base; only Python files run (D-079 (d)) |
+| `agent/sandbox.py` `_lane_restore`, `lane_fail_to_pass`, `AfterGate`, `prepare_after_gate`, `run_after_gate`, `after_gate`, `lane_rules`, `_GIT` / `lane_git_calls` (`_run`), `NO_NEW_TEST`, `_not_reproduced`, `_not_passing`, `run_escalated_patch`; `agent/sealed_gate.py` `command`, `run_gate`, `parse`; `agent/gate_entry.py`; `agent/escalation_worker.py` (labels, metrics); `agent/escalation_claude.py` `build_prompt` | extended | Q16 — C11: the escalation lane applies Q6 and Q7 (D-079 (e)) |
+| `SWARM_CHECKS_PROFILE`: `agent/checks_profile.py` `enabled`, `load`; `agent/sealed_gate.py` `_PASSED`; `deploy/agent-settings.toml` (+ generated compose, ConfigMap, `.env.example`) | generated (new) / extended | Q16 — C12 (D-079 (f)) |
+| `deploy/agent-settings.toml` `PROTECT_TESTS`, `REPRO_ENFORCE` help (+ generated); README options row; RUNBOOK §5 Q5–Q7; `conventions/checks-profile.md` | extended | Q16 — D-079 (g) |
+| `tests/test_q16_profile_and_protection.py` | generated (new) | Q16 — D-079 |

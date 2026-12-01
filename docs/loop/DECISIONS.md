@@ -2406,3 +2406,165 @@ candidates that edit and never commit, Postgres, a bare remote: `failed`
 with `no change produced`, nothing pushed, `first_pass_green` true and
 `tokens_spent` 3000 — without the fix `first_pass_green` is NULL). No
 existing test changed.
+
+## D-079 — Q16: the checks profile, protected tests, fail-to-pass
+
+(a) *C07 — a new `conftest.py` left an existing test out and the gate went
+green.* Q6 protects the test files at the base, so a change that kept each
+of them byte-identical but stopped them running — a new `tests/conftest.py`
+with `collect_ignore` (pytest exit 5, green), a root `conftest.py` that marks
+every item skipped (exit 0), a `pytest.ini` with `--deselect`, or anything
+else that changes collection — restored nothing and was pushed with the
+broken code. Now, when `PROTECT_TESTS` is on, the base has protected tests
+and the change touches a file that can change what pytest collects or runs
+(`sandbox.COLLECTION_FILES`: `conftest.py`, `__init__.py`, `pytest.ini`,
+`.pytest.ini`, `pyproject.toml`, `tox.ini`, `setup.cfg`, `sitecustomize.py`,
+`usercustomize.py`, or a `*.pth`, anywhere), a green gate is followed by a
+pass-to-pass check (`sandbox.pass_to_pass`, `base_outcomes`,
+`junit_outcomes`): the test command (the profile's `tests.run`, else
+`pytest -q`; the profile's full-stage timeout) runs once per task on a
+scratch worktree of the base and after each such green gate on the change,
+each with `--junitxml` to a file outside the clone; every test that passes
+on the base must be in the change's report and pass. Otherwise the gate is
+red with "Existing tests that pass on the base commit do not pass with the
+change: <id> (skipped | not run) …" — a repair cycle like any other; no
+report at all (a change that switches the JUnit plugin off) is red too. A
+new `conftest.py` that only adds fixtures stays green. Not covered, said
+plainly: a runner other than pytest (no per-test report the gate can read;
+the check is skipped), a conftest that rewrites reports to "passed", a
+source module that calls `pytest.skip(allow_module_level=True)` when a test
+imports it (no collection file touched: not checked), and a parametrized
+test whose ids come from the code the change edits (it reads as missing —
+red). The trigger keeps the cost off ordinary changes: a suite run on the
+base and one per green gate, only for a change that touches one of those
+files (running it after every green gate made this repository's own suite
+run past its 590-second budget). Switch: `PROTECT_TESTS=0` (no protection, no pass-to-pass, as
+before Q6); a `swarm-tests-change` task skips it as it skips the
+protection. Tests (`tests/test_q16_profile_and_protection.py`):
+`test_a_change_that_leaves_out_an_existing_test_is_red` (the three changes
+above through the worker, Postgres and a bare remote: `failed`, nothing
+pushed, the reason names `tests.test_app::test_add`),
+`test_a_new_conftest_with_a_fixture_stays_green`,
+`test_protect_tests_0_restores_the_gate_before`,
+`test_the_pass_to_pass_check_reads_skips_and_missing_tests` (no collection
+file touched: nothing run; a skipping `conftest.py`: red, naming the
+skipped test; a fixture-only one: green).
+
+(b) *C08 — a `git replace` of the base swapped the profile.* Every read
+"from the base" (`git show <base>:.swarm/checks.toml`, the protected set,
+the restore, fail-to-pass) ran in the engine's clone without
+`GIT_NO_REPLACE_OBJECTS`, so an engine that ran `git replace <base> <fake>`
+had its own `[[full]] run = ["true"]` read as the base's profile, nothing
+restored, and the broken change and the weakened profile pushed.
+`build_env()` (the engine's and the gate's environment) now sets
+`GIT_NO_REPLACE_OBJECTS=1`, so git reads the base commit itself; the new
+profile is then a config file the run added and is removed (D-066 (a)), and
+the default gate runs. Switch: with both `SWARM_CHECKS_PROFILE=0` and
+`PROTECT_TESTS=0` — nothing is read from the base then — the variable is not
+set, as before. Tests: `test_a_git_replace_of_the_base_cannot_weaken_the_gate`
+(the reviewer's shell engine through the worker: `failed`, nothing pushed,
+`.swarm/checks.toml` restored), `test_build_env_ignores_replace_refs_unless_both_switches_restore`.
+
+(c) *C09 — non-ASCII paths came back quoted.* `protection`, `touched_paths`,
+`restore_protected`, `new_test_files`, `changed_files`, `lockfiles_at` and
+the `swarm-tests-change` listing split git's default name output, where
+core.quotePath C-quotes a non-ASCII name (`"tests/test_add_\303\251.py"`):
+no glob matched it, so such a test file was not protected (deleted and not
+restored), an added `.github/workflows/ci_é.yml` was kept, and a fast check
+with `files = ["**/*.ts"]` never saw `src/ü.ts`. They now read the names
+through `sandbox._git_paths` — `git <cmd> -z`, split on NUL — so every path
+is exactly as it is (a quote, a backslash or a newline in a name too). The
+old gate's `changed_python_files` is unchanged (the gate before Q5). Switch:
+none of its own — these are Q5, Q6 and Q8 code paths, off with
+`SWARM_CHECKS_PROFILE=0`, `PROTECT_TESTS=0` and without `SWARM_DEPS_ROOT`.
+Tests: `test_a_deleted_non_ascii_test_file_is_restored` (worker: `done`,
+`protected_restored` 1, the file on the pushed branch),
+`test_git_paths_are_never_quoted` (protection, the restore of the test file
+and the removal of the workflow, the fast stage's file list).
+
+(d) *C10 — a pytest usage error counted as "fails on the base".*
+`fails_on_base` passed every new file under `tests/**` to `pytest -q` and
+counted any exit but 0 and 5 as a failure; a data file makes pytest exit 4
+("not found"), so a bug fix with a test that passes on the base, or with no
+test at all, plus `tests/fixtures/cases.json`, was green with
+`new_tests_fail_on_base=true`. Now, with a pytest runner (the default and
+this repository's), only the new Python files are run (every new file is
+still copied in, so a data file a new test reads is there) and only exit 1 —
+a test failure — is a failure on the base; a usage or collection error (2,
+3, 4) and 5 are not. A change whose only new files under the test paths are
+not Python adds no test ("adds no test file" for a bug task;
+`new_tests_fail_on_base` NULL). This changes D-067 (a)'s "an import error of
+the module the fix adds included, is a failure": with pytest such an import
+error is a collection error (exit 2) and no longer counts — the new test
+must fail as a test (import inside the test function). No existing test
+pinned it. Another runner keeps the old rule (any exit but 0 and 5; cargo
+fails with 101). Switch: `REPRO_ENFORCE=0` (no fail-to-pass run, as before
+Q7). Tests: `test_a_data_file_does_not_make_a_passing_test_reproduce_the_bug`,
+`test_a_data_file_alone_is_no_test` (worker: `failed`),
+`test_a_new_test_that_reads_its_data_file_still_reproduces` (`done`, `true`),
+`test_only_a_test_failure_counts_on_the_base` (exit 1 yes; exit 2 and a
+data file alone no).
+
+(e) *C11 — the escalation lane applied neither Q6 nor Q7.*
+`run_escalated_patch` gated the patch and pushed: an escalated patch that
+broke `add` and deleted `test_app.py` was green (pytest exit 5) and pushed,
+and a bug task finished there had no fail-to-pass proof. Now, with the
+worker's switches: (1) before the gate, on the gate clone,
+`protection` + `touched_paths` find the protected paths the patch touched
+and `_lane_restore` puts them back as at the base in the index and tree
+(one the patch added is removed; nothing committed), with the lane's own git;
+the push clone gets the same restore, so the pushed tree is still the gated
+one (the tree comparison is unchanged); `result.protected_restored`, and the
+gate output starts with the restored note; a patch that is only restored
+edits is "no change" (Q3). (2) After a green gate, `sandbox.after_gate` runs
+pass-to-pass (a) and fail-to-pass (`enforce` for a bug task, `record`
+otherwise). In host mode every git call of these checks comes before the
+gate (`prepare_after_gate`: which files changed, the new test files, the
+scratch worktrees of the base, the new tests copied in), with the lane's
+own git (`lane_git_calls`: `_run` swaps a bare `git` for it — never a PATH
+lookup); after the gate `run_after_gate` runs only the test command, inside
+`own_process_groups()`, and removes the worktrees as directories — no git
+runs where the gate's code could have written hooks or `.git/config`, and no
+code runs once the push clone exists
+(`test_code_run_by_the_gate_cannot_reach_the_token_through_git`,
+`test_the_lane_runs_its_own_git_and_pushes_the_patch_it_was_given` pinned
+both while this was built). As for the gate itself in host mode, the
+gate's code runs on the host and could tamper with the prepared worktrees;
+that mode's results are only as sound as the host-run gate (R15). In
+container mode they run inside the sealed container: `sealed_gate.command`
+passes `--pass-to-pass` / `--fail-to-pass enforce|record` to `agent/gate_entry.py`,
+whose result line carries `new_tests_fail_on_base` (checked as a boolean by
+`sealed_gate.parse`). (3) The lane reads the task's labels
+(`TASK_LABELS`, as `agent_worker.run_claimed` does) for `bug` and
+`swarm-tests-change`; the escalation prompt (`escalation_claude.build_prompt`)
+carries the worker's Q6 rule and, for a bug task, the fail-to-pass rule
+(`sandbox.lane_rules`). (4) The lane's metrics write (round metrics on)
+adds `protected_restored` and `new_tests_fail_on_base`. The blocked exit
+(`SWARM_BLOCKED.md`) is not part of the lane: the lane's model returns a
+patch, not a file the sandbox can wait for — not changed. Switches:
+`PROTECT_TESTS=0` and `REPRO_ENFORCE=0` restore the lane before (the
+command line, the prompt and the push as at HEAD). Tests:
+`test_the_lane_restores_a_deleted_test_and_then_is_red`,
+`test_the_lane_pushes_the_restored_tree`,
+`test_the_lane_enforces_fail_to_pass_for_a_bug` (host mode),
+`test_the_sealed_lane_runs_fail_to_pass_in_the_container` (R15's fake
+runtime running the real entry point),
+`test_the_lane_switches_restore_the_lane_before`,
+`test_the_escalation_prompt_carries_the_rules`.
+
+(f) *C12 — no switch restored the gate where a profile exists.* New switch
+`SWARM_CHECKS_PROFILE` (default 1; 0 = `checks_profile.load` returns None:
+no profile is read, so the gate is the one before Q5 —
+`QUALITY_FAST_CHECK`, `QUALITY_CHECKS`, `verify_cmd` — and Q6's test paths,
+Q7's `tests.run` and Q14's cross-test runner are the defaults, as for a
+repository without the file), in `deploy/agent-settings.toml` (group gate)
+and so in compose, the ConfigMap and `.env.example`; the sealed gate's
+container gets it (`sealed_gate._PASSED`). `.swarm/checks.toml` stays a
+protected path under `PROTECT_TESTS` (Q6's own switch). Tests:
+`test_swarm_checks_profile_0_runs_the_gate_before_q5` (a profile with
+`run = ["false"]` is red; with the switch the gate runs `QUALITY_CHECKS`),
+`test_the_sealed_gate_gets_the_switch`, `test_the_switch_is_documented`.
+
+(g) The help texts of `PROTECT_TESTS` and `REPRO_ENFORCE` now say they also
+cover the escalation lane and the pass-to-pass check; README options row,
+RUNBOOK §5 (Q5, Q6, Q7) and `conventions/checks-profile.md` say the same.

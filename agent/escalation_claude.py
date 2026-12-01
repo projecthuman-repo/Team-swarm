@@ -55,12 +55,16 @@ def escalation_enabled() -> bool:
 
 
 def build_prompt(spec: str, failing_diff: str, check_output: str) -> str:
+    from agent.sandbox import lane_rules  # Q16 (C11): the worker's rules, by its switches
+
+    rules = lane_rules(spec)
     return (
         "A local coding agent failed this task after its repair budget. "
         "Produce a corrected unified diff. Address the failing checks "
         "exactly; keep the change surgical.\n\n"
         f"# Task spec\n{spec}\n\n"
-        f"# Last (failing) attempt\n{failing_diff}\n\n"
+        + (f"# Rules\n{rules}\n\n" if rules else "")
+        + f"# Last (failing) attempt\n{failing_diff}\n\n"
         f"# Failing check output\n{check_output[-3000:]}\n"
     )
 

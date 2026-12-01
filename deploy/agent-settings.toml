@@ -181,16 +181,22 @@ group = "gate"
 help = "repair cycles after a red gate before the task fails"
 
 [[setting]]
+name = "SWARM_CHECKS_PROFILE"
+default = "1"
+group = "gate"
+help = "1 = a repository's .swarm/checks.toml at the base drives the gate (Q5); 0 = it is not read: the gate before"
+
+[[setting]]
 name = "PROTECT_TESTS"
 default = "1"
 group = "gate"
-help = "1 = existing tests, the checks profile and CI files are restored before the gate (Q6); 0 = as before"
+help = "1 = existing tests, the checks profile and CI files are restored before the gate, and the base's passing tests must still pass (Q6, Q16; the escalation lane too); 0 = as before"
 
 [[setting]]
 name = "REPRO_ENFORCE"
 default = "1"
 group = "gate"
-help = "1 = a bug fix's new tests must fail on the base; others are recorded (Q7); 0 = as before"
+help = "1 = a bug fix's new tests must fail on the base; others are recorded (Q7; the escalation lane too); 0 = as before"
 
 [[setting]]
 name = "BLOCKED_EXIT"

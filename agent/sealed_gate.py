@@ -51,6 +51,7 @@ _PASSED = (
     "LANG", "LANGUAGE", "TZ", "TERM",
     "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
     "QUALITY_FAST_CHECK", "QUALITY_CHECKS", "QUALITY_CHECK_TIMEOUT_S",
+    "SWARM_CHECKS_PROFILE",  # Q16 (C12)
 )  # fmt: skip
 _FIXED = {
     # the image's code (deploy/Containerfile.agent: WORKDIR /app); with -P the
@@ -112,8 +113,11 @@ def container_env(env: dict) -> dict:
     return out
 
 
-def command(rt: str, name: str, workspace: str, base: str, verify_cmd: str, env: dict) -> list[str]:
-    """The full `run` command line for one gate. Carries no secret."""
+def command(rt: str, name: str, workspace: str, base: str, verify_cmd: str, env: dict,
+            after: tuple[bool, str] = (False, "off")) -> list[str]:  # fmt: skip
+    """The full `run` command line for one gate. Carries no secret. `after`
+    (Q16 C11): (pass-to-pass on, fail-to-pass mode) for the gate's own checks
+    after green, as the worker runs them."""
     pids, memory = limits()
     uid, gid = os.getuid(), os.getgid()
     cmd = [rt, "run", "--rm", "--name", name, "--network", "none", "--read-only",
@@ -133,6 +137,10 @@ def command(rt: str, name: str, workspace: str, base: str, verify_cmd: str, env:
     # themselves run in /workspace (check_workspace's cwd is --repo).
     cmd += ["-i", image(), "python", "-P", "-m", "agent.gate_entry", "--repo", "/workspace",
             "--base", base, "--verify-cmd", verify_cmd]  # fmt: skip
+    if after[0]:
+        cmd += ["--pass-to-pass"]
+    if after[1] != "off":
+        cmd += ["--fail-to-pass", after[1]]
     return cmd
 
 
@@ -176,6 +184,10 @@ def parse(out: str, nonce: str) -> tuple[bool, str, dict]:
             raise TypeError("green must be a boolean and output a string")
         if any(v is not None and not isinstance(v, int) for v in timings.values()):
             raise TypeError("timings must be integers")
+        if result.get("new_tests_fail_on_base") is not None:  # Q16 (C11)
+            if not isinstance(result["new_tests_fail_on_base"], bool):
+                raise TypeError("new_tests_fail_on_base must be a boolean")
+            timings["new_tests_fail_on_base"] = result["new_tests_fail_on_base"]
     except (ValueError, KeyError, TypeError) as err:
         return (
             False,
@@ -185,14 +197,16 @@ def parse(out: str, nonce: str) -> tuple[bool, str, dict]:
     return green, output, timings
 
 
-async def run_gate(run, repo: str, base: str, verify_cmd: str, env: dict) -> tuple[bool, str, dict]:
-    """Run the gate over `repo` in a sealed container. -> (green, output, timings)"""
+async def run_gate(run, repo: str, base: str, verify_cmd: str, env: dict,
+                   after: tuple[bool, str] = (False, "off")) -> tuple[bool, str, dict]:  # fmt: skip
+    """Run the gate over `repo` in a sealed container. -> (green, output,
+    timings; with `after`, new_tests_fail_on_base among them when known)"""
     rt = runtime()
     if rt is None:
         raise GateUnavailable("no container runtime (podman or docker, or RUNTIME) on this host")
     nonce = secrets.token_hex(16)
     name = f"swarm-gate-{secrets.token_hex(6)}"
-    cmd = command(rt, name, repo, base, verify_cmd, env)
+    cmd = command(rt, name, repo, base, verify_cmd, env, after)
     try:
         _, out = await run(cmd, repo, dict(os.environ), timeout_s(), check=False,
                            stdin_data=f"{nonce}\n".encode())  # fmt: skip

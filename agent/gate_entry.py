@@ -43,15 +43,35 @@ def not_dumpable() -> None:
 
 async def _gate(args, env: dict, timings: dict) -> tuple[bool, str]:
     """Q8: in a target image the caches for the lockfiles at the base are
-    made available first (agent.sandbox.prepare_dependencies)."""
-    from agent.sandbox import DependencyError, check_workspace, deps_root, prepare_dependencies
+    made available first (agent.sandbox.prepare_dependencies).
+    Q16 (C11): after a green gate, pass-to-pass and fail-to-pass as the
+    worker runs them (--pass-to-pass, --fail-to-pass enforce|record);
+    new_tests_fail_on_base goes into `timings`."""
+    import tempfile
+
+    from agent.sandbox import (
+        DependencyError,
+        after_gate,
+        check_workspace,
+        deps_root,
+        prepare_dependencies,
+    )
 
     if deps_root():
         try:
             env = await prepare_dependencies(args.repo, env, args.base, deps_root())
         except DependencyError as err:
             return False, str(err)
-    return await check_workspace(args.repo, env, args.verify_cmd, timings, args.base)
+    green, output = await check_workspace(args.repo, env, args.verify_cmd, timings, args.base)
+    p2p, f2p = getattr(args, "pass_to_pass", False), getattr(args, "fail_to_pass", "off")
+    if green and (p2p or f2p != "off"):
+        with tempfile.TemporaryDirectory(prefix="after-gate-") as workdir:
+            reason, timings["new_tests_fail_on_base"] = await after_gate(
+                args.repo, env, args.base, workdir, p2p, f2p
+            )
+        if reason:
+            return False, reason
+    return green, output
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -59,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--repo", default="/workspace")
     p.add_argument("--base", required=True)
     p.add_argument("--verify-cmd", default="")
+    p.add_argument("--pass-to-pass", action="store_true")  # Q16 (C11)
+    p.add_argument("--fail-to-pass", choices=("off", "record", "enforce"), default="off")
     args = p.parse_args(argv)
     nonce = sys.stdin.readline().strip()
     if not nonce:
@@ -83,6 +105,7 @@ def main(argv: list[str] | None = None) -> int:
         "stage1_ms": timings.get("stage1_ms"),
         "stage2_ms": timings.get("stage2_ms"),
         "types_ms": timings.get("types_ms"),  # Q5: a profile's types stage
+        "new_tests_fail_on_base": timings.get("new_tests_fail_on_base"),  # Q16 (C11)
     }
     print(f"{MARKER} {nonce} {json.dumps(result)}", flush=True)
     return 0
