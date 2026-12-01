@@ -489,3 +489,10 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `tests/fake_engine.py` token shapes `mini`, `openhands` | extended | Q12 |
 | `tests/test_q12_engines.py`; `scripts/engine_image_smoke.sh`, `scripts/engine_image_check.py` (verify-integration step); `.env.example` Q12 lines | generated (new) | Q12 |
 | `docs/loop/OWNER_STOP.md` "Engines not evaluable" | extended | Q12 |
+| `scripts/evaluate.py` | generated (new) | Q13 — baseline, compare, compare-all |
+| Makefile `baseline`, `compare`, `compare-all` (`PACK`, `A`, `B`, `NAME`, `RUNS`, `DRY_RUN`, `MIRROR`); verify step `baseline PACK=smoke RUNS=1` | extended | Q13 |
+| `agent/sandbox.py` `SWARM_ARCHITECT`; `deploy/agent-settings.toml` (+ generated) | extended | Q13 — default 1: today's command |
+| `scripts/pack_eval.py` `hard_only`, `is_hard`; `scripts/shadow_eval.py` `--packs-dir`, `--runs-dir`, `--hard-only` | extended | Q13 |
+| `conventions/evaluation.md`; `conventions/README.md` | generated (new) / extended | Q13 |
+| `.env.example` `EVAL_REVIEW_MODEL`, `EVAL_MAKER_MODEL`, `EVAL_NETWORK` | extended | Q13 |
+| `tests/test_q13_evaluate.py` | generated (new) | Q13 |

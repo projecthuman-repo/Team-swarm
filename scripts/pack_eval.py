@@ -65,6 +65,10 @@ class MemoryRubric:
         return self.misses[key]
 
 
+def is_hard(inst: dict) -> bool:
+    return "swarm-hard" in inst.get("labels", []) or "[swarm-hard]" in inst.get("title", "")
+
+
 def results_path(pack: str, label: str) -> str:
     return os.path.join(RUNS, pack, f"{label}.jsonl")
 
@@ -101,7 +105,8 @@ async def grade(repo: str, env: dict, instance: dict) -> bool:
 
 
 async def run_pack(pack: str, label: str, runs: int = 3, mirror: str | None = None,
-                   packs_dir: str = PACKS, out: str | None = None) -> list[dict]:  # fmt: skip
+                   packs_dir: str = PACKS, out: str | None = None,
+                   hard_only: bool = False) -> list[dict]:  # fmt: skip
     from mine_pack import load_pack
     from swarm.v1 import task_pb2
 
@@ -109,6 +114,8 @@ async def run_pack(pack: str, label: str, runs: int = 3, mirror: str | None = No
     from agent.sandbox import BlockedError, PoisonError
 
     instances = load_pack(os.path.join(packs_dir, pack))
+    if hard_only:  # Q13: a comparison on the swarm-hard tasks only (candidates, Q14)
+        instances = [i for i in instances if is_hard(i)]
     out = out or results_path(pack, label)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     done = {(r["task"], r["run"]) for r in load_results(out)}
@@ -152,7 +159,7 @@ async def one_run(inst, run, task_pb2, review_gate, sandbox, BlockedError, Poiso
 
     sandbox.TASK_LABELS.set(labels)
     token = sandbox.DELIVERY.set(deliver)
-    hard = "swarm-hard" in labels or "[swarm-hard]" in title
+    hard = is_hard(inst)
     review = None
     if review_gate.wanted(hard):  # pre-push review, when a flag asks for it (Q13)
         review = review_gate.ReviewGate(MemoryRubric(), tid, hard, False)

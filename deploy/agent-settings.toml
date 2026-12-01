@@ -133,6 +133,12 @@ group = "engine"
 help = "one engine run's time limit, seconds"
 
 [[setting]]
+name = "SWARM_ARCHITECT"
+default = "1"
+group = "engine"
+help = "aider's architect mode (--architect); 0 = off (Q13: a comparison's dimension; aider's own AIDER_EDITOR_EDIT_FORMAT is another)"
+
+[[setting]]
 name = "ENGINE_STEP_TOKENS"
 default = "8000"
 group = "engine"

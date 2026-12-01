@@ -245,9 +245,19 @@ async def main_async(args: argparse.Namespace) -> int:
                 (labels[1], runs[1]) if len(files) > 1 else ()))  # fmt: skip
             print(text)
             return 0
-        results = await pack_eval.run_pack(args.pack, args.label or "default", args.runs,
-                                           args.mirror)  # fmt: skip
-        text, _ = pack_eval.report(args.label or "default", results)
+        label = args.label or "default"
+        runs_dir = getattr(args, "runs_dir", None)
+        out = os.path.join(runs_dir, args.pack, f"{label}.jsonl") if runs_dir else None
+        results = await pack_eval.run_pack(
+            args.pack,
+            label,
+            args.runs,
+            args.mirror,
+            packs_dir=getattr(args, "packs_dir", None) or pack_eval.PACKS,
+            out=out,
+            hard_only=getattr(args, "hard_only", False),
+        )
+        text, _ = pack_eval.report(label, results)
         print(text)
         return 0
     if args.report:
@@ -319,6 +329,9 @@ def main() -> None:
     p.add_argument("--label", help="Q10: the configuration's label (eval/runs/PACK/LABEL.jsonl)")
     p.add_argument("--runs", type=int, default=3, help="Q10: runs per task (default 3)")
     p.add_argument("--mirror", help="Q10: a local checkout to clone instead of task.json's")
+    p.add_argument("--packs-dir", help="Q13: the packs' directory (default eval/packs)")
+    p.add_argument("--runs-dir", help="Q13: where the run files go (default eval/runs)")
+    p.add_argument("--hard-only", action="store_true", help="Q13: only the pack's swarm-hard tasks")
     p.add_argument(
         "--pack-report",
         nargs="+",

@@ -43,7 +43,8 @@ endif
         models models-35b models-bf16 migrate logs footprint \
         verify-integration tools ingest-container lock sync torch-cpu-lock \
         ci-local hooks up-lite down-lite ollama clean disk-usage perses-migrate \
-        profile-init target-image mine-pack review-eval engine-image engines
+        profile-init target-image mine-pack review-eval engine-image engines \
+        baseline compare compare-all
 
 quickstart: up bootstrap ## start infra and bootstrap everything
 
@@ -261,6 +262,18 @@ mine-pack: ## mine a task pack with held-out tests from TARGET=<checkout>'s hist
 	@test -n "$(TARGET)" -a -n "$(PACK)" || { echo "usage: make mine-pack TARGET=<checkout> PACK=<name> [MAX=100]" >&2; exit 2; }
 	python scripts/mine_pack.py $(TARGET) --pack $(PACK) --max $(MAX)
 
+baseline: ## Q13 (owner's host): record the environment and run PACK=<name>|smoke under today's defaults; RUNS=3 [MIRROR=<checkout>]
+	@test -n "$(PACK)" || { echo "usage: make baseline PACK=<name>|smoke [RUNS=3]" >&2; exit 2; }
+	python scripts/evaluate.py baseline --pack $(PACK) --runs $(RUNS) $(if $(MIRROR),--mirror $(MIRROR))
+
+compare: ## Q13: one paired comparison — PACK=<name> A="K=V,…" B="K=V,…" [NAME=] [RUNS=3]; report in eval/reports, a row in eval/reports/DECISIONS.md
+	@test -n "$(PACK)" -a -n "$(B)" || { echo 'usage: make compare PACK=<name> [A="K=V,..."] B="K=V,..."' >&2; exit 2; }
+	python scripts/evaluate.py compare --pack $(PACK) --a "$(A)" --b "$(B)" --runs $(RUNS) $(if $(NAME),--name $(NAME)) $(if $(MIRROR),--mirror $(MIRROR))
+
+compare-all: ## Q13: the eleven comparisons in order, resumable, with a time estimate — PACK=<name> [RUNS=3] [DRY_RUN=1 lists them]
+	@test -n "$(PACK)" || { echo "usage: make compare-all PACK=<name> [RUNS=3] [DRY_RUN=1]" >&2; exit 2; }
+	python scripts/evaluate.py compare-all --pack $(PACK) --runs $(RUNS) $(if $(DRY_RUN),--dry-run) $(if $(MIRROR),--mirror $(MIRROR))
+
 REVIEWER ?= lenses
 RUNS ?= 3
 review-eval: ## reviewer catch rate on eval/review (Q11): REVIEWER=lenses[,rubric][,codex] RUNS=3 [LABEL=]; REPORT="A.jsonl [B.jsonl]" prints the report
@@ -319,4 +332,5 @@ verify-integration: ## run every deferred integration check (runtime host)
 	@$(VI) "R11/R15 v4.2 real escalation run, the gate sealed in a container: staged hand-off -> lane -> gate -> feature/* branch (SKIP unless ROUTE_API_FALLBACK=1 and the Claude key lease succeeds; needs the spine with the relay and Forgejo)" ./scripts/escalation_lane.sh --smoke
 	@$(VI) "Q8 target image for the TypeScript fixture builds; a scripted task passes fast, types (tsc --noEmit) and full (node --test) inside it with --network none" ./scripts/target_image_smoke.sh
 	@$(VI) "Q12 engine image for mini-swe-agent builds; inside it (--network none, read-only) the swarm's invocation completes a task against a scripted model on loopback; ENGINE=openhands refuses to build" ./scripts/engine_image_smoke.sh
+	@$(VI) "Q13 the baseline on the smoke pack, one run: the environment record (capacity, ollama show, engine versions) and the smoke runner under today's defaults" $(MAKE) --no-print-directory baseline PACK=smoke RUNS=1
 	@./scripts/vi_summary.sh

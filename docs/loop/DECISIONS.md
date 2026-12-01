@@ -2068,3 +2068,45 @@ test_closures_come_from_uv_export_and_a_failure_is_fatal`: old `assert set(out)
 {"agent", "ingest", "headroom", "codex", "engine"}`; its other assertions
 are unchanged.
 (g) Nothing becomes a default: `AGENT_ENGINE` stays `aider`.
+
+## D-073 — Q13: one command for the baseline, one per comparison
+
+(a) `scripts/evaluate.py` (`make baseline`, `make compare`, `make
+compare-all`). Side A of every comparison is today's defaults, label
+`default` — exactly the baseline's runs, so the baseline runs once and
+every comparison reuses it. A side is a configuration: settings over the
+current environment, each side in its own process (the agent reads its
+settings at import). An engine with its own image runs its side there
+(`swarm-codex:dev`, `swarm-engine-mini:dev`) on the spine's internal
+network with `eval/` mounted — a sealed engine is evaluated sealed.
+(b) *The environment record* (`eval/reports/<pack>/environment.json`): the
+capacity probe (free VRAM, RAM, CPUs, Ollama spill, servable tiers);
+Ollama's `/api/show` per model in use (template, parameters, quantization
+— the HTTP form of `ollama show`); for vLLM, the compose service's own
+arguments and what `/v1/models` lists; every engine's locked and installed
+version; the agent settings in force. A probe that fails is recorded as
+its error, never fatal.
+(c) *The eleven comparisons* as the prompt orders them, with these readings
+of the code: 4 is the editor's format (`AIDER_EDITOR_EDIT_FORMAT`, aider's
+own option) — in architect mode, the swarm's default, `--architect` sets
+aider's edit format to `architect` and the editor does the editing; 5 needs
+a switch the code did not have: `SWARM_ARCHITECT` (default 1, today's
+command; 0 drops `--architect`); 7 lists OpenHands as not evaluable (Q12);
+8's tiers come from the capacity probe (the model tags of `make models`,
+`models-35b`, `models-bf16`), the maker's GGUF from `EVAL_MAKER_MODEL`
+(its tag could not be confirmed from here); 9 runs on the pack's
+`swarm-hard` tasks only (`--hard-only`); 11 is three rows: catch rate on
+the review pack (author's model vs `EVAL_REVIEW_MODEL`), none vs the
+author's model with pre-push review on (`RUBRIC_ENABLED=1`), and the
+author's model vs the other family with it on. A row that cannot run here
+says why and is skipped.
+(d) *Resumable*: a side appends each run as it finishes; a comparison whose
+report exists is done. compare-all needs the baseline (exit 2 without it)
+and prints an estimate from its mean wall time per run, for every side
+still to run, once per side.
+(e) *Rows*: `eval/reports/DECISIONS.md` (created with a header saying a
+default changes only on ADOPT): date, pack, comparison, A, B, tasks,
+difference, 95 % interval, verdict. The review row's difference is the
+catch rate.
+(f) `verify-integration` gains `make baseline PACK=smoke RUNS=1` (the smoke
+pack's own runner, `--single baseline`, plus the environment record).

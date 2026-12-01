@@ -310,11 +310,13 @@ def engine_cmd(message: str, extra: list[str] | None = None) -> list[str]:
     if ENGINE == "nano-claude-code":
         return ["nano-claude-code", "--prompt", message]
     if ENGINE == "aider":
+        # Q13: SWARM_ARCHITECT=0 drops architect mode, a comparison's dimension
+        architect = ["--architect"] if os.environ.get("SWARM_ARCHITECT", "1") != "0" else []
         return [
             "aider",
             "--yes-always",
             "--no-analytics",
-            "--architect",
+            *architect,
             "--model",
             MODEL,
             "--editor-model",
