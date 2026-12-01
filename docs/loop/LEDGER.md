@@ -520,3 +520,4 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `agent/sandbox.py` `rendered_guidance`, `RULE7_BEFORE_Q7` | extended | Q16 — C50: `BLOCKED_EXIT=0` / `PROTECT_TESTS=0` give a copy of `AGENTS.md` without their rule (D-077 (d)) |
 | `conventions/agents-md.md`; RUNBOOK §5 Q2 paragraph | extended | Q16 — D-077 |
 | `tests/test_q16_guidance_and_settings.py` | generated (new) | Q16 — D-077 |
+| `agent/sandbox.py` `changed_files` | extended | Q16 — C01 (reader of 38b9d36): the fast stage never runs a check on the swarm's `AGENTS.override.md` (D-077 (e)) |

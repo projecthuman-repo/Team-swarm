@@ -2265,3 +2265,18 @@ byte. Tests: `test_blocked_exit_0_gives_r21s_rule_7`,
 `test_both_off_give_feature_lean_precise_agents_md`,
 `test_by_default_the_engine_reads_agents_md_as_it_is`. No existing test
 changed.
+(e) *Reader of 38b9d36 — the fast stage still saw the override.* (a) left
+out `changed_files`, which picks the files each fast check
+(`.swarm/checks.toml` `[[fast]]` `files`) runs on: with a target whose
+`.gitignore` re-includes `*.md` and a markdown check (`files =
+["**/*.md"]`: markdownlint, codespell, `prettier --check`), the check ran on
+`AGENTS.override.md`, so the swarm's own guidance could turn the gate red
+and the repair prompt asked the engine to fix a file that is never
+committed. `changed_files` now takes the same `:(exclude,top,literal)`
+pathspec as `unchanged` and `touched_paths`. `changed_python_files` (only
+`.py`) cannot name the override and `new_test_files` names only files under
+the test paths (the defaults never match it); both are left as they are. Switch: as (a), `SWARM_GUIDANCE_FILES=` (no override is
+written). Test: `test_the_fast_stage_never_sees_the_override` (a red
+`**/*.md` fast check through `check_workspace`; `changed_files` is
+`["app.py"]` — without the fix it also lists the override). No existing
+test changed.

@@ -16,8 +16,9 @@ is the single constitution that governs every engine identically:
   `AGENTS.md` at the project root (`AGENT_ENGINE=codex`); the sandbox writes
   the same files, then the target's own `AGENTS.md`, to an untracked,
   git-excluded `AGENTS.override.md` in the clone (the override shadows
-  `AGENTS.md` in Codex's lookup). It is never committed, counted as a change
-  or pushed, whatever the target's `.gitignore` says — a commit of it by
+  `AGENTS.md` in Codex's lookup). It is never committed, counted as a change,
+  handed to a fast check (`.swarm/checks.toml` `files`) or pushed, whatever
+  the target's `.gitignore` says — a commit of it by
   Codex itself is squashed away. A target `AGENTS.md` over 32 KiB alone gets
   no override: Codex then reads the target's file, as it would without the
   swarm.

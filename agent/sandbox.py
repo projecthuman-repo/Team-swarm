@@ -1185,11 +1185,11 @@ async def _clone(clone: list[str], remote: str, name: str, workdir: str, env: di
 
 async def changed_files(repo: str, env: dict, base: str) -> list[str]:
     """Every file added/copied/modified/renamed since `base`, plus untracked ones."""
-    _, diff = await _run(
-        ["git", "diff", "--name-only", "--diff-filter=ACMR", base], repo, env, 60, check=False
-    )
+    spec = ["--", ".", *_swarm_excludes()]  # Q16 (C01): the fast stage never sees them
+    _, diff = await _run(["git", "diff", "--name-only", "--diff-filter=ACMR", base, *spec], repo,
+                         env, 60, check=False)  # fmt: skip
     _, untracked = await _run(
-        ["git", "ls-files", "--others", "--exclude-standard"], repo, env, 60, check=False
+        ["git", "ls-files", "--others", "--exclude-standard", *spec], repo, env, 60, check=False
     )
     return list(
         dict.fromkeys(p.strip() for p in (diff + "\n" + untracked).splitlines() if p.strip())

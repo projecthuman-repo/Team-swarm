@@ -106,6 +106,32 @@ def test_the_measures_leave_the_override_out(tmp_path, monkeypatch):
     assert git(repo, "rev-parse", "HEAD").strip() == base
 
 
+def test_the_fast_stage_never_sees_the_override(tmp_path, monkeypatch):
+    """Reader of 38b9d36: changed_files (the fast stage's files) left it in, so
+    a target's markdown check ran on the swarm's file and went red."""
+    from tests.test_q5_checks_profile import PY, profile_toml, repo_at_base, tool
+
+    monkeypatch.setattr(sandbox, "ENGINE", "codex")
+    prof = profile_toml(fast=[{"run": tool("mdlint", 1), "files": ["**/*.md"]}],
+                        full=[{"run": tool("tests")}])  # fmt: skip
+    repo, base = repo_at_base(tmp_path, {".gitignore": ALLOW_LIST, "app.py": "x = 1\n",
+                                         ".swarm/checks.toml": prof})  # fmt: skip
+    work = tmp_path / "work"
+    work.mkdir()
+    env = {**GIT_ENV, "PATH": os.path.dirname(PY) + os.pathsep + os.environ["PATH"]}
+
+    async def flow():
+        await sandbox.engine_setup(str(repo), str(work), GIT_ENV, base)
+        assert (repo / OVERRIDE).exists()
+        (repo / "app.py").write_text("x = 2\n")
+        files = await sandbox.changed_files(str(repo), GIT_ENV, base)
+        return files, await sandbox.check_workspace(str(repo), env, "", {}, base)
+
+    files, (green, out) = asyncio.run(flow())
+    assert files == ["app.py"]
+    assert green is True and "mdlint" not in out, out
+
+
 def test_a_target_that_tracks_its_own_override_keeps_it_measured(tmp_path, monkeypatch):
     monkeypatch.setattr(sandbox, "ENGINE", "codex")
     repo, base = clone(tmp_path, {OVERRIDE: "# theirs\n"})
