@@ -256,6 +256,7 @@ async def main_async(args: argparse.Namespace) -> int:
             packs_dir=getattr(args, "packs_dir", None) or pack_eval.PACKS,
             out=out,
             hard_only=getattr(args, "hard_only", False),
+            bases=getattr(args, "bases", None),
         )
         text, _ = pack_eval.report(label, results)
         print(text)
@@ -329,6 +330,9 @@ def main() -> None:
     p.add_argument("--label", help="Q10: the configuration's label (eval/runs/PACK/LABEL.jsonl)")
     p.add_argument("--runs", type=int, default=3, help="Q10: runs per task (default 3)")
     p.add_argument("--mirror", help="Q10: a local checkout to clone instead of task.json's")
+    p.add_argument(
+        "--bases", help="Q16: DIR/<id>.git, each task's base alone (a side in an engine's image)"
+    )
     p.add_argument("--packs-dir", help="Q13: the packs' directory (default eval/packs)")
     p.add_argument("--runs-dir", help="Q13: where the run files go (default eval/runs)")
     p.add_argument("--hard-only", action="store_true", help="Q13: only the pack's swarm-hard tasks")

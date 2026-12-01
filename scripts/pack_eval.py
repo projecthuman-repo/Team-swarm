@@ -19,14 +19,21 @@ mid-pack resumes from there; a run past its timeout is recorded as failed.
 Statistics: agent/eval_stats.py.
 
 As the worker does (Q16): CONTEXT_PACK=1 appends the context pack to the
-task, LESSONS_FROM_OUTCOMES=1 writes a red-then-green run's lesson (its
-`tasks` row has status `eval`, ext_id `eval:<task>/<run>/<id>`) — both need
+task, LESSONS_FROM_OUTCOMES=1 writes a red-then-green run's lesson — both need
 the database at DATABASE_URL, and the run stops when it is not reachable.
+The lessons a side writes stay in that side: each run index (one pass through
+the pack) has its own copy of the lessons table, and of the outbox, in schema
+pack_eval_<results file>_r<run> — a later task of the same pass reads them, the
+same task's next run and anything outside the side never do — dropped once the
+side is complete (kept while it can resume). `--bases DIR` (a side in an
+engine's image): DIR/<id>.git holds each task's base alone (write_bases).
 EVAL_Q16=0 runs the pack as Q10–Q13 did.
 """
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import json
 import os
 import shutil
@@ -90,6 +97,66 @@ async def open_database():
         raise SystemExit(
             f"CONTEXT_PACK=1 / LESSONS_FROM_OUTCOMES=1 need the database at DATABASE_URL: {err}"
         ) from err
+
+
+class EvalScope:
+    """The pool with a pass's own `lessons` and `outbox` first on the search
+    path: what the worker reads and writes, kept out of the live tables (Q16)."""
+
+    def __init__(self, pool, schema: str, path: str) -> None:
+        self.pool, self.schema, self.path = pool, schema, path
+
+    @contextlib.asynccontextmanager
+    async def acquire(self):
+        async with self.pool.acquire() as conn:
+            await conn.execute(f"SET search_path TO {self.path}")
+            try:
+                yield conn
+            finally:
+                await conn.execute("RESET search_path")
+
+    async def fetch(self, *args):
+        async with self.acquire() as conn:
+            return await conn.fetch(*args)
+
+    async def fetchval(self, *args):
+        async with self.acquire() as conn:
+            return await conn.fetchval(*args)
+
+    async def execute(self, *args):
+        async with self.acquire() as conn:
+            return await conn.execute(*args)
+
+
+def scope_schema(out: str, run: int) -> str:
+    digest = hashlib.sha256(os.path.abspath(out).encode()).hexdigest()[:16]
+    return f"pack_eval_{digest}_r{run}"
+
+
+async def eval_scope(pool, out: str, run: int, fresh: bool) -> EvalScope:
+    """The scope of one pass: on first use (or `fresh`, no run of it recorded)
+    a copy of the live lessons and an empty outbox; on resume, as it was left."""
+    schema = scope_schema(out, run)
+    async with pool.acquire() as conn:
+        path = f'"{schema}", ' + await conn.fetchval("SHOW search_path")
+        async with conn.transaction():
+            if fresh:
+                await conn.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+            if await conn.fetchval("SELECT to_regclass($1)", f'"{schema}".lessons') is None:
+                cols = await conn.fetchval(
+                    "SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) "
+                    "FROM pg_attribute WHERE attrelid = 'lessons'::regclass AND attnum > 0 "
+                    "AND NOT attisdropped AND attgenerated = ''"
+                )
+                await conn.execute(
+                    f'CREATE SCHEMA IF NOT EXISTS "{schema}"; '
+                    f'CREATE TABLE "{schema}".lessons (LIKE lessons INCLUDING ALL); '
+                    f'CREATE TABLE "{schema}".outbox (LIKE outbox INCLUDING ALL)'
+                )
+                # our hex schema name and the catalog's quote_ident() columns
+                copy = f'INSERT INTO "{schema}".lessons ({cols}) SELECT {cols} FROM lessons'  # nosec B608
+                await conn.execute(copy)
+    return EvalScope(pool, schema, path)
 
 
 class MemoryBudget:
@@ -163,11 +230,12 @@ async def grade(repo: str, env: dict, instance: dict) -> bool:
 
 async def run_pack(pack: str, label: str, runs: int = 3, mirror: str | None = None,
                    packs_dir: str = PACKS, out: str | None = None,
-                   hard_only: bool = False, pool=None) -> list[dict]:  # fmt: skip
+                   hard_only: bool = False, pool=None,
+                   bases: str | None = None) -> list[dict]:  # fmt: skip
     from mine_pack import load_pack
     from swarm.v1 import task_pb2
 
-    from agent import review_gate, sandbox
+    from agent import lessons, outcome_lessons, review_gate, sandbox
     from agent.sandbox import BlockedError, PoisonError
 
     instances = load_pack(os.path.join(packs_dir, pack))
@@ -183,10 +251,18 @@ async def run_pack(pack: str, label: str, runs: int = 3, mirror: str | None = No
         pool = own_pool = await open_database()
     scratch = tempfile.mkdtemp(prefix="pack-eval-")
     remotes: dict[str, str] = {}
-    saved_remote = sandbox._remote
+    saved_remote, saved_backend = sandbox._remote, lessons.BACKEND
+    scopes: dict[int, EvalScope] = {}
     try:
+        if pool is not None and outcome_lessons.enabled():  # what a side writes stays in it
+            lessons.BACKEND = "pgvector"  # no qdrant/chroma mirror of a pass's lessons
+            for run in range(runs):
+                if any((i["id"], run) not in done for i in instances):
+                    fresh = not any(r == run for _, r in done)
+                    scopes[run] = await eval_scope(pool, out, run, fresh)
         for n, inst in enumerate(instances):
-            source = mirror or inst["repository"]
+            source = (os.path.join(bases, f"{inst['id']}.git") if bases
+                      else mirror or inst["repository"])  # fmt: skip
             if source not in remotes:  # one scratch bare clone per repository
                 bare = os.path.join(scratch, f"remote-{len(remotes)}.git")
                 subprocess.run(["git", "clone", "-q", "--bare", source, bare], check=True)
@@ -204,12 +280,15 @@ async def run_pack(pack: str, label: str, runs: int = 3, mirror: str | None = No
                     subprocess.run(["git", "update-ref", "refs/heads/integration", inst["base"]],
                                    cwd=bare, check=True)  # fmt: skip
                 sandbox._remote = lambda secret, bare=bare: f"file://{bare}"
-                record = await one_run(inst, run, task_pb2, review_gate, sandbox,
-                                       BlockedError, PoisonError, pool=pool)  # fmt: skip
+                record = await one_run(inst, run, task_pb2, review_gate, sandbox, BlockedError,
+                                       PoisonError, pool=scopes.get(run, pool))  # fmt: skip
                 with open(out, "a") as f:
                     f.write(json.dumps(record) + "\n")
+        if pool is not None and outcome_lessons.enabled():
+            for run in range(runs):  # the side is complete: no pass of it to resume
+                await pool.execute(f'DROP SCHEMA IF EXISTS "{scope_schema(out, run)}" CASCADE')
     finally:
-        sandbox._remote = saved_remote
+        sandbox._remote, lessons.BACKEND = saved_remote, saved_backend
         shutil.rmtree(scratch, ignore_errors=True)
         if own_pool is not None:
             await own_pool.close()
@@ -222,6 +301,22 @@ def base_remote(path: str) -> str:
     subprocess.run(["git", "symbolic-ref", "HEAD", "refs/heads/integration"], cwd=path,
                    check=True)  # fmt: skip
     return path
+
+
+def write_bases(instances: list[dict], mirror: str | None, dest: str) -> None:
+    """DEST/<id>.git for each task, holding its base's history alone: what a
+    side in an engine's image is given instead of the mirror, so nothing in
+    that container reaches a reference fix (Q16)."""
+    with tempfile.TemporaryDirectory(prefix="pack-bases-") as scratch:
+        clones: dict[str, str] = {}
+        for inst in instances:
+            source = mirror or inst["repository"]
+            if source not in clones:
+                clones[source] = os.path.join(scratch, f"{len(clones)}.git")
+                subprocess.run(["git", "clone", "-q", "--bare", source, clones[source]],
+                               check=True)  # fmt: skip
+            remote = base_remote(os.path.join(dest, f"{inst['id']}.git"))
+            put_base(clones[source], remote, inst["base"])
 
 
 def put_base(source: str, remote: str, base: str) -> None:
@@ -274,7 +369,6 @@ async def one_run(inst, run, task_pb2, review_gate, sandbox, BlockedError, Poiso
         record.update(green=True, resolved=bool(graded.get("resolved")))
         if pool is not None and outcome_lessons.enabled():  # C22: as the worker does
             try:
-                await eval_task_row(pool, task, inst, run)
                 await outcome_lessons.from_run(pool, task, result, "pack-eval")
             except Exception as err:  # noqa: BLE001 - as the worker: never the run's outcome
                 record["lesson_error"] = str(err)[:300]
@@ -297,17 +391,6 @@ async def one_run(inst, run, task_pb2, review_gate, sandbox, BlockedError, Poiso
                       tokens=result.tokens_spent)  # fmt: skip
     record["wall_s"] = round(time.monotonic() - start, 3)
     return record
-
-
-async def eval_task_row(pool, task, inst: dict, run: int) -> None:
-    """The `tasks` row a lesson's task_id refers to: status `eval`, which no
-    claim, sweep or SLA query reads."""
-    await pool.execute(
-        "INSERT INTO tasks(task_id, role, status, budget_tokens, ext_id, title, branch) "
-        "VALUES($1, $2, 'eval', $3, $4, $5, $6) ON CONFLICT (task_id) DO NOTHING",
-        uuid.UUID(task.task_id), task.role, task.budget_tokens,
-        f"eval:{inst['id']}/{run}/{task.task_id[:8]}", task.title, task.branch,
-    )  # fmt: skip
 
 
 def summary(results: list[dict]) -> dict:

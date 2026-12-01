@@ -42,9 +42,11 @@ import os
 import platform
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tomllib
+import urllib.parse
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
@@ -291,7 +293,8 @@ def side_command(
     pack: str, settings: dict, runs: int, args, kind: str = "pack", hard_only: bool = False
 ) -> tuple[list[str], dict]:
     """(command, environment) for one side. An engine with its own image runs
-    there, on the spine's internal network, with eval/ mounted."""
+    there, on the spine's internal network, with eval/ mounted — and (Q16) each
+    task's base alone (side_bases, which run_side writes), never the mirror."""
     label = label_for(settings, hard_only)
     if kind == "review":
         return (
@@ -323,25 +326,48 @@ def side_command(
             "-e",
             "OLLAMA_API_BASE=http://ollama:11434",
         ]
-        mirror = args.mirror
+        mirror, env = args.mirror, dict(os.environ)
         if pack_eval.q16_on():
             # C29: the host's agent settings reach the image (their values from
             # podman's environment, never this command line); the row's own win
             for name in agent_setting_names():
                 if name in os.environ and name not in settings:
                     cmd += ["-e", name]
-            mirror = mirror or pack_repository(pack, args)
-        if mirror:
+            if "DATABASE_URL" not in settings:  # the database the side's lessons need
+                env["DATABASE_URL"] = network_database_url()
+                cmd += ["-e", "DATABASE_URL"]
+            # the engine runs in this container: it gets each task's base alone
+            if not mirror:
+                pack_repository(pack, args)  # stop before the side: no source to write them
+            cmd += ["-v", f"{os.path.abspath(side_bases(pack, label, args))}:/bases:ro"]
+            tail += ["--bases", "/bases"]
+        elif mirror:
             cmd += ["-v", f"{os.path.abspath(mirror)}:/mirror:ro"]
             tail += ["--mirror", "/mirror"]
         for key, value in settings.items():
             cmd += ["-e", f"{key}={value}"]
-        return [*cmd, image, "python", "/app/scripts/shadow_eval.py", *tail], dict(os.environ)
+        return [*cmd, image, "python", "/app/scripts/shadow_eval.py", *tail], env
     tail += ["--packs-dir", args.packs_dir, "--runs-dir", args.runs_dir]
     if args.mirror:
         tail += ["--mirror", args.mirror]
     script = os.path.join(ROOT, "scripts", "shadow_eval.py")
     return [sys.executable, script, *tail], {**os.environ, **settings}
+
+
+def side_bases(pack: str, label: str, args) -> str:
+    """Where run_side writes the bases a side in an image is given (Q16)."""
+    return os.path.join(args.runs_dir, pack, f"{label}.bases")
+
+
+def network_database_url() -> str:
+    """DATABASE_URL as a side in an image reaches it: on the spine's internal
+    network a database on this host is the `postgres` service (as
+    OLLAMA_API_BASE is `ollama`)."""
+    url = urllib.parse.urlsplit(pack_eval.database_url())
+    if url.hostname in ("localhost", "127.0.0.1", "::1"):
+        user = url.netloc.rpartition("@")[0]
+        url = url._replace(netloc=f"{user}@postgres:5432" if user else "postgres:5432")
+    return urllib.parse.urlunsplit(url)
 
 
 def agent_setting_names() -> list[str]:
@@ -351,8 +377,8 @@ def agent_setting_names() -> list[str]:
 
 
 def pack_repository(pack: str, args) -> str:
-    """The pack's repository when it is a local checkout (mounted as the
-    mirror of a side in an image), else stop: that side needs MIRROR=."""
+    """The pack's repository when it is a local checkout (the source of the
+    bases of a side in an image), else stop: that side needs MIRROR=."""
     from mine_pack import load_pack
 
     try:
@@ -370,7 +396,18 @@ def pack_repository(pack: str, args) -> str:
 def run_side(pack, settings, runs, args, kind="pack", hard_only=False) -> list[dict]:
     cmd, env = side_command(pack, settings, runs, args, kind, hard_only)
     print(f"  side {show(settings)}: {shlex.join(cmd)}", flush=True)
-    proc = subprocess.run(cmd, env=env, cwd=ROOT)
+    bases = side_bases(pack, label_for(settings, hard_only), args) if "--bases" in cmd else None
+    if bases:  # each task's base alone, for the side in an image (Q16)
+        from mine_pack import load_pack
+
+        shutil.rmtree(bases, ignore_errors=True)
+        source = args.mirror or pack_repository(pack, args)
+        pack_eval.write_bases(load_pack(os.path.join(args.packs_dir, pack)), source, bases)
+    try:
+        proc = subprocess.run(cmd, env=env, cwd=ROOT)
+    finally:
+        if bases:
+            shutil.rmtree(bases, ignore_errors=True)
     if proc.returncode != 0:
         raise SystemExit(
             f"the side {show(settings)} failed (exit {proc.returncode}); "

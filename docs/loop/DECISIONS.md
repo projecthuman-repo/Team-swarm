@@ -2968,3 +2968,85 @@ not 1200 s; 1200 s with `EVAL_Q16=0`).
 Also `test_the_switch_is_documented`. Docs: `conventions/evaluation.md`
 (rows 6 and 10, the reviewer verdict, one row per comparison, the image
 side), RUNBOOK (baseline steps 3–4, review-eval), `eval/review/README.md`.
+
+(k) *After the reading — C22: a side's lessons reached the live tables and
+its own task's next run.* With `LESSONS_FROM_OUTCOMES=1` a pack run wrote
+`eval` rows into the live `tasks` (counted by `sla_metrics.completion`,
+which has no status filter — the old docstring of `eval_task_row` was
+wrong), its lessons under the role's tag with source `outcome` (counted by
+`LESSONS_MAX_PER_TAG`, so they pushed out real outcome lessons), a LESSON
+event into the live outbox (`lessons.write_lesson`), and the lessons stayed
+for the worker, later sides and resumed or extended runs; and because the
+runs of a task follow each other, run 1 of a task read the red-then-green
+lesson run 0 wrote about that very task. Now each pass through the pack
+(one run index) of a side has a scope (`pack_eval.eval_scope`): schema
+`pack_eval_<sha256 of the results file>_r<run>` with a copy of the live
+`lessons` (so the side starts where the worker is) and an empty `outbox`,
+first on the search path of every query the run makes (`EvalScope`); the
+pass's later tasks read its lessons, the same task's next run (another
+pass), other sides and everything outside never do; the context pack's
+`match_lessons_hybrid` resolves `lessons` on that search path too. `eval_task_row` is
+gone (no foreign key in the copy, no row in `tasks`); the qdrant/chroma
+mirror is not written for a pass. A scope is made fresh when no run of its
+pass is recorded, kept for a resume, and every pass's schema is dropped
+when the side completes (also one an interrupted attempt had finished).
+Left as it is: a side killed after a run wrote its lesson and before the
+run was recorded reruns that task in the same pass, which then reads it.
+Switch: `EVAL_Q16=0` (no database at all, as Q10). Tests, in
+`tests/test_q16_evaluation_followup.py` (all eight in the file fail on f02b478):
+`test_the_hybrid_search_reads_the_pass_not_the_live_table` (a fake
+embedder: the dense path finds the pass's lesson, the live table has none),
+`test_a_completed_side_drops_a_pass_it_had_finished_before`,
+`test_a_sides_lessons_never_reach_the_live_tables` (a production outcome
+lesson with `LESSONS_MAX_PER_TAG=1` survives, no lesson, task the SLA counts
+or outbox row is added, no scope is left),
+`test_a_pass_reads_its_earlier_tasks_lessons_never_its_own_tasks` (two
+tasks, two runs: the lesson reaches the second task's runs, never the first
+task's run 1), `test_an_interrupted_side_resumes_its_pass_and_a_new_one_starts_fresh`.
+One existing test changes, its assertions only:
+`test_lessons_from_outcomes_are_written_and_reach_the_next_run` asserted
+`(row,) = rows`, `row["source"] == "outcome" and row["status"] == "eval"`,
+`row["ext_id"].startswith("eval:t-sub/0/")`, the row's text, and `"Red, then
+green" in second_prompt`; it now asserts `rows == []` (nothing in the live
+tables) and `"Red, then green" not in second_prompt` (run 1 is another
+pass) — exactly the two behaviours the reading found wrong.
+
+(l) *After the reading — C25/C29: the reference fix was readable in an
+image side.* The side mounted the pack's whole repository at `/mirror` in
+the container where codex and mini-swe-agent run the model's commands, so
+`git -C /mirror show main:<file>` was the solution. Now `run_side` writes
+`eval/runs/<pack>/<label>.bases/<id>.git` on the host
+(`pack_eval.write_bases`: each holds its task's base and its history
+alone), `side_command` mounts that at `/bases:ro` with `--bases /bases`
+(`shadow_eval.py --bases`, `run_pack(bases=)`: a task's source is its own
+base repository), and `run_side` removes it after the side; the mirror is
+never mounted. Without `MIRROR=` the pack's repository must still be a
+local checkout (it is the bases' source), as before. Cost: each task's
+repository holds a copy of the history up to its base. Said plainly: a side
+on the host (aider, the default) runs the engine as the user who can read
+the pack's repository and the run's scratch clone; only a sandbox around
+the host side could close that, and this commit does not. Switch:
+`EVAL_Q16=0` (the mirror, when `--mirror` is given, as Q13). Tests:
+`test_an_image_side_is_given_each_tasks_base_never_the_mirror` (no mounted
+repository holds the fix; each is at the base; the mirror is not mounted;
+the bases are removed), `test_a_run_from_the_bases_reads_no_fix` (an engine
+that reads the fix's commit from the bases is unresolved). Existing
+assertions changed: `test_q13_evaluate.py::test_settings_labels_and_the_sealed_side`
+`cmd[-6:] == [..., "--mirror", "/mirror"]` is now `[..., "--bases",
+"/bases"]`; `test_a_sealed_side_gets_the_hosts_settings_and_a_mirror`
+`f"{mined.tmp / 'mirror'}:/mirror:ro" in flags and cmd[-2:] == ["--mirror",
+"/mirror"]` is now `any(f.endswith(".bases:/bases:ro") for f in flags) and
+cmd[-2:] == ["--bases", "/bases"]`.
+
+(m) *After the reading — C29/C22: an image side could not reach the
+database.* `CONTEXT_PACK` and `LESSONS_FROM_OUTCOMES` were forwarded, but
+`DATABASE_URL` was not (it is no agent setting) and the default
+`localhost` is the container itself, so every image side with either flag
+stopped. Now `side_command` passes `-e DATABASE_URL` (the value in podman's
+environment, never the command line) as `network_database_url()`: a
+`localhost`/`127.0.0.1`/`::1` host becomes the `postgres` service on port
+5432 on the spine's internal network (as `OLLAMA_API_BASE` is `ollama`),
+any other host is kept; a row's own `DATABASE_URL` wins. Switch:
+`EVAL_Q16=0`. Test:
+`test_an_image_side_reaches_the_database_on_the_internal_network`. Not run
+here: the container (podman, `make engine-image`) — the owner's host.

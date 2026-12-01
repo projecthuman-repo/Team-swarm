@@ -158,7 +158,7 @@ def test_settings_labels_and_the_sealed_side():
     assert cmd[1:5] == ["run", "--rm", "--network", "deploy_swarm-internal"]
     assert "swarm-engine-mini:dev" in cmd and "AGENT_ENGINE=mini-swe-agent" in cmd
     assert cmd[-6:] == ["--label", "AGENT_ENGINE=mini-swe-agent", "--runs", "3",
-                        "--mirror", "/mirror"]  # fmt: skip
+                        "--bases", "/bases"]  # fmt: skip
     host, env = evaluate.side_command("fx", {"CONTEXT_PACK": "1"}, 3, args)
     assert host[0] == sys.executable and env["CONTEXT_PACK"] == "1"
 

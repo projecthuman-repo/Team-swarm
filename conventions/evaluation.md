@@ -40,8 +40,10 @@ default and keep a switch that restores the old behaviour.
   then the comparison. It writes `eval/reports/<pack>/<name>.md` and one
   row in `eval/reports/DECISIONS.md`: date, pack, comparison, A, B,
   tasks, difference, interval, verdict — a rerun replaces that row. A side
-  in an engine's image gets this shell's agent settings and the pack's
-  repository as its mirror (or `MIRROR=`).
+  in an engine's image gets this shell's agent settings, `DATABASE_URL` as
+  the internal network reaches it, and each task's base alone, written from
+  the pack's repository (or `MIRROR=`) — never the mirror itself, which
+  holds the reference fixes.
 - **`compare-all`** runs the comparisons below in order, printing a time
   estimate from the baseline's wall time first and before each one. It is
   resumable twice over: a side's runs are appended as they finish and a
@@ -69,7 +71,11 @@ A comparison that cannot run on this host is listed with the reason
 not evaluable, no database for 6 and 10) and skipped. A pack run applies
 `CONTEXT_PACK` and `LESSONS_FROM_OUTCOMES` as the worker does, starts every
 run from the task's base on a remote that holds nothing later, and records
-a run past its timeout as failed. `EVAL_Q16=0` restores the Q10–Q13
+a run past its timeout as failed. The lessons a side writes stay in that
+side: each pass through the pack (one run index) has its own copy of the
+lessons and outbox tables, so a later task of the pass reads them and
+nothing else does — not the same task's next run, not another side, not
+the live tables, the SLA queries or the worker. `EVAL_Q16=0` restores the Q10–Q13
 behaviour (D-081).
 
 ## Reading a verdict

@@ -573,3 +573,7 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `scripts/evaluate.py` `estimate_s` | extended | Q16 — C31 (D-081 (j)) |
 | `EVAL_Q16`: `.env.example` (by hand), README options row; `conventions/evaluation.md`, RUNBOOK baseline steps, `eval/review/README.md` | extended | Q16 — D-081 |
 | `tests/test_q16_evaluation.py` | generated (new) | Q16 — D-081 |
+| `scripts/pack_eval.py` `EvalScope`, `eval_scope`, `scope_schema`, `write_bases`; `run_pack` (`bases=`, a scope per pass); `eval_task_row` removed | generated (new) / extended | Q16 — C22, C25 after the reading (D-081 (k), (l)) |
+| `scripts/evaluate.py` `side_bases`, `network_database_url`; `side_command`, `run_side` | generated (new) / extended | Q16 — C25, C29 after the reading (D-081 (l), (m)) |
+| `scripts/shadow_eval.py` `--bases` | extended | Q16 — D-081 (l) |
+| `tests/test_q16_evaluation_followup.py` | generated (new) | Q16 — D-081 (k)–(m) |

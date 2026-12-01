@@ -214,12 +214,9 @@ async def test_lessons_from_outcomes_are_written_and_reach_the_next_run(mined, p
     assert first["resolved"] and first["repair_cycles"] == 1 and "lesson_error" not in first
     rows = await pool.fetch("SELECT l.text, l.source, t.status, t.ext_id FROM lessons l "
                             "JOIN tasks t USING (task_id) WHERE l.tag = 'backend'")  # fmt: skip
-    (row,) = rows  # the second run (red again, then green) writes the same text: not again
-    assert row["source"] == "outcome" and row["status"] == "eval"
-    assert row["ext_id"].startswith("eval:t-sub/0/")
-    assert row["text"].startswith("Red, then green (backend): `ruff check --force-exclude`")
+    assert rows == []  # D-081 (k): a side's lessons stay in its own pass, never the live tables
     first_prompt, _, second_prompt, _ = prompts(mined)
-    assert "Red, then green" not in first_prompt and "Red, then green" in second_prompt
+    assert "Red, then green" not in first_prompt and "Red, then green" not in second_prompt
 
 
 def test_without_a_database_a_pack_run_with_them_stops(mined, monkeypatch):
@@ -386,7 +383,7 @@ def test_a_sealed_side_gets_the_hosts_settings_and_a_mirror(mined, monkeypatch):
     assert ["-e", "AIDER_MODEL"] == flags[flags.index("AIDER_MODEL") - 1 :][:2]
     assert "ollama/big-35b" not in " ".join(cmd) and env["AIDER_MODEL"] == "ollama/big-35b"
     assert "TASK_TIMEOUT_S=60" in flags and "TASK_TIMEOUT_S" not in flags  # the row's wins
-    assert f"{mined.tmp / 'mirror'}:/mirror:ro" in flags and cmd[-2:] == ["--mirror", "/mirror"]
+    assert any(f.endswith(".bases:/bases:ro") for f in flags) and cmd[-2:] == ["--bases", "/bases"]
     remote = json.loads((mined.packs / "fx" / "t-sub" / "task.json").read_text())
     remote["repository"] = "https://forge.example/x.git"
     (mined.packs / "fx" / "t-sub" / "task.json").write_text(json.dumps(remote))

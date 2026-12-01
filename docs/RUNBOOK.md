@@ -602,11 +602,15 @@ changes only on an `ADOPT` from a paired comparison on a mined pack:
    model read `EVAL_REVIEW_MODEL` (pulled with `make models
    REVIEW_MODEL=<tag>`) and `EVAL_MAKER_MODEL`. Comparisons 6 and 10 (the
    context pack, lessons) read and write the database at `DATABASE_URL` —
-   start the spine first, or they are skipped; their eval tasks' rows have
-   status `eval` (their lessons: `task_id` in `SELECT task_id FROM tasks
-   WHERE status = 'eval'`). A side in an engine's own image (7a, 7b) gets
-   this shell's agent settings and mounts the pack's repository unless
-   `MIRROR=` names a checkout. A run past its timeout is recorded as failed.
+   start the spine first, or they are skipped. The lessons a side writes
+   stay in schemas `pack_eval_<digest>_r<run>` (a copy of the lessons and
+   outbox tables per pass), dropped when the side completes and kept while
+   it can resume; nothing reaches the live tables. A side in an engine's own
+   image (7a, 7b) gets this shell's agent settings, `DATABASE_URL` with a
+   local host as the `postgres` service, and each task's base alone,
+   written from the pack's repository (or the checkout `MIRROR=` names)
+   into `eval/runs/<pack>/<label>.bases` for the side's duration. A run
+   past its timeout is recorded as failed.
 4. Reports: `eval/reports/<name>/<comparison>.md`; one row per comparison
    in `eval/reports/DECISIONS.md` (a rerun replaces it). Paste that file into the build session:
    each `ADOPT` becomes one commit changing that default, with its row as
