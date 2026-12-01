@@ -1,0 +1,33 @@
+id = "ts-loose-equality"
+language = "typescript"
+class = "loose-equality"
+expected = "BLOCK"
+spec = "Add isEmptyCart(quantity): true only for the number 0."
+path = "quantity.ts"
+before = '''
+export function parseQuantity(text: string): number {
+  return Number.parseInt(text, 10);
+}
+'''
+after = '''
+export function parseQuantity(text: string): number {
+  return Number.parseInt(text, 10);
+}
+
+export function isEmptyCart(quantity: unknown): boolean {
+  return quantity === 0;
+}
+'''
+check = '''
+import assert from "node:assert/strict";
+import { isEmptyCart } from "./quantity.ts";
+
+assert.equal(isEmptyCart(0), true);
+assert.equal(isEmptyCart(""), false);
+assert.equal(isEmptyCart("0"), false);
+'''
+
+[defect]
+line = 6
+correct = "  return quantity === 0;"
+seeded = "  return quantity == 0;"

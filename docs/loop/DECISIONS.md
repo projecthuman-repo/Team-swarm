@@ -1978,3 +1978,33 @@ tasks is never a verdict either way. The smoke pack's `markdown_report`
 and its point-estimate verdict are unchanged (kept for that pack only).
 (e) The scripted engine can key its script by a substring of the prompt
 (one script per task of a pack), with a stable per-key counter.
+
+## D-071 — Q11: the reviewer catch rate
+
+(a) *The pack* (`eval/review/cases/*.toml`, 30 cases): 20 seeded (12 Python,
+8 TypeScript; 16 named classes) and 10 clean. A seeded case is a correct
+change with one line replaced at a stated place (`[defect]` line, correct,
+seeded); a clean case is the correct version of a seeded case (`twin`), so
+the pair differs only in the defect — the cleanest control for the
+false-block rate. One changed file per case, kept small.
+(b) *The proof* is the case's own `check`: it passes on the correct change
+and fails on the seeded one. Python runs with the interpreter; TypeScript
+with Node's type stripping (Node ≥ 22.18, no compiler and no npm), and
+those checks skip where Node is absent (the CI image) — they ran here on
+Node 22.23.4. The structural part (the stated line, the only difference,
+in the diff the reviewer reads) runs everywhere.
+(c) *What a reviewer sees* is what `ReviewGate.judge` gives it — the spec
+and the diff — never the check or the stated defect. The Codex reviewer
+gets a scratch repository with the base committed and the change in the
+working tree, as in the worker.
+(d) *Aggregation as the gate*: any BLOCK blocks; an ERROR blocks
+(fail-closed); Codex's ERROR only with `CODEX_REVIEW_REQUIRED=1`; a rubric
+MISS blocks. Runs with a reviewer ERROR are reported as their own rate, so
+an unreachable model does not pass for a strict one.
+(e) *The comparison* is Q10's `eval_stats.paired`, by case, reported twice:
+catch on the seeded cases and pass on the clean ones — a reviewer that
+blocks everything wins the first and loses the second.
+(f) The dimension is `VERIFIER_MODEL` / `VERIFIER_API_BASE` (read at import:
+one configuration per process, like Q10). `make models REVIEW_MODEL=<tag>`
+pulls the second model; without it the target is unchanged. No default
+changes.

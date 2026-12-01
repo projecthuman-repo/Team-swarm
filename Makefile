@@ -43,7 +43,7 @@ endif
         models models-35b models-bf16 migrate logs footprint \
         verify-integration tools ingest-container lock sync torch-cpu-lock \
         ci-local hooks up-lite down-lite ollama clean disk-usage perses-migrate \
-        profile-init target-image mine-pack
+        profile-init target-image mine-pack review-eval
 
 quickstart: up bootstrap ## start infra and bootstrap everything
 
@@ -201,11 +201,14 @@ migrate: ## apply db/migrations/*.sql in order (idempotent; optional/ is applied
 	    psql -v ON_ERROR_STOP=1 -U postgres -d swarm < $$f || exit 1; done
 
 EMBED_MODEL ?= all-minilm
-models: ## pull the default Ornith model and the embedding model (EMBED_MODEL) into the ollama container
+REVIEW_MODEL ?=
+models: ## pull the default Ornith model, the embedding model (EMBED_MODEL) and, with REVIEW_MODEL=<tag>, a second model for the reviewers (Q11) into the ollama container
 	$(RUNTIME) exec -it $$($(RUNTIME) ps -qf name=ollama | head -1) \
 	  ollama pull maxwell1500/ornith-9b:Q4_K_M
 	$(RUNTIME) exec -it $$($(RUNTIME) ps -qf name=ollama | head -1) \
 	  ollama pull $(EMBED_MODEL)
+	$(if $(REVIEW_MODEL),$(RUNTIME) exec -it $$($(RUNTIME) ps -qf name=ollama | head -1) \
+	  ollama pull $(REVIEW_MODEL))
 
 models-35b: ## 35B MoE Q4 for 24GB+ nodes (both architect and editor roles)
 	$(RUNTIME) exec -it $$($(RUNTIME) ps -qf name=ollama | head -1) \
@@ -245,6 +248,11 @@ MAX ?= 100
 mine-pack: ## mine a task pack with held-out tests from TARGET=<checkout>'s history into eval/packs/PACK (Q9); run where the target's dependencies are installed
 	@test -n "$(TARGET)" -a -n "$(PACK)" || { echo "usage: make mine-pack TARGET=<checkout> PACK=<name> [MAX=100]" >&2; exit 2; }
 	python scripts/mine_pack.py $(TARGET) --pack $(PACK) --max $(MAX)
+
+REVIEWER ?= lenses
+RUNS ?= 3
+review-eval: ## reviewer catch rate on eval/review (Q11): REVIEWER=lenses[,rubric][,codex] RUNS=3 [LABEL=]; REPORT="A.jsonl [B.jsonl]" prints the report
+	$(if $(REPORT),python scripts/review_eval.py --report $(REPORT),python scripts/review_eval.py --reviewer $(REVIEWER) --runs $(RUNS) $(if $(LABEL),--label $(LABEL)))
 
 gen: ## regenerate protobuf code from proto/ (needs grpcio-tools; or use buf)
 	python -m grpc_tools.protoc -Iproto \

@@ -473,3 +473,8 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `tests/fake_engine.py` keyed scripts | extended | Q10 |
 | `.gitignore` `eval/runs/` | extended | Q10 |
 | `tests/test_q10_pack_eval.py` | generated (new) | Q10 |
+| `eval/review/` (README, 30 cases) | generated (new) | Q11 — the review pack |
+| `scripts/review_eval.py` | generated (new) | Q11 |
+| Makefile `review-eval` (`REVIEWER`, `RUNS`, `LABEL`, `REPORT`) | extended | Q11 |
+| Makefile `models` `REVIEW_MODEL` | extended | Q11 — unset: the target as before |
+| `tests/test_q11_review_eval.py` | generated (new) | Q11 |
