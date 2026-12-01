@@ -17,6 +17,13 @@ drawn from Forgejo history + synthetics.
     python scripts/shadow_eval.py --report a.json b.json --require-not-worse
         # exit 1 when b's first-pass green rate is below a's (L2.3 gate)
 
+Code-quality round Q10 — mined packs with held-out tests (scripts/pack_eval.py):
+
+    python scripts/shadow_eval.py --pack NAME --label A [--runs 3] [--mirror PATH]
+        # one configuration (the current environment); never pushes; resumable
+    python scripts/shadow_eval.py --pack-report eval/runs/NAME/A.jsonl [B.jsonl]
+        # resolved rate and the rest; with B, the paired comparison and its verdict
+
 With CONTEXT_PACK=1 each golden task gets the same bounded retrieval pack
 handle_task builds (agent/context_pack.py) — the path through which the
 embedder (EMBEDDING_BACKEND/EMBEDDING_MODEL) affects code generation. The
@@ -38,6 +45,7 @@ import uuid
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "agent", "gen"))
+sys.path.insert(0, os.path.dirname(__file__))  # pack_eval, mine_pack
 
 log = logging.getLogger("shadow-eval")
 
@@ -225,6 +233,23 @@ def write_report(report: str) -> str:
 
 
 async def main_async(args: argparse.Namespace) -> int:
+    # Q10: mined packs, scripts/pack_eval.py (callers may pass a Namespace without them)
+    if getattr(args, "pack", None) or getattr(args, "pack_report", None):
+        import pack_eval
+
+        if args.pack_report:
+            files = args.pack_report
+            labels = [os.path.splitext(os.path.basename(f))[0] for f in files]
+            runs = [pack_eval.load_results(f) for f in files]
+            text, _ = pack_eval.report(labels[0], runs[0], *(
+                (labels[1], runs[1]) if len(files) > 1 else ()))  # fmt: skip
+            print(text)
+            return 0
+        results = await pack_eval.run_pack(args.pack, args.label or "default", args.runs,
+                                           args.mirror)  # fmt: skip
+        text, _ = pack_eval.report(args.label or "default", results)
+        print(text)
+        return 0
     if args.report:
         with open(args.report[0]) as f:
             default = json.load(f)
@@ -288,6 +313,18 @@ def main() -> None:
         help="with --report: exit 1 if CANDIDATE's green rate is below DEFAULT's",
     )
     p.add_argument("--dry-run", action="store_true", help="list the golden pack and exit")
+    p.add_argument(
+        "--pack", help="Q10: run this mined pack (eval/packs/NAME) under the current env"
+    )
+    p.add_argument("--label", help="Q10: the configuration's label (eval/runs/PACK/LABEL.jsonl)")
+    p.add_argument("--runs", type=int, default=3, help="Q10: runs per task (default 3)")
+    p.add_argument("--mirror", help="Q10: a local checkout to clone instead of task.json's")
+    p.add_argument(
+        "--pack-report",
+        nargs="+",
+        metavar="RESULTS.jsonl",
+        help="Q10: the report of one run file, or the paired comparison of two",
+    )
     p.add_argument(
         "--single", metavar="LABEL", help="run the current env only; save eval/LABEL.json"
     )

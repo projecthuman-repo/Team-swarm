@@ -1942,3 +1942,39 @@ each commit would need its own `uv.lock` synced into an environment, beyond
 the session's limits; the run is deferred (`make mine-pack TARGET=.
 PACK=team-swarm MAX=100`, owner step 5). `eval/golden/README.md` now calls
 the ten-task pack the smoke pack.
+
+## D-070 — Q10: the runner measures resolution, repeats, and reports uncertainty
+
+(a) *One configuration per process.* The agent reads its settings at import,
+so `shadow_eval.py --pack <name> --label <L>` runs the current environment
+only and appends each run to `eval/runs/<pack>/<L>.jsonl` (gitignored) as it
+finishes; a rerun skips the (task, run) pairs already there, which is the
+resume. Comparisons read two such files (`--pack-report A.jsonl B.jsonl`);
+`make compare` (Q13) runs the two processes.
+(b) *The flow is the worker's sandbox flow*, `run_sandboxed_aider`, with
+every Q2–Q8 step, on a scratch bare clone of the mirror whose `integration`
+branch is moved to the task's base before each run; the push is replaced by
+a context-local delivery (`sandbox.DELIVERY`) that copies `held_out/` into
+the final workspace and runs every fail-to-pass and pass-to-pass file with
+the instance's `tests_run`: resolved = all pass. The engine's message is the
+task's title and body — never `verify_cmd`, the held-out tests or the
+reference change. Pack runs never push and open no pull request (that is
+the worker's step). Budget in memory; with a review flag, the rubric counter
+in memory, so pre-push review can be part of a run.
+(c) *Per run*: resolved, gate green, first-pass green, repair cycles, no
+change, blocked, restored files, tokens, wall time. *Reported*: the resolved
+rate (deciding), the green rate, green-but-unresolved (the gate passed a
+wrong change), no-change and blocked rates, tokens per resolved task — all
+also by size tercile of the reference change (rank thirds of its lines)
+and by role.
+(d) *The comparison* (`agent/eval_stats.py`, after Miller, arXiv
+2411.00640): per task the mean resolved rate over its runs; paired
+difference B − A over the tasks both ran; mean, standard error (sample
+standard deviation / √n), 95 % interval mean ± 1.96·SE (the paper's CLT
+interval); ADOPT only when the lower bound is above zero, REJECT when the
+upper bound is below zero, otherwise NO DIFFERENCE DETECTED with
+n = ⌈((1.96 + 0.8416)·sd / |mean|)²⌉ tasks for 80 % power. Fewer than two
+tasks is never a verdict either way. The smoke pack's `markdown_report`
+and its point-estimate verdict are unchanged (kept for that pack only).
+(e) The scripted engine can key its script by a substring of the prompt
+(one script per task of a pack), with a stable per-key counter.

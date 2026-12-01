@@ -18,3 +18,6 @@ eval/*.json
 .cache/
 strix_runs/
 deploy/strix-work/
+
+# Q10: pack-run results (local; reports and DECISIONS rows are what is committed)
+eval/runs/

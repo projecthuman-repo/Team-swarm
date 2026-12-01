@@ -466,3 +466,10 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `eval/golden/README.md` | extended | Q9 — "the smoke pack" |
 | `tests/swarm_fixtures.py` fake Forgejo `GET /issues/{n}` | extended | Q9 |
 | `tests/test_q9_mine_pack.py` | generated (new) | Q9 |
+| `agent/eval_stats.py` | generated (new) | Q10 — paired comparison, interval, verdict, terciles, rates |
+| `scripts/pack_eval.py` | generated (new) | Q10 — pack runs and reports |
+| `scripts/shadow_eval.py` `--pack`, `--label`, `--runs`, `--mirror`, `--pack-report` | extended | Q10 — the smoke-pack commands unchanged |
+| `agent/sandbox.py` `DELIVERY` | extended | Q10 — an evaluation's delivery instead of the push |
+| `tests/fake_engine.py` keyed scripts | extended | Q10 |
+| `.gitignore` `eval/runs/` | extended | Q10 |
+| `tests/test_q10_pack_eval.py` | generated (new) | Q10 |

@@ -468,6 +468,10 @@ PROTECT_RULE_TESTS_CHANGE = (
     "This task may change existing tests (label swarm-tests-change); the checks profile and "
     "the CI configuration stay read-only — changes to them are undone before the checks run."
 )
+# Code-quality round Q10: an evaluation replaces the push with its own delivery
+# (an async callable (repo, env, base, result) that grades the workspace) —
+# pack runs never push. None = push, as always.
+DELIVERY: contextvars.ContextVar = contextvars.ContextVar("delivery", default=None)
 # the task's labels, as ingested; agent_worker.run_claimed sets them for the step
 TASK_LABELS: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
     "task_labels", default=()
@@ -1314,6 +1318,10 @@ async def run_sandboxed_aider(
         if not allow_empty_change() and await unchanged(repo, env, base):
             # Q3: a branch equal to its base is never pushed (whatever path led here)
             raise PoisonError(f"{NO_CHANGE}: the branch equals its base commit; not pushing.")
+        deliver = DELIVERY.get()
+        if deliver is not None:  # Q10: an evaluation grades the workspace instead
+            await deliver(repo, env, base, result)
+            return result
         _heartbeat(workdir)
         # Q4: the branch is this task's own (feature/<task_id>); a redelivered
         # task rebuilds it from the base, so its push replaces the earlier one

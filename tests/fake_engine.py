@@ -7,7 +7,10 @@ any AGENT_ENGINE_CMD, so the whole sandbox flow runs in tests without a model.
     FAKE_ENGINE_STATE=<file>                invocation counter (default: <script>.state)
 
 The script is a JSON list; invocation N plays entry N (the last entry repeats
-once the list is exhausted). An entry is an object with any of:
+once the list is exhausted). It may instead be an object mapping a substring
+of the prompt to such a list (Q10: one script per task of a pack); the first
+key found in the prompt is played, with a counter of its own. An entry is an
+object with any of:
 
     write     {"path": "content", ...}     files written (directories created)
     append    {"path": "text", ...}        text appended to a file
@@ -28,6 +31,7 @@ to <script>.log, so a test can read the prompts the engine was given.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -35,12 +39,14 @@ import sys
 import time
 
 
-def _state_path(script: str) -> str:
-    return os.environ.get("FAKE_ENGINE_STATE") or script + ".state"
+def _state_path(script: str, key: str = "") -> str:
+    base = os.environ.get("FAKE_ENGINE_STATE") or script + ".state"
+    # a stable digest: str hash() differs from one process to the next
+    return base + (f".{hashlib.sha256(key.encode()).hexdigest()[:12]}" if key else "")
 
 
-def _next_index(script: str) -> int:
-    path = _state_path(script)
+def _next_index(script: str, key: str = "") -> int:
+    path = _state_path(script, key)
     try:
         with open(path) as f:
             n = int(f.read().strip() or 0)
@@ -89,7 +95,12 @@ def main(argv: list[str]) -> int:
         return 2
     with open(script) as f:
         entries = json.load(f)
-    n = _next_index(script)
+    key = ""
+    if isinstance(entries, dict):  # keyed by a substring of the prompt
+        message = argv[-1] if argv else ""
+        key = next((k for k in entries if k in message), "")
+        entries = entries.get(key, [])
+    n = _next_index(script, key)
     with open(script + ".log", "a") as f:
         f.write(json.dumps({"n": n, "argv": argv, "cwd": os.getcwd()}) + "\n")
     entry = entries[min(n, len(entries) - 1)] if entries else {}
