@@ -159,9 +159,15 @@ naming (`ollama/<tag>` -> `<tag>`, `openai/<name>` -> `<name>`).
 **Guidance and sampling (Q2).** Every engine is given the swarm's guidance
 files (`SWARM_GUIDANCE_FILES`, default `AGENTS.md` and its four imports, from
 the agent's own code) and the target repository's own `AGENTS.md` when its
-base commit has one, together within 32 KiB: aider as `--read` files, Codex
-as an untracked, git-excluded `AGENTS.override.md`, mini-swe-agent in its
-system template, OpenHands as its system message suffix. For an Ornith model
+base commit has one, together within 32 KiB — the target's file has the bound
+first, the swarm's files fill what is left (Q16): aider as `--read` files,
+Codex as an untracked, git-excluded `AGENTS.override.md` (never committed,
+counted as a change or pushed, whatever the target's `.gitignore` says; a
+target `AGENTS.md` over 32 KiB alone gets no override, so Codex reads it
+itself), mini-swe-agent in its system template, OpenHands as its system
+message suffix. With `BLOCKED_EXIT=0` or `PROTECT_TESTS=0` the engine gets
+a copy of `AGENTS.md` without the rule that switch turns off (rule 7 as
+before Q7; rule 8 left out). For an Ornith model
 the maker's documented sampling (temperature 0.6, top_p 0.95, top_k 20, the
 `<think>` reasoning tag) is passed as an aider model-settings file.
 `SWARM_GUIDANCE_FILES=` (empty) and `SWARM_MODEL_SETTINGS=0` restore the

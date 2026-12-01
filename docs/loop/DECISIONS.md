@@ -2206,3 +2206,62 @@ test_versions_and_title` — old `== "4.2.0"` (pyproject, relay package and
 lock) and `"v4.2.0" in title`, new `"4.3.0"` and `"v4.3.0"`;
 `tests/test_review_round_fixes.py::test_version_labels_follow_the_release` —
 old `Overnight Agent Swarm v4.2.0` / `Swarm SLA — v4.2.0`, new `v4.3.0`.
+
+## D-077 — Q16: guidance and settings
+
+(a) *C01 — the swarm's `AGENTS.override.md` reached the branch.* Codex's
+override was kept out of commits only by `.git/info/exclude`, which a
+target's `.gitignore` overrides (`!*.md` in an allow-list, or
+`!AGENTS.override.md`): Q3's `git add -A` committed it, the flow pushed it,
+and a run that changed nothing counted as a change (`done` with a
+guidance-only branch). Now `engine_setup` records the files it writes into
+the clone (`_SWARM_WRITTEN`, reset per run): `commit_work` unstages them
+after `git add -A`; `unchanged`, `touched_paths` and `workspace_diff` leave
+them out with a `:(exclude,top,literal)` pathspec; and after every engine
+run `drop_swarm_files` squashes the run's commits into one bot commit (the
+task's first title line, as `commit_work`) when any of them carries the
+file — Codex committing it itself, with `SWARM_COMMIT_WORK` 1 or 0 — so no
+pushed commit has it. A target that tracks its own override is untouched
+(nothing is recorded; its changes are measured). Switch: none of its own —
+the override exists only with guidance on; `SWARM_GUIDANCE_FILES=` restores
+lean-precise's flow as before. Tests: `tests/test_q16_guidance_and_settings.py`
+`test_the_override_is_never_pushed` (three cases, allow-list `.gitignore`,
+real sandbox flow and bare remote), `test_a_run_that_changes_nothing_is_red_and_never_pushed`,
+`test_the_measures_leave_the_override_out`, and through the worker with
+Postgres `test_through_the_worker_*` (`done` without the file; no change →
+`failed: no change produced`).
+(b) *C02 — a target `AGENTS.md` between ~24.3 and 32 KiB was lost to Codex.*
+The target's file came last in the bound, so it was the one dropped, and the
+override (written anyway) shadows `AGENTS.md`. Now `_bounded_guidance`
+gives the target's file the bound first and the swarm's files fill what is
+left, for every engine (aider's `--read` list, Codex's override, the sealed
+engines' text); the order is unchanged (the swarm's files, then the
+target's), so Q2's tests hold as they are. A target `AGENTS.md` over 32 KiB
+alone gets no override (a warning): Codex reads it itself, truncated by its
+own limit, as before Q2. Switch: `SWARM_GUIDANCE_FILES=` as before. Tests:
+`test_codex_keeps_a_26_kib_target_agents_md`,
+`test_aider_reads_a_26_kib_target_agents_md`,
+`test_codex_reads_a_target_over_the_bound_itself`.
+(c) *C03 — an empty `QUALITY_FAST_CHECK` did not reach the compose agents.*
+It was rendered `${QUALITY_FAST_CHECK:-…}`, which turns empty into the
+default, while the code and `.env.example` say empty = stage 1 off. It is
+now `keep_empty` in `deploy/agent-settings.toml` (help: "; empty = off"),
+regenerated: compose passes `${QUALITY_FAST_CHECK-ruff check
+--force-exclude}`; unset still gives the default, the ConfigMap is
+unchanged. Test: `test_an_empty_fast_check_reaches_the_compose_agents`.
+(d) *C50 — `BLOCKED_EXIT=0` / `PROTECT_TESTS=0` left their rule in the
+guidance.* `AGENTS.md` rules 7 (write `SWARM_BLOCKED.md`, "routes it to
+morning triage") and 8 (existing tests read-only) reached the engine
+whatever the switches said. Now `rendered_guidance` gives the engine, when
+either switch is 0, a copy of the swarm's `AGENTS.md` in the task's scratch
+directory (`<workdir>/guidance/AGENTS.md`, never in the clone) with rule 7
+in R21's words (`RULE7_BEFORE_Q7`, `git show fb32d6a:AGENTS.md`; D-067 (e))
+and/or rule 8 left out; aider reads the copy, Codex's override and the
+sealed engines' text are built from it. `AGENTS.md` itself is unchanged;
+with both switches at 1 the engine reads it by its own path, as before.
+With both at 0 the copy equals feature/lean-precise's `AGENTS.md` byte for
+byte. Tests: `test_blocked_exit_0_gives_r21s_rule_7`,
+`test_protect_tests_0_leaves_rule_8_out` (aider and Codex),
+`test_both_off_give_feature_lean_precise_agents_md`,
+`test_by_default_the_engine_reads_agents_md_as_it_is`. No existing test
+changed.

@@ -514,3 +514,9 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `tests/test_q16_equivalence.py`, `tests/equivalence_driver.py` | generated (new) | Q16 — §7 as a test |
 | version 4.3.0: `pyproject.toml`, `uv.lock` (the project line), `relay/package.json`, `relay/package-lock.json`, `deploy/observability/perses-sla.json`, README title; `tests/test_docs_consistency.py`, `tests/test_review_round_fixes.py` (D-076 (b)) | extended | Q16 |
 | README "v4.3 code-quality round" + options rows; RUNBOOK §5 (Q2, Q5, Q12, Q14, Q15) and "Code-quality round operations (v4.3)" | extended | Q16 |
+| `agent/sandbox.py` `_SWARM_WRITTEN`, `_swarm_excludes`, `drop_swarm_files`; `commit_work`, `unchanged`, `touched_paths`, `workspace_diff` | extended | Q16 — C01: the swarm's `AGENTS.override.md` never committed, measured or pushed (D-077 (a)) |
+| `agent/sandbox.py` `_bounded_guidance`, `_within_bound(limit)` | extended | Q16 — C02: the target's `AGENTS.md` has the bound first; over it alone, no Codex override (D-077 (b)) |
+| `deploy/agent-settings.toml` `QUALITY_FAST_CHECK` `keep_empty` (+ generated compose, `.env.example`) | extended | Q16 — C03: empty = stage 1 off under compose too (D-077 (c)) |
+| `agent/sandbox.py` `rendered_guidance`, `RULE7_BEFORE_Q7` | extended | Q16 — C50: `BLOCKED_EXIT=0` / `PROTECT_TESTS=0` give a copy of `AGENTS.md` without their rule (D-077 (d)) |
+| `conventions/agents-md.md`; RUNBOOK §5 Q2 paragraph | extended | Q16 — D-077 |
+| `tests/test_q16_guidance_and_settings.py` | generated (new) | Q16 — D-077 |

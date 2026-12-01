@@ -189,8 +189,9 @@ help = "1 = SWARM_BLOCKED.md from the engine ends the task as `blocked` (Q7); 0 
 [[setting]]
 name = "QUALITY_FAST_CHECK"
 default = "ruff check --force-exclude"
+keep_empty = true
 group = "gate"
-help = "stage 1 of the gate on the changed Python files (no checks profile)"
+help = "stage 1 of the gate on the changed Python files (no checks profile); empty = off"
 
 [[setting]]
 name = "QUALITY_CHECKS"

@@ -133,9 +133,9 @@ def model_settings(names: list[str]) -> list[dict]:
     return entries
 
 
-def _within_bound(paths: list[str]) -> list[str]:
-    """The files, in order, whose sizes fit GUIDANCE_MAX_BYTES together; a
-    missing file or one that does not fit is left out with a warning."""
+def _within_bound(paths: list[str], limit: int = GUIDANCE_MAX_BYTES) -> list[str]:
+    """The files, in order, whose sizes fit `limit` (GUIDANCE_MAX_BYTES) together;
+    a missing file or one that does not fit is left out with a warning."""
     kept, total = [], 0
     for path in paths:
         try:
@@ -143,13 +143,53 @@ def _within_bound(paths: list[str]) -> list[str]:
         except OSError:
             log.warning("guidance file %s not found; not given to the engine", path)
             continue
-        if total + size > GUIDANCE_MAX_BYTES:
+        if total + size > limit:
             log.warning("guidance file %s left out: over the %d-byte bound", path,
                         GUIDANCE_MAX_BYTES)  # fmt: skip
             continue
         kept.append(path)
         total += size
     return kept
+
+
+def _bounded_guidance(files: list[str], target_doc: str | None) -> list[str]:
+    """Q16 (C02): the target's own AGENTS.md has the bound first and the swarm's
+    files fill what is left; the order stays the swarm's files, then the target's."""
+    own = _within_bound([target_doc]) if target_doc else []
+    room = GUIDANCE_MAX_BYTES - sum(os.path.getsize(p) for p in own)
+    return _within_bound(files, room) + own
+
+
+# R21's rule 7 (feature/lean-precise's AGENTS.md), given instead of Q7's when BLOCKED_EXIT=0
+RULE7_BEFORE_Q7 = (
+    "7. If a task is impossible or underspecified, fail it with a clear reason —\n"
+    "   that routes it to morning triage as a `needs-human` issue. Do not thrash.\n"
+)
+
+
+def _rule(n: int) -> re.Pattern:
+    """Rule `n` of AGENTS.md's numbered list, up to the next rule or a blank line."""
+    return re.compile(rf"(?ms)^{n}\. .*?(?=^\d+\. |^$)")
+
+
+def rendered_guidance(files: list[str], workdir: str) -> list[str]:
+    """Q16 (C50): with BLOCKED_EXIT=0 or PROTECT_TESTS=0 the swarm's AGENTS.md is
+    given as a copy in the task's workdir without the rule the switch turned off
+    (rule 7 as before Q7; rule 8 left out). AGENTS.md itself is unchanged."""
+    own = os.path.realpath(os.path.join(AGENT_HOME, "AGENTS.md"))
+    if (blocked_exit_on() and protect_tests_on()) or own not in map(os.path.realpath, files):
+        return files
+    with open(own) as f:
+        text = f.read()
+    if not blocked_exit_on():
+        text = _rule(7).sub(lambda m: RULE7_BEFORE_Q7, text, count=1)
+    if not protect_tests_on():
+        text = _rule(8).sub("", text, count=1)
+    copy = os.path.join(workdir, "guidance", "AGENTS.md")
+    os.makedirs(os.path.dirname(copy), exist_ok=True)
+    with open(copy, "w") as f:
+        f.write(text)
+    return [copy if os.path.realpath(p) == own else p for p in files]
 
 
 def codex_model() -> str:
@@ -299,6 +339,16 @@ class RunResult:
 _ENGINE_EXTRA: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
     "engine_extra", default=()
 )
+# Q16 (C01): files engine_setup wrote into the clone (Codex's AGENTS.override.md):
+# never committed, measured as a change, gated or pushed, whatever .gitignore says
+_SWARM_WRITTEN: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
+    "swarm_written", default=()
+)
+
+
+def _swarm_excludes() -> list[str]:
+    """Git pathspecs that leave out this task's _SWARM_WRITTEN files."""
+    return [f":(exclude,top,literal){p}" for p in _SWARM_WRITTEN.get()]
 
 
 def engine_cmd(message: str, extra: list[str] | None = None) -> list[str]:
@@ -351,7 +401,11 @@ async def engine_setup(repo: str, workdir: str, env: dict, base: str, task=None)
     and OpenHands (Q12): the same text as Codex's, in the form each takes
     (agent/engines), with their limits from the task's budget and
     TASK_TIMEOUT_S, and Q2's sampling; they refuse to run unsealed.
+    Q16: the target's AGENTS.md has the bound first (C02); the override is
+    never committed or measured (C01, _SWARM_WRITTEN); BLOCKED_EXIT=0 /
+    PROTECT_TESTS=0 give a copy of AGENTS.md without their rule (C50).
     """
+    _SWARM_WRITTEN.set(())
     if ENGINE_CMD or ENGINE not in ("aider", "codex", *engines.SEALED):
         return []
     if ENGINE in engines.SEALED:
@@ -359,7 +413,7 @@ async def engine_setup(repo: str, workdir: str, env: dict, base: str, task=None)
             engines.check_host(ENGINE)
         except engines.EngineRefused as err:
             raise PoisonError(str(err)) from err
-    files = guidance_files()
+    files = rendered_guidance(guidance_files(), workdir)  # Q16 (C50)
     target_doc = None
     if files:  # SWARM_GUIDANCE_FILES empty: no guidance at all, as before
         code, _ = await _run(["git", "cat-file", "-e", f"{base}:AGENTS.md"], repo, env, 60,
@@ -367,7 +421,7 @@ async def engine_setup(repo: str, workdir: str, env: dict, base: str, task=None)
         target_doc = os.path.join(repo, "AGENTS.md") if code == 0 else None
     if ENGINE == "aider":
         args = []
-        for path in _within_bound(files + ([target_doc] if target_doc else [])):
+        for path in _bounded_guidance(files, target_doc):  # Q16 (C02): the target's first
             args += ["--read", path]
         settings = model_settings([MODEL, EDITOR_MODEL]) if model_settings_on() else []
         if settings:
@@ -376,12 +430,12 @@ async def engine_setup(repo: str, workdir: str, env: dict, base: str, task=None)
                 json.dump(settings, f, indent=2)  # JSON is YAML: aider loads it with safe_load
             args += ["--model-settings-file", path]
         return args
-    own = [target_doc] if target_doc else []
     if ENGINE in engines.SEALED:
         env.update(engines.mini_env(workdir) if ENGINE == engines.MINI else {})
         env.setdefault("OPENAI_API_KEY", "none")  # litellm's OpenAI route wants one; not a secret
         budget_tokens = getattr(task, "budget_tokens", 0) or DEFAULT_ENGINE_BUDGET
-        return engines.setup(ENGINE, workdir, _guidance_text(files + own) if files else "",
+        text = _guidance_text(_bounded_guidance(files, target_doc)) if files else ""
+        return engines.setup(ENGINE, workdir, text,
                              budget_tokens, TASK_TIMEOUT_S, MODEL)  # fmt: skip
     # codex
     if not files:
@@ -391,8 +445,14 @@ async def engine_setup(repo: str, workdir: str, env: dict, base: str, task=None)
     if tracked == 0:
         log.warning("the target tracks AGENTS.override.md; the swarm's guidance is not added")
         return []
+    paths = _bounded_guidance(files, target_doc)
+    if target_doc and target_doc not in paths:  # Q16 (C02): the override would shadow it
+        log.warning("the target's AGENTS.md is over the bound alone; Codex reads it, not "
+                    "the swarm's guidance")  # fmt: skip
+        return []
     with open(os.path.join(repo, "AGENTS.override.md"), "w") as f:
-        f.write(_guidance_text(files + own) + "\n")
+        f.write(_guidance_text(paths) + "\n")
+    _SWARM_WRITTEN.set(("AGENTS.override.md",))
     os.makedirs(os.path.join(repo, ".git", "info"), exist_ok=True)
     with open(os.path.join(repo, ".git", "info", "exclude"), "a") as f:
         f.write("\n/AGENTS.override.md\n")
@@ -486,6 +546,9 @@ async def commit_work(repo: str, env: dict, task) -> bool:
     """One commit of whatever the engine left uncommitted (bot identity, the
     task's first title line). True when there was something to commit."""
     await _run(["git", "add", "-A"], repo, env, 60)
+    if _SWARM_WRITTEN.get():  # Q16 (C01): a .gitignore can re-include them; never staged
+        await _run(["git", "rm", "-q", "--cached", "--ignore-unmatch", "--",
+                    *_SWARM_WRITTEN.get()], repo, env, 60)  # fmt: skip
     code, _ = await _run(["git", "diff", "--cached", "--quiet"], repo, env, 60, check=False)
     if code == 0:
         return False
@@ -495,13 +558,37 @@ async def commit_work(repo: str, env: dict, task) -> bool:
     return True
 
 
+async def drop_swarm_files(repo: str, env: dict, base: str, task) -> bool:
+    """Q16 (C01): when the engine committed a _SWARM_WRITTEN file itself, the
+    run's commits become one bot commit without it (task title, as commit_work),
+    so no pushed commit carries it. True when it rewrote the branch."""
+    paths = list(_SWARM_WRITTEN.get())
+    if not paths:
+        return False
+    _, touched = await _run(["git", "log", "--format=%H", f"{base}..HEAD", "--", *paths], repo,
+                            env, 60, check=False)  # fmt: skip
+    if not touched.strip():
+        return False
+    log.warning("task %s: the engine committed %s; its commits are squashed without it",
+                task.task_id, ", ".join(paths))  # fmt: skip
+    await _run(["git", "reset", "-q", "--soft", base], repo, env, 60)
+    await _run(["git", "rm", "-q", "--cached", "--ignore-unmatch", "--", *paths], repo, env, 60)
+    code, _ = await _run(["git", "diff", "--cached", "--quiet"], repo, env, 60, check=False)
+    if code:
+        title = (task.title or "").splitlines()[0].strip()[:72] if task.title else ""
+        await _run(["git", "commit", "-q", "-m", title or f"task {task.task_id}"], repo,
+                   _bot_env(env), 60)  # fmt: skip
+    return True
+
+
 async def unchanged(repo: str, env: dict, base: str) -> bool:
     """The working tree (committed or not) equals the base commit."""
-    code, _ = await _run(["git", "diff", "--quiet", base], repo, env, 60, check=False)
+    spec = ["--", ".", *_swarm_excludes()]  # Q16 (C01): the swarm's own files are no change
+    code, _ = await _run(["git", "diff", "--quiet", base, *spec], repo, env, 60, check=False)
     if code:
         return False
-    _, untracked = await _run(["git", "ls-files", "--others", "--exclude-standard"], repo, env,
-                              60, check=False)  # fmt: skip
+    _, untracked = await _run(["git", "ls-files", "--others", "--exclude-standard", *spec], repo,
+                              env, 60, check=False)  # fmt: skip
     return not untracked.strip()
 
 
@@ -582,10 +669,11 @@ async def protection(repo: str, env: dict, base: str, allow_tests: bool) -> tupl
 async def touched_paths(repo: str, env: dict, base: str) -> list[str]:
     """Every path that differs from `base` — modified, deleted, either side of
     a rename, or untracked."""
-    _, diff = await _run(["git", "diff", "--name-only", "--no-renames", base], repo, env, 60,
-                         check=False)  # fmt: skip
-    _, untracked = await _run(["git", "ls-files", "--others", "--exclude-standard"], repo, env,
-                              60, check=False)  # fmt: skip
+    spec = ["--", ".", *_swarm_excludes()]  # Q16 (C01)
+    _, diff = await _run(["git", "diff", "--name-only", "--no-renames", base, *spec], repo, env,
+                         60, check=False)  # fmt: skip
+    _, untracked = await _run(["git", "ls-files", "--others", "--exclude-standard", *spec], repo,
+                              env, 60, check=False)  # fmt: skip
     return list(dict.fromkeys(p.strip() for p in (diff + "\n" + untracked).splitlines()
                               if p.strip()))  # fmt: skip
 
@@ -1193,8 +1281,9 @@ async def workspace_diff(repo: str, env: dict, base: str) -> str:
     scratch = {**env, "GIT_INDEX_FILE": os.path.join(repo, ".git", "swarm-review-index")}
     await _run(["git", "read-tree", "HEAD"], repo, scratch, 60, check=False)
     await _run(["git", "add", "-A"], repo, scratch, 60, check=False)
+    spec = ["--", ".", ":(exclude,glob)**/__pycache__/**", *_swarm_excludes()]  # Q16 (C01)
     _, diff = await _run(
-        ["git", "diff", "--cached", base, "--", ".", ":(exclude,glob)**/__pycache__/**"],
+        ["git", "diff", "--cached", base, *spec],
         repo,
         scratch,
         60,
@@ -1312,6 +1401,7 @@ async def run_sandboxed_aider(
                         raise BlockedError(f"blocked: {reason}")
                 if commit_work_on():  # Q3: every engine's work is on the branch
                     await commit_work(repo, env, task)
+                await drop_swarm_files(repo, env, base, task)  # Q16 (C01)
                 restored: list[str] = []
                 if guard is not None:  # Q6: before the gate, protected files go back
                     restored = await restore_protected(repo, env, base, *guard)
@@ -1451,6 +1541,7 @@ async def run_sandboxed_aider(
         poison.result = result
         raise poison from err
     finally:
+        _SWARM_WRITTEN.set(())  # Q16 (C01): this task's clone only
         shutil.rmtree(workdir, ignore_errors=True)
 
 
