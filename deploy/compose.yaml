@@ -83,6 +83,7 @@ x-agent-base: &agent-base
     FORGEJO_BASE_BRANCH: "${FORGEJO_BASE_BRANCH:-integration}"
     SWARM_OPEN_PR: "${SWARM_OPEN_PR:-1}"
     SWARM_AUTO_MERGE: "${SWARM_AUTO_MERGE:-1}"
+    SWARM_PUSH_FORCE: "${SWARM_PUSH_FORCE:-1}"
     # — engine
     AGENT_ENGINE: "${AGENT_ENGINE:-aider}"
     AGENT_ENGINE_CMD: "${AGENT_ENGINE_CMD:-}"
@@ -92,6 +93,7 @@ x-agent-base: &agent-base
     SWARM_COMMIT_WORK: "${SWARM_COMMIT_WORK:-1}"
     # — gate
     ALLOW_EMPTY_CHANGE: "${ALLOW_EMPTY_CHANGE:-0}"
+    SWARM_ROUND_METRICS: "${SWARM_ROUND_METRICS:-1}"
     # — engine
     TASK_TIMEOUT_S: "${TASK_TIMEOUT_S:-1800}"
     SWARM_ARCHITECT: "${SWARM_ARCHITECT:-1}"

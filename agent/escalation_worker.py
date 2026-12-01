@@ -57,7 +57,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "gen"))
 from swarm.v1 import event_pb2, task_pb2  # noqa: E402
 
 from agent import delivery, escalation, pull_requests, sealed_gate  # noqa: E402
-from agent.agent_worker import DATABASE_URL, NATS_URL, require_gate_tools  # noqa: E402
+from agent.agent_worker import (  # noqa: E402
+    DATABASE_URL,
+    NATS_URL,
+    require_gate_tools,
+    round_metrics_on,
+)
 from agent.escalation_claude import EscalationUnavailable, escalate  # noqa: E402
 from agent.openbao import lease_secret  # noqa: E402
 from agent.sandbox import (  # noqa: E402
@@ -185,16 +190,24 @@ async def handle(pool, task, escalate_fn=escalate, lease=lease_secret, holder=No
     detail = f"branch={result.branch} escalated=1" + (f" pr=#{pr}" if pr else "")
     await emit(pool, task.task_id, event_pb2.AgentEvent.PR_OPENED, "done", detail,
                holder=holder, outcome="pr_opened", pr_number=pr)  # fmt: skip
-    await pool.execute(
-        "UPDATE tasks SET gate_stage1_ms=$2, gate_stage2_ms=$3, changed_files=$4, "
-        "changed_lines=$5, gate_types_ms=$6 WHERE task_id=$1",
-        uuid.UUID(task.task_id),
-        result.gate_stage1_ms,
-        result.gate_stage2_ms,
-        result.changed_files,
-        result.changed_lines,
-        result.gate_types_ms,
-    )
+    if not round_metrics_on():  # Q16 (C47): the statement before the round
+        await pool.execute(
+            "UPDATE tasks SET gate_stage1_ms=$2, gate_stage2_ms=$3 WHERE task_id=$1",
+            uuid.UUID(task.task_id),
+            result.gate_stage1_ms,
+            result.gate_stage2_ms,
+        )
+    else:
+        await pool.execute(
+            "UPDATE tasks SET gate_stage1_ms=$2, gate_stage2_ms=$3, changed_files=$4, "
+            "changed_lines=$5, gate_types_ms=$6 WHERE task_id=$1",
+            uuid.UUID(task.task_id),
+            result.gate_stage1_ms,
+            result.gate_stage2_ms,
+            result.changed_files,
+            result.changed_lines,
+            result.gate_types_ms,
+        )
     await trace("done", task.task_id, ROLE, detail=f"escalated {task.title}")
     log.info("task %s done (escalated)", task.task_id)
     return True

@@ -84,6 +84,12 @@ group = "target"
 help = "1 = arm merge-when-checks-succeed where integration requires a check (Q4); 0 = open only"
 
 [[setting]]
+name = "SWARM_PUSH_FORCE"
+default = "1"
+group = "target"
+help = "1 = the worker's and the escalation lane's push of feature/<task_id> is forced, replacing a redelivered task's branch (Q4); 0 = not forced, as before: a branch with other commits is left alone and the push fails"
+
+[[setting]]
 name = "AGENT_ENGINE"
 default = "aider"
 group = "engine"
@@ -125,6 +131,12 @@ name = "ALLOW_EMPTY_CHANGE"
 default = "0"
 group = "gate"
 help = "0 = a run that leaves the tree at its base is red and never pushed (Q3); 1 = it is gated as before"
+
+[[setting]]
+name = "SWARM_ROUND_METRICS"
+default = "1"
+group = "gate"
+help = "1 = a failed run's metrics and the round's columns (changed_files/lines, gate_types_ms, …) are written (Q3); 0 = only the v4.1 metrics after a success, as before"
 
 [[setting]]
 name = "TASK_TIMEOUT_S"

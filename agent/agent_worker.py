@@ -273,7 +273,8 @@ async def handle_task(
             result = await candidates.run(task, secret, budget=budget, hard=hard,
                                           runner=run_sandboxed_aider, **flow)  # fmt: skip
         except PoisonError as err:
-            if err.result is not None:  # Q3: a failed run's metrics too (under the claim)
+            # Q3: a failed run's metrics too (under the claim); SWARM_ROUND_METRICS=0: not
+            if err.result is not None and round_metrics_on():
                 await record_metrics(pool, task.task_id, err.result, holder)
             raise
         pr = await open_pr(pool, task, result, secret, holder)  # Q4
@@ -328,6 +329,13 @@ _CHANGE_HELD_SQL = (
 )
 
 
+def round_metrics_on() -> bool:
+    """SWARM_ROUND_METRICS=0 restores the writes before the code-quality round
+    (Q16 C47): only the v4.1 statement, only after a success — no failed run's
+    metrics, none of the round's columns (migration 014), in the lane too."""
+    return os.environ.get("SWARM_ROUND_METRICS", "1") != "0"
+
+
 async def record_metrics(pool, task_id: str, result, holder: str | None = None) -> None:
     """The run's quality columns. With `holder` (a failed run, before its
     outcome is written) only while that worker holds the claim (R20). The
@@ -344,6 +352,8 @@ async def record_metrics(pool, task_id: str, result, holder: str | None = None) 
             result.tokens_spent,
             *held,
         )
+        if not round_metrics_on():  # Q16 (C47)
+            return
         # the code-quality round's columns (migration 014), in their own statement
         round_fields = (result.changed_files, result.gate_types_ms, result.new_tests_fail_on_base)
         if any(v is not None for v in round_fields) or result.blocked or result.protected_restored:
@@ -376,7 +386,8 @@ async def open_pr(pool, task, result, secret: str, holder: str | None = None) ->
     except pull_requests.PullRequestNotOpened as err:
         poison = PoisonError(f"pr-not-opened: {result.branch}: {err}")
         poison.result = result
-        await record_metrics(pool, task.task_id, result, holder)
+        if round_metrics_on():
+            await record_metrics(pool, task.task_id, result, holder)
         raise poison from err
     log.info("task %s: pull request #%s (%s)", task.task_id, pr["number"],
              "armed" if pr["armed"] else "not armed")  # fmt: skip

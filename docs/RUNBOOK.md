@@ -193,10 +193,15 @@ branch, not only aider's auto-commits. A run that leaves the tree equal to
 the base commit is red without running a check ("the engine changed
 nothing"), counts as a repair cycle, and after the cap the task fails with
 `no change produced` (a swarm-hard task can be handed to the escalation lane
-as for any failure); a branch equal to its base is never pushed.
-`tasks.changed_files` / `changed_lines` record the change's size, also for a
-failed run. `SWARM_COMMIT_WORK=0` and `ALLOW_EMPTY_CHANGE=1` restore the
-flow before.
+as for any failure); a branch equal to its base is never pushed (checked on
+the commit that would be pushed, so an engine's uncommitted edits with
+`SWARM_COMMIT_WORK=0` are no change either). aider's own files (`.aider*`) are
+excluded in the clone, so aider leaves the target's `.gitignore` alone and
+its bookkeeping is no change. `tasks.changed_files` / `changed_lines` record
+the change's size, also for a failed run. `SWARM_COMMIT_WORK=0` and
+`ALLOW_EMPTY_CHANGE=1` restore the flow before; `SWARM_ROUND_METRICS=0`
+restores the metrics writes before (only the v4.1 columns, only after a
+success).
 
 **Existing tests are read-only (Q6).** Before the gate, every protected file
 a run modified, deleted or renamed is restored from the base commit and the
@@ -377,11 +382,15 @@ check (`forgejo_setup.sh` requires `gates`); otherwise the pull request
 stays open and its body says why. `PR_OPENED` carries the number
 (`AgentEvent.pr_number`), `tasks.pr_number` stores it. A pull request that
 cannot be opened after three tries fails the task with `pr-not-opened` and
-the branch name (morning triage opens its issue). A redelivered task
-rebuilds its own branch and replaces it (`push --force` of
-`feature/<task_id>` only), reusing its open pull request.
+the branch name (morning triage opens its issue); a create refused because
+the pull request exists (409, after a lost response or from another run of
+the task) reuses the open one. A redelivered task rebuilds its own branch
+and replaces it (`push --force` of `feature/<task_id>` only), reusing its
+open pull request.
 `SWARM_OPEN_PR=0` restores push-only from the default branch;
-`SWARM_AUTO_MERGE=0` opens without arming. `scripts/forgejo_automerge.sh`
+`SWARM_AUTO_MERGE=0` opens without arming; `SWARM_PUSH_FORCE=0` pushes
+without `--force`, as before (a branch carrying other commits is left alone
+and the task fails). `scripts/forgejo_automerge.sh`
 stays for arming one by hand.
 
 ## 9. Task ingestion
@@ -536,7 +545,8 @@ into `FORGEJO_BASE_BRANCH` (default `integration`), armed to merge when its
 checks pass — only into `integration`, only where its protection requires
 a status check; the body says why when it is not armed. A redelivered task
 rebuilds its own branch from the base and reuses its open pull request.
-`SWARM_OPEN_PR=0` / `SWARM_AUTO_MERGE=0` restore the flow before (§8).
+`SWARM_OPEN_PR=0` / `SWARM_AUTO_MERGE=0` / `SWARM_PUSH_FORCE=0` restore the
+flow before (§8).
 
 **Baseline and comparisons** (`conventions/evaluation.md`). A default
 changes only on an `ADOPT` from a paired comparison on a mined pack:

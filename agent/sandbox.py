@@ -528,8 +528,10 @@ NO_CHANGE_OUTPUT = (
     "The engine changed nothing: the repository is identical to the task's base "
     "commit. Make the change the task asks for."
 )
-# never committed by commit_work: caches the gate's own tools leave behind
-_SCRATCH_EXCLUDES = ("__pycache__/", ".pytest_cache/", ".ruff_cache/", ".mypy_cache/")
+# never committed by commit_work: caches the gate's own tools leave behind, and
+# aider's own files (Q16 C04: with `.aider*` excluded, aider's `--gitignore`
+# check finds it ignored and leaves the target's .gitignore alone)
+_SCRATCH_EXCLUDES = ("__pycache__/", ".pytest_cache/", ".ruff_cache/", ".mypy_cache/", ".aider*")
 
 
 def commit_work_on() -> bool:
@@ -590,6 +592,14 @@ async def unchanged(repo: str, env: dict, base: str) -> bool:
     _, untracked = await _run(["git", "ls-files", "--others", "--exclude-standard", *spec], repo,
                               env, 60, check=False)  # fmt: skip
     return not untracked.strip()
+
+
+async def branch_unchanged(repo: str, env: dict, base: str) -> bool:
+    """Q16 (C06): the commit that would be pushed (HEAD) has the base's tree."""
+    spec = ["--", ".", *_swarm_excludes()]
+    code, _ = await _run(["git", "diff", "--quiet", base, "HEAD", *spec], repo, env, 60,
+                         check=False)  # fmt: skip
+    return code == 0
 
 
 async def change_size(repo: str, env: dict, base: str) -> tuple[int, int]:
@@ -1529,7 +1539,7 @@ async def run_sandboxed_aider(
         # Q4: the branch is this task's own (feature/<task_id>); a redelivered
         # task rebuilds it from the base, so its push replaces the earlier one
         # (an open pull request follows it) instead of being rejected.
-        await push_branch(repo, env, branch)
+        await push_branch(repo, env, branch, base=base)
         return result
     except PoisonError as err:
         err.result = result  # Q3: the quality metrics of a failed run are recorded too
@@ -1545,9 +1555,20 @@ async def run_sandboxed_aider(
         shutil.rmtree(workdir, ignore_errors=True)
 
 
-async def push_branch(repo: str, env: dict, branch: str) -> None:
-    """The task's push: its own branch, forced (Q4); Q14's winning candidate too."""
-    await _run(["git", "push", "--force", "-u", "origin", branch], repo, env, 300)
+def push_force_on() -> bool:
+    """SWARM_PUSH_FORCE=0 restores the push before Q4: not forced, so an existing
+    feature/<task_id> with other commits is left alone (the push fails)."""
+    return os.environ.get("SWARM_PUSH_FORCE", "1") != "0"
+
+
+async def push_branch(repo: str, env: dict, branch: str, base: str | None = None) -> None:
+    """The task's push: its own branch, forced (Q4; SWARM_PUSH_FORCE); Q14's
+    winning candidate too. With `base`, a branch whose HEAD has the base's
+    tree is never pushed (Q16 C06: whatever the working tree holds)."""
+    if base and not allow_empty_change() and await branch_unchanged(repo, env, base):
+        raise PoisonError(f"{NO_CHANGE}: the branch equals its base commit; not pushing.")
+    force = ["--force"] if push_force_on() else []
+    await _run(["git", "push", *force, "-u", "origin", branch], repo, env, 300)
 
 
 _FENCE_RE = re.compile(r"```[\w+-]*\n(.*?)```", re.S)
@@ -1729,7 +1750,8 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
         title = (task.title or f"task {task.task_id}").splitlines()[0][:72]
         await _run([*git, "commit", "-m", f"escalated: {title}"], push_repo, git_env, 60)
         # Q4: a redelivered escalation replaces its own branch (see the worker's push)
-        await _run([*git, "push", "--force", remote, f"HEAD:refs/heads/{branch}"], push_repo,
+        force = ["--force"] if push_force_on() else []
+        await _run([*git, "push", *force, remote, f"HEAD:refs/heads/{branch}"], push_repo,
                    git_env, 300)  # fmt: skip
         return result
     except sealed_gate.GateUnavailable as err:

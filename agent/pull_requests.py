@@ -17,8 +17,10 @@ Field names as in Forgejo 11's API description (read from the client
 generated from Forgejo's swagger spec, pyforgejo 2.0.7: CreatePullRequestOption,
 MergePullRequestOption, BranchProtection, PullRequest). The token travels in
 the Authorization header only. Calls are retried a bounded number of times;
-a pull request that still cannot be opened is `PullRequestNotOpened` — the
-caller fails the task with `pr-not-opened` and the branch name.
+when the POST is refused (409: one exists) or its response is lost, the open
+pull request for the head is read again and reused (Q16 C05); a pull request
+that still cannot be opened is `PullRequestNotOpened` — the caller fails the
+task with `pr-not-opened` and the branch name.
 
 Switches: SWARM_OPEN_PR=0 restores push-only; SWARM_AUTO_MERGE=0 opens
 without arming; FORGEJO_BASE_BRANCH (default integration) is the base.
@@ -141,27 +143,42 @@ def source_issue(ext_id: str | None) -> str | None:
     return None
 
 
+def _open_for(token: str, base: str, head: str) -> dict | None:
+    """The open pull request for head into base, or None."""
+    found = _call("GET", f"/pulls/{base}/{head}", token)
+    existing = found.json() if found.status_code == 200 else None
+    return existing if existing and existing.get("state") == "open" else None
+
+
 def open_pull_request(token: str, task, result, *, ext_id: str | None = None,
                       sections: dict | None = None) -> dict:  # fmt: skip
     """Create (or reuse) the pull request for `result.branch`; arm it when
     eligible. -> {number, url, reused, armed}. Raises PullRequestNotOpened."""
     base, head = base_branch(), result.branch
     arm, why = merge_eligibility(token, base)
-    found = _call("GET", f"/pulls/{base}/{head}", token)
-    existing = found.json() if found.status_code == 200 else None
-    if existing and existing.get("state") == "open":
+    existing = _open_for(token, base, head)
+    if existing:
         pr, reused = existing, True
     else:
         title = (task.title or f"task {task.task_id}").splitlines()[0].strip()[:200]
         body = body_text(task, result, issue=source_issue(ext_id), why_not_armed=why,
                          sections=sections)  # fmt: skip
         option = {"head": head, "base": base, "title": title, "body": body}
-        created = _call("POST", "/pulls", token, json=option)
-        if created.status_code not in (200, 201):
-            raise PullRequestNotOpened(
-                f"POST /pulls: HTTP {created.status_code}: {created.text[:300]}"
-            )
-        pr, reused = created.json(), False
+        try:
+            created = _call("POST", "/pulls", token, json=option)
+        except PullRequestNotOpened as err:
+            created, lost = None, str(err)
+        else:
+            lost = f"POST /pulls: HTTP {created.status_code}: {created.text[:300]}"
+        if created is not None and created.status_code in (200, 201):
+            pr, reused = created.json(), False
+        else:
+            # Q16 (C05): a POST whose response was lost may have created it (the
+            # retry then gets 409), or another run of the task did: read it again
+            again = _open_for(token, base, head)
+            if not again:
+                raise PullRequestNotOpened(lost)
+            pr, reused = again, True
     number = int(pr["number"])
     armed = False
     if arm:

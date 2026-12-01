@@ -208,7 +208,7 @@ async def run(
         if outer is not None:
             await outer(winner.repo, winner.env, winner.base, result)
         else:
-            await sandbox.push_branch(winner.repo, winner.env, result.branch)
+            await sandbox.push_branch(winner.repo, winner.env, result.branch, base=winner.base)
         return result
     finally:
         shutil.rmtree(scratch, ignore_errors=True)

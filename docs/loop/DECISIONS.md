@@ -2280,3 +2280,110 @@ written). Test: `test_the_fast_stage_never_sees_the_override` (a red
 `**/*.md` fast check through `check_workspace`; `changed_files` is
 `["app.py"]` — without the fix it also lists the override). No existing
 test changed.
+
+## D-078 — Q16: commit, push and pull requests
+
+(a) *C04 — with aider, a run that changed nothing was a change.* aider
+0.86.2 (`aider/main.py` `check_gitignore`, its default `--gitignore`)
+appends `.aider*` to the target's `.gitignore` on every start where git does
+not already ignore `.aider` — also when the model then edits nothing. Q3's
+`unchanged()` saw that edit, `commit_work` committed it under the task's
+title, the gate ran green on the base's code, and the branch was pushed and
+turned into an armed pull request; every aider task's pull request also
+carried the line. aider asks `git check-ignore`, which reads
+`.git/info/exclude`: `.aider*` is now one of `_SCRATCH_EXCLUDES`, which the
+sandbox writes there when `SWARM_COMMIT_WORK` is on. aider then leaves
+`.gitignore` alone, and its chat history and tag cache are untracked and
+excluded — never staged by `git add -A`, never seen by `unchanged()`'s
+`ls-files --others --exclude-standard`. The swarm's own file is already out
+of every measure (D-077 (a)), so no swarm or engine scratch file counts as
+a change. Not covered, said plainly: a target that *tracks* a `.env` not
+named in its `.gitignore` still gets aider's `.env` line (git reports a
+tracked file as not ignored whatever the excludes say); `--no-gitignore`
+was not added because aider's history files would then be committed.
+Switch: `SWARM_COMMIT_WORK=0` writes no excludes, as before (and then the
+edit stays uncommitted and, with (c), is not pushed). Tests
+(`tests/test_q16_push_and_pr.py`): `test_aider_leaves_gitignore_alone_with_the_sandbox_excludes`
+(the installed aider's own `check_gitignore`: it edits `.gitignore` without
+the sandbox's excludes and not with them),
+`test_an_aider_run_that_changes_nothing_is_red_and_never_pushed` and
+`test_an_aider_run_pushes_its_change_without_its_files` (an engine doing
+what aider does — the `.gitignore` check, its history file and tag cache —
+through the worker, Postgres and a bare remote: `failed` with `no change
+produced`, nothing pushed; with a change, `done`, the branch has no
+`.gitignore` and no `.aider*` file, `changed_files` 2).
+(b) *C05 — a lost `POST /pulls` response failed a task whose pull request
+existed.* `_call` retries every method; when the first POST created the
+pull request and its response was lost, the retry met Forgejo's 409
+("already exists"), and any status but 200/201 was `PullRequestNotOpened`:
+`failed` with `pr-not-opened`, a triage issue, the pull request open and
+never armed. The same 409 came when another run of the task opened it
+between the GET and the POST. Now a POST that is refused, or whose retries
+all fail, reads `GET /pulls/{base}/{head}` again (`_open_for`) and reuses an
+open pull request (`reused: true`, armed as usual); only when none is open
+is it `PullRequestNotOpened`, with the POST's own error. Switch:
+`SWARM_OPEN_PR=0`, as before (no pull request step). Tests:
+`test_a_lost_post_response_reuses_the_pull_request_it_created` (the first
+POST creates it and times out; one pull request, reused, armed),
+`test_a_409_from_another_run_reuses_its_pull_request`,
+`test_no_pull_request_after_a_lost_post_is_still_not_opened`,
+`test_through_the_worker_a_lost_post_is_done_with_its_pr` (Postgres:
+`done`, `pr_number` set).
+(c) *C06 — `SWARM_COMMIT_WORK=0` alone pushed a branch equal to its base.*
+The pre-push check (`unchanged()`) compared the working tree, so an engine
+that left its edits uncommitted passed it while `git push` sent HEAD, the
+base. `push_branch` now takes the base and, unless `ALLOW_EMPTY_CHANGE=1`,
+refuses with `no change produced: the branch equals its base commit` when
+`git diff --quiet <base> HEAD` (the swarm's own files left out) finds no
+difference — the commit that is pushed, whatever the working tree holds.
+Q14's winning candidate is pushed through the same call with its base. The
+working-tree checks stay where they were (the gate-time check, and the one
+before an evaluation's delivery, which grades the workspace). Switch:
+`ALLOW_EMPTY_CHANGE=1` skips it, so `SWARM_COMMIT_WORK=0` +
+`ALLOW_EMPTY_CHANGE=1` still give the flow before Q3
+(`test_the_switches_restore_todays_flow` unchanged). Tests:
+`test_commit_work_off_alone_never_pushes_a_branch_equal_to_its_base`
+(`failed`, nothing pushed), `test_commit_work_off_with_an_engine_that_commits_is_pushed`.
+(d) *C46 — every push was `--force`, with no switch.* Q4 made the worker's
+`push_branch` (and through it Q14's candidates) and the escalation lane's
+push forced, so a remote `feature/<task_id>` carrying other commits (a
+human's review commits, an earlier delivery) was overwritten even with
+every restoring switch set; at fb32d6a that push failed non-fast-forward.
+New switch `SWARM_PUSH_FORCE` (default 1, the round's behaviour; 0 = the
+plain `git push -u origin <branch>` of feature/lean-precise for the worker,
+`git push <remote> HEAD:refs/heads/<branch>` for the lane), in
+`deploy/agent-settings.toml` (group target) and so in compose, the
+ConfigMap and `.env.example`. Tests:
+`test_by_default_the_push_replaces_the_tasks_branch`,
+`test_push_force_0_leaves_an_existing_branch_alone` (`failed`, `git exited
+1`, the remote branch still `["human review commit", "base"]`; a new branch
+is pushed as ever), `test_the_lane_pushes_without_force_when_switched_off`.
+(e) *C47 — the restoring switches left extra DB writes.* A failed run's
+metrics were always written (`handle_task`'s `except PoisonError`,
+`open_pr`'s `pr-not-opened`), the round's statement (`changed_files`,
+`changed_lines`, `gate_types_ms`, `protected_restored`,
+`new_tests_fail_on_base`, `blocked`) always followed a success, and the
+lane always wrote `changed_*` and `gate_types_ms`; at fb32d6a only the v4.1
+statement ran, only after a success, and the lane wrote its two stage
+timings. The SLA's first-pass-green denominator (`first_pass_green IS NOT
+NULL`) counted failed tasks even with every switch restored. New switch
+`SWARM_ROUND_METRICS` (default 1; 0 = no failed run's metrics, none of the
+round's columns, the lane's statement of fb32d6a), `round_metrics_on()` in
+`agent/agent_worker.py`, used by the lane too; in `deploy/agent-settings.toml`
+(group gate). With it at 0 a blocked task's `tasks.blocked` stays NULL (its
+failure reason still starts `blocked:`). The narrowest name for "the
+round's metrics writes": it covers those writes and nothing else. D-063 (d)
+("the two switches together restore the flow before Q3") holds for the DB
+only with `SWARM_ROUND_METRICS=0` as well. Tests:
+`test_restoring_a_failed_run_writes_no_metrics` (every switch of
+`tests/test_q16_equivalence.py`'s `RESTORING` plus the two new ones: the
+row's metrics columns as inserted, `sla_metrics.first_pass` unchanged),
+`test_restoring_a_green_run_writes_only_the_v41_metrics`,
+`test_restoring_the_lane_writes_only_its_stage_timings`,
+`test_by_default_a_failed_run_has_its_metrics`.
+The two new switches join the round's restoring set (README options table,
+RUNBOOK §5/§8, `.env.example`); `tests/test_q16_equivalence.py`'s `RESTORING`
+is an existing test and is left as it is — its scenarios seed no remote
+branch and read no task row, so the new switches do not change what it
+compares; the new tests use that set plus the two. No existing test
+changed.

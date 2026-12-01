@@ -521,3 +521,10 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `conventions/agents-md.md`; RUNBOOK §5 Q2 paragraph | extended | Q16 — D-077 |
 | `tests/test_q16_guidance_and_settings.py` | generated (new) | Q16 — D-077 |
 | `agent/sandbox.py` `changed_files` | extended | Q16 — C01 (reader of 38b9d36): the fast stage never runs a check on the swarm's `AGENTS.override.md` (D-077 (e)) |
+| `agent/sandbox.py` `_SCRATCH_EXCLUDES` (`.aider*`) | extended | Q16 — C04: aider's `.gitignore` edit and files are no change (D-078 (a)) |
+| `agent/pull_requests.py` `_open_for`, `open_pull_request` | extended | Q16 — C05: a refused or lost `POST /pulls` reuses the open pull request (D-078 (b)) |
+| `agent/sandbox.py` `branch_unchanged`, `push_branch(base=)`; `agent/candidates.py` winner's push | extended | Q16 — C06: the pushed commit (HEAD) is checked against the base (D-078 (c)) |
+| `SWARM_PUSH_FORCE`: `agent/sandbox.py` `push_force_on`, `push_branch`, the lane's push; `deploy/agent-settings.toml` (+ generated) | generated (new) / extended | Q16 — C46 (D-078 (d)) |
+| `SWARM_ROUND_METRICS`: `agent/agent_worker.py` `round_metrics_on`, `handle_task`, `record_metrics`, `open_pr`; `agent/escalation_worker.py`; `deploy/agent-settings.toml` (+ generated) | generated (new) / extended | Q16 — C47 (D-078 (e)) |
+| README options rows; RUNBOOK §5 Q3 paragraph, §8, the pull-request flow | extended | Q16 — D-078 |
+| `tests/test_q16_push_and_pr.py` | generated (new) | Q16 — D-078 |
