@@ -3394,3 +3394,26 @@ commands and row — the reviewer's flipped copy passed before),
 `test_the_lane_measures_the_change_only_for_a_reader`. Without the
 sandbox change the two-tree tests and the restored cases fail on the
 numstat; with the old driver the sensitivity test has nothing to read.
+
+(b) *C48, the reader's follow-up — a fan-out with its own n was not
+measured.* `change_measured()` inferred Q14's selection from
+`candidates.count() > 1`, which reads only `SPECULATIVE_CANDIDATES`
+(default 1); `make speculative` (`scripts/speculative_patch.py`) passes its
+own `n` (3 when the variable is unset) to `candidates.run`. With
+`SWARM_ROUND_METRICS=0` and `SWARM_OPEN_PR=0` its candidates were not
+measured, so `candidates.select` lost "the smaller change" (it picked by
+tokens and order) and the Candidates section said "None changed line(s)" —
+a change of Q14's selection that the switch's documentation ("one
+candidate") does not cover. Now `candidates.run` sets the new context flag
+`sandbox.FAN_OUT` around each candidate's run and `change_measured()` is
+also true while it is set; the `count() > 1` clause stays (a direct run
+with `SPECULATIVE_CANDIDATES=2` is measured, as
+`test_the_change_is_measured_only_for_a_reader` pins). No new switch: the
+behaviour restored is still "one candidate, no reader, no measure"
+(`SWARM_ROUND_METRICS=0`), and a fan-out measures as before this group.
+Tests (`tests/test_q16_equivalence_fanout.py`):
+`test_an_explicit_fan_out_measures_and_selects_the_smaller_change`
+(`SPECULATIVE_CANDIDATES` unset, the switches off, `n=2`: no "None changed
+line(s)" and the smaller of two equally scored candidates wins; without
+the fix the first wins) and `test_a_single_run_through_candidates_is_not_measured`
+(n=1 or not hard: still no measure). No existing test changed.

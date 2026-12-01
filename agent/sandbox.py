@@ -628,10 +628,12 @@ def change_measured() -> bool:
     """Q16 (C48): Q3's change size (`git diff --numstat`) is measured for what
     reads it — the round's metrics, the pull request's body, Q14's selection.
     With SWARM_ROUND_METRICS=0, SWARM_OPEN_PR=0 and one candidate it is not
-    run, as in feature/lean-precise's flow."""
+    run, as in feature/lean-precise's flow. A candidate of a fan-out (FAN_OUT,
+    set by candidates.run, also for `make speculative`'s own n) is measured."""
     from agent import candidates, pull_requests  # here: candidates imports this module
 
-    return round_metrics_on() or pull_requests.enabled() or candidates.count() > 1
+    return (round_metrics_on() or pull_requests.enabled() or candidates.count() > 1
+            or FAN_OUT.get())  # fmt: skip
 
 
 async def change_size(repo: str, env: dict, base: str) -> tuple[int, int]:
@@ -668,6 +670,9 @@ PROTECT_RULE_TESTS_CHANGE = (
 # (an async callable (repo, env, base, result) that grades the workspace) —
 # pack runs never push. None = push, as always.
 DELIVERY: contextvars.ContextVar = contextvars.ContextVar("delivery", default=None)
+# Q16 (C48): True while candidates.run fans a task out — Q14's selection reads
+# each candidate's change size, whatever SPECULATIVE_CANDIDATES says
+FAN_OUT: contextvars.ContextVar[bool] = contextvars.ContextVar("fan_out", default=False)
 # the task's labels, as ingested; agent_worker.run_claimed sets them for the step
 TASK_LABELS: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
     "task_labels", default=()

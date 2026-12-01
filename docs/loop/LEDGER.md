@@ -602,3 +602,5 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `agent/sandbox.py` `change_measured`, `round_metrics_on` (moved from `agent/agent_worker.py`); the worker's and the lane's numstat only for a reader | extended | Q16 — C48 (D-084) |
 | `SWARM_ROUND_METRICS` help (deploy/agent-settings.toml, .env.example), README options table, RUNBOOK §5 | extended | Q16 — C48 (D-084) |
 | `tests/test_q16_equivalence_seen.py` | generated (new) | Q16 — D-084 |
+| `agent/sandbox.py` `FAN_OUT` (set by `agent/candidates.py` `run`), `change_measured` measures a fan-out whatever its n | extended | Q16 — C48 (D-084 (b)) |
+| `tests/test_q16_equivalence_fanout.py` | generated (new) | Q16 — D-084 (b) |

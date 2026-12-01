@@ -198,6 +198,7 @@ async def run(
                 )
 
             token = sandbox.DELIVERY.set(keep)
+            fan_out = sandbox.FAN_OUT.set(True)  # Q16 (C48): selection reads the change size
             before = await budget.spent()
             try:
                 result = await runner(cand_task, secret, budget=budget, **flow)
@@ -213,6 +214,7 @@ async def run(
                 log.warning("task %s: %s; no further candidates", task.task_id, err)
                 break
             finally:
+                sandbox.FAN_OUT.reset(fan_out)
                 sandbox.DELIVERY.reset(token)
             log.info(
                 "task %s candidate %d: %s",
