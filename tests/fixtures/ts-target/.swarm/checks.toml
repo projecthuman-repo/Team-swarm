@@ -1,0 +1,18 @@
+# Q8 fixture: TypeScript, type-checked with tsc and tested with Node's built-in
+# runner — every command runs `node` directly (no npm in a target image).
+
+[[types]]
+run = ["node", "node_modules/typescript/bin/tsc", "--noEmit"]
+
+[[full]]
+run = ["node", "node_modules/typescript/bin/tsc"]
+
+[[full]]
+run = ["node", "--test", "build/test/**/*.test.js"]
+
+[tests]
+paths = ["test/**"]
+run = ["node", "--test"]
+
+[toolchain]
+node = "22"

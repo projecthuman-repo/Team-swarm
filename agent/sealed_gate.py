@@ -75,7 +75,10 @@ def mode() -> str:
 
 
 def image() -> str:
-    return os.environ.get("ESCALATION_GATE_IMAGE", DEFAULT_IMAGE)
+    """ESCALATION_GATE_IMAGE, else the agents' AGENT_IMAGE (a target image, Q8),
+    else the agent image."""
+    return (os.environ.get("ESCALATION_GATE_IMAGE") or os.environ.get("AGENT_IMAGE")
+            or DEFAULT_IMAGE)  # fmt: skip
 
 
 def runtime() -> str | None:

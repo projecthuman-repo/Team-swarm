@@ -97,6 +97,30 @@ Every compose service and Kubernetes image the swarm runs but does not build.
 | swarm-codex | `deploy/Containerfile.codex` | Zone C — the agent image's closure (`uv.lock` agent + gate groups) + the npm closure of `deploy/codex/package-lock.json`: the Codex CLI launcher and its platform package with the native binary (`@openai/codex` 0.167.0, Apache-2.0), installed with `npm ci` + the `node` binary it needs (Node.js, MIT), copied from `node:22-slim`. npm (Artistic-2.0) and corepack, which that image carries in its global `node_modules`, are **not** copied. The Codex platform package declares Apache-2.0 but, per upstream's packaging at this tag, also carries a bundled bubblewrap (LGPL-2.0-or-later), a GStreamer/GLib runtime for voice input (LGPL-2.1) and ripgrep (Unlicense OR MIT): the build removes the first two — this lane uses neither — and fails if any of it is left; ripgrep stays (v4.2 T7.3; review of R7). The package's contents could not be listed in the session: the removal is by upstream's documented paths, the build-time check is by file name |
 | swarm-headroom | `deploy/Containerfile.headroom` | Zone C — `uv.lock` headroom-proxy group closure (headroom-ai[proxy] 0.31.0, Apache-2.0) |
 
+## Target images (code-quality round Q8)
+
+`make target-image TARGET=<checkout>` (`deploy/Containerfile.target`)
+builds, on the owner's host, an image for one repository the swarm writes
+code for: the agent image above, plus what that repository's checks
+profile names under `[toolchain]` and a dependency cache per lockfile it
+tracks. What the final image contains:
+
+- the agent image, unchanged (Zone C, as above);
+- for `node`: the `node` binary only (Node.js, MIT), copied from
+  `node:<version>-slim` — never npm (Artistic-2.0) or corepack, which stay in
+  the builder stages that run `npm ci` / pnpm / yarn, exactly as in the Codex
+  lane image; the profile's commands run tools with `node` itself;
+- `/opt/swarm-deps/<sha256 of the lockfile>/node_modules` or `…/venv`: the
+  **target repository's own dependencies**, installed from its own lockfile,
+  under their own licenses. They are the target's, not the swarm's: the
+  swarm's code does not link them, and they run only as the target's checks.
+
+A target image is a local build artifact for that repository's checks. It
+is not distributed and is in no image map of the license gate; whoever
+builds one for a repository takes on that repository's dependency licenses,
+as they would by running its tests. The swarm's own Zone C rule is unchanged
+for everything the swarm ships.
+
 ## Dependencies added by Lean & Precise v4.1.1
 
 Direct additions only — the gate judges the full closure: every Python

@@ -1,0 +1,19 @@
+# Code-quality round Q8: the agents run AGENT_IMAGE (a target image from
+# `make target-image`) instead of building deploy/Containerfile.agent. The
+# Makefile adds this file only when AGENT_IMAGE is set (environment, `make`
+# call or deploy/.env). `build: !reset` keeps `make swarm --build` from
+# rebuilding the agent image under the target image's name.
+x-agent-image: &agent-image
+  image: ${AGENT_IMAGE}
+  build: !reset null
+  pull_policy: never
+
+services:
+  agent-backend:
+    <<: *agent-image
+  agent-frontend:
+    <<: *agent-image
+  agent-review:
+    <<: *agent-image
+  agent-triage:
+    <<: *agent-image

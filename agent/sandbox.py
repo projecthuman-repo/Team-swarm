@@ -624,6 +624,8 @@ async def fails_on_base(repo: str, env: dict, base: str, files: list[str],
     scratch = tempfile.mkdtemp(prefix="base-", dir=workdir)
     await _run(["git", "worktree", "add", "--detach", scratch, base], repo, env, 120)
     try:
+        if deps_root():  # Q8: the base's dependencies too, or every test "fails" there
+            env = await prepare_dependencies(scratch, env, base, deps_root())
         for path in files:
             target = os.path.join(scratch, path)
             os.makedirs(os.path.dirname(target) or scratch, exist_ok=True)
@@ -637,6 +639,82 @@ async def fails_on_base(repo: str, env: dict, base: str, files: list[str],
     finally:
         await _run(["git", "worktree", "remove", "--force", scratch], repo, env, 120, check=False)
         shutil.rmtree(scratch, ignore_errors=True)
+
+
+# Code-quality round Q8 — the target's stack, from a target image's caches.
+# A target image (deploy/Containerfile.target) bakes one dependency cache per
+# lockfile under SWARM_DEPS_ROOT/<sha256 of the lockfile>/: `node_modules`
+# (npm ci, or pnpm / yarn) or `venv` (the target's uv.lock or requirements).
+LOCKFILES = {
+    "package-lock.json": "npm", "npm-shrinkwrap.json": "npm", "pnpm-lock.yaml": "pnpm",
+    "yarn.lock": "yarn", "uv.lock": "uv", "requirements.txt": "pip",
+}  # fmt: skip
+MANIFESTS = {"package.json", "pyproject.toml"}
+
+
+class DependencyError(PoisonError):
+    """Q8: no cache for a lockfile, or a change to the dependencies — the
+    task fails at once (not a repair cycle): it needs a rebuilt target image."""
+
+
+def deps_root() -> str:
+    """SWARM_DEPS_ROOT (set by a target image); empty = not a target image."""
+    return os.environ.get("SWARM_DEPS_ROOT", "")
+
+
+def lockfile_kind(path: str) -> str | None:
+    return LOCKFILES.get(os.path.basename(path))
+
+
+async def lockfiles_at(repo: str, env: dict, base: str) -> list[str]:
+    _, listing = await _run(["git", "ls-tree", "-r", "--name-only", base], repo, env, 60,
+                            check=False)  # fmt: skip
+    return [p for p in listing.splitlines()
+            if lockfile_kind(p) and "node_modules/" not in p]  # fmt: skip
+
+
+def lockfile_key(repo: str, path: str) -> str:
+    import hashlib
+
+    with open(os.path.join(repo, path), "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+async def prepare_dependencies(repo: str, env: dict, base: str, root: str) -> dict:
+    """Make the cache of every lockfile at `base` available to the gate:
+    `node_modules` linked beside its lockfile, a venv's bin first on PATH.
+    Returns the environment for the engine and the gate; a lockfile without a
+    cache is DependencyError."""
+    env = dict(env)
+    exclude = []
+    for path in await lockfiles_at(repo, env, base):
+        cache = os.path.join(root, lockfile_key(repo, path))
+        kind = lockfile_kind(path)
+        if kind in ("npm", "pnpm", "yarn"):
+            modules = os.path.join(cache, "node_modules")
+            if not os.path.isdir(modules):
+                raise DependencyError(f"no dependency cache for {path}")
+            link = os.path.join(repo, os.path.dirname(path), "node_modules")
+            if not os.path.lexists(link):
+                os.symlink(modules, link)
+            exclude.append("/" + os.path.join(os.path.dirname(path), "node_modules").lstrip("/"))
+        else:
+            venv = os.path.join(cache, "venv")
+            if not os.path.isdir(os.path.join(venv, "bin")):
+                raise DependencyError(f"no dependency cache for {path}")
+            env["PATH"] = os.path.join(venv, "bin") + os.pathsep + env.get("PATH", "")
+            env["VIRTUAL_ENV"] = venv
+    if exclude and os.path.isdir(os.path.join(repo, ".git")):  # never part of the change
+        os.makedirs(os.path.join(repo, ".git", "info"), exist_ok=True)
+        with open(os.path.join(repo, ".git", "info", "exclude"), "a") as f:
+            f.write("\n" + "\n".join(exclude) + "\n")
+    return env
+
+
+async def dependency_changes(repo: str, env: dict, base: str) -> list[str]:
+    """Lockfiles and manifests the run changed (a target image cannot follow)."""
+    return [p for p in await touched_paths(repo, env, base)
+            if lockfile_kind(p) or os.path.basename(p) in MANIFESTS]  # fmt: skip
 
 
 def build_message(task) -> str:
@@ -1079,6 +1157,8 @@ async def run_sandboxed_aider(
             with open(os.path.join(repo, ".git", "info", "exclude"), "a") as f:
                 f.write("\n" + "\n".join(_SCRATCH_EXCLUDES) + "\n")
         _ENGINE_EXTRA.set(tuple(await engine_setup(repo, workdir, env, base)))  # Q2
+        if deps_root():  # Q8: a target image — its caches for the lockfiles at the base
+            env = await prepare_dependencies(repo, env, base, deps_root())
 
         empty = {"last": False}  # Q3: did the last run leave the tree at its base?
         bug = is_bug_task(task)
@@ -1122,6 +1202,12 @@ async def run_sandboxed_aider(
                 spent = max(parse_tokens(out), 1)  # engine-aware (aider|codex)
                 result.tokens_spent += spent
                 await budget.spend(spent)
+                if deps_root():  # Q8: a target image cannot follow a dependency change
+                    changed = await dependency_changes(repo, env, base)
+                    if changed:
+                        raise DependencyError(
+                            "dependency change needs a rebuilt target image: " + ", ".join(changed)
+                        )
                 if blocked_exit_on():  # Q7: no gate, no repair, no push
                     reason = await blocked_reason(repo, env, base)
                     if reason is not None:

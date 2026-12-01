@@ -66,28 +66,26 @@ def _node(root: str, out: dict) -> None:
             pkg = json.load(f)
     except (OSError, json.JSONDecodeError):
         return
-    scripts = pkg.get("scripts", {})
+    scripts = pkg.get("scripts", {})  # their presence only: npm does not run in a target image
     deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}
     engines = pkg.get("engines", {}).get("node", "")
     major = "".join(c for c in engines.split(".")[0] if c.isdigit()) or "22"
     out["toolchain"]["node"] = major
+    # Q8: every command runs `node` itself — a target image carries the node
+    # binary but not npm/npx (Artistic-2.0), so package scripts are not run
     if "eslint" in deps:
-        out["fast"].append({"run": ["npx", "--no-install", "eslint"], "files": JS_FILES})
-    for name in ("typecheck", "type-check", "check-types", "types"):
-        if name in scripts:
-            out["types"].append({"run": ["npm", "run", "--silent", name]})
-            break
-    else:
-        if "typescript" in deps:
-            out["types"].append({"run": ["npx", "--no-install", "tsc", "--noEmit"]})
-    if "test" in scripts:
-        out["full"].append({"run": ["npm", "test", "--silent"]})
+        out["fast"].append({"run": ["node", "node_modules/eslint/bin/eslint.js"],
+                            "files": JS_FILES})  # fmt: skip
+    if "typescript" in deps:
+        out["types"].append({"run": ["node", "node_modules/typescript/bin/tsc", "--noEmit"]})
     if "vitest" in deps:
-        run = ["npx", "--no-install", "vitest", "run"]
+        run = ["node", "node_modules/vitest/vitest.mjs", "run"]
     elif "jest" in deps:
-        run = ["npx", "--no-install", "jest"]
+        run = ["node", "node_modules/jest/bin/jest.js"]
     else:
         run = ["node", "--test"]  # Node's built-in test runner
+    if "test" in scripts or "vitest" in deps or "jest" in deps:
+        out["full"].append({"run": run})
     out["tests"] = {"paths": JS_TESTS, "run": run}
 
 

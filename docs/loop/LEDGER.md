@@ -450,3 +450,14 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `deploy/agent-settings.toml` `REPRO_ENFORCE`, `BLOCKED_EXIT` | extended | Q7 |
 | RUNBOOK §5 | extended | Q7 |
 | `tests/test_q7_fail_to_pass_and_blocked.py` | generated (new) | Q7 |
+| `deploy/Containerfile.target`, `scripts/target_image.py`, `make target-image` | generated (new) / extended | Q8 |
+| `agent/sandbox.py` `prepare_dependencies`, `dependency_changes`, `DependencyError`, `LOCKFILES`, `deps_root`; `fails_on_base` | extended | Q8 — only with `SWARM_DEPS_ROOT` (a target image) |
+| `agent/gate_entry.py` `_gate` | extended | Q8 — the caches in the sealed gate |
+| `agent/sealed_gate.py` `image` | extended | Q8 — follows `AGENT_IMAGE` |
+| `deploy/compose.agent-image.yaml`; `Makefile` `AGENT_IMAGE`; `deploy/k8s/install.sh` | generated (new) / extended | Q8 |
+| `deploy/agent-settings.toml` `[host_only]` `AGENT_IMAGE` | extended | Q8 |
+| `scripts/profile_init.py` node commands; `tests/test_q5_checks_profile.py` | extended | Q8 — node-direct (D-068 (c)) |
+| `scripts/target_image_smoke.sh`, `scripts/target_task_smoke.py`; `make verify-integration` step | generated (new) / extended | Q8 |
+| `tests/fixtures/ts-target/` | generated (new) | Q8 — the TypeScript fixture |
+| `conventions/licensing.md` "Target images"; RUNBOOK §5 | extended | Q8 |
+| `tests/test_q8_target_image.py` | generated (new) | Q8 |

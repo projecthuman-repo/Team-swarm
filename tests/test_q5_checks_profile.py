@@ -275,9 +275,11 @@ def test_profile_init_proposes_a_typescript_profile(tmp_path):
            "engines": {"node": ">=22"}}  # fmt: skip
     _, text = init(tmp_path, {"package.json": json.dumps(pkg)})
     prof = checks_profile.parse(text)
-    assert prof.fast[0].run == ["npx", "--no-install", "eslint"] and "**/*.ts" in prof.fast[0].files
-    assert prof.types[0].run == ["npm", "run", "--silent", "typecheck"]
-    assert prof.full[0].run == ["npm", "test", "--silent"]
+    # Q8 (D-068 (c)): node itself runs every tool — a target image has no npm
+    assert prof.fast[0].run == ["node", "node_modules/eslint/bin/eslint.js"]
+    assert "**/*.ts" in prof.fast[0].files
+    assert prof.types[0].run == ["node", "node_modules/typescript/bin/tsc", "--noEmit"]
+    assert prof.full[0].run == ["node", "--test"]
     assert prof.tests_run == ["node", "--test"] and prof.toolchain == {"node": "22"}
 
 

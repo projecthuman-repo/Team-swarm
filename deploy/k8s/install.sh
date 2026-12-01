@@ -47,6 +47,12 @@ kubectl apply -f embeddings.yaml # R4: /v1/embeddings for the lessons memory; pu
 kubectl apply -f agent-settings.yaml # Q1: the agents' settings (envFrom)
 kubectl apply -f agent-backend.yaml
 kubectl apply -f agent-roles.yaml # frontend / review / triage
+# Q8: run a target image (make target-image, pushed to your registry) instead
+if [ -n "${AGENT_IMAGE:-}" ]; then
+  for role in backend frontend review triage; do
+    kubectl -n swarm set image "deployment/agent-$role" agent="$AGENT_IMAGE"
+  done
+fi
 kubectl create configmap litellm-config -n swarm \
   --from-file=config.yaml=../litellm/config.yaml \
   --from-file=entrypoint.sh=../litellm/entrypoint.sh \

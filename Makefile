@@ -28,6 +28,11 @@ endif
 ifneq ($(AGENT_MEM_LIMIT),)
 COMPOSE += -f deploy/compose.agent-mem-limit.yaml
 endif
+# Q8: the agents run a target image (make target-image) when AGENT_IMAGE is set
+AGENT_IMAGE ?= $(shell ./scripts/dotenv_value.sh AGENT_IMAGE)
+ifneq ($(AGENT_IMAGE),)
+COMPOSE += -f deploy/compose.agent-image.yaml
+endif
 
 .PHONY: quickstart up down bootstrap swarm forgejo chat vllm qdrant \
         observability openobserve headroom litellm strix codex-engine \
@@ -38,7 +43,7 @@ endif
         models models-35b models-bf16 migrate logs footprint \
         verify-integration tools ingest-container lock sync torch-cpu-lock \
         ci-local hooks up-lite down-lite ollama clean disk-usage perses-migrate \
-        profile-init
+        profile-init target-image
 
 quickstart: up bootstrap ## start infra and bootstrap everything
 
@@ -231,6 +236,10 @@ profile-init: ## propose a checks profile (.swarm/checks.toml) for TARGET=<check
 	@test -n "$(TARGET)" || { echo "usage: make profile-init TARGET=<checkout>" >&2; exit 2; }
 	python scripts/profile_init.py $(TARGET)
 
+target-image: ## build a target image for TARGET=<checkout>: the agent image + the profile's [toolchain] (node, python) + a dependency cache per lockfile (Q8); TARGET_IMAGE=<tag>
+	@test -n "$(TARGET)" || { echo "usage: make target-image TARGET=<checkout> [TARGET_IMAGE=<tag>]" >&2; exit 2; }
+	python scripts/target_image.py $(TARGET) $(if $(TARGET_IMAGE),--tag $(TARGET_IMAGE))
+
 gen: ## regenerate protobuf code from proto/ (needs grpcio-tools; or use buf)
 	python -m grpc_tools.protoc -Iproto \
 	  --python_out=agent/gen --pyi_out=agent/gen \
@@ -282,4 +291,5 @@ verify-integration: ## run every deferred integration check (runtime host)
 	@$(VI) "R7 v4.2 Strix quick scan from the locked security group (needs Docker + the model gateway)" ./scripts/strix_quick_scan.sh
 	@$(VI) "R15 the escalation lane's sealed gate: a patch whose test opens a socket and looks for a host process is red (container mode; builds swarm-agent:dev when absent)" ./scripts/escalation_lane.sh --sealed-check
 	@$(VI) "R11/R15 v4.2 real escalation run, the gate sealed in a container: staged hand-off -> lane -> gate -> feature/* branch (SKIP unless ROUTE_API_FALLBACK=1 and the Claude key lease succeeds; needs the spine with the relay and Forgejo)" ./scripts/escalation_lane.sh --smoke
+	@$(VI) "Q8 target image for the TypeScript fixture builds; a scripted task passes fast, types (tsc --noEmit) and full (node --test) inside it with --network none" ./scripts/target_image_smoke.sh
 	@./scripts/vi_summary.sh

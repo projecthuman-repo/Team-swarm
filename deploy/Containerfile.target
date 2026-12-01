@@ -1,0 +1,69 @@
+# Target image (code-quality round Q8): the agent image plus what one target
+# repository's checks need — its toolchain and a dependency cache per lockfile.
+# Built by `make target-image TARGET=<checkout>` (scripts/target_image.py),
+# which prepares the build context:
+#   deploy/target/deps/<sha256 of the lockfile>/kind   npm | pnpm | yarn | uv | pip
+#   deploy/target/deps/<sha256>/<the lockfile and its manifest>
+# The build has network; the running agent does not. At task time the
+# sandbox links each cache beside its lockfile (node_modules) or puts its
+# venv first on PATH (agent/sandbox.py prepare_dependencies), keyed by the
+# lockfile's SHA-256 at the task's base commit.
+#
+# Licensing (conventions/licensing.md, "Target images"): the final image
+# carries the agent image, the `node` binary (Node.js, MIT) — never npm
+# (Artistic-2.0) or corepack, which stay in the builder stages — and the
+# target repository's own dependencies. A target image is built on the
+# owner's host for one repository and is not distributed.
+
+ARG AGENT_IMAGE=swarm-agent:dev
+ARG NODE_VERSION=22
+
+# --- the Node runtime: the binary only, when the profile names node ---------
+FROM node:${NODE_VERSION}-slim AS node-runtime
+ARG WITH_NODE=0
+RUN mkdir -p /out/bin && if [ "$WITH_NODE" = 1 ]; then cp /usr/local/bin/node /out/bin/node; fi
+
+# --- Node dependency caches: npm ci (or pnpm / yarn through corepack) -------
+FROM node:${NODE_VERSION}-slim AS node-deps
+COPY deploy/target/deps/ /opt/swarm-deps/
+RUN set -eu; for dir in /opt/swarm-deps/*/; do \
+      [ -f "$dir/kind" ] || continue; kind="$(cat "$dir/kind")"; cd "$dir"; \
+      case "$kind" in \
+        npm)  npm ci --ignore-scripts --no-audit --no-fund ;; \
+        pnpm) corepack enable && pnpm install --frozen-lockfile --ignore-scripts ;; \
+        yarn) corepack enable && yarn install --frozen-lockfile --ignore-scripts ;; \
+        *) ;; \
+      esac; \
+    done; \
+    mkdir -p /out; for dir in /opt/swarm-deps/*/; do \
+      if [ -d "$dir/node_modules" ]; then \
+        key="$(basename "$dir")"; mkdir -p "/out/$key"; mv "$dir/node_modules" "/out/$key/"; \
+      fi; \
+    done
+
+# --- Python dependency caches: the target's own lock, in its own venv --------
+FROM ${AGENT_IMAGE} AS python-deps
+USER root
+COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /bin/uv
+COPY deploy/target/deps/ /opt/swarm-deps/
+ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy
+RUN set -eu; mkdir -p /out; for dir in /opt/swarm-deps/*/; do \
+      [ -f "$dir/kind" ] || continue; \
+      kind="$(cat "$dir/kind")"; key="$(basename "$dir")"; venv="/opt/swarm-deps/$key/venv"; \
+      case "$kind" in \
+        uv)  UV_PROJECT_ENVIRONMENT="$venv" uv sync --frozen --no-install-project \
+               --project "$dir" ;; \
+        pip) uv venv "$venv" && VIRTUAL_ENV="$venv" uv pip install -r "$dir/requirements.txt" ;; \
+        *) continue ;; \
+      esac; \
+      mkdir -p "/out/$key"; mv "$venv" "/out/$key/venv"; \
+    done
+
+# --- the target image ---------------------------------------------------------
+FROM ${AGENT_IMAGE}
+USER root
+COPY --from=node-runtime /out/bin/ /usr/local/bin/
+COPY --from=node-deps /out/ /opt/swarm-deps/
+COPY --from=python-deps /out/ /opt/swarm-deps/
+ENV SWARM_DEPS_ROOT=/opt/swarm-deps
+USER swarm

@@ -1869,3 +1869,55 @@ underspecified, fail it with a clear reason — that routes it to morning
 triage as a `needs-human` issue. Do not thrash." to the new rule; its other
 assertions (morning triage, the `needs-human` issue, no DLQ) are unchanged
 and pass.
+
+## D-068 — Q8: the agent can build and test the target's stack
+
+(a) *The image.* `deploy/Containerfile.target`, built by
+`scripts/target_image.py` (`make target-image TARGET=<checkout>`): builder
+stages run `npm ci` (or pnpm / yarn through corepack) and `uv sync --frozen`
+/ `uv pip install -r` per lockfile into `/opt/swarm-deps/<sha256>/`; the
+final stage is the agent image plus the `node` binary (when `[toolchain]`
+names node) and those caches, `SWARM_DEPS_ROOT=/opt/swarm-deps`. Toolchains
+other than node and python stop the build with a message naming them;
+Python must be the agent image's 3.12.
+(b) *No npm in it — the Codex lane's precedent.* npm is Artistic-2.0, which
+the Zone C allowlist does not admit; the Codex image copies only `node`
+for that reason. So a target profile runs every tool with `node` itself
+(`node node_modules/typescript/bin/tsc`, `node --test <glob>` — Node 22's
+`--test` takes a glob, not a directory). `conventions/licensing.md` gains
+"Target images": what one contains, and that it is a local build for one
+repository, not distributed.
+(c) *`profile_init` follows* — a correction to Q5's proposal for
+`package.json`, which named `npx` / `npm run` / `npm test`: eslint, tsc,
+vitest and jest now run through `node node_modules/…`, the test runner
+defaults to `node --test`; the Q5 test's TypeScript assertions changed with
+it (old: `["npx", "--no-install", "eslint"]`, `["npm", "run", "--silent",
+"typecheck"]`, `["npm", "test", "--silent"]`; new: the node-direct argvs).
+(d) *At task time* (only when `SWARM_DEPS_ROOT` is set — without a target
+image nothing changes): after the clone, each lockfile at the base gets its
+cache (`node_modules` symlinked beside it and git-excluded; a venv's `bin`
+first on `PATH`, `VIRTUAL_ENV`), else `DependencyError: no dependency cache
+for <file>` before the engine runs; after each engine run a changed
+lockfile or manifest (`package.json`, `pyproject.toml`) is
+`dependency change needs a rebuilt target image: …` — a PoisonError, not a
+repair cycle. The sealed gate's entry prepares the same caches inside its
+container.
+(e) *Found while testing — Q7 in a target image.* The fail-to-pass run's
+scratch worktree had no `node_modules`, so a new test would "fail on the
+base" for want of its dependencies and prove nothing. `fails_on_base`
+prepares the caches in the worktree as well (`.git` is a file there: the
+exclude write is skipped).
+(f) *`AGENT_IMAGE`* (deploy, host-only): `deploy/compose.agent-image.yaml`
+(`image: ${AGENT_IMAGE}`, `build: !reset null`, `pull_policy: never`, so
+`make swarm --build` never rebuilds the agent image under the target's
+tag), added by the Makefile when set; `deploy/k8s/install.sh` sets the
+four Deployments' image; `sealed_gate.image()` takes
+`ESCALATION_GATE_IMAGE`, else `AGENT_IMAGE`, else `swarm-agent:dev`.
+(g) *The fixture* `tests/fixtures/ts-target`: TypeScript 5.9.3 (Apache-2.0)
+its only dependency (`package-lock.json` committed), a local declaration of
+the two Node built-ins its tests use (no `@types/node`), a profile with a
+`tsc --noEmit` types stage and `tsc` + `node --test` full stage. Run here
+with Node 22.23.4 and a real `npm ci` cache; the image build and the run
+inside it with `--network none` are `make verify-integration`
+(`scripts/target_image_smoke.sh`, which runs `scripts/target_task_smoke.py`
+in the image).

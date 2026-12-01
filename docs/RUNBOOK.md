@@ -196,6 +196,23 @@ the sandbox runs no gate and no repair and pushes nothing; the task is
 `tasks.blocked`, `swarm_blocked_total`. `REPRO_ENFORCE=0` and
 `BLOCKED_EXIT=0` restore the flow before.
 
+**A target image (Q8).** For a repository whose checks need more than the
+agent image's Python, `make target-image TARGET=<checkout>
+[TARGET_IMAGE=<tag>]` builds `deploy/Containerfile.target`: the agent image
+plus the profile's `[toolchain]` (Node — the `node` binary only — and
+Python; anything else stops the build naming it) and a dependency cache per
+lockfile, keyed by the lockfile's SHA-256. The build has network; the
+agents do not. Set `AGENT_IMAGE=<tag>` (shell, `make` call or `deploy/.env`:
+`make up` then adds `deploy/compose.agent-image.yaml`; Kubernetes:
+`deploy/k8s/install.sh` sets the image; the sealed escalation gate follows
+it). At task time the sandbox links each cache whose key matches a lockfile
+at the base commit (`SWARM_DEPS_ROOT`); a lockfile without one fails the
+task at once (`no dependency cache for <file>`), and so does a change to a
+lockfile or manifest (`dependency change needs a rebuilt target image`).
+Commands in a TypeScript profile run tools with `node` (no npm in the
+image): `node node_modules/typescript/bin/tsc --noEmit`, `node --test
+"build/test/**/*.test.js"`.
+
 **Verify:** start two backend workers, inject one task: exactly one claims
 it, and it is delivered once however long it runs. Kill a worker mid-task:
 its heartbeat stops, the message is redelivered after the ack wait, and the

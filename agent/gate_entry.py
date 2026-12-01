@@ -41,6 +41,19 @@ def not_dumpable() -> None:
         raise OSError(errno, f"prctl(PR_SET_DUMPABLE, 0): {os.strerror(errno)}")
 
 
+async def _gate(args, env: dict, timings: dict) -> tuple[bool, str]:
+    """Q8: in a target image the caches for the lockfiles at the base are
+    made available first (agent.sandbox.prepare_dependencies)."""
+    from agent.sandbox import DependencyError, check_workspace, deps_root, prepare_dependencies
+
+    if deps_root():
+        try:
+            env = await prepare_dependencies(args.repo, env, args.base, deps_root())
+        except DependencyError as err:
+            return False, str(err)
+    return await check_workspace(args.repo, env, args.verify_cmd, timings, args.base)
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--repo", default="/workspace")
@@ -57,16 +70,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"gate_entry: cannot protect the nonce ({err}); nothing run", file=sys.stderr)
         return 3
 
-    from agent.sandbox import check_workspace
     from agent.sealed_gate import MARKER
 
     # PYTHONPATH points at the image's code only so that this entry point is
     # found; the repository's checks must import the repository's code.
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     timings: dict = {}
-    green, output = asyncio.run(
-        check_workspace(args.repo, env, args.verify_cmd, timings, args.base)
-    )
+    green, output = asyncio.run(_gate(args, env, timings))
     result = {
         "green": green,
         "output": output[-MAX_OUTPUT:],
