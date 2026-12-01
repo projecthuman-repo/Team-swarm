@@ -208,7 +208,11 @@ async def run(
         if outer is not None:
             await outer(winner.repo, winner.env, winner.base, result)
         else:
-            await sandbox.push_branch(winner.repo, winner.env, result.branch, base=winner.base)
+            try:
+                await sandbox.push_branch(winner.repo, winner.env, result.branch, base=winner.base)
+            except sandbox.PoisonError as err:
+                err.result = result  # Q3: a refused push still records the run's metrics
+                raise
         return result
     finally:
         shutil.rmtree(scratch, ignore_errors=True)

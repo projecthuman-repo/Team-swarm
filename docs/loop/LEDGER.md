@@ -528,3 +528,5 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `SWARM_ROUND_METRICS`: `agent/agent_worker.py` `round_metrics_on`, `handle_task`, `record_metrics`, `open_pr`; `agent/escalation_worker.py`; `deploy/agent-settings.toml` (+ generated) | generated (new) / extended | Q16 — C47 (D-078 (e)) |
 | README options rows; RUNBOOK §5 Q3 paragraph, §8, the pull-request flow | extended | Q16 — D-078 |
 | `tests/test_q16_push_and_pr.py` | generated (new) | Q16 — D-078 |
+| `agent/candidates.py` `run` (the winner's refused push carries its result) | extended | Q16 — C06 (reader of 5f7d591): a refused candidate push records the failed run's metrics (D-078 (f)) |
+| `tests/test_q16_candidate_push_metrics.py` | generated (new) | Q16 — D-078 (f) |

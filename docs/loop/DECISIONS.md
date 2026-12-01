@@ -2387,3 +2387,22 @@ is an existing test and is left as it is — its scenarios seed no remote
 branch and read no task row, so the new switches do not change what it
 compares; the new tests use that set plus the two. No existing test
 changed.
+(f) *C06 (reader of 5f7d591) — Q14's refused push dropped the failed run's
+metrics.* (c) routes the winning candidate through `push_branch`'s
+HEAD-vs-base check, but `candidates.run` called it outside any handler, so
+its `PoisonError` carried no `result` and `handle_task` skipped
+`record_metrics`: with `SPECULATIVE_CANDIDATES>1`, a swarm-hard task,
+`SWARM_COMMIT_WORK=0` and an engine that does not commit, the failed task's
+`first_pass_green`, `tokens_spent` and the round's columns stayed NULL, while
+the same refusal in the single-run path records them (`run_sandboxed_aider`
+attaches `err.result`). `candidates.run` now attaches the winner's result
+(its `tokens_spent` the sum of every candidate's) to a refused push's
+`PoisonError` before re-raising; the push is still refused. Switch:
+`SWARM_ROUND_METRICS=0` writes no failed run's metrics, here as in the
+single-run path ((e)); `ALLOW_EMPTY_CHANGE=1` skips the refusal. Test:
+`tests/test_q16_candidate_push_metrics.py`
+`test_a_refused_candidate_push_records_the_failed_runs_metrics` (two
+candidates that edit and never commit, Postgres, a bare remote: `failed`
+with `no change produced`, nothing pushed, `first_pass_green` true and
+`tokens_spent` 3000 — without the fix `first_pass_green` is NULL). No
+existing test changed.
