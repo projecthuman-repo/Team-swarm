@@ -595,3 +595,5 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `agent/context_pack.py` `build_context` (human-triage lessons only with `LESSONS_FROM_OUTCOMES=1`) | extended | Q16 — C51 (D-083 (k)) |
 | `LESSONS_FROM_OUTCOMES`, `LESSONS_MAX_PER_TAG` help (deploy/agent-settings.toml, .env.example) | extended | Q16 — C43, C51 (D-083) |
 | `tests/test_q16_candidates_and_lessons.py` | generated (new) | Q16 — D-083 |
+| `scripts/speculative_patch.py` `run` (claims a `failed` task only; no stale takeover) | extended | Q16 — C42 as read (D-083 (l)) |
+| `tests/test_q16_candidates_followup.py` | generated (new) | Q16 — D-083 (l) |

@@ -10,10 +10,12 @@ cross-testing, then the smaller change, then the lower token cost; only the
 winner is pushed, on the task's own branch.
 
 Q16 (C42): the script works only under the task's claim, the workers'
-compare-and-set (agent/delivery.py `claim`): a `pending` or `failed` task, or
-a claim gone stale, is claimed and heart-beaten for the run, then released to
-the status it had (a taken-over claim: `pending`); any other task — one a live
-worker holds, one that is done — is refused and nothing runs or is pushed.
+compare-and-set (agent/delivery.py `claim`): a `failed` task — the only one
+whose JetStream message is gone (termed, or past max_deliver) — is claimed and
+heart-beaten for the run, then released `failed`; any other task is refused
+and nothing runs or is pushed: a `pending` task or a stale claim still has its
+message queued, which the workers would nak against this claim until it ran
+out of deliveries; a live worker's or a done task is not the operator's.
 """
 
 from __future__ import annotations
@@ -42,7 +44,7 @@ log = logging.getLogger("speculative")
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgres://postgres:dev@localhost:5432/swarm")
 N_CANDIDATES = int(os.environ.get("SPECULATIVE_CANDIDATES") or 3)
 APPROACH_HINTS = candidates.APPROACH_HINTS
-CLAIMABLE = ("pending", "failed")  # statuses the operator's run may claim
+CLAIMABLE = "failed"  # the one status the operator's run may claim: its message is gone
 
 
 def select_candidate(results: list[dict]) -> dict | None:
@@ -68,11 +70,12 @@ async def run(task_id: str) -> int:
     if not row:
         raise SystemExit(f"unknown task {task_id}")
     holder = f"speculative-{socket.gethostname()}-{os.getpid()}"
-    status = row["status"] if row["status"] in CLAIMABLE else "pending"
-    claim = await delivery.claim(pool, task_id, holder, None, claimable=status)
-    if not claim.won:  # Q16 (C42): a live worker's task, or a finished one: not ours
+    # Q16 (C42): `failed` only, and no takeover of a stale claim (`AND false`):
+    # a pending or stale task's message is still queued for the workers
+    claim = await delivery.claim(pool, task_id, holder, None, CLAIMABLE, "AND false")
+    if not claim.won:
         print(f"task {task_id} is {row['status']} ({row['claimed_by'] or 'no holder'}); "
-              "not claimed, nothing run")  # fmt: skip
+              "only a failed task is claimed; nothing run")  # fmt: skip
         return 2
     task = task_pb2.Task(
         task_id=task_id,
@@ -105,13 +108,12 @@ async def run(task_id: str) -> int:
             return 2
     finally:
         await heartbeat.stop()
-        released = "failed" if status == "failed" and not claim.took_over else "pending"
         await pool.execute(
             "UPDATE tasks SET status=$3, claimed_by=NULL, heartbeat_at=NULL, updated_at=now() "
             "WHERE task_id=$1 AND status='claimed' AND claimed_by=$2",
             uuid.UUID(task_id),
             holder,
-            released,
+            CLAIMABLE,
         )
     for line in result.extra.get("pr_sections", {}).get("Candidates", []):
         print(line)

@@ -308,9 +308,10 @@ task's tokens are every candidate's, green or not; each candidate gets its
 own forced rubric revision; the candidates' workspaces are `task-*`
 directories, reaped after a killed worker (Q16). `make speculative TASK=<id>`
 runs the same function for one task (three candidates when the variable is
-unset), under the task's claim: a `pending` or `failed` task (or a stale
-claim) is claimed with the workers' compare-and-set and released after;
-any other task is refused, and nothing runs (Q16).
+unset), under the task's claim: a `failed` task is claimed with the
+workers' compare-and-set and released `failed` after; any other task is
+refused, and nothing runs — a `pending` task or a stale claim still has its
+message queued, and the workers run it (Q16).
 
 **Lessons from outcomes (Q15).** `LESSONS_FROM_OUTCOMES=1` (default 0): a
 task red at its first check and then green writes one lesson, tagged with

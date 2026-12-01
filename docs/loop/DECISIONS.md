@@ -3296,3 +3296,31 @@ with the flag on; off, the pack is the one before Q15 whatever is stored.
 The existing test of the pack's searches runs with the flag on and is
 unchanged. Test:
 `test_the_flag_off_keeps_stored_triage_lessons_out_of_the_pack`.
+
+(l) *A reader's review of (g): C42 claimed tasks whose message was still
+queued.* (g) let `make speculative` claim a `pending` task or take over a
+stale claim, both of which still have their JetStream message in the work
+queue; nothing keeps that message in progress during the run, so each
+delivery found the script's fresh claim (`claim_seq` NULL) and
+`on_lost_claim` nak'd it for one ack wait, and after `max_deliver` (5,
+about six minutes) the message reached SWARM_DLQ: `record_max_deliveries`
+set the row `failed` under the script's claim, the release matched nothing
+and the row stayed `failed` with the script as holder (a needs-human issue
+opened for a task the operator was running); without the DLQ step the row
+went back to `pending` with no message left. Now the script claims a
+`failed` task only — the one status whose message is gone (termed by the
+worker, or past `max_deliver`) — and never takes over a stale claim (the
+takeover branch is narrowed with `AND false`); it releases the task
+`failed`. A `pending` task, a stale or live claim and a done task are
+refused with exit 2 and nothing runs, so the queued message stays the
+workers' (they fan out themselves with `SPECULATIVE_CANDIDATES`). A
+`failed` task cannot be replayed while the script holds it
+(`replay_task_by_id` requires `failed`). No switch: the claim is the
+standing rule, as in (g). No existing test changed. Tests
+(`tests/test_q16_candidates_followup.py`, real Postgres):
+`test_make_speculative_leaves_a_pending_task_to_its_queued_message` (exit
+2, no engine run, no branch, the row `pending` with no holder, which a
+worker's delivery then claims) and
+`test_make_speculative_does_not_take_over_a_stale_claim` (exit 2, the row
+still the dead worker's with no attempt added, which a worker's redelivery
+then takes over); both fail on the commit before this one (exit 0).
