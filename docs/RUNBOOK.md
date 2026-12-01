@@ -222,9 +222,13 @@ counts restores (`swarm_protected_restored_total` on `/metrics`, a line in
 collects (`conftest.py`, `__init__.py`, `pytest.ini`, `pyproject.toml`,
 `tox.ini`, `setup.cfg`, …), a green gate is followed by a pass-to-pass run:
 every test that passes on the base must run and pass with the change, so a
-new `conftest.py` cannot skip or leave out an existing test. The escalation
-lane restores protected files in its patch and runs the same checks.
-`PROTECT_TESTS=0` restores the flow before.
+new `conftest.py` cannot skip or leave out an existing test. Whether to run
+it is decided before the gate runs the change's code, and the change's tests
+run on a scratch worktree of the commit as gated, so a file that removes or
+rewrites itself while the gate runs is still checked. The escalation lane
+restores protected files in its patch and runs the same checks (in the
+sealed container, their worktrees are made before the gate, and one changed
+while the gate ran is red). `PROTECT_TESTS=0` restores the flow before.
 
 **A bug fix proves its test; an impossible task says so (Q7).** For a bug
 task (label `bug`, or a title starting `Bug:`) a green gate also needs the
@@ -233,14 +237,18 @@ change's new test files — run with the profile's `tests.run` (else
 fail there; if they pass, or no test was added, the gate is red with that
 reason. With pytest only the new Python files are run and only a test
 failure (exit 1) counts — a collection or usage error does not, so the new
-test must fail as a test. The escalation lane enforces the same. Every other task's new tests are run the same way and the result
+test must fail as a test (the repair prompt says which happened: an import
+of a name the fix adds belongs inside the test function). The escalation
+lane enforces the same. Every other task's new tests are run the same way and the result
 recorded (`tasks.new_tests_fail_on_base`). The task message tells the
 engine: if the task cannot be done as specified, change nothing else and
 write `SWARM_BLOCKED.md` at the repository root with the reason. Finding it,
 the sandbox runs no gate and no repair and pushes nothing; the task is
 `failed` with `blocked: <reason>` (the triage issue carries the text),
-`tasks.blocked`, `swarm_blocked_total`. `REPRO_ENFORCE=0` and
-`BLOCKED_EXIT=0` restore the flow before.
+`tasks.blocked`, `swarm_blocked_total`. An escalated patch that carries
+`SWARM_BLOCKED.md` is the same: not gated, not pushed, `failed` with
+`blocked: <reason>`. `REPRO_ENFORCE=0` and `BLOCKED_EXIT=0` restore the flow
+before.
 
 **A target image (Q8).** For a repository whose checks need more than the
 agent image's Python, `make target-image TARGET=<checkout>

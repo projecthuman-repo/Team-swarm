@@ -360,7 +360,8 @@ def test_the_escalation_prompt_carries_the_rules(monkeypatch):
     assert sandbox.PROTECT_RULE in prompt and "This is a bug fix" in prompt
     monkeypatch.setenv("PROTECT_TESTS", "0")
     monkeypatch.setenv("REPRO_ENFORCE", "0")
-    assert "# Rules" not in escalation_claude.build_prompt("Bug: sub adds", "diff", "out")
+    rules = f"# Rules\n{sandbox.BLOCKED_RULE}\n\n# Last"  # D-079 (k): BLOCKED_EXIT's rule only
+    assert rules in escalation_claude.build_prompt("Bug: sub adds", "diff", "out")
 
 
 # --- C12: SWARM_CHECKS_PROFILE ----------------------------------------------------------------

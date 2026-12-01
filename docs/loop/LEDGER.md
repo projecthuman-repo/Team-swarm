@@ -538,3 +538,10 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `SWARM_CHECKS_PROFILE`: `agent/checks_profile.py` `enabled`, `load`; `agent/sealed_gate.py` `_PASSED`; `deploy/agent-settings.toml` (+ generated compose, ConfigMap, `.env.example`) | generated (new) / extended | Q16 — C12 (D-079 (f)) |
 | `deploy/agent-settings.toml` `PROTECT_TESTS`, `REPRO_ENFORCE` help (+ generated); README options row; RUNBOOK §5 Q5–Q7; `conventions/checks-profile.md` | extended | Q16 — D-079 (g) |
 | `tests/test_q16_profile_and_protection.py` | generated (new) | Q16 — D-079 |
+| `agent/sandbox.py` `pass_to_pass` (`gated`), the worker's gate step | extended | Q16 — C07 (reader of e5f9dfa): decided before the gate, run on the commit as gated (D-079 (h)) |
+| `agent/gate_entry.py` `_gate`; `agent/sandbox.py` `prepare_after_gate` (the change's worktree, digests), `run_after_gate`, `_tree_digest`, `SCRATCH_CHANGED`; `after_gate` removed | extended | Q16 — C07 / C08 / C11 (reader of e5f9dfa): the sealed lane's checks after the gate (D-079 (h), (i)) |
+| `agent/sandbox.py` `_LANE_GATE_ENV`; `agent/sealed_gate.py` `_PASSED` (`GIT_NO_REPLACE_OBJECTS`) | extended | Q16 — C08 (reader of e5f9dfa) (D-079 (i)) |
+| `agent/sandbox.py` `_run_on_base`, `_fails`, `fails_on_base`, `fail_to_pass`, `_not_reproduced` | extended | Q16 — C10 (reader of e5f9dfa): a collection error on the base is said as such (D-079 (j)) |
+| `agent/sandbox.py` `run_escalated_patch` (blocked exit), `lane_rules`; `agent/escalation_worker.py` `emit` (`blocked`), `handle`; `deploy/agent-settings.toml` `BLOCKED_EXIT` help (+ `.env.example`); RUNBOOK §5 Q6, Q7 | extended | Q16 — C11 (reader of e5f9dfa): the lane's blocked exit (D-079 (k)) |
+| `tests/test_q16_protection_followup.py` | generated (new) | Q16 — D-079 (h)–(k) |
+| `tests/test_q16_profile_and_protection.py` `test_the_escalation_prompt_carries_the_rules` | extended | Q16 — one assertion changed, D-079 (k) |

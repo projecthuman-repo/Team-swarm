@@ -804,19 +804,18 @@ async def _base_worktree(repo: str, env: dict, base: str, workdir: str):
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-async def fails_on_base(repo: str, env: dict, base: str, files: list[str],
-                        workdir: str) -> tuple[bool, str]:  # fmt: skip
+async def _run_on_base(repo: str, env: dict, base: str, files: list[str],
+                       workdir: str) -> tuple[int | None, str, bool]:  # fmt: skip
     """Run `files` with the profile's tests.run (else pytest -q) on a scratch
-    worktree of `base` plus only those files. -> (they fail there, output).
-    Exit 0 is a pass; 5 (pytest: nothing collected) is not a failure either.
-    Q16 (C10): with pytest only a test failure (exit 1) is one — a usage or
-    collection error (2, 3, 4) is not — and only the Python files are run
-    (every new file is still copied: a data file a new test reads is there)."""
+    worktree of `base` plus only those files. -> (exit code, or None when
+    nothing ran; output; the runner is pytest). Q16 (C10): with pytest only
+    the Python files are run (every new file is still copied: a data file a
+    new test reads is there)."""
     run = await _tests_run(repo, env, base)
     pytest_run = _is_pytest(run)
     runnable = [f for f in files if f.endswith(".py")] if pytest_run else files
     if not runnable:
-        return False, "no Python test file among the new files: " + ", ".join(files)
+        return None, "no Python test file among the new files: " + ", ".join(files), pytest_run
     async with _base_worktree(repo, env, base, workdir) as (scratch, env):
         for path in files:
             target = os.path.join(scratch, path)
@@ -826,9 +825,24 @@ async def fails_on_base(repo: str, env: dict, base: str, files: list[str],
             code, out = await _run([*run, *runnable], scratch, env, QUALITY_CHECK_TIMEOUT_S,
                                    check=False)  # fmt: skip
         except FileNotFoundError:
-            return False, f"gate tool {run[0]} is not installed"
-        failed = code == 1 if pytest_run else code not in (0, 5)
-        return failed, f"$ {' '.join(run + runnable)}\n{out}"
+            return None, f"gate tool {run[0]} is not installed", pytest_run
+        return code, f"$ {' '.join(run + runnable)}\n{out}", pytest_run
+
+
+def _fails(code: int | None, pytest_run: bool) -> bool:
+    """Exit 0 is a pass; 5 (pytest: nothing collected) is not a failure either.
+    Q16 (C10): with pytest only a test failure (exit 1) is one — a usage or
+    collection error (2, 3, 4) is not."""
+    if code is None:
+        return False
+    return code == 1 if pytest_run else code not in (0, 5)
+
+
+async def fails_on_base(repo: str, env: dict, base: str, files: list[str],
+                        workdir: str) -> tuple[bool, str]:  # fmt: skip
+    """-> (`files` fail on a scratch worktree of `base`, output): _run_on_base, _fails."""
+    code, out, pytest_run = await _run_on_base(repo, env, base, files, workdir)
+    return _fails(code, pytest_run), out
 
 
 async def fail_to_pass(repo: str, env: dict, base: str, workdir: str,
@@ -841,9 +855,10 @@ async def fail_to_pass(repo: str, env: dict, base: str, workdir: str,
         files = []  # Q16 (C10): a data file under tests/ alone is no test
     if not files:
         return (NO_NEW_TEST if bug else None), None
-    failed, out = await fails_on_base(repo, env, base, files, workdir)
+    code, out, pytest_run = await _run_on_base(repo, env, base, files, workdir)
+    failed = _fails(code, pytest_run)
     if bug and not failed:
-        return _not_reproduced(files, out), failed
+        return _not_reproduced(files, out, code if pytest_run else None), failed
     return None, failed
 
 
@@ -853,7 +868,17 @@ NO_NEW_TEST = (
 )
 
 
-def _not_reproduced(files: list[str], out: str) -> str:
+def _not_reproduced(files: list[str], out: str, code: int | None = None) -> str:
+    """Q16 (C10): a pytest collection or usage error on the base (exit 2, 3, 4)
+    is said as such — the test did not pass there, it did not run."""
+    if code in (2, 3, 4):
+        return (
+            f"The new test(s) do not fail as tests on the unchanged code: pytest exits {code} "
+            "there (a collection or usage error — for example an import of a name the fix "
+            "adds), so they do not reproduce the bug: " + ", ".join(files) + ". Only a test "
+            "failure counts: make them fail as tests without the fix (import a name the fix "
+            f"adds inside the test function).\n\n{out[-2000:]}"
+        )
     return (
         "The new test(s) pass on the unchanged code as well, so they do not "
         "reproduce the bug: " + ", ".join(files) + ". Make them fail without the "
@@ -926,14 +951,19 @@ async def base_outcomes(repo: str, env: dict, base: str, workdir: str) -> dict |
         return await junit_outcomes(scratch, scratch_env, run, timeout, workdir)
 
 
-async def pass_to_pass(repo: str, env: dict, base: str, workdir: str,
-                       cache: dict) -> str | None:  # fmt: skip
+async def pass_to_pass(repo: str, env: dict, base: str, workdir: str, cache: dict,
+                       gated: tuple[list[str], str] | None = None) -> str | None:  # fmt: skip
     """Why the change is red, or None: when the change touches a file that can
     change collection (COLLECTION_FILES), every test that passes on the base
     must run and pass with it — not be left out, deselected or skipped by a
     new conftest.py or pytest setting. `cache` keeps the base's outcomes
-    (base_outcomes) for the task's later gates."""
-    if not can_change_collection(await touched_paths(repo, env, base)):
+    (base_outcomes) for the task's later gates. `gated` (Q16 C07, the
+    worker): (the paths touched, HEAD) taken before the gate ran the change's
+    code — a file that deletes itself while the gate runs still counts, and
+    the change's tests run on a scratch worktree of that commit (what is
+    pushed), not on a working tree the gate's code could have changed."""
+    touched = await touched_paths(repo, env, base)
+    if not can_change_collection([*(gated[0] if gated else []), *touched]):
         return None
     if "outcomes" not in cache:
         cache["outcomes"] = await base_outcomes(repo, env, base, workdir)
@@ -941,7 +971,11 @@ async def pass_to_pass(repo: str, env: dict, base: str, workdir: str,
     if not passing:
         return None
     run, timeout = await _suite(repo, env, base)
-    return _not_passing(passing, await junit_outcomes(repo, env, run, timeout, workdir))
+    if gated is None:
+        return _not_passing(passing, await junit_outcomes(repo, env, run, timeout, workdir))
+    async with _base_worktree(repo, env, gated[1], workdir) as (scratch, scratch_env):
+        return _not_passing(passing, await junit_outcomes(scratch, scratch_env, run, timeout,
+                                                          workdir))  # fmt: skip
 
 
 def _not_passing(passing: list[str], after: dict | None) -> str | None:
@@ -1571,6 +1605,10 @@ async def run_sandboxed_aider(
                     restored = await restore_protected(repo, env, base, *guard)
                     result.protected_restored += len(restored)
                     restored_all.extend(p for p in restored if p not in restored_all)
+                gated = None  # Q16 (C07): what pass-to-pass needs, before the gate runs code
+                if guard is not None and guard[0]:
+                    _, head = await _run(["git", "rev-parse", "HEAD"], repo, env, 60)
+                    gated = await touched_paths(repo, env, base), head.strip()
 
                 _heartbeat(workdir)
                 timings: dict = {"stage1_ms": None, "stage2_ms": None}
@@ -1589,8 +1627,8 @@ async def run_sandboxed_aider(
                         _FAILED_CHECKS.reset(failed_token)
                 if restored:  # Q6: the gate output (and the repair prompt) say so
                     check_out = f"{restored_note(restored)}\n\n{check_out}"
-                if green and guard is not None and guard[0]:  # Q16 (C07): pass-to-pass
-                    reason = await pass_to_pass(repo, env, base, workdir, before)
+                if green and gated is not None:  # Q16 (C07): pass-to-pass
+                    reason = await pass_to_pass(repo, env, base, workdir, before, gated)
                     if reason:
                         green, check_out = False, reason
                         failed_checks = ["pass-to-pass: the existing tests with the change"]
@@ -1761,6 +1799,7 @@ _LANE_GATE_ENV = {
     "LANG", "LANGUAGE", "VIRTUAL_ENV",
     "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
     "GIT_TERMINAL_PROMPT",
+    "GIT_NO_REPLACE_OBJECTS",  # Q16 (C08): build_env's, kept for the lane's git and gate
 }  # fmt: skip
 
 
@@ -1846,16 +1885,38 @@ class AfterGate:
     pytest_run: bool
     p2p: bool = False
     files: list[str] = field(default_factory=list)
-    trees: dict = field(default_factory=dict)  # "base" / "f2p" -> (worktree, env)
+    trees: dict = field(default_factory=dict)  # "base" / "change" / "f2p" -> (worktree, env)
+    digests: dict = field(default_factory=dict)  # the same names -> _tree_digest when made
+
+
+def _tree_digest(root: str) -> str:
+    """Every path under `root` with its mode and content (a link: its target)."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    for path, dirs, files in os.walk(root):
+        dirs.sort()
+        for name in sorted(dirs + files):
+            full = os.path.join(path, name)
+            st = os.lstat(full)
+            digest.update(f"{os.path.relpath(full, root)}\0{st.st_mode}\0".encode())
+            if os.path.islink(full):
+                digest.update(os.readlink(full).encode())
+            elif os.path.isfile(full):
+                with open(full, "rb") as f:
+                    digest.update(hashlib.sha256(f.read()).digest())
+    return digest.hexdigest()
 
 
 async def prepare_after_gate(repo: str, env: dict, base: str, workdir: str,
                              pass_to_pass_on: bool, mode: str) -> AfterGate:  # fmt: skip
     """Q16 (C11): every git call of the checks after the gate — which files
-    changed, the new test files, a scratch worktree of the base for
-    pass-to-pass and one with the new test files for fail-to-pass. Made
-    before any of the change's code runs (the host lane: before its gate,
-    whose code may configure the clone's git)."""
+    changed, the new test files, a scratch worktree of the base and one of
+    the change as gated (its index, as a commit) for pass-to-pass, and one
+    of the base with the new test files for fail-to-pass. Made before any of
+    the change's code runs — in the host lane before its gate (whose code may
+    configure the clone's git), in the sealed container before check_workspace
+    (Q16 C07: a file that deletes itself while the gate runs still counts)."""
     run, timeout = await _suite(repo, env, base)
     plan = AfterGate(mode, run, timeout, _is_pytest(run))
     plan.p2p = (pass_to_pass_on and plan.pytest_run
@@ -1863,31 +1924,50 @@ async def prepare_after_gate(repo: str, env: dict, base: str, workdir: str,
     files = await new_test_files(repo, env, base) if mode != "off" else []
     if not plan.pytest_run or any(f.endswith(".py") for f in files):
         plan.files = files  # a data file under tests/ alone is no test (C10)
-    for name, wanted in (("base", plan.p2p), ("f2p", bool(plan.files))):
+    commits = {"base": base, "f2p": base}
+    if plan.p2p:
+        _, tree = await _run(["git", "write-tree"], repo, env, 60)
+        _, commit = await _run(["git", "commit-tree", tree.strip(), "-p", base, "-m", "gated"],
+                               repo, _bot_env(env), 60)  # fmt: skip
+        commits["change"] = commit.strip()
+    for name, wanted in (("base", plan.p2p), ("change", plan.p2p), ("f2p", bool(plan.files))):
         if wanted:
             scratch = tempfile.mkdtemp(prefix=f"{name}-", dir=workdir)
-            await _run(["git", "worktree", "add", "--detach", scratch, base], repo, env, 120)
+            await _run(["git", "worktree", "add", "--detach", scratch, commits[name]], repo, env,
+                       120)  # fmt: skip
             plan.trees[name] = scratch, (await prepare_dependencies(scratch, env, base, deps_root())
                                          if deps_root() else env)  # fmt: skip
     for path in plan.files:
         target = os.path.join(plan.trees["f2p"][0], path)
         os.makedirs(os.path.dirname(target), exist_ok=True)
         shutil.copyfile(os.path.join(repo, path), target)
+    plan.digests = {name: _tree_digest(tree) for name, (tree, _) in plan.trees.items()}
     return plan
 
 
-async def run_after_gate(plan: AfterGate, repo: str, env: dict,
-                         workdir: str) -> tuple[str | None, bool | None]:  # fmt: skip
+SCRATCH_CHANGED = (
+    "A scratch copy the checks after the gate run in changed while the gate ran ({names}); "
+    "the change's code may not touch anything outside the repository."
+)
+
+
+async def run_after_gate(plan: AfterGate, workdir: str) -> tuple[str | None, bool | None]:
     """Q16 (C11): the worker's checks after a green gate, for the escalation
-    lane's single gate: pass-to-pass (C07), then fail-to-pass (Q7). No git
-    runs here; the scratch worktrees are removed as directories.
+    lane's single gate: pass-to-pass (C07), then fail-to-pass (Q7), each in
+    the scratch worktrees prepare_after_gate made — red when one of them
+    changed since. No git runs here; they are removed as directories.
     -> (why the change is red, or None; new_tests_fail_on_base)."""
     try:
+        changed = [n for n, (tree, _) in plan.trees.items()
+                   if _tree_digest(tree) != plan.digests.get(n)]  # fmt: skip
+        if changed:
+            return SCRATCH_CHANGED.format(names=", ".join(changed)), None
         if plan.p2p:
             scratch, scratch_env = plan.trees["base"]
             before = await junit_outcomes(scratch, scratch_env, plan.run, plan.timeout,
                                           workdir) or {}  # fmt: skip
-            after = await junit_outcomes(repo, env, plan.run, plan.timeout, workdir)
+            change, change_env = plan.trees["change"]
+            after = await junit_outcomes(change, change_env, plan.run, plan.timeout, workdir)
             reason = _not_passing([n for n, o in before.items() if o == "passed"], after)
             if reason:
                 return reason, None
@@ -1901,21 +1981,15 @@ async def run_after_gate(plan: AfterGate, repo: str, env: dict,
             code, out = await _run([*plan.run, *runnable], scratch, scratch_env,
                                    QUALITY_CHECK_TIMEOUT_S, check=False)  # fmt: skip
         except FileNotFoundError:
-            code, out = 127, f"gate tool {plan.run[0]} is not installed"
-        failed = code == 1 if plan.pytest_run else code not in (0, 5)
+            code, out = None, f"gate tool {plan.run[0]} is not installed"
+        failed = _fails(code, plan.pytest_run)
         if plan.mode == "enforce" and not failed:
-            return _not_reproduced(plan.files, f"$ {' '.join(plan.run + runnable)}\n{out}"), failed
+            out = f"$ {' '.join(plan.run + runnable)}\n{out}"
+            return _not_reproduced(plan.files, out, code if plan.pytest_run else None), failed
         return None, failed
     finally:
         for scratch, _ in plan.trees.values():
             shutil.rmtree(scratch, ignore_errors=True)
-
-
-async def after_gate(repo: str, env: dict, base: str, workdir: str, pass_to_pass_on: bool,
-                     mode: str) -> tuple[str | None, bool | None]:  # fmt: skip
-    """prepare_after_gate, then run_after_gate (the sealed gate's container)."""
-    plan = await prepare_after_gate(repo, env, base, workdir, pass_to_pass_on, mode)
-    return await run_after_gate(plan, repo, env, workdir)
 
 
 def lane_rules(title: str) -> str:
@@ -1930,6 +2004,8 @@ def lane_rules(title: str) -> str:
             "This is a bug fix: the patch adds a new test file that fails on the code as it "
             "is and passes with the fix. The gate runs the new tests against the unchanged code."
         )
+    if blocked_exit_on():  # Q16 (C11): Q7's blocked exit, as in the worker's message
+        rules.append(BLOCKED_RULE)
     return "\n\n".join(rules)
 
 
@@ -1990,6 +2066,12 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
         repo, base, tree = await _patched_clone(
             workdir, "gate", remote, branch, patch, git, git_env
         )
+        if blocked_exit_on():  # Q16 (C11): Q7's blocked exit — no gate, no push
+            with lane_git_calls(git):
+                reason = await blocked_reason(repo, git_env, base)
+            if reason is not None:
+                result.blocked = True
+                raise BlockedError(f"blocked: {reason}")
         guard, restored = None, []
         if protect_tests_on():  # Q16 (C11): Q6 as in the worker, before the gate runs
             with lane_git_calls(git):
@@ -2026,9 +2108,7 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
                 )
             if green and plan is not None:  # Q16 (C11): no git from here on
                 with own_process_groups():
-                    reason, result.new_tests_fail_on_base = await run_after_gate(
-                        plan, repo, git_env, workdir
-                    )
+                    reason, result.new_tests_fail_on_base = await run_after_gate(plan, workdir)
                 if reason:
                     green, check_out = False, reason
         if restored:  # Q6: the gate output says so, as in the worker

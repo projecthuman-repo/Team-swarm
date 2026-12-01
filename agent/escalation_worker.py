@@ -67,6 +67,7 @@ from agent.escalation_claude import EscalationUnavailable, escalate  # noqa: E40
 from agent.openbao import lease_secret  # noqa: E402
 from agent.sandbox import (  # noqa: E402
     TASK_LABELS,
+    BlockedError,
     PoisonError,
     _run,
     extract_patch,
@@ -91,11 +92,13 @@ async def emit(
     holder: str | None = None,
     outcome: str | None = None,
     pr_number: int | None = None,
+    blocked: bool = False,
 ) -> None:
     """State change + outbox event in one transaction (Hard Rule 2), with
     this lane as the event's agent. Review R20: with `holder` only while that
     lane holds the claim (else ClaimLost, nothing written); `outcome` is the
-    escalation's record, written in the same transaction."""
+    escalation's record, written in the same transaction; `blocked` (Q16 C11)
+    marks the task's row as the worker does for SWARM_BLOCKED.md."""
     import time
 
     ev = event_pb2.AgentEvent(
@@ -121,6 +124,9 @@ async def emit(
                 )
                 if won is None:
                     raise delivery.ClaimLost(f"task {task_id}: {holder} no longer holds it")
+            if blocked:  # Q16 (C11), in the same transaction
+                await conn.execute("UPDATE tasks SET blocked=true WHERE task_id=$1",
+                                   uuid.UUID(task_id))  # fmt: skip
             if pr_number:  # Q4, in the same transaction
                 await conn.execute(
                     "UPDATE tasks SET pr_number=$2 WHERE task_id=$1", uuid.UUID(task_id), pr_number
@@ -186,8 +192,9 @@ async def handle(pool, task, escalate_fn=escalate, lease=lease_secret, holder=No
         detail = str(err) if isinstance(err, PoisonError) else f"{type(err).__name__}: {err}"
         reason = f"reason=escalation-failed {detail}"
         log.error("task %s: %s", task.task_id, reason)
+        blocked = isinstance(err, BlockedError) and round_metrics_on()  # Q16 (C11)
         await emit(pool, task.task_id, event_pb2.AgentEvent.FAILED, "failed", reason,
-                   holder=holder, outcome=detail)  # fmt: skip
+                   holder=holder, outcome=detail, blocked=blocked)  # fmt: skip
         await trace("failed", task.task_id, ROLE, detail=reason)
         return False
 

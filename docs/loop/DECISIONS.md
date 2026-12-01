@@ -2568,3 +2568,89 @@ protected path under `PROTECT_TESTS` (Q6's own switch). Tests:
 (g) The help texts of `PROTECT_TESTS` and `REPRO_ENFORCE` now say they also
 cover the escalation lane and the pass-to-pass check; README options row,
 RUNBOOK §5 (Q5, Q6, Q7) and `conventions/checks-profile.md` say the same.
+
+(h) *C07, the reader's follow-up — pass-to-pass was decided after the
+change's code ran.* The worker took `touched_paths` for the trigger after the
+gate, so a `tests/conftest.py` that skips every test and removes itself in
+`pytest_unconfigure` was gone when `pass_to_pass` looked: no check, `done`,
+the broken code and the (committed) conftest pushed. The sealed lane had the
+same hole: `gate_entry` called `after_gate` (and so `touched_paths`) after
+`check_workspace`. Now the worker takes the touched paths and `HEAD` before
+the gate (`pass_to_pass(..., gated=)`): the trigger is the union of before
+and after, and the change's tests run on a scratch worktree of that commit —
+what is pushed — not on the working tree the gate's code could have changed
+(a self-removing skip-all conftest with working code is red too, not pushed).
+`gate_entry._gate` calls `prepare_after_gate` before `check_workspace` and
+`run_after_gate` after it (`after_gate` is gone), as the host lane did; the
+lane's pass-to-pass now also runs the change on its own scratch worktree, of
+the gated index as a commit (`git write-tree` / `commit-tree`, made before
+the gate). Switch: `PROTECT_TESTS=0`, as for (a). Tests
+(`tests/test_q16_protection_followup.py`):
+`test_a_self_deleting_conftest_cannot_hide_a_broken_change`,
+`test_a_self_deleting_skip_all_conftest_is_not_pushed` (worker),
+`test_the_lane_runs_pass_to_pass_on_the_change_as_gated` (host lane),
+`test_the_sealed_lane_decides_pass_to_pass_before_the_gate`.
+
+(i) *C08 / C11 — `git replace` in the sealed lane.* `GIT_NO_REPLACE_OBJECTS`
+was set by `build_env` but dropped by `lane_gate_env`'s allowlist and not in
+`sealed_gate._PASSED`, and the container made its base worktrees after the
+patch's code had run: a conftest that ran `git replace <base> <fake>` made a
+vacuous bug-fix test "fail on the base" and the patch was pushed with
+`new_tests_fail_on_base=true`. Now the worktrees are made before the gate
+((h)), and the variable is in both allowlists. A plain edit of a scratch
+worktree by the gate's code (in the container under `/tmp`) did the same, so
+`prepare_after_gate` records a digest of every scratch tree (`_tree_digest`:
+each path, mode and content) and `run_after_gate` is red — "A scratch copy
+the checks after the gate run in changed while the gate ran" — when one
+differs. Not covered, said plainly: a process the gate's code leaves running
+in its own session could change a scratch tree after that comparison, while
+the checks after the gate run (the container's processes are not all killed
+between the gate and those checks; on the host that is R15's "only as sound
+as the host-run gate"). Switch: the lane's checks are off with
+`PROTECT_TESTS=0` and `REPRO_ENFORCE=0`; the variable is not set with
+`SWARM_CHECKS_PROFILE=0` and `PROTECT_TESTS=0` (b). Tests:
+`test_a_git_replace_cannot_fake_the_base_in_the_sealed_lane` (the reader's
+patch: red, "do not reproduce the bug: test_zero.py", nothing pushed),
+`test_a_scratch_tree_edited_by_the_gate_is_red`,
+`test_the_lane_keeps_git_no_replace_objects`.
+
+(j) *C10 — a collection error on the base was reported as a pass.* With
+pytest only exit 1 counts as failing on the base (d), and a new test that
+imports a name the fix adds exits 2 there; the repair prompt then said "The
+new test(s) pass on the unchanged code as well", which is false and points
+the repair at the wrong problem. Now `_not_reproduced` says what happened
+for exit 2, 3 or 4: "do not fail as tests on the unchanged code: pytest
+exits 2 there (a collection or usage error — for example an import of a name
+the fix adds) … import a name the fix adds inside the test function"
+(worker: `_run_on_base` gives the exit code, `fails_on_base` wraps it
+unchanged; lane: `run_after_gate`). Counting exit 2 as a failure again (D-067
+(a)'s rule) is not offered as a switch: pytest collects a Python file named
+on its command line whatever its name, so a helper module under `tests/`
+that cannot be imported (a non-test file the full suite never collects)
+would make any vacuous test "fail on the base" — C10's hole by another file.
+The switch to the code before the round is `REPRO_ENFORCE=0` (no
+fail-to-pass, as on feature/lean-precise); D-067 (a) was the round's own
+intermediate rule. Tests: `test_a_collection_error_on_the_base_is_not_called_a_pass`
+(worker), `test_the_lane_says_a_collection_error_too`.
+
+(k) *C11 — the lane had no blocked exit.* An escalated patch carrying
+`SWARM_BLOCKED.md` was gated and pushed as a done task, so the file could
+reach integration (AGENTS.md rule 7 routes it to triage). Now, with
+`BLOCKED_EXIT` on, `run_escalated_patch` reads the file in the patched gate
+clone before anything runs (`blocked_reason`, with the lane's git): a new or
+changed file is `BlockedError("blocked: <reason>")` — no gate, no push,
+`result.blocked`; the lane fails the task with that reason and, with round
+metrics on, sets `tasks.blocked` in the same transaction as the FAILED event
+(`escalation_worker.emit(..., blocked=)`). `lane_rules` adds `BLOCKED_RULE`
+to the escalation prompt. Switch: `BLOCKED_EXIT=0` (help text, `.env.example`,
+RUNBOOK §5 updated). This changes an assertion of
+`test_the_escalation_prompt_carries_the_rules`: old `assert "# Rules" not in
+escalation_claude.build_prompt("Bug: sub adds", "diff", "out")` (with
+`PROTECT_TESTS=0`, `REPRO_ENFORCE=0`), new `assert f"# Rules\n{sandbox.BLOCKED_RULE}\n\n# Last"
+in escalation_claude.build_prompt(...)` — with those two switches only
+BLOCKED_EXIT's rule is left; with all three off there is no rules section
+(`test_the_escalation_prompt_carries_the_blocked_rule`). Tests:
+`test_a_blocked_patch_is_not_gated_or_pushed`,
+`test_blocked_exit_0_restores_the_lane_before`,
+`test_the_lane_records_a_blocked_task` (`handle` through Postgres: `failed`,
+`blocked` true, nothing pushed).
