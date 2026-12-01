@@ -69,10 +69,13 @@ def main() -> int:
         os.makedirs(repo)
         os.makedirs(scratch)
         subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        with open(os.path.join(repo, "mini.yaml"), "w") as f:  # Q16 (C32): a target's own
+            f.write("agent: {instance_template: 'DECOY {{task}}'}\n")
         extra = engines.setup(engines.MINI, scratch, "Be careful.", 200_000, 300, "openai/scripted")
         env = {
             **os.environ,
             **engines.mini_env(scratch),
+            **engines.NO_EGRESS_ENV,  # as the sandbox (Q16, C49)
             "OPENAI_API_KEY": "none",
             "OPENAI_API_BASE": f"http://127.0.0.1:{server.server_port}/v1",
         }
@@ -92,6 +95,8 @@ def main() -> int:
             assert f.read() == "hello\n", "the engine did not do the task"
         spent = engines.tokens(engines.MINI, proc.stdout, extra)
         assert spent == 240, f"tokens: {spent}"
+        with open(extra[extra.index("-o") + 1]) as f:
+            assert "DECOY" not in f.read(), "the clone's mini.yaml replaced mini's own"
     print("engine-image: sealed; mini-swe-agent ran the swarm's invocation offline (240 tokens)")
     return 0
 

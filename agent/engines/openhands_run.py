@@ -16,14 +16,19 @@ The model's endpoint comes from the environment (OLLAMA_API_BASE for an
 `ollama/` model, else OPENAI_API_BASE), as does its key (OPENAI_API_KEY);
 nothing secret is on the command line. `--dry-run` builds the agent and the
 conversation and exits: the check that the SDK accepts every argument.
+
+At `--timeout` seconds a timer thread interrupts the conversation — the SDK's
+own stop, which takes effect between steps — and the runner exits 124 after
+the tokens line (Q16, C35: a SIGALRM exception raised inside `run()` was
+caught by the SDK and the run went on).
 """
 
 from __future__ import annotations
 
 import argparse
 import os
-import signal
 import sys
+import threading
 
 
 def parse(argv: list[str]) -> argparse.Namespace:
@@ -100,22 +105,28 @@ def main(argv: list[str] | None = None) -> int:
         print(tokens_line(conversation))
         return 0
 
-    def out_of_time(signum, frame):
-        raise TimeoutError(f"the engine ran out of its {args.timeout} s")
+    timed_out = threading.Event()
 
-    signal.signal(signal.SIGALRM, out_of_time)
-    signal.alarm(args.timeout)
-    code = 0
+    def out_of_time():
+        timed_out.set()
+        conversation.interrupt()  # callable from any thread; the run stops between steps
+
+    timer = threading.Timer(args.timeout, out_of_time)
+    timer.daemon = True
     try:
         conversation.send_message(args.task)
+        timer.start()  # a stop before run() would be undone by its start
         conversation.run()
-    except TimeoutError as err:
-        print(err, file=sys.stderr)
-        code = 124
+    except Exception:
+        if not timed_out.is_set():  # the stop's own error, if any, is the timeout
+            raise
     finally:
-        signal.alarm(0)
+        timer.cancel()
         print(tokens_line(conversation), flush=True)
-    return code
+    if timed_out.is_set():
+        print(f"the engine ran out of its {args.timeout} s", file=sys.stderr)
+        return 124
+    return 0
 
 
 if __name__ == "__main__":

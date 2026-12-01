@@ -280,9 +280,16 @@ image): `node node_modules/typescript/bin/tsc --noEmit`, `node --test
 are there to be compared, never defaults. Each is locked in its own
 dependency group and installed in its own environment; both run in process
 on the task's clone, with steps = the task's budget / `ENGINE_STEP_TOKENS`
-and wall time `TASK_TIMEOUT_S`. They run only in the sealed engine image
+and wall time `TASK_TIMEOUT_S` less `ENGINE_TIME_MARGIN_S` (120 s, at most
+half; Q16), so the engine stops itself and its tokens are counted before the
+sandbox kills it. mini reads its own `mini.yaml` by its absolute path, never
+one in the target's clone; litellm uses the model cost map it ships
+(`LITELLM_LOCAL_MODEL_COST_MAP=True`), so neither engine looks up a host at
+start (Q16). They run only in the sealed engine image
 (`make engine-image ENGINE=mini`, then `make engines`: the `mini-engine`
-service on `swarm-internal` only); anywhere else the worker refuses to start
+service on `swarm-internal` only, built on `AGENT_IMAGE` when it is set —
+the agents' target image — else on `swarm-agent:dev` rebuilt from the tree);
+anywhere else the worker refuses to start
 and the sandbox refuses the task, unless `ENGINE_ON_HOST=1`. OpenHands is
 not evaluable: the license gate refuses its closure, so no image is built
 for it (`docs/loop/OWNER_STOP.md`).

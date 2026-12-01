@@ -577,3 +577,11 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `scripts/evaluate.py` `side_bases`, `network_database_url`; `side_command`, `run_side` | generated (new) / extended | Q16 — C25, C29 after the reading (D-081 (l), (m)) |
 | `scripts/shadow_eval.py` `--bases` | extended | Q16 — D-081 (l) |
 | `tests/test_q16_evaluation_followup.py` | generated (new) | Q16 — D-081 (k)–(m) |
+| `agent/engines/__init__.py` `mini_builtin_config`, `wall_time`, `NO_EGRESS_ENV`, `RAW_END`; `setup`, `mini_config` | generated (new) / extended | Q16 — C32, C34, C35, C49 (D-082) |
+| `agent/engines/openhands_run.py` `main` (a timer thread and the SDK's `interrupt()` in place of SIGALRM) | extended | Q16 — C35 (D-082 (d)) |
+| `agent/sandbox.py` `engine_setup` (the engines' wall time and environment) | extended | Q16 — C35, C49 (D-082) |
+| `ENGINE_TIME_MARGIN_S` (deploy/agent-settings.toml, compose, ConfigMap, .env.example) | generated (new) | Q16 — C35 (D-082 (d)) |
+| `deploy/compose.yaml` `mini-engine` build argument `AGENT_IMAGE`; `Makefile` `AGENT_BASE_BUILD`, `engine-image`, `engines` | extended | Q16 — C33 (D-082 (b)) |
+| `deploy/Containerfile.engine` `LITELLM_LOCAL_MODEL_COST_MAP` | extended | Q16 — C49 (D-082 (e)) |
+| `scripts/engine_image_check.py` (a decoy `mini.yaml`, the engines' environment) | extended | Q16 — C32, C49 (D-082) |
+| `tests/test_q16_engines.py` | generated (new) | Q16 — D-082 |

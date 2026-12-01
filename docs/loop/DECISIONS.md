@@ -3050,3 +3050,98 @@ any other host is kept; a row's own `DATABASE_URL` wins. Switch:
 `EVAL_Q16=0`. Test:
 `test_an_image_side_reaches_the_database_on_the_internal_network`. Not run
 here: the container (podman, `make engine-image`) — the owner's host.
+
+## D-082 — Q16: the sealed engines
+
+Switch for the whole group: the sealed engines are new in this round —
+feature/lean-precise had neither — so `AGENT_ENGINE=aider` (the default) and
+no `engines` compose profile give lean-precise's behaviour; (d) also has
+its own setting, `ENGINE_TIME_MARGIN_S=0` (Q12's wall time).
+
+(a) *C32 — a target's `mini.yaml` replaced mini's own.* `setup()` passed
+`-c mini.yaml`; mini 2.4.6 resolves a config name against the working
+directory first (`config/__init__.py` `get_config_path`), and the sandbox
+runs the engine in the task's clone, so a target that commits `mini.yaml`
+took over mini's instance template, environment, model class and
+`drop_params` (or made every run fail). Now `engines.mini_builtin_config()`
+gives mini's own file by its absolute path in the engine environment
+(`SWARM_ENGINE_HOME/mini/lib/python3*/site-packages/minisweagent/config/mini.yaml`;
+not installed: the `python3.12` path the image's Python gives, which mini
+refuses as missing — never a file in the clone). The image check
+(`scripts/engine_image_check.py`) now runs with a decoy `mini.yaml` in its
+clone and checks the trajectory never carries it. Tests:
+`tests/test_q16_engines.py::test_mini_reads_its_own_config_by_absolute_path`,
+`test_the_image_check_plants_a_decoy_mini_yaml`, and with the installed
+engine `test_the_installed_mini_ignores_the_clones_mini_yaml`. One existing
+assertion changed: `tests/test_q12_engines.py::test_the_mini_invocation`,
+old `"-c", "mini.yaml", "-c", config_path, …`, new `"-c",
+engines.mini_builtin_config(), "-c", config_path, …`; its other assertions
+are unchanged.
+(b) *C33 — the compose engine ignored `AGENT_IMAGE` and could carry stale
+agent code.* `mini-engine` built `Containerfile.engine` on a hard-coded
+`swarm-agent:dev`, while the agents ran `AGENT_IMAGE` (a target image, Q8);
+and `make engines` / `make engine-image` built `swarm-agent:dev` only when
+it was absent, so the engine image (which copies no agent code of its own)
+kept whatever `agent/` the first build had. Now the build argument is
+`${AGENT_IMAGE:-swarm-agent:dev}` — the base `make engine-image` uses — and
+both targets rebuild `swarm-agent:dev` from the tree when `AGENT_IMAGE` is
+not set (`AGENT_BASE_BUILD`; the layer cache keeps it cheap); a target image
+is used as built (`make target-image` rebuilds it). Tests:
+`test_the_compose_engine_builds_on_the_agents_image` (rendered compose,
+with and without `AGENT_IMAGE`),
+`test_the_engine_targets_rebuild_the_agent_image_from_the_tree` (`make -n`).
+Not run here: the image builds themselves (podman, the owner's host;
+`make verify-integration`'s engine-image smoke).
+(c) *C34 — a `{% endraw %}` in the guidance broke every mini run.* The
+guidance (with the target's own `AGENTS.md`) went into mini's Jinja system
+template inside one raw block; an `{% endraw %}` in it closed the block, the
+rest was parsed as Jinja (with `os.environ` among the variables) and the
+final `{% endraw %}` was an unknown tag: `TemplateSyntaxError`, mini exited
+before its first model call. Now every endraw tag in the text (`RAW_END`,
+the jinja2 3.1 lexer's pattern) is given back as a string expression between
+two raw blocks (`{% endraw %}{{ '{% endraw %}' }}{% raw %}`; the tag holds
+no quote or backslash), so the rendered text is the guidance verbatim; text
+without one is templated as before. Tests: `test_the_guidance_renders_verbatim`
+(four texts rendered with jinja2), and with the installed engine
+`test_the_installed_mini_runs_with_an_endraw_in_the_guidance`.
+(d) *C35 — the engines' own wall-time limits never took effect.* Both were
+given `TASK_TIMEOUT_S`, the value the sandbox kills the process at; mini's
+clock starts later and is checked only before a model call, so the sandbox
+always killed it first (`TimeoutError`, no tokens counted); the OpenHands
+runner's SIGALRM `TimeoutError` was caught by the SDK (a tool error event,
+or `ConversationRunError`) and the run went on and exited 0. Now the sandbox
+gives the engines `engines.wall_time(TASK_TIMEOUT_S)`: `ENGINE_TIME_MARGIN_S`
+(new agent setting, default 120) less, at least half, never 0; and the
+runner stops the conversation with a timer thread calling the SDK's own
+`interrupt()` (callable from any thread; it takes effect between steps),
+prints the tokens line and exits 124 (an error raised after the stop is
+the stop's; one before it is raised as before). Switch:
+`ENGINE_TIME_MARGIN_S=0` (the engine's wall time is `TASK_TIMEOUT_S`, as
+Q12). Tests: `test_the_engines_wall_time_has_a_margin`,
+`test_the_sandbox_gives_the_engines_the_margin`,
+`test_the_openhands_runner_stops_at_its_wall_time` (an SDK-like conversation
+that swallows or wraps an exception raised in a step: 124 and the tokens
+line), `test_the_openhands_runner_raises_an_error_before_its_wall_time`, and
+with the installed engines `test_the_installed_mini_stops_itself_inside_the_sandboxs_kill`
+(through `sandbox._run`: exit 0 and tokens, where before the kill raised)
+and `test_the_installed_openhands_stops_at_its_wall_time` (124). A step
+still in flight at the margin's end (a model call longer than it) is still
+killed by the sandbox and not charged; charging a killed run is not
+decided here.
+(e) *C49 — both engines reached for the internet at start.* litellm
+(1.108.21 in the engine-mini closure; OpenHands' too) fetches its model cost
+map from raw.githubusercontent.com on import unless
+`LITELLM_LOCAL_MODEL_COST_MAP=True`, which nothing set: every mini run (and
+OpenHands run) looked the host up, retrying with backoff. Now
+`engines.NO_EGRESS_ENV` holds it; the sandbox adds it to the engine's
+environment for either sealed engine, and `deploy/Containerfile.engine` sets
+it in the image. With it, a DNS probe sees only the model's loopback
+address for both engines (nothing else at start was found). Tests:
+`test_the_sandbox_keeps_litellm_on_its_own_cost_map` (both engines),
+`test_the_engine_image_keeps_litellm_on_its_own_cost_map`, and with the
+installed engines `test_the_installed_engines_look_up_no_host_but_the_model`
+(a `sitecustomize` DNS probe).
+
+The `real` tests run where `SWARM_ENGINE_TEST_HOME` holds the engine
+environments; they ran here against mini-swe-agent 2.4.6 and
+openhands-sdk 1.65.0 installed from `uv.lock`, and skip in `make ci-local`.

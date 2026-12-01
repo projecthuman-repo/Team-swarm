@@ -83,7 +83,7 @@ def test_the_mini_invocation(tmp_path):
     config_path, trajectory = str(tmp_path / "mini-swarm.yaml"), str(tmp_path / "mini.traj.json")
     assert engines.command(MINI, "do it", extra) == [
         "/opt/engines/mini/bin/mini", "-y", "--exit-immediately", "-l", "0",
-        "-c", "mini.yaml", "-c", config_path, "-o", trajectory, "-t", "do it",
+        "-c", engines.mini_builtin_config(), "-c", config_path, "-o", trajectory, "-t", "do it",
     ]  # fmt: skip
     with open(config_path) as f:
         config = yaml.safe_load(f)  # mini reads it with its YAML loader

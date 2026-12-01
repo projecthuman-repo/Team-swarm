@@ -103,6 +103,7 @@ x-agent-base: &agent-base
     LESSONS_MAX_PER_TAG: "${LESSONS_MAX_PER_TAG:-50}"
     # — engine
     ENGINE_STEP_TOKENS: "${ENGINE_STEP_TOKENS:-8000}"
+    ENGINE_TIME_MARGIN_S: "${ENGINE_TIME_MARGIN_S:-120}"
     # — gate
     MAX_REPAIR_CYCLES: "${MAX_REPAIR_CYCLES:-2}"
     SWARM_CHECKS_PROFILE: "${SWARM_CHECKS_PROFILE:-1}"
@@ -447,13 +448,15 @@ services:
   # this image the worker refuses AGENT_ENGINE=mini-swe-agent unless
   # ENGINE_ON_HOST=1. OpenHands has no service: the license gate refuses its
   # closure (docs/loop/OWNER_STOP.md). Compared, never a default (make compare).
+  # Q16 (C33): on the base the agents run — AGENT_IMAGE (a target image, Q8)
+  # when set, else swarm-agent:dev — as `make engine-image` builds it.
   mini-engine:
     build:
       context: ..
       dockerfile: deploy/Containerfile.engine
       args:
         ENGINE: mini
-        AGENT_IMAGE: swarm-agent:dev
+        AGENT_IMAGE: ${AGENT_IMAGE:-swarm-agent:dev}
     profiles: [engines]
     environment:
       <<: *agent-env

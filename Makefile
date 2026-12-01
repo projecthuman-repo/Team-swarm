@@ -113,15 +113,16 @@ codex-engine: ## Codex engine lane (v4.2 T7.3; R16): sealed on swarm-internal; C
 	$(COMPOSE) $(if $(filter 1,$(CODEX_EGRESS)),-f deploy/compose.codex-egress.yaml) --profile codex up -d --build
 
 ENGINE ?= mini
-engine-image: ## build the sealed engine image (Q12): ENGINE=mini on AGENT_IMAGE (default swarm-agent:dev, built when absent); openhands is not evaluable
-	$(RUNTIME) image inspect $(or $(AGENT_IMAGE),swarm-agent:dev) >/dev/null 2>&1 \
-	  || $(RUNTIME) build -f deploy/Containerfile.agent -t swarm-agent:dev .
+# Q16 (C33): the engine image carries the agent code of its base, so swarm-agent:dev is
+# rebuilt from the tree (the layer cache keeps it cheap); a target image (AGENT_IMAGE) as built
+AGENT_BASE_BUILD = $(if $(AGENT_IMAGE),,$(RUNTIME) build -f deploy/Containerfile.agent -t swarm-agent:dev .)
+engine-image: ## build the sealed engine image (Q12): ENGINE=mini on AGENT_IMAGE (default swarm-agent:dev, rebuilt from the tree); openhands is not evaluable
+	$(AGENT_BASE_BUILD)
 	$(RUNTIME) build -f deploy/Containerfile.engine --build-arg ENGINE=$(ENGINE) \
 	  --build-arg AGENT_IMAGE=$(or $(AGENT_IMAGE),swarm-agent:dev) -t swarm-engine-$(ENGINE):dev .
 
-engines: ## run the sealed mini-swe-agent worker (Q12): the `engines` profile, swarm-internal only (builds on swarm-agent:dev)
-	$(RUNTIME) image inspect swarm-agent:dev >/dev/null 2>&1 \
-	  || $(RUNTIME) build -f deploy/Containerfile.agent -t swarm-agent:dev .
+engines: ## run the sealed mini-swe-agent worker (Q12): the `engines` profile, swarm-internal only (on AGENT_IMAGE, default swarm-agent:dev rebuilt from the tree)
+	$(AGENT_BASE_BUILD)
 	$(COMPOSE) --profile engines up -d --build mini-engine
 
 relay: ## run the outbox relay on the host (needs node 22: cd relay && npm install)

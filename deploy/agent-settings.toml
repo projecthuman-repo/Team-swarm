@@ -175,6 +175,12 @@ group = "engine"
 help = "Q12: mini-swe-agent / OpenHands get the task's token budget divided by this as their step limit"
 
 [[setting]]
+name = "ENGINE_TIME_MARGIN_S"
+default = "120"
+group = "engine"
+help = "Q16: mini-swe-agent / OpenHands stop themselves this many seconds before TASK_TIMEOUT_S (at least half of it); 0 = at TASK_TIMEOUT_S, as Q12"
+
+[[setting]]
 name = "MAX_REPAIR_CYCLES"
 default = "2"
 group = "gate"

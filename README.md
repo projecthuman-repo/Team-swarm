@@ -245,7 +245,7 @@ docs ships runnable:
 | `make compare-all PACK=<name> [DRY_RUN=1]` | the eleven comparisons, in order, resumable, with a time estimate |
 | `make review-eval [REVIEWER=lenses,rubric,codex] [RUNS=3] [REPORT="A B"]` | the reviewers' catch and false-block rates on `eval/review/` |
 | `make models REVIEW_MODEL=<tag>` | also pull a second model for the reviewers |
-| `make engine-image [ENGINE=mini]` / `make engines` | build / run the sealed mini-swe-agent worker |
+| `make engine-image [ENGINE=mini]` / `make engines` | build / run the sealed mini-swe-agent worker (on `AGENT_IMAGE` when set, else `swarm-agent:dev` rebuilt from the tree) |
 | `make speculative TASK=<id>` | candidates for one swarm-hard task (the flow's own function) |
 
 ## v4.1.1 "Lean & Precise" — smaller footprint, sharper code generation

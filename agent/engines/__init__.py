@@ -15,7 +15,8 @@ version:
              engines call litellm, as aider does — on the endpoint the
              agent's environment carries (OLLAMA_API_BASE / OPENAI_API_BASE)
   limits     steps = the task's token budget / ENGINE_STEP_TOKENS (at least
-             one); wall time = TASK_TIMEOUT_S
+             one); wall time = TASK_TIMEOUT_S less ENGINE_TIME_MARGIN_S (Q16,
+             C35: the engine stops itself before the sandbox kills it)
   sampling   Q2's: the maker's values for an Ornith model, unless
              SWARM_MODEL_SETTINGS=0
   guidance   Q2's files plus the target's own AGENTS.md, within the same
@@ -23,26 +24,34 @@ version:
   tokens     a parser for what the engine leaves behind
 
 mini-swe-agent 2.4.6 (MIT, `mini`): `-y --exit-immediately -t <task>`, the
-built-in `mini.yaml` merged with the swarm's config file (`-c`, JSON — which
-is YAML): `agent.system_template` (mini.yaml's own, then the guidance,
-verbatim to Jinja), `agent.step_limit`, `agent.wall_time_limit_seconds`,
+built-in `mini.yaml` — by its absolute path in the engine environment (Q16,
+C32: a bare name is looked up in the task's clone first) — merged with the
+swarm's config file (`-c`, JSON — which is YAML): `agent.system_template`
+(mini.yaml's own, then the guidance, verbatim to Jinja — an `{% endraw %}` in
+it too, Q16 C34), `agent.step_limit`, `agent.wall_time_limit_seconds`,
 `model.model_name`, `model.model_kwargs`, `model.cost_tracking`; `-l 0`
 (no cost limit: a local model has no price); the trajectory (`-o`) carries
 each response's usage, which is the token count. MSWEA_CONFIGURED skips the
 first-run questions, MSWEA_GLOBAL_CONFIG_DIR keeps its state in the task's
 scratch directory.
 
+Both engines import litellm, which fetches its model cost map from GitHub at
+start unless LITELLM_LOCAL_MODEL_COST_MAP=True (Q16, C49: NO_EGRESS_ENV, set
+by the sandbox for either engine and in the engine image).
+
 OpenHands SDK 1.65.0 (MIT; the `openhands` CLI has no headless mode at this
 version): agent/engines/openhands_run.py, run by the engine environment's
 Python — the terminal (subprocess backend), file editor and task tracker
 tools, no browser, the guidance as the system message suffix,
-`max_iteration_per_run` = steps; it prints the conversation's accumulated
-token usage. The Zone C license gate refuses its closure, so no image is
-built for it (NOT_EVALUABLE; docs/loop/OWNER_STOP.md).
+`max_iteration_per_run` = steps; at its wall time it asks the conversation
+to stop (the SDK's own interrupt; Q16, C35) and exits 124; it prints the
+conversation's accumulated token usage. The Zone C license gate refuses its
+closure, so no image is built for it (NOT_EVALUABLE; docs/loop/OWNER_STOP.md).
 """
 
 from __future__ import annotations
 
+import glob
 import json
 import os
 import re
@@ -61,6 +70,11 @@ NOT_EVALUABLE = {
         "lupa and uritemplate"
     ),
 }
+# Q16 (C49): litellm (both engines) fetches its model cost map from GitHub at
+# import unless told to use the copy it ships; aider sets this for itself
+NO_EGRESS_ENV = {"LITELLM_LOCAL_MODEL_COST_MAP": "True"}
+# Q16 (C34): what Jinja takes for the end of a raw block (jinja2 3.1 lexer)
+RAW_END = re.compile(r"\{%[-+]?\s*endraw\s*[-+]?%\}")
 # mini.yaml's own system_template at 2.4.6 (minisweagent/config/mini.yaml)
 MINI_SYSTEM_TEMPLATE = "You are a helpful assistant that can interact with a computer.\n"
 OPENHANDS_RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "openhands_run.py")
@@ -81,6 +95,18 @@ def binary(engine: str) -> str:
     return os.path.join(home(), "openhands", "bin", "python")
 
 
+def mini_builtin_config() -> str:
+    """mini's own mini.yaml by its absolute path in the engine environment (Q16,
+    C32): mini looks a bare `mini.yaml` up in its working directory — the
+    task's clone — first, so a target's mini.yaml would replace it. Not
+    installed: the path the image's Python (3.12) gives, which mini then
+    refuses as missing — never a file in the clone."""
+    lib = os.path.join(home(), "mini", "lib")
+    tail = ("site-packages", "minisweagent", "config", "mini.yaml")
+    found = sorted(glob.glob(os.path.join(lib, "python3*", *tail)))
+    return found[-1] if found else os.path.join(lib, "python3.12", *tail)
+
+
 def sealed_here() -> bool:
     return os.path.exists(SEALED_MARKER) or os.environ.get("ENGINE_ON_HOST", "0") == "1"
 
@@ -97,6 +123,15 @@ def check_host(engine: str) -> None:
 
 def step_tokens() -> int:
     return max(int(os.environ.get("ENGINE_STEP_TOKENS", "8000")), 1)
+
+
+def wall_time(timeout_s: int) -> int:
+    """The engine's own wall time inside the sandbox's TASK_TIMEOUT_S (Q16, C35):
+    ENGINE_TIME_MARGIN_S less, so mini's limit and the OpenHands runner's stop
+    take effect (and the tokens are counted) before the sandbox kills the
+    process; at least half of it. ENGINE_TIME_MARGIN_S=0: the same, as Q12."""
+    margin = max(int(os.environ.get("ENGINE_TIME_MARGIN_S", "120")), 0)
+    return max(timeout_s - margin, timeout_s // 2, 1)
 
 
 def limits(budget_tokens: int, timeout_s: int) -> tuple[int, int]:
@@ -117,6 +152,9 @@ def sampling(model: str) -> dict:
 def mini_config(guidance: str, steps: int, seconds: int, model: str) -> dict:
     template = MINI_SYSTEM_TEMPLATE
     if guidance:  # verbatim: the system template is rendered with Jinja
+        # Q16 (C34): an endraw in the text would close the block; it is given back
+        # as a string between two raw blocks (it holds no quote or backslash)
+        guidance = RAW_END.sub(lambda m: "{% endraw %}{{ '" + m[0] + "' }}{% raw %}", guidance)
         template += "\n{% raw %}" + guidance + "{% endraw %}\n"
     return {
         "agent": {
@@ -151,7 +189,8 @@ def setup(
         path = os.path.join(workdir, "mini-swarm.yaml")
         with open(path, "w") as f:
             json.dump(mini_config(guidance, steps, seconds, model), f, indent=2)
-        return ["-c", "mini.yaml", "-c", path, "-o", os.path.join(workdir, "mini.traj.json")]
+        trajectory = os.path.join(workdir, "mini.traj.json")
+        return ["-c", mini_builtin_config(), "-c", path, "-o", trajectory]
     args = ["--model", model, "--max-iterations", str(steps), "--timeout", str(seconds)]
     for key, value in sampling(model).items():
         if key == "extra_body":

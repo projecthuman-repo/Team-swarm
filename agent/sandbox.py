@@ -401,7 +401,8 @@ async def engine_setup(repo: str, workdir: str, env: dict, base: str, task=None)
     setting (D-062). A custom AGENT_ENGINE_CMD gets nothing. mini-swe-agent
     and OpenHands (Q12): the same text as Codex's, in the form each takes
     (agent/engines), with their limits from the task's budget and
-    TASK_TIMEOUT_S, and Q2's sampling; they refuse to run unsealed.
+    TASK_TIMEOUT_S (less ENGINE_TIME_MARGIN_S, Q16 C35), and Q2's sampling,
+    without litellm's model cost map fetch (C49); they refuse to run unsealed.
     Q16: the target's AGENTS.md has the bound first (C02); the override is
     never committed or measured (C01, _SWARM_WRITTEN); BLOCKED_EXIT=0 /
     PROTECT_TESTS=0 give a copy of AGENTS.md without their rule (C50).
@@ -433,11 +434,12 @@ async def engine_setup(repo: str, workdir: str, env: dict, base: str, task=None)
         return args
     if ENGINE in engines.SEALED:
         env.update(engines.mini_env(workdir) if ENGINE == engines.MINI else {})
+        env.update(engines.NO_EGRESS_ENV)  # Q16 (C49): no model cost map from GitHub
         env.setdefault("OPENAI_API_KEY", "none")  # litellm's OpenAI route wants one; not a secret
         budget_tokens = getattr(task, "budget_tokens", 0) or DEFAULT_ENGINE_BUDGET
         text = _guidance_text(_bounded_guidance(files, target_doc)) if files else ""
-        return engines.setup(ENGINE, workdir, text,
-                             budget_tokens, TASK_TIMEOUT_S, MODEL)  # fmt: skip
+        seconds = engines.wall_time(TASK_TIMEOUT_S)  # Q16 (C35): inside the sandbox's kill
+        return engines.setup(ENGINE, workdir, text, budget_tokens, seconds, MODEL)
     # codex
     if not files:
         return []

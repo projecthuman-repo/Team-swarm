@@ -1,8 +1,9 @@
 # Engine image (code-quality round Q12): the agent image plus one engine that
 # runs commands the model writes — the only place such an engine runs
 # (agent/engines: anywhere else it refuses to start unless ENGINE_ON_HOST=1).
-# Built by `make engine-image ENGINE=mini` on top of swarm-agent:dev; run by
-# the `engines` compose profile on swarm-internal only (no route out).
+# Built by `make engine-image ENGINE=mini` on top of AGENT_IMAGE (default
+# swarm-agent:dev, rebuilt from the tree); run by the `engines` compose
+# profile on swarm-internal only (no route out), on the same base (Q16, C33).
 #
 # The engine is installed from uv.lock, its own dependency group alone
 # (`engine-<name>`, in conflict with every other group), in its own
@@ -39,5 +40,7 @@ USER root
 COPY --from=engine /opt/engines/ /opt/engines/
 # The seal: agent/engines.SEALED_MARKER — a sealed engine runs only where it is.
 RUN mkdir -p /etc/swarm && touch /etc/swarm/engine-sealed
-ENV SWARM_ENGINE_HOME=/opt/engines
+# Q16 (C49): litellm uses the model cost map it ships, never GitHub's (engines.NO_EGRESS_ENV)
+ENV SWARM_ENGINE_HOME=/opt/engines \
+    LITELLM_LOCAL_MODEL_COST_MAP=True
 USER swarm
