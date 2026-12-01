@@ -181,6 +181,13 @@ class FakeForgejo:
                         self._reply(200, found[-1])
                     else:
                         self._reply(404, {"message": "not found"})
+                elif path.startswith(forge.prefix + "/issues/") and path.endswith("/comments"):
+                    number = int(path.rsplit("/", 2)[1])  # Q15: an issue's comments, oldest first
+                    found = [i for i in forge.issues if i["number"] == number]
+                    if found:
+                        self._reply(200, found[0].get("comments", []))
+                    else:
+                        self._reply(404, {"message": "not found"})
                 elif path.startswith(forge.prefix + "/issues/"):
                     number = int(path.rsplit("/", 1)[1])
                     found = [i for i in forge.issues if i["number"] == number]

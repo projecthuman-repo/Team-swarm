@@ -44,7 +44,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "gen"))
 
 from swarm.v1 import event_pb2, task_pb2  # noqa: E402
 
-from agent import candidates, delivery, escalation, pull_requests, review_gate  # noqa: E402
+from agent import (  # noqa: E402
+    candidates,
+    delivery,
+    escalation,
+    outcome_lessons,
+    pull_requests,
+    review_gate,
+)
 from agent.budget import (  # noqa: E402
     BudgetExceeded,
     CircuitBreaker,
@@ -286,6 +293,10 @@ async def handle_task(
                 pr_number=pr,
             )
         await record_metrics(pool, task.task_id, result)  # v4.1 T2.1 quality metrics
+        try:  # Q15: LESSONS_FROM_OUTCOMES=1 — a red-then-green task leaves one lesson
+            await outcome_lessons.from_run(pool, task, result, ROLE)
+        except Exception as err:  # noqa: BLE001 - a lesson never changes the task's outcome
+            log.error("task %s: outcome lesson not written: %s", task.task_id, err)
         if holder is None:
             await emit(
                 pool,

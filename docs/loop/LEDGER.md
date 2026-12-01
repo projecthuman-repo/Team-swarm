@@ -503,3 +503,11 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `scripts/pack_eval.py` → `candidates.run` | extended | Q14 |
 | `deploy/agent-settings.toml` `SPECULATIVE_CANDIDATES` (+ generated); `.env.example` | extended | Q14 |
 | `tests/test_q14_candidates.py` | generated (new) | Q14 |
+| `agent/outcome_lessons.py` | generated (new) | Q15 — `LESSONS_FROM_OUTCOMES` (default 0), `LESSONS_MAX_PER_TAG` (50) |
+| `agent/sandbox.py` `_FAILED_CHECKS`, `outcome_lessons_on`, `tree_snapshot`, `first_error_lines`; `result.extra` `first_red`, `repair_changed` | extended | Q15 — off: no extra command |
+| `agent/agent_worker.py` outcome lesson after a green task | extended | Q15 |
+| `agent/context_pack.py` `human-triage:<role>` | extended | Q15 — empty unless the flag wrote lessons |
+| `scripts/triage_lessons.py`; `scripts/morning_routine.sh` step | generated (new) / extended | Q15 |
+| `tests/swarm_fixtures.py` FakeForgejo `GET /issues/{n}/comments` | extended | Q15 |
+| `deploy/agent-settings.toml` (+ generated) | extended | Q15 |
+| `tests/test_q15_outcome_lessons.py` | generated (new) | Q15 |

@@ -2143,3 +2143,37 @@ was written to the winner's result).
 (f) `scripts/speculative_patch.py` keeps `select_candidate` and
 `budget_allows_fanout` (their v4.1 tests pass unchanged) and calls `run`
 with its historical default of three candidates.
+
+## D-075 — Q15: lessons from outcomes
+
+(a) `LESSONS_FROM_OUTCOMES` (default 0). With it on, the sandbox records,
+at the first red check of a task's first engine run, the check that failed
+(the gate now notes its failing checks in a context variable — the timings
+dict stays as it was, an existing test asserts it exactly), its first error
+lines (error, failure, location and rule-code lines; this run's paths and
+durations removed, so the same story gives the same text), and a snapshot
+of the working tree (a git tree through a scratch index); when the run ends
+green it records the files that differ from that snapshot — what the repair
+changed. The worker writes the lesson after the task's outcome; a lesson
+that cannot be written is logged and never changes the outcome. Off: none
+of these commands run.
+(b) *The fixed template*: "Red, then green (<role>): `<check>` failed
+first. / First error lines: … / The repair changed: <files>". Tag: the
+role. Provenance in `lessons.source`: `outcome`.
+(c) *Human triage*: "tagged human-triage with the task's role" is one tag,
+`human-triage:<role>` (`lessons.tag` holds one value), source
+`human-triage`. `scripts/triage_lessons.py`, run by the morning routine
+after the DLQ triage: each task with a triage issue (`tasks.triage_issue`,
+the 200 most recent), whose issue is closed, gives its last comment — the
+closing one — with the task's first title line. Forgejo 11: `GET
+/issues/{n}` (state) and `GET /issues/{n}/comments`.
+(d) *Once, and capped*: a lesson whose text already exists for its tag is
+not written; per tag the `outcome` / `human-triage` lessons beyond
+`LESSONS_MAX_PER_TAG` (default 50) are deleted, oldest first — other
+lessons under the same tag (a role's hand-written or headroom lessons) are
+never counted or dropped.
+(e) *Only through the context pack*: the pack (CONTEXT_PACK=1) already
+searches the role's tag; it now also searches `human-triage:<role>` (two
+results, inside the same token cap). Nothing writes that tag unless the
+flag is on, so with it off the pack is as before. The task message never
+carries a lesson.

@@ -145,6 +145,18 @@ group = "engine"
 help = "Q14: candidates per swarm-hard task (budget pre-check first); selected by cross-testing, then size, then tokens; 1 = one run"
 
 [[setting]]
+name = "LESSONS_FROM_OUTCOMES"
+default = "0"
+group = "opt-in"
+help = "Q15: a red-then-green task writes one lesson (its role's tag); the morning routine turns closed needs-human issues into human-triage lessons"
+
+[[setting]]
+name = "LESSONS_MAX_PER_TAG"
+default = "50"
+group = "opt-in"
+help = "Q15: outcome lessons kept per tag (the oldest dropped)"
+
+[[setting]]
 name = "ENGINE_STEP_TOKENS"
 default = "8000"
 group = "engine"

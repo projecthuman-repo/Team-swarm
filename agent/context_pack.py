@@ -1,7 +1,8 @@
 """Bounded retrieval context for the engine (v4.1 T2.4).
 
-Pulls repo signatures (lessons tag='codex-index') and role lessons
-(tag=<role>) relevant to the task, under a HARD token cap — context rot
+Pulls repo signatures (lessons tag='codex-index'), role lessons
+(tag=<role>) and, Q15, humans' triage resolutions (tag='human-triage:<role>')
+relevant to the task, under a HARD token cap — context rot
 means reliability degrades as input grows even within a 256K window
 (conventions/context.md). "Similar-snippet" retrieval is deliberately
 excluded (degrades results up to 15%).
@@ -41,7 +42,10 @@ async def build_context(pool: asyncpg.Pool, query: str, role: str) -> str:
     """Retrieval pack: repo signatures + role lessons, capped."""
     signatures = await search_lessons(pool, query, limit=8, tag="codex-index")
     role_lessons = await search_lessons(pool, query, limit=4, tag=role)
-    chunks = clamp_to_cap(signatures + role_lessons, CONTEXT_PACK_TOKENS)
+    # Q15: humans' resolutions of this role's failed tasks (written only with
+    # LESSONS_FROM_OUTCOMES=1; with none written, the pack is as before)
+    triage = await search_lessons(pool, query, limit=2, tag=f"human-triage:{role}")
+    chunks = clamp_to_cap(signatures + role_lessons + triage, CONTEXT_PACK_TOKENS)
     if not chunks:
         return ""
     return (

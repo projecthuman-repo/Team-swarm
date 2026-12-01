@@ -399,6 +399,45 @@ async def engine_setup(repo: str, workdir: str, env: dict, base: str, task=None)
     return []
 
 
+def outcome_lessons_on() -> bool:
+    """Q15: LESSONS_FROM_OUTCOMES=1 — a red-then-green task leaves a lesson (default off)."""
+    return os.environ.get("LESSONS_FROM_OUTCOMES", "0") == "1"
+
+
+async def tree_snapshot(repo: str, env: dict) -> str:
+    """The working tree as a git tree object (untracked files included), through
+    a scratch index: the workspace's own index is untouched."""
+    scratch = {**env, "GIT_INDEX_FILE": os.path.join(repo, ".git", "swarm-snapshot-index")}
+    await _run(["git", "read-tree", "HEAD"], repo, scratch, 60, check=False)
+    await _run(["git", "add", "-A"], repo, scratch, 60, check=False)
+    _, tree = await _run(["git", "write-tree"], repo, scratch, 60, check=False)
+    return tree.strip()
+
+
+# an error, a failed test, a location, or a linter's / type checker's rule code (F401, TS2322)
+_ERROR_LINE = re.compile(
+    r"Error|error:|FAILED|assert|^E\s|\.(py|ts|js):\d+|not installed|\b[A-Z]{1,4}\d{3,4}\b"
+)
+_DURATION = re.compile(r"\bin \d+(\.\d+)?s\b")
+
+
+def first_error_lines(output: str, check: str, repo: str, workdir: str, n: int = 6) -> list[str]:
+    """The failing check's first error lines, without this run's paths or timings."""
+    block = output
+    marker = f"$ {check}"
+    if marker in output:  # that check's own output block
+        block = output.split(marker, 1)[1].split("\n\n$ ", 1)[0]
+    lines = []
+    for line in block.splitlines():
+        line = line.replace(repo + os.sep, "").replace(repo, ".").replace(workdir, "<work>")
+        line = _DURATION.sub("", line).rstrip()
+        if line.strip() and _ERROR_LINE.search(line):
+            lines.append(line.strip()[:200])
+        if len(lines) == n:
+            break
+    return lines or [ln.strip()[:200] for ln in block.splitlines() if ln.strip()][:n]
+
+
 # Q12: a task without a budget (budget_tokens 0) gives a sealed engine this many tokens
 DEFAULT_ENGINE_BUDGET = 200_000
 
@@ -939,6 +978,18 @@ def _ms_since(start: float) -> int:
     return int((time.monotonic() - start) * 1000)
 
 
+# Q15: the gate's failing checks, for an outcome lesson (set by the repair loop)
+_FAILED_CHECKS: contextvars.ContextVar[list | None] = contextvars.ContextVar(
+    "failed_checks", default=None
+)
+
+
+def _failed(name: str) -> None:
+    found = _FAILED_CHECKS.get()
+    if found is not None:
+        found.append(name)
+
+
 async def check_workspace(
     repo: str,
     env: dict,
@@ -989,9 +1040,11 @@ async def check_workspace(
         try:
             code, out = await _run(argv, repo, env, QUALITY_CHECK_TIMEOUT_S, check=False)
         except FileNotFoundError:
+            _failed(QUALITY_FAST_CHECK)
             return False, f"$ {shown}\ngate tool {argv[0]} is not installed"
         timings["stage1_ms"] = _ms_since(start)
         if code:
+            _failed(QUALITY_FAST_CHECK)
             return False, f"$ {shown}\n{out}"
 
     start = time.monotonic()
@@ -1004,17 +1057,21 @@ async def check_workspace(
         except FileNotFoundError:
             outputs.append(f"$ {check_cmd}\ngate tool {argv[0]} is not installed")
             green = False
+            _failed(check_cmd)
             continue
         outputs.append(f"$ {check_cmd}\n{out}")
         if argv[0] == "pytest" and code == 5:
             continue  # no tests collected — nothing to fail
         if code != 0:
             green = False
+            _failed(check_cmd)
     if verify_cmd:  # per-subtask verification (T3.1)
         code, vout = await _run(
             shlex.split(verify_cmd), repo, env, QUALITY_CHECK_TIMEOUT_S, check=False
         )
         green = green and code == 0
+        if code != 0:
+            _failed(verify_cmd)
         outputs.append(f"$ {verify_cmd}\n{vout}")
     timings["stage2_ms"] = _ms_since(start)
     return green, "\n\n".join(outputs)
@@ -1070,10 +1127,12 @@ async def _stage(checks: list, repo: str, env: dict, timeout: int,
         except FileNotFoundError:
             outputs.append(f"$ {shown}\ngate tool {argv[0]} is not installed")
             green = False
+            _failed(shown)
             continue
         outputs.append(f"$ {shown}\n{out}")
         if code not in check.ok:
             green = False
+            _failed(shown)
     return green, outputs
 
 
@@ -1109,6 +1168,8 @@ async def profile_gate(profile, repo: str, env: dict, verify_cmd: str, timings: 
         except FileNotFoundError:
             code, vout = 127, f"gate tool {argv[0]} is not installed"
         green = green and code == 0
+        if code != 0:
+            _failed(verify_cmd)
         outputs.append(f"$ {verify_cmd}\n{vout}")
     timings["stage2_ms"] = _ms_since(start)
     return green, "\n\n".join(outputs)
@@ -1259,17 +1320,32 @@ async def run_sandboxed_aider(
 
                 _heartbeat(workdir)
                 timings: dict = {"stage1_ms": None, "stage2_ms": None}
+                failed_checks: list[str] = []  # Q15
                 empty["last"] = not allow_empty_change() and await unchanged(repo, env, base)
                 if empty["last"]:  # Q3: red without running a check
                     green, check_out = False, NO_CHANGE_OUTPUT
                 else:
-                    green, check_out = await check_workspace(
-                        repo, env, task.verify_cmd, timings, base
-                    )
+                    failed_token = _FAILED_CHECKS.set([])
+                    try:
+                        green, check_out = await check_workspace(
+                            repo, env, task.verify_cmd, timings, base
+                        )
+                        failed_checks = _FAILED_CHECKS.get() or []
+                    finally:
+                        _FAILED_CHECKS.reset(failed_token)
                 if restored:  # Q6: the gate output (and the repair prompt) say so
                     check_out = f"{restored_note(restored)}\n\n{check_out}"
                 if green and repro_enforce_on():  # Q7: fail-to-pass
                     green, check_out = await fail_to_pass(green, check_out)
+                    if not green:
+                        failed_checks = ["fail-to-pass: the new tests on the base commit"]
+                if not green and cycle == 0 and first and outcome_lessons_on():  # Q15
+                    check = "no change" if empty["last"] else (failed_checks or ["the gate"])[0]
+                    result.extra["first_red"] = {
+                        "check": check,
+                        "lines": first_error_lines(check_out, check, repo, workdir),
+                        "tree": await tree_snapshot(repo, env),
+                    }
                 if cycle == 0 and first:
                     result.first_pass_green = green
                     result.gate_stage1_ms = timings["stage1_ms"]
@@ -1289,6 +1365,12 @@ async def run_sandboxed_aider(
             return green, check_out
 
         green, check_out = await engine_until_green(message, first=True)
+        if green and "first_red" in result.extra:  # Q15: red, then green — what the repair changed
+            now = await tree_snapshot(repo, env)
+            first_tree = result.extra["first_red"]["tree"]
+            _, names = await _run(["git", "diff", "--name-only", first_tree, now], repo, env, 60,
+                                  check=False)  # fmt: skip
+            result.extra["repair_changed"] = sorted(n for n in names.splitlines() if n.strip())
 
         if green and review is not None:  # R11: the pre-push review step
             _heartbeat(workdir)

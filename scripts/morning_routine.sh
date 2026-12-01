@@ -6,6 +6,8 @@ cd "$(dirname "$0")/.."
 
 echo "=== 1/5 DLQ triage (failed tasks -> needs-human issues) ==="
 python scripts/dlq_triage.py || true
+# Q15: closed needs-human issues -> human-triage lessons (only with LESSONS_FROM_OUTCOMES=1)
+python scripts/triage_lessons.py || true
 
 echo
 echo "=== 2/5 SLA report (completion, latency, green rate, headroom savings) ==="
