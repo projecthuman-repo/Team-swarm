@@ -617,6 +617,23 @@ async def branch_unchanged(repo: str, env: dict, base: str) -> bool:
     return code == 0
 
 
+def round_metrics_on() -> bool:
+    """SWARM_ROUND_METRICS=0 restores the writes before the code-quality round
+    (Q16 C47): only the v4.1 statement, only after a success — no failed run's
+    metrics, none of the round's columns (migration 014), in the lane too."""
+    return os.environ.get("SWARM_ROUND_METRICS", "1") != "0"
+
+
+def change_measured() -> bool:
+    """Q16 (C48): Q3's change size (`git diff --numstat`) is measured for what
+    reads it — the round's metrics, the pull request's body, Q14's selection.
+    With SWARM_ROUND_METRICS=0, SWARM_OPEN_PR=0 and one candidate it is not
+    run, as in feature/lean-precise's flow."""
+    from agent import candidates, pull_requests  # here: candidates imports this module
+
+    return round_metrics_on() or pull_requests.enabled() or candidates.count() > 1
+
+
 async def change_size(repo: str, env: dict, base: str) -> tuple[int, int]:
     """(files, lines added + removed) of HEAD against the base commit."""
     _, out = await _run(["git", "diff", "--numstat", base, "HEAD"], repo, env, 60, check=False)
@@ -1822,7 +1839,8 @@ async def run_sandboxed_aider(
                 raise PoisonError(f"{verdict.reason}; not pushing. {verdict.notes[-1500:]}")
 
         result.check_output = check_out[-4000:]
-        result.changed_files, result.changed_lines = await change_size(repo, env, base)
+        if change_measured():  # Q16 (C48)
+            result.changed_files, result.changed_lines = await change_size(repo, env, base)
         sections = result.extra.setdefault("pr_sections", {})
         if restored_all:  # Q6: what the pull request says
             sections["Protected files restored"] = restored_all
@@ -2214,11 +2232,12 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
         _, base_tree = await _run([*git, "rev-parse", f"{base}^{{tree}}"], repo, git_env, 60)
         if tree == base_tree.strip() and not allow_empty_change():  # Q3
             raise PoisonError(f"{NO_CHANGE}: the escalated patch changes nothing; not pushing.")
-        _, numstat = await _run([*git, "diff", "--cached", "--numstat", base], repo, git_env, 60,
-                                check=False)  # fmt: skip
-        rows = [r.split("\t", 2) for r in numstat.splitlines() if r.count("\t") >= 2]
-        result.changed_files = len(rows)
-        result.changed_lines = sum(int(n) for r in rows for n in r[:2] if n.isdigit())
+        if change_measured():  # Q16 (C48)
+            _, numstat = await _run([*git, "diff", "--cached", "--numstat", base], repo, git_env,
+                                    60, check=False)  # fmt: skip
+            rows = [r.split("\t", 2) for r in numstat.splitlines() if r.count("\t") >= 2]
+            result.changed_files = len(rows)
+            result.changed_lines = sum(int(n) for r in rows for n in r[:2] if n.isdigit())
 
         timings: dict = {}
         plan = None

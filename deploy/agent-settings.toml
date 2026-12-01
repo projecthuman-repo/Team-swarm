@@ -136,7 +136,7 @@ help = "0 = a run that leaves the tree at its base is red and never pushed (Q3);
 name = "SWARM_ROUND_METRICS"
 default = "1"
 group = "gate"
-help = "1 = a failed run's metrics and the round's columns (changed_files/lines, gate_types_ms, …) are written (Q3); 0 = only the v4.1 metrics after a success, as before"
+help = "1 = a failed run's metrics and the round's columns (changed_files/lines, gate_types_ms, …) are written (Q3); 0 = only the v4.1 metrics after a success, as before, and the change is measured only for a pull request or candidates (Q16)"
 
 [[setting]]
 name = "TASK_TIMEOUT_S"

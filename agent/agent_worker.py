@@ -70,6 +70,7 @@ from agent.sandbox import (  # noqa: E402
     missing_gate_tools,
     own_process_groups,
     reap_orphans,
+    round_metrics_on,
     run_sandboxed_aider,
 )
 from agent.tracing import emit_trace  # noqa: E402
@@ -327,13 +328,6 @@ _CHANGE_HELD_SQL = (
     "protected_restored=$5, new_tests_fail_on_base=$6, blocked=$7 WHERE task_id=$1 "
     "AND status='claimed' AND claimed_by=$8"
 )
-
-
-def round_metrics_on() -> bool:
-    """SWARM_ROUND_METRICS=0 restores the writes before the code-quality round
-    (Q16 C47): only the v4.1 statement, only after a success — no failed run's
-    metrics, none of the round's columns (migration 014), in the lane too."""
-    return os.environ.get("SWARM_ROUND_METRICS", "1") != "0"
 
 
 async def record_metrics(pool, task_id: str, result, holder: str | None = None) -> None:

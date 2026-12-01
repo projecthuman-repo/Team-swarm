@@ -207,7 +207,7 @@ docs ships runnable:
 | Guidance off (code-quality round Q2) | the swarm's guidance + the target's `AGENTS.md` given to every engine | `SWARM_GUIDANCE_FILES=` (empty) |
 | aider's own sampling (Q2) | the maker's sampling for Ornith | `SWARM_MODEL_SETTINGS=0` |
 | Engine commits only (Q3) | the sandbox commits the engine's work | `SWARM_COMMIT_WORK=0`; `ALLOW_EMPTY_CHANGE=1` gates an unchanged tree |
-| Only the v4.1 metrics, only after a success (Q3) | a failed run's metrics and the round's columns are written | `SWARM_ROUND_METRICS=0` |
+| Only the v4.1 metrics, only after a success (Q3) | a failed run's metrics and the round's columns are written | `SWARM_ROUND_METRICS=0` (with `SWARM_OPEN_PR=0` and one candidate the change is not measured either) |
 | No pull request / no auto-merge (Q4) | one pull request into `integration`, armed when checks are required | `SWARM_OPEN_PR=0` / `SWARM_AUTO_MERGE=0`; `FORGEJO_BASE_BRANCH` |
 | Push not forced (Q4) | a redelivered task's push replaces its own `feature/<task_id>` | `SWARM_PUSH_FORCE=0` (a branch with other commits is left alone; the push fails) |
 | A repository's own checks (Q5) | `QUALITY_FAST_CHECK` / `QUALITY_CHECKS` | commit `.swarm/checks.toml` (`make profile-init TARGET=<checkout>`); `SWARM_CHECKS_PROFILE=0` ignores it |

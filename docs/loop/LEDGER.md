@@ -597,3 +597,8 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `tests/test_q16_candidates_and_lessons.py` | generated (new) | Q16 — D-083 |
 | `scripts/speculative_patch.py` `run` (claims a `failed` task only; no stale takeover) | extended | Q16 — C42 as read (D-083 (l)) |
 | `tests/test_q16_candidates_followup.py` | generated (new) | Q16 — D-083 (l) |
+| `tests/equivalence_driver.py` (aider's whole argv, every sandbox command, the worker level with a database, placeholders, one commit date) | extended | Q16 — C48 (D-084) |
+| `tests/test_q16_equivalence.py` `RESTORING` (the switches of D-077..D-083), `CLEARED` | extended | Q16 — C48 (D-084) |
+| `agent/sandbox.py` `change_measured`, `round_metrics_on` (moved from `agent/agent_worker.py`); the worker's and the lane's numstat only for a reader | extended | Q16 — C48 (D-084) |
+| `SWARM_ROUND_METRICS` help (deploy/agent-settings.toml, .env.example), README options table, RUNBOOK §5 | extended | Q16 — C48 (D-084) |
+| `tests/test_q16_equivalence_seen.py` | generated (new) | Q16 — D-084 |

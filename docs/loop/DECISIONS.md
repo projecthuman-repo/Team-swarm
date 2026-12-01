@@ -3324,3 +3324,73 @@ worker's delivery then claims) and
 `test_make_speculative_does_not_take_over_a_stale_claim` (exit 2, the row
 still the dead worker's with no attempt added, which a worker's redelivery
 then takes over); both fail on the commit before this one (exit 0).
+
+## D-084 — Q16: the equivalence test
+
+Group G8 of the adversarial review of the code-quality round: what §7's
+equivalence test (D-076 (a)) can see.
+
+(a) *C48 — the equivalence test could not see the differences it claimed to
+rule out.* `tests/equivalence_driver.py` set `sandbox.ENGINE_CMD` to the
+scripted engine, so `engine_setup` returned `[]` and `engine_cmd` returned
+the custom argv before aider's branch: `SWARM_GUIDANCE_FILES` (`--read`),
+`SWARM_MODEL_SETTINGS` (`--model-settings-file`) and `SWARM_ARCHITECT`
+(`--architect`) never reached what it compared, and it kept only each
+call's prompt (`argv[-1]`). It ran only `run_sandboxed_aider` against a
+fresh bare remote, so the push's flags, the worker's database writes and
+its outbox events were not observed, and its `RESTORING` lacked every
+switch D-077..D-083 added. Now the driver runs the real aider path (no
+`AGENT_ENGINE_CMD`; an `aider` on PATH execs `tests/fake_engine.py`) and
+prints aider's whole argv; it wraps `agent.sandbox._run` in both trees and
+prints every command the sandbox runs (argv after `_GIT`, directory, time
+limit, check, stdin, process group, and the environment's differences from
+the driver's), with the temporary root, the tree's path, the interpreter,
+the worker's id and every `mkdtemp`/`mkstemp` name replaced by
+placeholders and one fixed commit date (so commit ids compare too). With
+`EQUIVALENCE_DATABASE_URL` it also runs each scenario through
+`agent_worker.process` (the tests' `worker` stubs: no Valkey, OpenBao or
+traces; a real Postgres schema from the tree's own `db/schema.sql`) and
+prints the message's acks, the task row's columns the run changed (a
+column only one tree has is compared when written), the outbox events
+(decoded, `ts_unix` as set/unset), aider's argv, the commands and the
+remote. The worker level was feasible: each tree runs in its own process
+against its own schema. `RESTORING` gains `SWARM_CHECKS_PROFILE=0`,
+`SWARM_PUSH_FORCE=0`, `SWARM_ROUND_METRICS=0`, `SWARM_DEPS_Q16=0`,
+`TARGET_NODE_Q16=0`, `MINE_PACK_Q16=0`, `EVAL_Q16=0` and
+`ENGINE_TIME_MARGIN_S=0` (the last five do not touch this flow; they
+complete the set). With them the driver found one remaining difference:
+Q3's `git diff --numstat <base> HEAD` (`change_size`) ran after every
+green run although, with `SWARM_ROUND_METRICS=0`, `SWARM_OPEN_PR=0` and one
+candidate, nothing reads its result; the escalation lane's `git diff
+--cached --numstat` likewise. New `sandbox.change_measured()`: the change
+is measured when the round's metrics, the pull request's body or Q14's
+selection reads it; `round_metrics_on()` moves from `agent/agent_worker.py`
+to `agent/sandbox.py` (the worker imports it from there, so
+`agent_worker.round_metrics_on` and the lane's import are unchanged).
+Switch: `SWARM_ROUND_METRICS=0` (help text, README options table, RUNBOOK
+§5 and `.env.example` say so); with it, `SWARM_OPEN_PR=0` and one
+candidate, the commands, the argv, the row, the outbox and the remote of
+the three scenarios equal fb32d6a's at both levels. Not compared between
+the trees: Codex, a custom command and the sealed engines (aider only),
+the pull-request step (off in the restoring set, no HTTP is observed) and
+the escalation lane (its writes with the switch are
+`test_restoring_the_lane_writes_only_its_stage_timings`'; its measure is
+the lane test below). Existing test changed: `tests/test_q16_equivalence.py`
+— old `RESTORING` the twelve switches of D-076 (a) and `CLEARED =
+("SWARM_DEPS_ROOT", "AGENT_ENGINE_CMD", "FORGEJO_BASE_BRANCH",
+"ENGINE_ON_HOST")`; new `RESTORING` those twelve plus the eight above and
+`CLEARED` plus `EQUIVALENCE_DATABASE_URL`, `EQUIVALENCE_SCENARIOS`; its
+assertions are unchanged (`ours == theirs` now covers the argv and the
+commands; without the new switches it fails on `--force` and
+`GIT_NO_REPLACE_OBJECTS`). Tests (`tests/test_q16_equivalence_seen.py`):
+`test_the_restoring_switches_give_lean_precises_worker` (both trees, every
+scenario, the worker level; Postgres), `test_the_driver_sees_each_switch`
+(the round's values of `SWARM_GUIDANCE_FILES`, `SWARM_MODEL_SETTINGS`,
+`SWARM_ARCHITECT`, `SWARM_PUSH_FORCE`, `SWARM_ROUND_METRICS` and
+`SWARM_CHECKS_PROFILE` change the printed flags, push, environment,
+commands and row — the reviewer's flipped copy passed before),
+`test_the_change_is_measured_only_for_a_reader` (restored: no numstat,
+`changed_files` None; each reader: one numstat, (2, 7)) and
+`test_the_lane_measures_the_change_only_for_a_reader`. Without the
+sandbox change the two-tree tests and the restored cases fail on the
+numstat; with the old driver the sensitivity test has nothing to read.

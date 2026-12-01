@@ -5,7 +5,9 @@ flow of feature/lean-precise.
 Both trees run the same scenarios (tests/equivalence_driver.py) in their own
 process: the round's tree, and feature/lean-precise's head exported with `git
 archive`. Everything observable must be equal — the outcome, the counters
-both trees have, the prompts the engine received, and the remote afterwards.
+both trees have, the prompts the engine received, and the remote afterwards;
+Q16 (D-084): also aider's whole argv and every command the sandbox runs (the
+worker level is tests/test_q16_equivalence_seen.py).
 """
 
 import json
@@ -33,8 +35,18 @@ RESTORING = {
     "SPECULATIVE_CANDIDATES": "1",  # Q14
     "LESSONS_FROM_OUTCOMES": "0",  # Q15
     "SWARM_ARCHITECT": "1",  # Q13 (aider only)
+    # Q16 (D-084): every switch the review's groups added (D-077..D-083)
+    "SWARM_CHECKS_PROFILE": "0",  # Q5 (C12)
+    "SWARM_PUSH_FORCE": "0",  # Q4 (C46)
+    "SWARM_ROUND_METRICS": "0",  # Q3 (C47)
+    "SWARM_DEPS_Q16": "0",  # Q8, in a target image
+    "TARGET_NODE_Q16": "0",  # Q8, make profile-init / target-image
+    "MINE_PACK_Q16": "0",  # Q9
+    "EVAL_Q16": "0",  # Q10-Q13
+    "ENGINE_TIME_MARGIN_S": "0",  # Q12 (sealed engines only)
 }
-CLEARED = ("SWARM_DEPS_ROOT", "AGENT_ENGINE_CMD", "FORGEJO_BASE_BRANCH", "ENGINE_ON_HOST")
+CLEARED = ("SWARM_DEPS_ROOT", "AGENT_ENGINE_CMD", "FORGEJO_BASE_BRANCH", "ENGINE_ON_HOST",
+           "EQUIVALENCE_DATABASE_URL", "EQUIVALENCE_SCENARIOS")  # fmt: skip
 
 
 def run_tree(tree: str, env: dict) -> dict:

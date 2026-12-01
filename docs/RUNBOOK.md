@@ -204,7 +204,8 @@ its bookkeeping is no change. `tasks.changed_files` / `changed_lines` record
 the change's size, also for a failed run. `SWARM_COMMIT_WORK=0` and
 `ALLOW_EMPTY_CHANGE=1` restore the flow before; `SWARM_ROUND_METRICS=0`
 restores the metrics writes before (only the v4.1 columns, only after a
-success).
+success), and with `SWARM_OPEN_PR=0` and one candidate the change is not
+measured at all (no `git diff --numstat`, Q16 D-084).
 
 **Existing tests are read-only (Q6).** Before the gate, every protected file
 a run modified, deleted or renamed is restored from the base commit and the
