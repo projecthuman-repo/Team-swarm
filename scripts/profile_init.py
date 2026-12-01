@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import tomllib
 
@@ -69,7 +70,8 @@ def _node(root: str, out: dict) -> None:
     scripts = pkg.get("scripts", {})  # their presence only: npm does not run in a target image
     deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}
     engines = pkg.get("engines", {}).get("node", "")
-    major = "".join(c for c in engines.split(".")[0] if c.isdigit()) or "22"
+    m = re.search(r"\d+", engines)  # Q16 (C21): the first number of a range, not all its digits
+    major = m.group(0) if m else "22"
     out["toolchain"]["node"] = major
     # Q8: every command runs `node` itself — a target image carries the node
     # binary but not npm/npx (Artistic-2.0), so package scripts are not run

@@ -2654,3 +2654,130 @@ BLOCKED_EXIT's rule is left; with all three off there is no rules section
 `test_blocked_exit_0_restores_the_lane_before`,
 `test_the_lane_records_a_blocked_task` (`handle` through Postgres: `failed`,
 `blocked` true, nothing pushed).
+
+## D-080 — Q16: target image and mined packs
+
+Switches, for the whole entry: every fix below changes something the round
+itself added (Q8's target image, Q9's miner, Q5's `profile-init`), none of
+which exists on feature/lean-precise. The flow before the round is still
+reached as before: no target image (`AGENT_IMAGE` unset, so
+`SWARM_DEPS_ROOT` is unset in the agents and the dependency checks of (d)
+and (f) never run), and the miner, `profile-init` and `target-image` are
+tools the owner runs or not. `ESCALATION_GATE_IMAGE=swarm-agent:dev` pins
+the lane's sealed gate to the agent image whatever `AGENT_IMAGE` says ((e)).
+No new setting.
+
+(a) *C13 — the miner ran every file under the test globs as a test.* A
+conftest, `__init__.py`, helper module or data file under `tests/**` was run
+on its own with `tests.run`; pytest exits 5 or 4 there, so a genuine
+fail-to-pass commit that also touched one was rejected as "held-out tests
+fail at the fixing commit: tests/conftest.py" (14 of this repository's 66
+latest test-touching commits). Now every changed file under `tests.paths`
+is still held out (copied in at the base, kept in `held_out/` for the
+runner), but only a test module is run and counted:
+`mine_pack.is_test_module` — `test_*.py`, and `*.test.<ext>`,
+`*_test.<ext>`, `*-test.<ext>` (the same with `spec`) and `test-*.<ext>` for
+py, js/ts (and the jsx/tsx/mjs/cjs/mts/cts forms), go and rb. A commit
+whose only test-path change is a helper is not a candidate. Not covered,
+said plainly: a JS/TS project whose tests are named without a marker
+(`test/sub.js`) yields no candidates. Tests:
+`test_a_commit_that_also_changes_a_helper_is_mined` (conftest, data file,
+helper + `__init__.py`), `test_a_commit_that_changes_only_a_helper_is_not_a_candidate`,
+`test_test_modules_are_named_like_tests`.
+
+(b) *C14 — the miner's scratch worktrees had no dependencies.* The worktree
+under a fresh temp directory is outside the checkout, so a Node test that
+requires a package failed at the base and the fix, in a target image and on
+a host checkout alike; no JS/TS instance could be mined. Now
+`mine_pack.tree_env` gives each worktree the target's dependencies: with
+`SWARM_DEPS_ROOT` set, `sandbox.prepare_dependencies` (its caches linked, a
+venv on `PATH`) — a lockfile at that commit without a cache rejects the
+candidate with `no dependency cache for <file>` instead of a false "fails at
+the fixing commit"; without it, the checkout's `node_modules` beside each
+npm/pnpm/yarn lockfile is symlinked into the worktree. Tests:
+`test_a_node_target_is_mined_with_the_checkouts_node_modules`,
+`test_a_node_target_is_mined_with_a_target_images_caches` (both need Node,
+present here), `test_a_lockfile_without_a_cache_rejects_the_candidate`.
+
+(c) *C15 — an editable install of the target leaked the checkout's code.*
+In the target's own virtualenv (`uv sync` / `pip install -e`), a `.pth`
+points at `<checkout>/src`, so a src-layout project's tests imported HEAD's
+code at the base and at the fix: a real fix already at HEAD was rejected as
+"no fail-to-pass". Now `tree_env` puts the worktree's `src/` (when it
+exists) and the worktree root first on `PYTHONPATH` (ahead of any existing
+value), which Python searches before site-packages and its `.pth` entries.
+Test: `test_an_editable_install_does_not_hide_the_worktrees_code` (a venv
+whose `.pth` points at the checkout's `src`, `python -m pytest`).
+
+(d) *C16 — any manifest edit failed the task in a target image.*
+`dependency_changes` flagged every touched `package.json` or
+`pyproject.toml`, so a `[tool.ruff]` table or a `package.json` script failed
+the task with "dependency change needs a rebuilt target image" — a
+PoisonError that no rebuild fixes (the caches are keyed by the lockfile).
+Now a lockfile change still counts, and a manifest counts only when its
+dependency fields differ from the base (`sandbox.manifest_dependencies`,
+parsed, so reformatting is not a change): `pyproject.toml` —
+`[project].dependencies`, `[project].optional-dependencies`,
+`[dependency-groups]`, `[build-system].requires`, `[tool.uv]`;
+`package.json` — `dependencies`, `devDependencies`, `optionalDependencies`,
+`peerDependencies`, `bundle(d)Dependencies`, `overrides`, `resolutions`,
+`workspaces`. A manifest added or deleted compares with no fields; one that
+does not parse at either side is left to the gate (it fails there, and the
+repair loop can fix it). `test_a_dependency_change_fails_the_task_at_once`
+(a devDependency added) is unchanged and still passes. Tests:
+`test_only_a_dependency_change_needs_a_rebuilt_image` (seven cases),
+`test_a_new_manifest_without_dependencies_is_not_a_dependency_change`.
+
+(e) *C17 — `AGENT_IMAGE` in `deploy/.env` never reached the lane's sealed
+gate.* The Makefile reads it into a make variable that recipes do not see,
+and `scripts/escalation_lane.sh` read no `.env`, so `sealed_gate.image()`
+fell back to `swarm-agent:dev` (no node, no caches) while the agents ran the
+target image; with `AGENT_IMAGE` exported but not built, `ensure_gate_image`
+built `swarm-agent:dev` and `ready()` then advised `deploy/Containerfile.agent`.
+Now the lane script takes `AGENT_IMAGE` from the shell, else
+`scripts/dotenv_value.sh AGENT_IMAGE` (as compose and the Makefile read it),
+and exports it when non-empty; when the gate image comes from `AGENT_IMAGE`
+(no `ESCALATION_GATE_IMAGE`) the script never builds it, and `ready()` says
+"the gate image <tag> (AGENT_IMAGE) is not built (make target-image
+TARGET=<checkout> builds it)". With `ESCALATION_GATE_IMAGE` set, or no
+`AGENT_IMAGE`, the script behaves as before (builds that tag from
+`deploy/Containerfile.agent` when absent). Tests (the lane script copied with
+`dotenv_value.sh`, a fake runtime and `uv`, and the lane's python replaced by
+one that prints the real `sealed_gate.image()`):
+`test_agent_image_in_deploy_env_is_the_lanes_gate_image`,
+`test_a_missing_target_image_is_never_built_from_the_agent_containerfile`,
+`test_the_shell_and_escalation_gate_image_still_win`,
+`test_without_agent_image_the_lane_builds_the_agent_image_as_before`,
+`test_a_missing_target_image_names_make_target_image`.
+
+(f) *C18 — with several Python lockfiles the last in path order won.*
+`prepare_dependencies` prepended each venv to `PATH` and overwrote
+`VIRTUAL_ENV` in `git ls-tree` order, so `website/requirements.txt` beat
+the root `uv.lock`. Now the venvs are ordered shallowest first (`uv.lock`
+before `requirements.txt` at one depth, then by path) and prepended in
+reverse, so the shallowest is first on `PATH` and is `VIRTUAL_ENV`. Test:
+`test_the_root_venv_wins_over_a_nested_requirements`.
+
+(g) *C19 — a re-mined pack kept the earlier run's instances.* `mine()` only
+created the directory, so a rerun with a smaller `MAX` or another
+environment left old instances that `load_pack` (and the Q10 runner) still
+loaded, a commit could be in `rejected.jsonl` and in the pack at once. Now
+`mine()` first removes every child directory of the pack that holds a
+`task.json` (anything else is kept). Test:
+`test_mining_again_replaces_the_earlier_instances`.
+
+(h) *C20 — a plain clone was mined from main.* `branch_of` tried the bare
+names `integration` and `main`, which do not resolve
+`refs/remotes/origin/integration`, so a clone whose default branch is main
+walked main without a word. Now it tries `integration`, `origin/integration`,
+`main`, `origin/main`, then HEAD, and `mine()` prints `mine-pack: walking
+<branch>` to stderr. Test: `test_a_plain_clone_is_mined_from_origins_integration`.
+
+(i) *C21 — a node range became a made-up major.* `profile_init` kept every
+digit before the first `.`, so `>=18 <21` became `1821` and `^20 || ^22`
+`2022`, and `target_image` passed it to `FROM node:<v>-slim` unchecked. Now
+the major is the first number in the range (`>=18 <21` → 18, `^20 || ^22`
+→ 20; none → 22), and `target_image.toolchain` stops a `[toolchain] node`
+that is not one to three digits with "give a major version, such as "22";
+nothing built". Tests: `test_the_node_major_is_the_first_number_of_the_range`,
+`test_a_node_value_that_is_not_a_major_stops_the_build`.

@@ -3,12 +3,17 @@
 (code-quality round Q9) — `make mine-pack TARGET=<checkout> PACK=<name> MAX=100`.
 
 Walks the first-parent history of the repository's integration branch (else
-main, else HEAD). A candidate is a commit that changes at least one test file
-(the profile's `tests.paths`, else the swarm's default globs). For each
-candidate, the parent is the base and the commit is the fix; the test files
-the commit added or changed are held out. Validation, in the target's own
-environment (run this where its dependencies are installed — a target image
-or its own virtualenv):
+main, else HEAD; a local branch, else origin's). A candidate is a commit that
+changes at least one test module — a file under the profile's `tests.paths`
+(else the swarm's default globs) named like a test (`test_*.py`, `*_test.py`,
+`*.test.js`, `*.spec.ts`, …). For each candidate, the parent is the base and
+the commit is the fix; every file under `tests.paths` the commit added or
+changed is held out (conftest, helpers and data too), and only its test
+modules are run. Validation, in the target's own environment (run this where
+its dependencies are installed — a target image, whose caches each scratch
+worktree gets, or its own virtualenv; the worktree's own code is imported
+first, never an installed copy of the target, and a checkout's node_modules
+is linked into it):
 
   - each held-out file is run with the profile's `tests.run` (else
     `pytest -q`) at the base (with the held-out files copied in) and at the fix;
@@ -18,7 +23,8 @@ or its own virtualenv):
 
 Valid instances go to eval/packs/<PACK>/<id>/ — task.json and held_out/ (the
 test files at the fixing commit, which the engine never sees); the rest to
-eval/packs/<PACK>/rejected.jsonl with the reason. The task text is the linked
+eval/packs/<PACK>/rejected.jsonl with the reason. A pack mined again loses
+the instances of the earlier run first. The task text is the linked
 Forgejo issue's title and body when the commit names one (`#<n>`) and
 FORGEJO_TOKEN is set, else the commit message, cut before any patch text.
 """
@@ -26,6 +32,7 @@ FORGEJO_TOKEN is set, else the commit message, cut before any patch text.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import os
 import re
@@ -37,12 +44,16 @@ import tempfile
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 
-from agent import checks_profile  # noqa: E402
+from agent import checks_profile, sandbox  # noqa: E402
 from agent.sandbox import DEFAULT_TEST_PATHS, DEFAULT_TESTS_RUN  # noqa: E402
 
 FRONTEND = (".ts", ".tsx", ".js", ".jsx", ".vue", ".svelte", ".css", ".scss", ".html")
 _ISSUE = re.compile(r"(?:^|[\s(])#(\d+)\b")
 _PATCH = re.compile(r"^(diff --git |--- a/|Index: |\+\+\+ b/)", re.M)
+# Q16 (C13): a file under tests.paths is run only when it is named like a test
+# module; a conftest, helper or data file is held out (copied) but not run
+_CODE = r"\.(py|[cm]?[jt]sx?|go|rb)"
+_TEST_MODULE = re.compile(rf"^(test_.+\.py|.+[._-](test|spec){_CODE}|test-.+{_CODE})$")
 TIMEOUT_S = int(os.environ.get("MINE_TEST_TIMEOUT_S", "600"))
 
 
@@ -52,10 +63,15 @@ def git(repo: str, *args: str, check: bool = True) -> str:
 
 
 def branch_of(repo: str) -> str:
-    for name in ("integration", "main"):
-        if git(repo, "rev-parse", "--verify", "--quiet", name, check=False).strip():
-            return name
+    for name in ("integration", "main"):  # Q16 (C20): a plain clone has origin's only
+        for ref in (name, f"origin/{name}"):
+            if git(repo, "rev-parse", "--verify", "--quiet", ref, check=False).strip():
+                return ref
     return "HEAD"
+
+
+def is_test_module(path: str) -> bool:
+    return bool(_TEST_MODULE.match(os.path.basename(path)))
 
 
 def profile_at(repo: str, rev: str):
@@ -100,6 +116,28 @@ def size(repo: str, base: str, fix: str, code_files: list[str]) -> dict:
     return {"files": len(code_files), "hunks": hunks, "lines": lines}
 
 
+def tree_env(repo: str, tree: str, rev: str) -> dict:
+    """The environment the held-out tests run in, in the scratch worktree
+    `tree` of `rev` (Q16 C14, C15): a target image's caches (SWARM_DEPS_ROOT;
+    a lockfile without one is sandbox.DependencyError), else the checkout's
+    node_modules linked beside each lockfile; the worktree's own code first
+    on PYTHONPATH, ahead of an (editable) install of the target."""
+    env = dict(os.environ)
+    if sandbox.deps_root():
+        env = asyncio.run(sandbox.prepare_dependencies(tree, env, rev, sandbox.deps_root()))
+    else:
+        for path in asyncio.run(sandbox.lockfiles_at(tree, env, rev)):
+            if sandbox.lockfile_kind(path) not in ("npm", "pnpm", "yarn"):
+                continue
+            modules = os.path.join(repo, os.path.dirname(path), "node_modules")
+            link = os.path.join(tree, os.path.dirname(path), "node_modules")
+            if os.path.isdir(modules) and not os.path.lexists(link):
+                os.symlink(modules, link)
+    first = [os.path.join(tree, "src")] if os.path.isdir(os.path.join(tree, "src")) else []
+    env["PYTHONPATH"] = os.pathsep.join([*first, tree, *filter(None, [env.get("PYTHONPATH")])])
+    return env
+
+
 def run_tests(repo: str, rev: str, run: list[str], files: list[str], held: dict[str, bytes],
               workdir: str) -> dict[str, bool]:  # fmt: skip
     """{file: passed} for each held-out file at `rev`, the held-out copies in place."""
@@ -111,10 +149,11 @@ def run_tests(repo: str, rev: str, run: list[str], files: list[str], held: dict[
             os.makedirs(os.path.dirname(target) or tree, exist_ok=True)
             with open(target, "wb") as f:
                 f.write(data)
+        env = tree_env(repo, tree, rev)
         out = {}
         for path in files:
             try:
-                proc = subprocess.run([*run, path], cwd=tree, capture_output=True,
+                proc = subprocess.run([*run, path], cwd=tree, capture_output=True, env=env,
                                       timeout=TIMEOUT_S)  # fmt: skip
                 out[path] = proc.returncode == 0
             except (subprocess.TimeoutExpired, FileNotFoundError):
@@ -130,9 +169,13 @@ def mine(target: str, out_dir: str, max_instances: int = 100, workdir: str | Non
     target = os.path.abspath(target)
     workdir = workdir or tempfile.mkdtemp(prefix="mine-pack-")
     branch = branch_of(target)
+    print(f"mine-pack: walking {branch}", file=sys.stderr)
     commits = git(target, "rev-list", "--first-parent", branch).split()
     valid, rejected = [], []
     os.makedirs(out_dir, exist_ok=True)
+    for name in os.listdir(out_dir):  # Q16 (C19): an earlier run's instances go
+        if os.path.isfile(os.path.join(out_dir, name, "task.json")):
+            shutil.rmtree(os.path.join(out_dir, name))
     for fix in commits:
         if len(valid) >= max_instances:
             break
@@ -144,24 +187,29 @@ def mine(target: str, out_dir: str, max_instances: int = 100, workdir: str | Non
         paths = profile.tests_paths if profile and profile.tests_paths else DEFAULT_TEST_PATHS
         run = profile.tests_run if profile and profile.tests_run else DEFAULT_TESTS_RUN
         changed = git(target, "diff", "--name-status", "--no-renames", base, fix).splitlines()
-        tests, code = [], []
+        held_paths, code = [], []
         for line in changed:
             status, _, path = line.partition("\t")
             if checks_profile.matches(path, paths):
                 if status != "D":
-                    tests.append(path)
+                    held_paths.append(path)
             else:
                 code.append(path)
+        tests = [p for p in held_paths if is_test_module(p)]
         if not tests:
-            continue  # not a candidate: no test file changed
+            continue  # not a candidate: no test module changed
         record = {"commit": fix, "base": base}
         if not code:
             rejected.append({**record, "reason": "no non-test change"})
             continue
         held = {p: subprocess.run(["git", "show", f"{fix}:{p}"], cwd=target, capture_output=True,
-                                  check=True).stdout for p in tests}  # fmt: skip
-        at_base = run_tests(target, base, run, tests, held, workdir)
-        at_fix = run_tests(target, fix, run, tests, {}, workdir)
+                                  check=True).stdout for p in held_paths}  # fmt: skip
+        try:
+            at_base = run_tests(target, base, run, tests, held, workdir)
+            at_fix = run_tests(target, fix, run, tests, {}, workdir)
+        except sandbox.DependencyError as err:  # a lockfile the target image has no cache for
+            rejected.append({**record, "reason": str(err)})
+            continue
         failing_at_fix = [p for p in tests if not at_fix[p]]
         if failing_at_fix:
             rejected.append({**record, "reason": "held-out tests fail at the fixing commit: "

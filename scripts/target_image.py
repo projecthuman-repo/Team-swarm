@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -58,6 +59,10 @@ def toolchain(target: str) -> dict[str, str]:
             f"target-image: toolchain {', '.join(unknown)} is not supported in this round "
             f"(only {', '.join(sorted(SUPPORTED))}); nothing built"
         )
+    node = str(chain.get("node", "22"))
+    if not re.fullmatch(r"\d{1,3}", node):  # Q16 (C21): it names the node:<major>-slim image
+        raise TargetError(f"target-image: [toolchain] node = {node!r} — give a major version, "
+                          "such as \"22\"; nothing built")  # fmt: skip
     python = chain.get("python")
     if python and python not in ("3", PYTHON):
         raise TargetError(f"target-image: python {python} — the agent image has {PYTHON} only")

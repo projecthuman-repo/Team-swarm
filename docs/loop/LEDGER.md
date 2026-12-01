@@ -545,3 +545,13 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `agent/sandbox.py` `run_escalated_patch` (blocked exit), `lane_rules`; `agent/escalation_worker.py` `emit` (`blocked`), `handle`; `deploy/agent-settings.toml` `BLOCKED_EXIT` help (+ `.env.example`); RUNBOOK §5 Q6, Q7 | extended | Q16 — C11 (reader of e5f9dfa): the lane's blocked exit (D-079 (k)) |
 | `tests/test_q16_protection_followup.py` | generated (new) | Q16 — D-079 (h)–(k) |
 | `tests/test_q16_profile_and_protection.py` `test_the_escalation_prompt_carries_the_rules` | extended | Q16 — one assertion changed, D-079 (k) |
+| `scripts/mine_pack.py` `is_test_module`, `_TEST_MODULE`, `mine` (held-out vs run) | extended | Q16 — C13: helpers and data held out, only test modules run (D-080 (a)) |
+| `scripts/mine_pack.py` `tree_env`, `run_tests`, `mine` (`DependencyError` rejects) | extended | Q16 — C14 / C15: a worktree gets the target's dependencies and imports its own code first (D-080 (b), (c)) |
+| `agent/sandbox.py` `dependency_changes`, `manifest_dependencies`, `_manifest_changes_dependencies`, `PYPROJECT_DEPENDENCIES`, `PACKAGE_JSON_DEPENDENCIES` | extended | Q16 — C16: only a dependency change needs a rebuilt image (D-080 (d)) |
+| `scripts/escalation_lane.sh` (`AGENT_IMAGE` from `deploy/.env`, `ensure_gate_image`); `agent/sealed_gate.py` `ready`; `.env.example` `AGENT_IMAGE` line | extended | Q16 — C17 (D-080 (e)) |
+| `agent/sandbox.py` `prepare_dependencies` | extended | Q16 — C18: the shallowest Python lockfile's venv wins (D-080 (f)) |
+| `scripts/mine_pack.py` `mine` (an earlier run's instances removed) | extended | Q16 — C19 (D-080 (g)) |
+| `scripts/mine_pack.py` `branch_of`, `mine` (the branch printed) | extended | Q16 — C20 (D-080 (h)) |
+| `scripts/profile_init.py` `_node`; `scripts/target_image.py` `toolchain` | extended | Q16 — C21 (D-080 (i)) |
+| `eval/packs/README.md`, RUNBOOK (target image, onboarding, baseline), Makefile `mine-pack` help | extended | Q16 — D-080 |
+| `tests/test_q16_target_and_packs.py` | generated (new) | Q16 — D-080 |

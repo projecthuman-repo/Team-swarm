@@ -160,6 +160,11 @@ async def ready(run) -> str | None:
     except (OSError, TimeoutError) as err:
         return f"{rt} does not answer: {err}"
     if code:
+        if not os.environ.get("ESCALATION_GATE_IMAGE") and os.environ.get("AGENT_IMAGE"):
+            return (  # Q16 (C17): a target image is never built from Containerfile.agent
+                f"the gate image {image()} (AGENT_IMAGE) is not built "
+                "(make target-image TARGET=<checkout> builds it)"
+            )
         return (
             f"the gate image {image()} is not built "
             "(make escalation builds it from deploy/Containerfile.agent)"

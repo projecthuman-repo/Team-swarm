@@ -258,7 +258,7 @@ target-image: ## build a target image for TARGET=<checkout>: the agent image + t
 
 PACK ?=
 MAX ?= 100
-mine-pack: ## mine a task pack with held-out tests from TARGET=<checkout>'s history into eval/packs/PACK (Q9); run where the target's dependencies are installed
+mine-pack: ## mine a task pack with held-out tests from TARGET=<checkout>'s history into eval/packs/PACK (Q9, Q16; a rerun replaces it); run where the target's dependencies are installed (a target image, or its own virtualenv)
 	@test -n "$(TARGET)" -a -n "$(PACK)" || { echo "usage: make mine-pack TARGET=<checkout> PACK=<name> [MAX=100]" >&2; exit 2; }
 	python scripts/mine_pack.py $(TARGET) --pack $(PACK) --max $(MAX)
 

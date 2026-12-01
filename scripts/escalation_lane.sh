@@ -13,6 +13,9 @@
 # builds that image (ESCALATION_GATE_IMAGE, default swarm-agent:dev) from
 # deploy/Containerfile.agent when it is absent. Without a runtime the worker
 # refuses to start. ESCALATION_GATE=host keeps the gate on this host.
+# Q8/Q16: AGENT_IMAGE (the shell, else deploy/.env, as compose reads it) is the
+# gate image when ESCALATION_GATE_IMAGE is not set — a target image, which
+# `make target-image` builds; this script never builds it.
 #
 # Never in a sealed agent container and never in an image: the lane needs
 # Anthropic egress, and claude-agent-sdk's wheel bundles a CLI under
@@ -32,6 +35,9 @@ export UV_PYTHON="${UV_PYTHON:-3.12}"
 ENV_DIR="${ESCALATION_ENV:-${TMPDIR:-/tmp}/escalation-env}"
 export FORGEJO_URL="${FORGEJO_URL:-http://localhost:3000}"
 export OLLAMA_API_BASE="${OLLAMA_API_BASE:-http://localhost:11434}"
+# Q16 (C17): the agents' image from deploy/.env reaches the sealed gate too
+AGENT_IMAGE="${AGENT_IMAGE:-$(./scripts/dotenv_value.sh AGENT_IMAGE)}"
+if [ -n "$AGENT_IMAGE" ]; then export AGENT_IMAGE; else unset AGENT_IMAGE; fi
 
 ensure_gate_image() {
   [ "${ESCALATION_GATE:-container}" = container ] || return 0
@@ -39,6 +45,10 @@ ensure_gate_image() {
   rt="${RUNTIME:-$(command -v podman || command -v docker || true)}"
   image="${ESCALATION_GATE_IMAGE:-swarm-agent:dev}"
   [ -n "$rt" ] || return 0 # the worker refuses to start, and says why
+  if [ -z "${ESCALATION_GATE_IMAGE:-}" ] && [ -n "${AGENT_IMAGE:-}" ]; then
+    return 0 # a target image (sealed_gate.image()): never built here; the worker
+    # refuses to start without it and names make target-image
+  fi
   if ! "$rt" image inspect "$image" >/dev/null 2>&1; then
     echo "building the sealed gate image $image from deploy/Containerfile.agent"
     "$rt" build -f deploy/Containerfile.agent -t "$image" .

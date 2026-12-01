@@ -32,6 +32,7 @@ import shutil
 import signal
 import tempfile
 import time
+import tomllib
 from dataclasses import dataclass, field
 
 from agent import checks_profile, engines, sealed_gate
@@ -1042,6 +1043,7 @@ async def prepare_dependencies(repo: str, env: dict, base: str, root: str) -> di
     cache is DependencyError."""
     env = dict(env)
     exclude = []
+    venvs = []
     for path in await lockfiles_at(repo, env, base):
         cache = os.path.join(root, lockfile_key(repo, path))
         kind = lockfile_kind(path)
@@ -1057,8 +1059,12 @@ async def prepare_dependencies(repo: str, env: dict, base: str, root: str) -> di
             venv = os.path.join(cache, "venv")
             if not os.path.isdir(os.path.join(venv, "bin")):
                 raise DependencyError(f"no dependency cache for {path}")
-            env["PATH"] = os.path.join(venv, "bin") + os.pathsep + env.get("PATH", "")
-            env["VIRTUAL_ENV"] = venv
+            venvs.append((path.count("/"), kind != "uv", path, venv))
+    # Q16 (C18): the shallowest lockfile's venv (uv.lock before requirements.txt
+    # at one depth) is first on PATH and is VIRTUAL_ENV — not the last in path order
+    for *_, venv in sorted(venvs, reverse=True):
+        env["PATH"] = os.path.join(venv, "bin") + os.pathsep + env.get("PATH", "")
+        env["VIRTUAL_ENV"] = venv
     if exclude and os.path.isdir(os.path.join(repo, ".git")):  # never part of the change
         os.makedirs(os.path.join(repo, ".git", "info"), exist_ok=True)
         with open(os.path.join(repo, ".git", "info", "exclude"), "a") as f:
@@ -1066,10 +1072,63 @@ async def prepare_dependencies(repo: str, env: dict, base: str, root: str) -> di
     return env
 
 
+# Q16 (C16): the parts of a manifest that are its dependencies
+PYPROJECT_DEPENDENCIES = {"project": ("dependencies", "optional-dependencies"),
+                          "dependency-groups": None, "build-system": ("requires",),
+                          "tool": ("uv",)}  # fmt: skip
+PACKAGE_JSON_DEPENDENCIES = (
+    "dependencies", "devDependencies", "optionalDependencies", "peerDependencies",
+    "bundleDependencies", "bundledDependencies", "overrides", "resolutions", "workspaces",
+)  # fmt: skip
+
+
+def manifest_dependencies(path: str, text: str | None):
+    """The dependency fields of a manifest's text (None: no file), or None
+    when it does not parse (the gate reports that, not this check)."""
+    if text is None:
+        return {}
+    try:
+        if os.path.basename(path) == "package.json":
+            data = json.loads(text)
+            return {k: data[k] for k in PACKAGE_JSON_DEPENDENCIES if k in data}
+        data = tomllib.loads(text)
+    except (ValueError, TypeError, AttributeError):
+        return None
+    out = {}
+    for table, keys in PYPROJECT_DEPENDENCIES.items():
+        value = data.get(table, {})
+        if keys is None:
+            if table in data:
+                out[table] = value
+        elif isinstance(value, dict):
+            out.update({f"{table}.{k}": value[k] for k in keys if k in value})
+    return out
+
+
+async def _manifest_changes_dependencies(repo: str, env: dict, base: str, path: str) -> bool:
+    code, old = await _run(["git", "show", f"{base}:{path}"], repo, env, 60, check=False)
+    try:
+        with open(os.path.join(repo, path), errors="replace") as f:
+            new = f.read()
+    except FileNotFoundError:
+        new = None
+    before = manifest_dependencies(path, old if code == 0 else None)
+    after = manifest_dependencies(path, new)
+    return before is not None and after is not None and before != after
+
+
 async def dependency_changes(repo: str, env: dict, base: str) -> list[str]:
-    """Lockfiles and manifests the run changed (a target image cannot follow)."""
-    return [p for p in await touched_paths(repo, env, base)
-            if lockfile_kind(p) or os.path.basename(p) in MANIFESTS]  # fmt: skip
+    """Lockfiles the run changed, and manifests whose dependency fields it
+    changed (a target image cannot follow). Q16 (C16): any other manifest
+    edit — a [tool.ruff] table, a package.json script — is left to the gate."""
+    out = []
+    for p in await touched_paths(repo, env, base):
+        if lockfile_kind(p) or (
+            os.path.basename(p) in MANIFESTS
+            and await _manifest_changes_dependencies(repo, env, base, p)
+        ):
+            out.append(p)
+    return out
 
 
 def build_message(task) -> str:
