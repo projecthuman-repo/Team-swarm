@@ -3164,3 +3164,135 @@ aider, Codex and a custom command are unchanged. Switch: the group's
 and the failed run's `tokens_spent` hold 1500 where both were 0, nothing is
 pushed). A run the sandbox itself kills (a step longer than the margin) is
 still not charged, as (d) says.
+
+## D-083 — Q16: candidates and lessons
+
+Group G7 of the adversarial review of the code-quality round: Q14's
+candidates (C36–C42) and Q15's lessons (C43–C45, C51). Every change is
+inside an opt-in feature, so the feature's own switch restores the flow of
+`feature/lean-precise`: `SPECULATIVE_CANDIDATES=1` (one run, as before Q14)
+and `LESSONS_FROM_OUTCOMES=0` (no lesson from outcomes, and now no
+human-triage lesson in the context pack either). No existing test changed.
+Tests: `tests/test_q16_candidates_and_lessons.py` (scripted engine, real
+Postgres, a bare remote, the fake Forgejo 11 API); each fails without its fix.
+
+(a) *C36 — a rejected push of the winner was retried.* `candidates.run`
+pushed the winner itself, outside `run_sandboxed_aider`'s conversion, so a
+push the remote rejected (a `RuntimeError` from git) reached `_settle` as a
+transient failure: nak, row back to `pending`, and every candidate ran again
+on each redelivery, while the single run fails the task. Now the winner's
+delivery (the push, or an evaluation's delivery) converts `RuntimeError` /
+`FileNotFoundError` to a `PoisonError` carrying the run's result, as the
+single run does: `failed`, term(), the metrics of both candidates recorded.
+Test: `test_a_rejected_winner_push_fails_the_task_like_the_single_run` (a
+rejecting pre-receive hook; single run and two candidates both `failed` +
+term; the row holds both candidates' 4500 tokens).
+
+(b) *C37 — a hanging cross-test threw the green candidates away.*
+`cross_test` ran another candidate's test file with `sandbox._run`, which
+raises `TimeoutError` at `QUALITY_CHECK_TIMEOUT_S` whatever `check` says;
+nothing caught it, so the task was retried with every green candidate lost.
+Now a timeout scores 0 for that pair (exit 124, logged), as a test that
+fails; selection and the push go on. Test:
+`test_a_hanging_cross_test_scores_nothing_and_the_winner_is_pushed` (one
+candidate's test loops forever on the other's code: the task is `done` and
+the candidate whose code passes the other's test is pushed).
+
+(c) *C38 — a later candidate over the budget discarded the green one.*
+`BudgetExceeded` from candidate k > 1 escaped `candidates.run` (only
+`PoisonError` was caught), the scratch with the kept green workspace was
+removed and the task retried with its budget spent. Now a `BudgetExceeded`
+from any candidate after the first ends the fan-out: that candidate is
+listed red with the budget's message and its tokens (`overrun`, from the
+budget's own count), and selection runs among the green ones before it;
+with none green the task fails with the first candidate's error. A
+`BudgetExceeded` in the first candidate is raised as the single run's is.
+Tests: `test_a_budget_overrun_in_a_later_candidate_keeps_the_green_one`
+(budget 2000, 1500 per run: candidate 1 delivered, no third run, 3000
+tokens) and `test_a_budget_overrun_in_the_first_candidate_is_the_single_runs`.
+
+(d) *C39 — with no green candidate `tokens_spent` was the first
+candidate's.* The total was written on the green path only; the no-green
+path re-raised the first candidate's error with its own result. Now the
+total (every candidate's, green or not, an overrun's included) is computed
+once and written on the result the failure carries too. Test:
+`test_with_no_green_candidate_the_row_has_every_candidates_tokens` (three
+red candidates, one repair each: 6 runs, 9000 tokens on the row, where it
+was 3000).
+
+(e) *C40 — the rubric counter was shared by the candidates.* `ReviewGate`
+gave a revision only when `tasks.rubric_misses` became 1; the candidates
+share the task row, so candidate 2's first MISS counted 2 and was blocked
+(or escalated) without its revision. Now the gate counts the MISSes it
+recorded (`counted`) and judges from an `offset`; `candidates.run` sets the
+offset to the MISSes the earlier candidates counted before each candidate,
+so each candidate is judged as one run would be on the task's history (a
+redelivered task whose revision was spent before still gets none). The
+counter's update is unchanged: one statement under the claim guard (R22),
+`ClaimLost` when another worker holds the task. Test:
+`test_each_candidate_gets_its_own_rubric_revision` (each candidate MISSes
+once: 4 engine runs and 4 judgements, `rubric_misses` 2, `done`).
+
+(f) *C41 — the candidates' workspaces outlived a killed worker.* The
+scratch was `cands-<id>-*`, removed only by `run`'s `finally`;
+`reap_orphans` (worker boot) removes `task-*` only, so after a SIGKILL the
+repository copies (and the clone's token URL in `.git/config`) stayed. Now
+the scratch is `task-<id>-cands-*`, which `reap_orphans` removes like a task
+workdir, and it is heart-beaten (`_heartbeat`) before each candidate and
+before the cross-tests, so a live run is never taken for an orphan. Test:
+`test_the_candidates_scratch_is_reaped_like_a_task_workdir` (the boot's
+reaper, an hour later, removes it; the run leaves nothing behind).
+
+(g) *C42 — `make speculative` force-pushed without the claim.* The script
+read the row and ran the candidates without checking the claim, then
+force-pushed `feature/<task_id>` over a live worker's branch or a done
+task's pull request. Now it claims the task with the workers' own
+compare-and-set (`delivery.claim`, holder `speculative-<host>-<pid>`): a
+`pending` or `failed` task, or a claim gone stale; it beats the claim's
+heartbeat for the run (a lost claim cancels the run before its push) and
+releases it after to the status it had (`failed` stays `failed`; a pending
+task or a taken-over claim goes back to `pending`). A task it cannot claim
+(a live worker's, a done one) is refused with exit 2 and nothing runs. The
+claim is the standing rule, so no switch removes it; the v4.1 per-candidate
+branches are not restored. Tests:
+`test_make_speculative_refuses_a_task_a_live_worker_holds` (the worker's
+branch and row untouched, no engine run),
+`test_make_speculative_claims_a_failed_task_then_releases_it` (claimed by
+`speculative-…` during the run, the winner pushed, the row `failed` with no
+holder after) and `test_make_speculative_refuses_a_done_task`.
+
+(h) *C43 — the morning step rewrote lessons every morning past the cap.*
+Every closed issue was written newest-first and the cap kept the oldest;
+the dedup is by text, so with more closed issues per role than
+`LESSONS_MAX_PER_TAG` the dropped ones came back every morning (an
+embedding and a LESSON outbox event each). Now `learn` keeps, per role, only
+the newest `LESSONS_MAX_PER_TAG` closed issues (it stops reading a role's
+issues once it has them) and writes them oldest first: the set the cap keeps
+is the set written, so the next morning writes none, and a newly closed
+issue writes one and evicts the oldest. Test:
+`test_the_morning_step_writes_nothing_twice_past_the_cap` (cap 3, five
+closed issues: 3, 0, 0 lessons, the newest three kept; a sixth: 1, then 0).
+
+(i) *C44 — one missing issue stopped the morning step.* A 404 (or a 5xx)
+on one triage issue raised out of `learn`, every morning, and no issue
+triaged before it became a lesson. Now an issue that cannot be read is
+logged and skips only its own row. Test:
+`test_a_missing_issue_does_not_stop_the_others`.
+
+(j) *C45 — the repair's files listed the gate's caches.* With
+`SWARM_COMMIT_WORK=0` the excludes are not written to `.git/info/exclude`,
+so the red/green snapshots differed in the `.pyc` files the gate's pytest
+wrote and the lesson said the repair changed them. Now the
+`git diff --name-only` of the two snapshots leaves out `_SCRATCH_EXCLUDES`
+by pathspec (`_scratch_pathspecs`), whatever `SWARM_COMMIT_WORK` says;
+what is committed is unchanged. Test:
+`test_the_repair_changed_list_leaves_out_the_gates_caches[0]` (and `[1]`,
+which held before).
+
+(k) *C51 — `LESSONS_FROM_OUTCOMES=0` still put human-triage lessons in the
+pack.* D-075(e) argued none exist with the flag off, which holds only until
+one is written. Now `build_context` searches `human-triage:<role>` only
+with the flag on; off, the pack is the one before Q15 whatever is stored.
+The existing test of the pack's searches runs with the flag on and is
+unchanged. Test:
+`test_the_flag_off_keeps_stored_triage_lessons_out_of_the_pack`.

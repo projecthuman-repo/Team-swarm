@@ -36,6 +36,7 @@ import tempfile
 from dataclasses import dataclass, field
 
 from agent import checks_profile, sandbox
+from agent.budget import BudgetExceeded
 from agent.planner import should_decompose
 
 log = logging.getLogger("candidates")
@@ -76,6 +77,11 @@ class Candidate:
     tests: list[str] = field(default_factory=list)
     score: int = 0
     tested: int = 0  # the other candidates' new test files run on this one
+    overrun: int = 0  # Q16 (C38): the tokens of a candidate the budget stopped (no result)
+
+    @property
+    def tokens(self) -> int:
+        return getattr(self.result, "tokens_spent", 0) or self.overrun
 
     def line(self, winner: bool) -> str:
         if not self.green:
@@ -128,6 +134,9 @@ async def cross_test(green: list[Candidate], scratch: str) -> None:
                     )
                 except FileNotFoundError:
                     code = 127
+                except TimeoutError:  # Q16 (C37): a test that does not finish does not pass
+                    log.warning("candidate %d: %s timed out on it", cand.index + 1, path)
+                    code = 124
                 cand.score += code == 0
             finally:
                 shutil.rmtree(trial, ignore_errors=True)
@@ -162,10 +171,17 @@ async def run(
 
     outer = sandbox.DELIVERY.get()  # an evaluation's delivery receives the winner
     os.makedirs(sandbox.SANDBOX_WORKDIR, exist_ok=True)
-    scratch = tempfile.mkdtemp(prefix=f"cands-{task.task_id[:8]}-", dir=sandbox.SANDBOX_WORKDIR)
+    # Q16 (C41): a `task-` name, so reap_orphans removes it after a killed worker
+    scratch = tempfile.mkdtemp(
+        prefix=f"task-{task.task_id[:8]}-cands-", dir=sandbox.SANDBOX_WORKDIR
+    )
+    gate = flow.get("review")
     cands: list[Candidate] = []
     try:
         for i in range(n):
+            sandbox._heartbeat(scratch)  # live: reap_orphans leaves it alone
+            if gate is not None:  # Q16 (C40): each candidate's own rubric revision
+                gate.offset = gate.counted
             cand_task = type(task)()
             cand_task.CopyFrom(task)
             cand_task.title = f"{task.title}\n\nApproach: {APPROACH_HINTS[i % len(APPROACH_HINTS)]}"
@@ -182,11 +198,20 @@ async def run(
                 )
 
             token = sandbox.DELIVERY.set(keep)
+            before = await budget.spent()
             try:
                 result = await runner(cand_task, secret, budget=budget, **flow)
                 cands.append(Candidate(i, True, result, **kept))
             except sandbox.PoisonError as err:  # red, blocked, a hand-off: this candidate only
                 cands.append(Candidate(i, False, getattr(err, "result", None), err))
+            except BudgetExceeded as err:
+                if i == 0:  # the first run: as the single run
+                    raise
+                # Q16 (C38): the budget ends the fan-out; the earlier candidates stand
+                overrun = max(await budget.spent() - before, 0)
+                cands.append(Candidate(i, False, None, err, overrun=overrun))
+                log.warning("task %s: %s; no further candidates", task.task_id, err)
+                break
             finally:
                 sandbox.DELIVERY.reset(token)
             log.info(
@@ -195,24 +220,34 @@ async def run(
                 i + 1,
                 "green" if cands[-1].green else "red",
             )
+        total = sum(c.tokens for c in cands)  # Q16 (C39): green or not
         green = [c for c in cands if c.green]
         if not green:
-            raise cands[0].error
+            err = cands[0].error
+            if getattr(err, "result", None) is not None:
+                err.result.tokens_spent = total
+            raise err
+        sandbox._heartbeat(scratch)
         await cross_test(green, scratch)
         winner = select(green)
         result = winner.result
         # each candidate's own line first: the winner's result then carries the task's total
         lines = [c.line(c is winner) for c in cands]
-        result.tokens_spent = sum(getattr(c.result, "tokens_spent", 0) or 0 for c in cands)
+        result.tokens_spent = total
         result.extra.setdefault("pr_sections", {})["Candidates"] = lines
-        if outer is not None:
-            await outer(winner.repo, winner.env, winner.base, result)
-        else:
-            try:
+        try:
+            if outer is not None:
+                await outer(winner.repo, winner.env, winner.base, result)
+            else:
                 await sandbox.push_branch(winner.repo, winner.env, result.branch, base=winner.base)
-            except sandbox.PoisonError as err:
-                err.result = result  # Q3: a refused push still records the run's metrics
-                raise
+        except sandbox.PoisonError as err:
+            err.result = result  # Q3: a refused push still records the run's metrics
+            raise
+        except (RuntimeError, FileNotFoundError) as err:
+            # Q16 (C36): a rejected push fails the task, as in the single run's flow
+            poison = sandbox.PoisonError(str(err))
+            poison.result = result
+            raise poison from err
         return result
     finally:
         shutil.rmtree(scratch, ignore_errors=True)

@@ -587,3 +587,11 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `tests/test_q16_engines.py` | generated (new) | Q16 — D-082 |
 | `agent/sandbox.py` `engine_until_green` (a sealed engine's failed run charged before it fails) | extended | Q16 — C35 after the reading (D-082 (f)) |
 | `tests/test_q16_engines.py` `test_a_sealed_engines_failed_run_is_charged_before_it_fails` | extended | Q16 — D-082 (f) |
+| `agent/candidates.py` `run`, `cross_test`, `Candidate.tokens` (a rejected push poisons, a hanging cross-test scores 0, a later budget overrun ends the fan-out, every candidate's tokens, a `task-*` scratch) | extended | Q16 — C36–C41 (D-083) |
+| `agent/review_gate.py` `ReviewGate.counted` / `offset` (each candidate's own rubric revision) | extended | Q16 — C40 (D-083 (e)) |
+| `scripts/speculative_patch.py` `run` (the task's claim, its heartbeat and release) | extended | Q16 — C42 (D-083 (g)) |
+| `scripts/triage_lessons.py` `learn` (each role's newest closed issues, oldest first; an unreadable issue skipped) | extended | Q16 — C43, C44 (D-083) |
+| `agent/sandbox.py` `_scratch_pathspecs` (the repair's files without the gate's caches) | extended | Q16 — C45 (D-083 (j)) |
+| `agent/context_pack.py` `build_context` (human-triage lessons only with `LESSONS_FROM_OUTCOMES=1`) | extended | Q16 — C51 (D-083 (k)) |
+| `LESSONS_FROM_OUTCOMES`, `LESSONS_MAX_PER_TAG` help (deploy/agent-settings.toml, .env.example) | extended | Q16 — C43, C51 (D-083) |
+| `tests/test_q16_candidates_and_lessons.py` | generated (new) | Q16 — D-083 |

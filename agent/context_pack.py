@@ -18,6 +18,7 @@ import os
 
 import asyncpg
 
+from agent import outcome_lessons
 from agent.lessons import search_lessons
 
 log = logging.getLogger("context-pack")
@@ -42,9 +43,11 @@ async def build_context(pool: asyncpg.Pool, query: str, role: str) -> str:
     """Retrieval pack: repo signatures + role lessons, capped."""
     signatures = await search_lessons(pool, query, limit=8, tag="codex-index")
     role_lessons = await search_lessons(pool, query, limit=4, tag=role)
-    # Q15: humans' resolutions of this role's failed tasks (written only with
-    # LESSONS_FROM_OUTCOMES=1; with none written, the pack is as before)
-    triage = await search_lessons(pool, query, limit=2, tag=f"human-triage:{role}")
+    # Q15: humans' resolutions of this role's failed tasks, only with
+    # LESSONS_FROM_OUTCOMES=1 (Q16 C51: off, the pack is as before, whatever is stored)
+    triage = []
+    if outcome_lessons.enabled():
+        triage = await search_lessons(pool, query, limit=2, tag=f"human-triage:{role}")
     chunks = clamp_to_cap(signatures + role_lessons + triage, CONTEXT_PACK_TOKENS)
     if not chunks:
         return ""

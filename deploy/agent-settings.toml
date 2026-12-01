@@ -160,13 +160,13 @@ help = "Q14: candidates per swarm-hard task (budget pre-check first); selected b
 name = "LESSONS_FROM_OUTCOMES"
 default = "0"
 group = "opt-in"
-help = "Q15: a red-then-green task writes one lesson (its role's tag); the morning routine turns closed needs-human issues into human-triage lessons"
+help = "Q15: a red-then-green task writes one lesson (its role's tag); the morning routine turns closed needs-human issues into human-triage lessons; 0 = the context pack adds no human-triage lesson either, stored or not (Q16)"
 
 [[setting]]
 name = "LESSONS_MAX_PER_TAG"
 default = "50"
 group = "opt-in"
-help = "Q15: outcome lessons kept per tag (the oldest dropped)"
+help = "Q15: outcome lessons kept per tag (the oldest dropped); the morning step reads only each role's newest that many closed issues (Q16)"
 
 [[setting]]
 name = "ENGINE_STEP_TOKENS"

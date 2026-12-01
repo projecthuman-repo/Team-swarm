@@ -41,7 +41,11 @@ def fetch(token: str, path: str):
 
 
 async def learn(pool, token: str, get=fetch) -> int:
-    """One lesson per closed triage issue with a closing comment; returns how many were new."""
+    """One lesson per closed triage issue with a closing comment; returns how many were new.
+
+    Q16 (C43): per role, only the newest LESSONS_MAX_PER_TAG closed issues, written
+    oldest first — the set the cap keeps is the set written, so the next morning
+    writes none. Q16 (C44): an issue that cannot be read is skipped, not the pass."""
     if not outcome_lessons.enabled():
         return 0
     rows = await pool.fetch(
@@ -49,27 +53,37 @@ async def learn(pool, token: str, get=fetch) -> int:
         "ORDER BY triaged_at DESC NULLS LAST LIMIT $1",
         RECENT,
     )
-    written = 0
+    cap = outcome_lessons.max_per_tag()
+    closed: dict[str, list] = {}  # role -> [(row, closing comment)], newest first
     for row in rows:
-        number = row["triage_issue"]
-        issue = await asyncio.to_thread(get, token, f"/issues/{number}")
-        if issue.get("state") != "closed":
-            continue
-        comments = await asyncio.to_thread(get, token, f"/issues/{number}/comments")
-        closing = (comments[-1].get("body") or "").strip() if comments else ""
-        if not closing:
-            continue
         role = row["role"] or "backend"
-        text = outcome_lessons.render_triage(role, row["title"], closing)
-        lesson = await outcome_lessons.write(
-            pool,
-            str(row["task_id"]),
-            text,
-            outcome_lessons.triage_tag(role),
-            outcome_lessons.HUMAN_TRIAGE,
-            "morning",
-        )
-        written += lesson is not None
+        if len(closed.setdefault(role, [])) >= cap:
+            continue
+        number = row["triage_issue"]
+        try:
+            issue = await asyncio.to_thread(get, token, f"/issues/{number}")
+            if issue.get("state") != "closed":
+                continue
+            comments = await asyncio.to_thread(get, token, f"/issues/{number}/comments")
+        except Exception as err:  # noqa: BLE001 - a deleted issue, a 5xx: this row only
+            log.warning("triage issue #%s not read: %s", number, err)
+            continue
+        closing = (comments[-1].get("body") or "").strip() if comments else ""
+        if closing:
+            closed[role].append((row, closing))
+    written = 0
+    for role, found in closed.items():
+        for row, closing in reversed(found):
+            text = outcome_lessons.render_triage(role, row["title"], closing)
+            lesson = await outcome_lessons.write(
+                pool,
+                str(row["task_id"]),
+                text,
+                outcome_lessons.triage_tag(role),
+                outcome_lessons.HUMAN_TRIAGE,
+                "morning",
+            )
+            written += lesson is not None
     return written
 
 

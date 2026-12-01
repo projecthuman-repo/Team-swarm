@@ -8,6 +8,12 @@ pre-check, then SPECULATIVE_CANDIDATES candidates (3 here when unset), each
 through the whole sandbox flow in its own workspace, selection by
 cross-testing, then the smaller change, then the lower token cost; only the
 winner is pushed, on the task's own branch.
+
+Q16 (C42): the script works only under the task's claim, the workers'
+compare-and-set (agent/delivery.py `claim`): a `pending` or `failed` task, or
+a claim gone stale, is claimed and heart-beaten for the run, then released to
+the status it had (a taken-over claim: `pending`); any other task — one a live
+worker holds, one that is done — is refused and nothing runs or is pushed.
 """
 
 from __future__ import annotations
@@ -16,6 +22,7 @@ import argparse
 import asyncio
 import logging
 import os
+import socket
 import sys
 import uuid
 
@@ -26,7 +33,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "agent", "gen")
 
 from swarm.v1 import task_pb2  # noqa: E402
 
-from agent import candidates, sandbox  # noqa: E402
+from agent import candidates, delivery, sandbox  # noqa: E402
 from agent.budget import ValkeyBudget  # noqa: E402
 from agent.openbao import lease_secret  # noqa: E402
 
@@ -35,6 +42,7 @@ log = logging.getLogger("speculative")
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgres://postgres:dev@localhost:5432/swarm")
 N_CANDIDATES = int(os.environ.get("SPECULATIVE_CANDIDATES") or 3)
 APPROACH_HINTS = candidates.APPROACH_HINTS
+CLAIMABLE = ("pending", "failed")  # statuses the operator's run may claim
 
 
 def select_candidate(results: list[dict]) -> dict | None:
@@ -54,11 +62,18 @@ def budget_allows_fanout(spent: int, limit: int, n: int) -> bool:
 async def run(task_id: str) -> int:
     pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=2)
     row = await pool.fetchrow(
-        "SELECT title, role, budget_tokens, labels FROM tasks WHERE task_id=$1",
+        "SELECT title, role, budget_tokens, labels, status, claimed_by FROM tasks WHERE task_id=$1",
         uuid.UUID(task_id),
     )
     if not row:
         raise SystemExit(f"unknown task {task_id}")
+    holder = f"speculative-{socket.gethostname()}-{os.getpid()}"
+    status = row["status"] if row["status"] in CLAIMABLE else "pending"
+    claim = await delivery.claim(pool, task_id, holder, None, claimable=status)
+    if not claim.won:  # Q16 (C42): a live worker's task, or a finished one: not ours
+        print(f"task {task_id} is {row['status']} ({row['claimed_by'] or 'no holder'}); "
+              "not claimed, nothing run")  # fmt: skip
+        return 2
     task = task_pb2.Task(
         task_id=task_id,
         role=row["role"] or "backend",
@@ -68,12 +83,36 @@ async def run(task_id: str) -> int:
     )
     sandbox.TASK_LABELS.set(tuple(row["labels"] or ()))
     budget = ValkeyBudget("speculative", task_id, row["budget_tokens"])
-    secret = lease_secret("forgejo")
+    heartbeat = delivery.Heartbeat(pool, None, task_id, holder)
     try:
-        result = await candidates.run(task, secret, budget=budget, hard=True, n=N_CANDIDATES)
-    except sandbox.PoisonError as err:
-        print(f"no green candidate: {str(err)[:500]}")
-        return 1
+        secret = lease_secret("forgejo")
+
+        async def fan_out():
+            return await candidates.run(task, secret, budget=budget, hard=True, n=N_CANDIDATES)
+
+        work = asyncio.ensure_future(fan_out())
+        heartbeat.on_lost = work.cancel  # a lost claim stops the run before its push
+        await heartbeat.start()
+        try:
+            result = await work
+        except sandbox.PoisonError as err:
+            print(f"no green candidate: {str(err)[:500]}")
+            return 1
+        except asyncio.CancelledError:
+            if not heartbeat.lost:
+                raise
+            print(f"claim lost to {heartbeat.lost_to}; nothing pushed")
+            return 2
+    finally:
+        await heartbeat.stop()
+        released = "failed" if status == "failed" and not claim.took_over else "pending"
+        await pool.execute(
+            "UPDATE tasks SET status=$3, claimed_by=NULL, heartbeat_at=NULL, updated_at=now() "
+            "WHERE task_id=$1 AND status='claimed' AND claimed_by=$2",
+            uuid.UUID(task_id),
+            holder,
+            released,
+        )
     for line in result.extra.get("pr_sections", {}).get("Candidates", []):
         print(line)
     print(f"pushed {result.branch}")

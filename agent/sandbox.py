@@ -537,6 +537,18 @@ NO_CHANGE_OUTPUT = (
 _SCRATCH_EXCLUDES = ("__pycache__/", ".pytest_cache/", ".ruff_cache/", ".mypy_cache/", ".aider*")
 
 
+def _scratch_pathspecs() -> list[str]:
+    """Git pathspecs that leave out _SCRATCH_EXCLUDES (the gate's caches, aider's
+    files) whether or not .git/info/exclude holds them (Q16 C45)."""
+    specs = []
+    for pattern in _SCRATCH_EXCLUDES:
+        name = pattern.rstrip("/")
+        specs.append(f":(exclude,glob)**/{name}/**")
+        if not pattern.endswith("/"):
+            specs.append(f":(exclude,glob)**/{name}")
+    return specs
+
+
 def commit_work_on() -> bool:
     """SWARM_COMMIT_WORK=0 restores the flow before Q3: only the engine commits."""
     return os.environ.get("SWARM_COMMIT_WORK", "1") != "0"
@@ -1780,8 +1792,10 @@ async def run_sandboxed_aider(
         if green and "first_red" in result.extra:  # Q15: red, then green — what the repair changed
             now = await tree_snapshot(repo, env)
             first_tree = result.extra["first_red"]["tree"]
-            _, names = await _run(["git", "diff", "--name-only", first_tree, now], repo, env, 60,
-                                  check=False)  # fmt: skip
+            # Q16 (C45): never the gate's caches, whatever SWARM_COMMIT_WORK says
+            spec = ["--", ".", *_scratch_pathspecs()]
+            _, names = await _run(["git", "diff", "--name-only", first_tree, now, *spec], repo,
+                                  env, 60, check=False)  # fmt: skip
             result.extra["repair_changed"] = sorted(n for n in names.splitlines() if n.strip())
 
         if green and review is not None:  # R11: the pre-push review step

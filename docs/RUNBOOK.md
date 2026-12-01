@@ -301,8 +301,16 @@ each in its own workspace and through the whole gate. Among the green
 candidates the one that passes most of the others' new test files wins,
 then the smaller change, then the lower token cost; only the winner is
 pushed, on the task's own branch, and its pull request lists every
-candidate and its score. `make speculative TASK=<id>` runs the same function
-for one task (three candidates when the variable is unset).
+candidate and its score. A rejected push fails the task (as one run's
+does); a cross-test that does not finish scores 0; a later candidate the
+budget stops ends the fan-out, and the green ones before it stand; the
+task's tokens are every candidate's, green or not; each candidate gets its
+own forced rubric revision; the candidates' workspaces are `task-*`
+directories, reaped after a killed worker (Q16). `make speculative TASK=<id>`
+runs the same function for one task (three candidates when the variable is
+unset), under the task's claim: a `pending` or `failed` task (or a stale
+claim) is claimed with the workers' compare-and-set and released after;
+any other task is refused, and nothing runs (Q16).
 
 **Lessons from outcomes (Q15).** `LESSONS_FROM_OUTCOMES=1` (default 0): a
 task red at its first check and then green writes one lesson, tagged with
@@ -310,8 +318,11 @@ its role, from a fixed template (the check that failed, its first error
 lines, the files the repair changed); the morning routine turns the closing
 comment of each closed `needs-human` issue into a lesson tagged
 `human-triage:<role>`. A text already present for its tag is not written
-again; `LESSONS_MAX_PER_TAG` (50) caps them per tag, oldest dropped. They
-reach an engine only through the context pack (`CONTEXT_PACK=1`).
+again; `LESSONS_MAX_PER_TAG` (50) caps them per tag, oldest dropped — the
+morning step reads only each role's newest that many closed issues, and an
+issue it cannot read skips only itself (Q16). They reach an engine only
+through the context pack (`CONTEXT_PACK=1`), and with the flag off the pack
+adds no human-triage lesson, even one stored earlier (Q16).
 
 **Verify:** start two backend workers, inject one task: exactly one claims
 it, and it is delivered once however long it runs. Kill a worker mid-task:

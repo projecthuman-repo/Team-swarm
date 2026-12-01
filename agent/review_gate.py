@@ -87,6 +87,10 @@ class ReviewGate:
         self.hard = hard
         self.can_escalate = can_escalate
         self.holder = holder  # R22: the worker whose claim guards the rubric counter
+        # Q16 (C40): Q14's candidates share the task's counter; each judges its
+        # MISSes from `offset`, the MISSes the earlier candidates counted
+        self.counted = 0
+        self.offset = 0
 
     async def judge(self, diff: str, spec: str, base: str, cwd: str) -> Verdict:
         from agent import codex_review
@@ -133,8 +137,9 @@ class ReviewGate:
             from agent import delivery
 
             raise delivery.ClaimLost(f"task {self.task_id}: rubric MISS after the claim was lost")
+        self.counted += 1
         notes = f"rubric score {rubric['score']:.2f}\n{rubric['notes']}"
-        if misses == 1:
+        if misses - self.offset == 1:
             return Verdict("revise", "rubric MISS", notes)
         reason = "rubric MISS twice (one revision already forced)"
         return Verdict("escalate" if self.can_escalate else "block", reason, notes)

@@ -15,7 +15,8 @@ these lessons are capped per tag (`LESSONS_MAX_PER_TAG`, default 50; the
 oldest dropped) — the cap counts only this module's lessons (`source`
 `outcome` / `human-triage`), never another kind under the same tag. They
 reach an engine only through the context pack (agent/context_pack.py,
-CONTEXT_PACK=1), which searches the role's tag and its human-triage tag.
+CONTEXT_PACK=1), which searches the role's tag and, with the flag on, its
+human-triage tag.
 """
 
 from __future__ import annotations
