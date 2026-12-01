@@ -43,7 +43,7 @@ endif
         models models-35b models-bf16 migrate logs footprint \
         verify-integration tools ingest-container lock sync torch-cpu-lock \
         ci-local hooks up-lite down-lite ollama clean disk-usage perses-migrate \
-        profile-init target-image mine-pack review-eval
+        profile-init target-image mine-pack review-eval engine-image engines
 
 quickstart: up bootstrap ## start infra and bootstrap everything
 
@@ -110,6 +110,18 @@ strix: ## Strix security lane (v4.2; augments bandit, opt-in): the Strix CLI fro
 
 codex-engine: ## Codex engine lane (v4.2 T7.3; R16): sealed on swarm-internal; CODEX_EGRESS=1 adds controlled egress (audit FAIL)
 	$(COMPOSE) $(if $(filter 1,$(CODEX_EGRESS)),-f deploy/compose.codex-egress.yaml) --profile codex up -d --build
+
+ENGINE ?= mini
+engine-image: ## build the sealed engine image (Q12): ENGINE=mini on AGENT_IMAGE (default swarm-agent:dev, built when absent); openhands is not evaluable
+	$(RUNTIME) image inspect $(or $(AGENT_IMAGE),swarm-agent:dev) >/dev/null 2>&1 \
+	  || $(RUNTIME) build -f deploy/Containerfile.agent -t swarm-agent:dev .
+	$(RUNTIME) build -f deploy/Containerfile.engine --build-arg ENGINE=$(ENGINE) \
+	  --build-arg AGENT_IMAGE=$(or $(AGENT_IMAGE),swarm-agent:dev) -t swarm-engine-$(ENGINE):dev .
+
+engines: ## run the sealed mini-swe-agent worker (Q12): the `engines` profile, swarm-internal only (builds on swarm-agent:dev)
+	$(RUNTIME) image inspect swarm-agent:dev >/dev/null 2>&1 \
+	  || $(RUNTIME) build -f deploy/Containerfile.agent -t swarm-agent:dev .
+	$(COMPOSE) --profile engines up -d --build mini-engine
 
 relay: ## run the outbox relay on the host (needs node 22: cd relay && npm install)
 	cd relay && npm start
@@ -306,4 +318,5 @@ verify-integration: ## run every deferred integration check (runtime host)
 	@$(VI) "R15 the escalation lane's sealed gate: a patch whose test opens a socket and looks for a host process is red (container mode; builds swarm-agent:dev when absent)" ./scripts/escalation_lane.sh --sealed-check
 	@$(VI) "R11/R15 v4.2 real escalation run, the gate sealed in a container: staged hand-off -> lane -> gate -> feature/* branch (SKIP unless ROUTE_API_FALLBACK=1 and the Claude key lease succeeds; needs the spine with the relay and Forgejo)" ./scripts/escalation_lane.sh --smoke
 	@$(VI) "Q8 target image for the TypeScript fixture builds; a scripted task passes fast, types (tsc --noEmit) and full (node --test) inside it with --network none" ./scripts/target_image_smoke.sh
+	@$(VI) "Q12 engine image for mini-swe-agent builds; inside it (--network none, read-only) the swarm's invocation completes a task against a scripted model on loopback; ENGINE=openhands refuses to build" ./scripts/engine_image_smoke.sh
 	@./scripts/vi_summary.sh

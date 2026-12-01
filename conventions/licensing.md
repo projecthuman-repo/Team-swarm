@@ -96,6 +96,30 @@ Every compose service and Kubernetes image the swarm runs but does not build.
 | swarm-relay | `deploy/Containerfile.relay` | Zone C — esbuild bundle of `relay/` + `relay/package-lock.json` closure |
 | swarm-codex | `deploy/Containerfile.codex` | Zone C — the agent image's closure (`uv.lock` agent + gate groups) + the npm closure of `deploy/codex/package-lock.json`: the Codex CLI launcher and its platform package with the native binary (`@openai/codex` 0.167.0, Apache-2.0), installed with `npm ci` + the `node` binary it needs (Node.js, MIT), copied from `node:22-slim`. npm (Artistic-2.0) and corepack, which that image carries in its global `node_modules`, are **not** copied. The Codex platform package declares Apache-2.0 but, per upstream's packaging at this tag, also carries a bundled bubblewrap (LGPL-2.0-or-later), a GStreamer/GLib runtime for voice input (LGPL-2.1) and ripgrep (Unlicense OR MIT): the build removes the first two — this lane uses neither — and fails if any of it is left; ripgrep stays (v4.2 T7.3; review of R7). The package's contents could not be listed in the session: the removal is by upstream's documented paths, the build-time check is by file name |
 | swarm-headroom | `deploy/Containerfile.headroom` | Zone C — `uv.lock` headroom-proxy group closure (headroom-ai[proxy] 0.31.0, Apache-2.0) |
+| swarm-engine-mini | `deploy/Containerfile.engine` (`make engine-image ENGINE=mini`) | Zone C — the agent image + the `uv.lock` engine-mini group closure (mini-swe-agent 2.4.6, MIT) in its own environment `/opt/engines/mini` (code-quality round Q12) |
+
+## Engine images (code-quality round Q12)
+
+Two engines were added to compare (`AGENT_ENGINE`), each locked alone in its
+own dependency group, in conflict with every other group:
+
+- **mini-swe-agent 2.4.6** (MIT; `engine-mini`): its closure, 82 pins, passes
+  the Zone C allowlist (the gate's image map has `engine`, the image built from `deploy/Containerfile.engine`). Built into
+  `swarm-engine-mini`.
+- **OpenHands** — `openhands-sdk` and `openhands-tools` 1.65.0 (MIT per the
+  project; `engine-openhands`): the Zone C gate **refuses** its closure, so it
+  is built into no image and is not evaluable here: `func-timeout` 4.3.5
+  (LGPL, required by openhands-tools — no override row can clear it),
+  `lmnr-claude-code-proxy` 0.2.0 (`LicenseRef-Proprietary`, via lmnr, required
+  by openhands-sdk), and no license metadata on pypi.org for openhands-sdk,
+  openhands-tools, agent-client-protocol, lupa and uritemplate. The group and
+  its adapter (`agent/engines/openhands_run.py`) stay; its lock entries are in
+  no image and pass the Zone B denylist. This round adds no override or
+  acknowledgement rows; `docs/loop/OWNER_STOP.md` lists the engine.
+
+Relocking with the two groups left every image closure and the CI
+environment exactly as they were; the plain developer `uv sync` moves
+filelock 3.32.7 → 4.3.2 (via virtualenv; no image).
 
 ## Target images (code-quality round Q8)
 
@@ -209,7 +233,7 @@ exactly what the four rows declare.
 ## What the Zone C gate shows
 
 **Python — run for real** (`license_gate.py --zone C --python-only`,
-2026-11-30, publisher metadata for all 381 registry packages in `uv.lock`):
+2026-12-01, after code-quality round Q12, publisher metadata for all 618 registry packages in `uv.lock`):
 exit 0.
 
 | image | pins | SPDX `license_expression` | SPDX id in `license` | classifiers | override row |
@@ -218,9 +242,11 @@ exit 0.
 | ingest | 69 | 33 | 20 | 13 | 3 |
 | headroom | 92 | 46 | 24 | 17 | 5 |
 | codex (v4.2 lane) | 124 | 47 | 35 | 39 | 3 |
+| engine (Q12, mini-swe-agent) | 82 | 38 | 26 | 16 | 2 |
 
-- 188 lock entries are in no image (opt-in extras, the `security` group, dev
-  tools, the other resolution forks) and pass the Zone B denylist. Among
+- 410 lock entries are in no image (opt-in extras, the `security` and
+  `engine-openhands` groups, dev tools, the other resolution forks) and pass
+  the Zone B denylist. Among
   them are the 16 proprietary NVIDIA CUDA wheels the torch extras pull in,
   torch itself, pypdfium2, from v4.2 `cvss` (LGPL-3.0-or-later, via
   strix-agent) and claude-agent-sdk, and from review R18 psycopg

@@ -20,8 +20,11 @@ object with any of:
                                            the work stays uncommitted)
     print     "text"                       printed to stdout (token lines in
                                            aider's or Codex's shape go here)
-    tokens    "aider" | "codex" | null     a token line in that engine's shape
-                                           (default "aider": "Tokens: 1.2k sent, 300 received.")
+    tokens    "aider" | "codex" | "mini" | "openhands" | null
+                                           a token count in that engine's shape
+                                           (default "aider": "Tokens: 1.2k sent, 300 received.";
+                                           Q12 "mini": a trajectory at the `-o` path with
+                                           1500 tokens; "openhands": the runner's last line)
     exit      0                            the exit code
     sleep     0                            seconds to sleep first
 
@@ -57,7 +60,7 @@ def _next_index(script: str, key: str = "") -> int:
     return n
 
 
-def play(entry: dict, cwd: str) -> int:
+def play(entry: dict, cwd: str, argv: list[str] | None = None) -> int:
     time.sleep(float(entry.get("sleep", 0)))
     for path, content in (entry.get("write") or {}).items():
         target = os.path.join(cwd, path)
@@ -85,6 +88,16 @@ def play(entry: dict, cwd: str) -> int:
         print("Tokens: 1.2k sent, 300 received.")
     elif shape == "codex":
         print("tokens used\n1,500")
+    elif shape == "mini" and "-o" in (argv or []):  # mini-swe-agent's trajectory (Q12)
+        usage = {"prompt_tokens": 1200, "completion_tokens": 300, "total_tokens": 1500}
+        trajectory = {
+            "info": {"exit_status": "Submitted"},
+            "messages": [{"role": "assistant", "extra": {"response": {"usage": usage}}}],
+        }
+        with open(argv[argv.index("-o") + 1], "w") as f:
+            json.dump(trajectory, f)
+    elif shape == "openhands":
+        print("openhands tokens: prompt=1200 completion=300")
     return int(entry.get("exit", 0))
 
 
@@ -104,7 +117,7 @@ def main(argv: list[str]) -> int:
     with open(script + ".log", "a") as f:
         f.write(json.dumps({"n": n, "argv": argv, "cwd": os.getcwd()}) + "\n")
     entry = entries[min(n, len(entries) - 1)] if entries else {}
-    return play(entry, os.getcwd())
+    return play(entry, os.getcwd(), argv)
 
 
 if __name__ == "__main__":

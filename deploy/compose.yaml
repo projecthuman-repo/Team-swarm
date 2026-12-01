@@ -24,6 +24,7 @@
 #   --profile litellm        model gateway: local primary, opt-in API fallback (v4.1 T4.3)
 #   --profile security       MOVED (R10): no compose service; the Strix lane is `make strix` (CLI)
 #   --profile codex          Codex engine lane (fallback if not egress-sealable, v4.2 T7.3)
+#   --profile engines        mini-swe-agent, sealed (Q12; `make engine-image`, `make engines`)
 
 networks:
   swarm-internal:
@@ -93,6 +94,7 @@ x-agent-base: &agent-base
     ALLOW_EMPTY_CHANGE: "${ALLOW_EMPTY_CHANGE:-0}"
     # — engine
     TASK_TIMEOUT_S: "${TASK_TIMEOUT_S:-1800}"
+    ENGINE_STEP_TOKENS: "${ENGINE_STEP_TOKENS:-8000}"
     # — gate
     MAX_REPAIR_CYCLES: "${MAX_REPAIR_CYCLES:-2}"
     PROTECT_TESTS: "${PROTECT_TESTS:-1}"
@@ -427,6 +429,32 @@ services:
   #     make strix          (scripts/strix_quick_scan.sh; also `make strix-scan`)
   # and in the advisory Forgejo workflow `security`. There is no compose
   # service in this profile any more.
+
+  # ---- profile: engines (Q12 — an engine that runs commands the model writes)
+  # mini-swe-agent, sealed: the engine image (make engine-image ENGINE=mini),
+  # swarm-internal only — no route out — read-only, no capabilities; it works
+  # on the task's clone in process (no container runtime, no socket). Outside
+  # this image the worker refuses AGENT_ENGINE=mini-swe-agent unless
+  # ENGINE_ON_HOST=1. OpenHands has no service: the license gate refuses its
+  # closure (docs/loop/OWNER_STOP.md). Compared, never a default (make compare).
+  mini-engine:
+    build:
+      context: ..
+      dockerfile: deploy/Containerfile.engine
+      args:
+        ENGINE: mini
+        AGENT_IMAGE: swarm-agent:dev
+    profiles: [engines]
+    environment:
+      <<: *agent-env
+      AGENT_ROLE: backend
+      AGENT_ENGINE: mini-swe-agent
+    read_only: true
+    tmpfs: ["/tmp:size=${SANDBOX_TMPFS_SIZE:-4g}", "/home/swarm:size=1g"] # as the sealed agents (L1.6)
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges=true"]
+    networks: [swarm-internal]
+    restart: unless-stopped
 
   # ---- profile: codex (Codex engine lane — fallback for T7.1-negative) --
   # If scripts/codex_egress_audit.sh shows Codex cannot run egress-free, it

@@ -611,6 +611,18 @@ async def consume(pool: asyncpg.Pool, m) -> str:
         return "error"
 
 
+def refuse_unsealed_engine() -> None:
+    """Q12: an engine that runs commands the model writes (mini-swe-agent,
+    OpenHands) starts only in its sealed container, or with ENGINE_ON_HOST=1."""
+    from agent import engines
+    from agent.sandbox import ENGINE
+
+    try:
+        engines.check_host(ENGINE)
+    except engines.EngineRefused as err:
+        raise SystemExit(f"refusing to start: {err}") from err
+
+
 async def main() -> None:
     logging.basicConfig(
         level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -619,6 +631,7 @@ async def main() -> None:
     log.info("worker %s starting (role=%s)", WORKER_ID, ROLE)
     reap_orphans()  # L1.6: workdirs left behind by a crashed or killed worker
     require_gate_tools()
+    refuse_unsealed_engine()  # Q12
     warn_codex_egress()
 
     pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=4)

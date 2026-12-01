@@ -34,7 +34,7 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 
-from agent import checks_profile, sealed_gate
+from agent import checks_profile, engines, sealed_gate
 from agent.budget import ValkeyBudget
 
 log = logging.getLogger("sandbox")
@@ -76,7 +76,8 @@ QUALITY_FAST_CHECK = os.environ.get("QUALITY_FAST_CHECK", "ruff check --force-ex
 # Reproduction-test-first policy (v4.1 T2.2)
 REPRO_TEST_POLICY = os.environ.get("REPRO_TEST_POLICY", "1") == "1"
 
-ENGINE = os.environ.get("AGENT_ENGINE", "aider")  # aider|nano-claude-code|codex
+# aider | nano-claude-code | codex | mini-swe-agent | openhands (Q12: agent/engines)
+ENGINE = os.environ.get("AGENT_ENGINE", "aider")
 ENGINE_CMD = os.environ.get("AGENT_ENGINE_CMD", "")
 
 # Code-quality round Q2 — the guidance and the model's documented settings.
@@ -322,6 +323,8 @@ def engine_cmd(message: str, extra: list[str] | None = None) -> list[str]:
             "--message",
             message,
         ]
+    if ENGINE in engines.SEALED:  # Q12: mini-swe-agent, OpenHands (agent/engines)
+        return engines.command(ENGINE, message, extra)
     if ENGINE == "codex":
         # `codex exec` is the non-interactive headless entry point; --oss
         # --local-provider ollama keeps inference self-hosted (DR-5). The
@@ -331,7 +334,7 @@ def engine_cmd(message: str, extra: list[str] | None = None) -> list[str]:
     raise PoisonError(f"unknown AGENT_ENGINE {ENGINE!r}")
 
 
-async def engine_setup(repo: str, workdir: str, env: dict, base: str) -> list[str]:
+async def engine_setup(repo: str, workdir: str, env: dict, base: str, task=None) -> list[str]:
     """What the engine is given beside the task message (code-quality round Q2).
 
     aider: `--read` for each guidance file (SWARM_GUIDANCE_FILES) and for the
@@ -342,10 +345,18 @@ async def engine_setup(repo: str, workdir: str, env: dict, base: str) -> list[st
     (codex-rs agents_md.rs, rust-v0.167.0), the override shadowing AGENTS.md:
     the same files, then the target's own text, are written to an untracked,
     git-excluded AGENTS.override.md in the clone. Codex has no sampling
-    setting (D-062). A custom AGENT_ENGINE_CMD gets nothing.
+    setting (D-062). A custom AGENT_ENGINE_CMD gets nothing. mini-swe-agent
+    and OpenHands (Q12): the same text as Codex's, in the form each takes
+    (agent/engines), with their limits from the task's budget and
+    TASK_TIMEOUT_S, and Q2's sampling; they refuse to run unsealed.
     """
-    if ENGINE_CMD or ENGINE not in ("aider", "codex"):
+    if ENGINE_CMD or ENGINE not in ("aider", "codex", *engines.SEALED):
         return []
+    if ENGINE in engines.SEALED:
+        try:
+            engines.check_host(ENGINE)
+        except engines.EngineRefused as err:
+            raise PoisonError(str(err)) from err
     files = guidance_files()
     target_doc = None
     if files:  # SWARM_GUIDANCE_FILES empty: no guidance at all, as before
@@ -363,6 +374,13 @@ async def engine_setup(repo: str, workdir: str, env: dict, base: str) -> list[st
                 json.dump(settings, f, indent=2)  # JSON is YAML: aider loads it with safe_load
             args += ["--model-settings-file", path]
         return args
+    own = [target_doc] if target_doc else []
+    if ENGINE in engines.SEALED:
+        env.update(engines.mini_env(workdir) if ENGINE == engines.MINI else {})
+        env.setdefault("OPENAI_API_KEY", "none")  # litellm's OpenAI route wants one; not a secret
+        budget_tokens = getattr(task, "budget_tokens", 0) or DEFAULT_ENGINE_BUDGET
+        return engines.setup(ENGINE, workdir, _guidance_text(files + own) if files else "",
+                             budget_tokens, TASK_TIMEOUT_S, MODEL)  # fmt: skip
     # codex
     if not files:
         return []
@@ -371,17 +389,25 @@ async def engine_setup(repo: str, workdir: str, env: dict, base: str) -> list[st
     if tracked == 0:
         log.warning("the target tracks AGENTS.override.md; the swarm's guidance is not added")
         return []
-    own = [target_doc] if target_doc else []
-    parts = []
-    for path in _within_bound(files + own):
-        with open(path) as f:
-            parts.append(f.read().strip())
     with open(os.path.join(repo, "AGENTS.override.md"), "w") as f:
-        f.write("\n\n".join(parts) + "\n")
+        f.write(_guidance_text(files + own) + "\n")
     os.makedirs(os.path.join(repo, ".git", "info"), exist_ok=True)
     with open(os.path.join(repo, ".git", "info", "exclude"), "a") as f:
         f.write("\n/AGENTS.override.md\n")
     return []
+
+
+# Q12: a task without a budget (budget_tokens 0) gives a sealed engine this many tokens
+DEFAULT_ENGINE_BUDGET = 200_000
+
+
+def _guidance_text(paths: list[str]) -> str:
+    """The guidance files within the bound, joined (Codex's override file, Q12's engines)."""
+    parts = []
+    for path in _within_bound(paths):
+        with open(path) as f:
+            parts.append(f.read().strip())
+    return "\n\n".join(parts)
 
 
 def prepare_engine() -> None:
@@ -797,7 +823,10 @@ def _parse_codex_tokens(output: str) -> int:
 
 
 def parse_tokens(output: str) -> int:
-    """Engine-aware token parser: Codex output differs from aider's."""
+    """Engine-aware token parser: Codex output differs from aider's; Q12's
+    engines leave theirs in a trajectory (mini) or a last line (OpenHands)."""
+    if ENGINE in engines.SEALED and not ENGINE_CMD:
+        return engines.tokens(ENGINE, output, list(_ENGINE_EXTRA.get()))
     return _parse_codex_tokens(output) if ENGINE == "codex" else _parse_tokens(output)
 
 
@@ -1160,7 +1189,7 @@ async def run_sandboxed_aider(
             os.makedirs(os.path.join(repo, ".git", "info"), exist_ok=True)
             with open(os.path.join(repo, ".git", "info", "exclude"), "a") as f:
                 f.write("\n" + "\n".join(_SCRATCH_EXCLUDES) + "\n")
-        _ENGINE_EXTRA.set(tuple(await engine_setup(repo, workdir, env, base)))  # Q2
+        _ENGINE_EXTRA.set(tuple(await engine_setup(repo, workdir, env, base, task)))  # Q2
         if deps_root():  # Q8: a target image — its caches for the lockfiles at the base
             env = await prepare_dependencies(repo, env, base, deps_root())
 

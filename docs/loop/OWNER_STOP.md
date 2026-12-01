@@ -197,6 +197,12 @@ not verify.
 | Tier B gets `deploy/k8s/embeddings.yaml`, a small CPU Ollama serving `all-minilm`. Its one-time model pull needs `deploy/k8s/embeddings-model-pull.yaml` applied and deleted around it (the commands are in the manifest's header) | D-038, D-045 (h) | point `EMBEDDING_API_BASE` in the k8s agent manifests at another OpenAI-compatible embeddings server |
 | Diff-size gate is reported, not enforced, for PRs into `main` (enforced on `integration`) | D-013 | `DIFF_SIZE_ENFORCE=1` in the workflow |
 
+**Engines not evaluable (code-quality round Q12)**
+
+| engine | why | what stays |
+|---|---|---|
+| OpenHands — `openhands-sdk` and `openhands-tools` 1.65.0 | the Zone C license gate refuses its closure: `func-timeout` 4.3.5 (LGPL, required by openhands-tools; no override row can clear it), `lmnr-claude-code-proxy` 0.2.0 (`LicenseRef-Proprietary`, via lmnr, required by openhands-sdk), and no license metadata for openhands-sdk, openhands-tools, agent-client-protocol, lupa, uritemplate | the `engine-openhands` group and its adapter (`agent/engines/openhands_run.py`, which ran here against a scripted model server); no image, no compose service. To evaluate it you would decide the licence question (rows in `conventions/licensing.md`), then add an `openhands` case to `deploy/Containerfile.engine` |
+
 **Found, not changed**
 
 - The triage pass can open a second issue for one failure if the process

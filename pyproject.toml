@@ -69,6 +69,14 @@ headroom-proxy = ["headroom-ai[proxy]==0.31.0"]
 # `security` CI workflow installs exactly this group). Never in an image:
 # its closure carries cvss (LGPL-3.0-or-later). conventions/security-scope.md.
 security = ["strix-agent>=1.0.4"]
+# Code-quality round Q12 — two more engines to compare (AGENT_ENGINE), each
+# locked alone, in conflict with every other group, installed in its own
+# environment (/opt/engines/<name>) of deploy/Containerfile.engine; never a
+# default. mini-swe-agent: MIT, a bash-only loop (`mini`). OpenHands: the
+# MIT SDK and its tools (the `openhands` CLI has no headless mode at this
+# version), driven by agent/engines/openhands_run.py.
+engine-mini = ["mini-swe-agent==2.4.6"]
+engine-openhands = ["openhands-sdk==1.65.0", "openhands-tools==1.65.0"]
 dev = [
   "ruff>=0.7",
   "pytest>=8.0",
@@ -93,6 +101,20 @@ conflicts = [
   [{ group = "agent" }, { group = "security" }],
   [{ group = "ingest" }, { group = "security" }],
   [{ group = "headroom-proxy" }, { group = "security" }],
+  # Q12: each engine resolves alone (pairs, so the groups above keep their pins)
+  [{ group = "engine-mini" }, { group = "engine-openhands" }],
+  [{ group = "engine-mini" }, { group = "agent" }],
+  [{ group = "engine-mini" }, { group = "gate" }],
+  [{ group = "engine-mini" }, { group = "ingest" }],
+  [{ group = "engine-mini" }, { group = "headroom-proxy" }],
+  [{ group = "engine-mini" }, { group = "security" }],
+  [{ group = "engine-mini" }, { group = "dev" }],
+  [{ group = "engine-openhands" }, { group = "agent" }],
+  [{ group = "engine-openhands" }, { group = "gate" }],
+  [{ group = "engine-openhands" }, { group = "ingest" }],
+  [{ group = "engine-openhands" }, { group = "headroom-proxy" }],
+  [{ group = "engine-openhands" }, { group = "security" }],
+  [{ group = "engine-openhands" }, { group = "dev" }],
 ]
 
 [[tool.uv.index]]

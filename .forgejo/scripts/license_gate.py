@@ -174,6 +174,10 @@ IMAGES = {
     "headroom": ["--only-group", "headroom-proxy"],
     # v4.2 Codex lane image: the same Python selection as the agent image
     "codex": ["--no-dev", "--group", "agent", "--group", "gate"],
+    # Q12: the engine image (deploy/Containerfile.engine) = the agent image plus
+    # mini-swe-agent's group in its own environment. OpenHands (engine-openhands) has no
+    # image: this gate refuses its closure (docs/loop/OWNER_STOP.md).
+    "engine": ["--only-group", "engine-mini"],
 }
 
 DEFAULT_PATHS = {

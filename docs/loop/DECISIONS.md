@@ -2008,3 +2008,63 @@ blocks everything wins the first and loses the second.
 one configuration per process, like Q10). `make models REVIEW_MODEL=<tag>`
 pulls the second model; without it the target is unchanged. No default
 changes.
+
+## D-072 — Q12: mini-swe-agent and OpenHands as engines, sealed
+
+(a) *Looked up in the tools' own source at the pinned versions.*
+mini-swe-agent 2.4.6: `mini -y --exit-immediately -l 0 -c mini.yaml -c
+<file> -o <trajectory> -t <task>` (minisweagent/run/mini.py); config keys
+`agent.system_template`, `agent.step_limit`, `agent.wall_time_limit_seconds`
+(agents/default.py), `model.model_name`, `model.model_kwargs`,
+`model.cost_tracking` (models/litellm_model.py); MSWEA_CONFIGURED skips the
+first-run questions. **Prompt corrected by the code**: OpenHands' `openhands`
+CLI (1.2.1, the latest) has no headless or task mode — its non-interactive
+form is the SDK. So the OpenHands engine is `openhands-sdk` +
+`openhands-tools` 1.65.0 driven by `agent/engines/openhands_run.py`: the
+default preset's tools without the browser, the terminal's subprocess
+backend (no tmux, no container), `AgentContext.system_message_suffix`,
+`Conversation(max_iteration_per_run=…)`, and the accumulated token usage.
+(b) *Found by running the real tool*: mini resolves a `-c` file by its name
+with `.yaml` (config/__init__.py), so the swarm's config file is
+`mini-swarm.yaml` (JSON content, which YAML reads) — a `.json` name is not
+found. Mini's system template is Jinja: the guidance goes in
+`{% raw %}…{% endraw %}`.
+(c) *What each engine is given*: the agent's model under its litellm name
+(`AIDER_MODEL`; both engines call litellm, as aider does) on the endpoint in
+the agent's environment; steps = task budget / `ENGINE_STEP_TOKENS` (8000,
+at least one; a task without a budget counts 200 000) and wall time =
+`TASK_TIMEOUT_S`; Q2's sampling for an Ornith model (`SWARM_MODEL_SETTINGS=0`:
+none); Q2's guidance text (the files plus the target's AGENTS.md, within the
+bound — the same text as Codex's override file, now one helper) as mini's
+system template suffix or OpenHands' system message suffix. Tokens: mini's
+trajectory (`-o`, each response's usage); the runner's last line. No secret
+on a command line: the key is `OPENAI_API_KEY` in the environment (a dummy
+when unset; litellm's OpenAI route wants one).
+(d) *Sealed*: `deploy/Containerfile.engine` extends the agent image with
+`/opt/engines/<name>` (the group alone, `uv sync --only-group`) and
+`/etc/swarm/engine-sealed`; the `engines` compose profile runs `mini-engine`
+on swarm-internal only, read-only, no capabilities. Without that marker the
+worker refuses to start with a sealed engine, and the sandbox refuses the
+task (PoisonError, before the engine runs), unless `ENGINE_ON_HOST=1`.
+(e) *Locked alone*: `engine-mini` and `engine-openhands`, each in a conflict
+pair with every other group (pairs, so the existing groups keep their
+pins). Every image closure and the CI environment are unchanged (exported
+and `uv sync --dry-run` compared before and after); the plain developer
+`uv sync` moves filelock 3.32.7 → 4.3.2. `uv export` now also lists h2,
+hpack and hyperframe (MIT) in the generated pip add-on
+`requirements-orchestration.txt` — an export artifact of the conflict
+markers (litellm 1.108's `httpx[http2]` edge): `uv sync` of the same
+selection installs none of them.
+(f) *The license gate*: mini's closure (82 pins) passes Zone C and is in the
+image map (`engine-mini`); OpenHands' is refused (func-timeout LGPL,
+lmnr-claude-code-proxy proprietary, five pins without metadata) — built into
+no image, listed in OWNER_STOP as not evaluable, its group and adapter kept.
+No override or acknowledgement rows (this round adds none). The image map's
+key is `engine` (the gate's tests tie each key to `deploy/Containerfile.<key>`
+and its literal `uv sync` line). One existing test changed with the map, as
+the task requires the image in it — `tests/test_license_gate_python.py::
+test_closures_come_from_uv_export_and_a_failure_is_fatal`: old `assert set(out)
+== {"agent", "ingest", "headroom", "codex"}`, new `assert set(out) ==
+{"agent", "ingest", "headroom", "codex", "engine"}`; its other assertions
+are unchanged.
+(g) Nothing becomes a default: `AGENT_ENGINE` stays `aider`.

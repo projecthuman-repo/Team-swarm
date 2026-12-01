@@ -478,3 +478,14 @@ where it went) or `generated` (the file stays, with a header saying so).
 | Makefile `review-eval` (`REVIEWER`, `RUNS`, `LABEL`, `REPORT`) | extended | Q11 |
 | Makefile `models` `REVIEW_MODEL` | extended | Q11 — unset: the target as before |
 | `tests/test_q11_review_eval.py` | generated (new) | Q11 |
+| `agent/engines/__init__.py`, `agent/engines/openhands_run.py` | generated (new) | Q12 — adapters for `AGENT_ENGINE=mini-swe-agent` / `openhands` |
+| `agent/sandbox.py` `engine_cmd`, `engine_setup(…, task)`, `parse_tokens`, `_guidance_text`, `DEFAULT_ENGINE_BUDGET` | extended | Q12 — the Codex override file's text now from `_guidance_text` (same bytes) |
+| `agent/agent_worker.py` `refuse_unsealed_engine` | extended | Q12 — `ENGINE_ON_HOST=1` |
+| `pyproject.toml` groups `engine-mini`, `engine-openhands` + conflict pairs; `uv.lock`; `requirements-orchestration.txt` | extended | Q12 — no image or CI closure changed |
+| `deploy/Containerfile.engine`; compose profile `engines` (`mini-engine`); Makefile `engine-image`, `engines` | generated (new) | Q12 |
+| `.forgejo/scripts/license_gate.py` `IMAGES["engine"]` | extended | Q12 |
+| `deploy/agent-settings.toml` `ENGINE_STEP_TOKENS`; `[fixed]` `SWARM_ENGINE_HOME`; `[host_only]` `ENGINE_ON_HOST` (+ generated compose, ConfigMap, `.env.example`) | extended | Q12 |
+| `conventions/licensing.md` "Engine images" | extended | Q12 |
+| `tests/fake_engine.py` token shapes `mini`, `openhands` | extended | Q12 |
+| `tests/test_q12_engines.py`; `scripts/engine_image_smoke.sh`, `scripts/engine_image_check.py` (verify-integration step); `.env.example` Q12 lines | generated (new) | Q12 |
+| `docs/loop/OWNER_STOP.md` "Engines not evaluable" | extended | Q12 |
