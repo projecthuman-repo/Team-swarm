@@ -1,0 +1,75 @@
+# Checks profile — `.swarm/checks.toml` (code-quality round Q5)
+
+Each repository the swarm writes code for declares how its changes are
+judged, in `.swarm/checks.toml` at its root. The gate reads the file from
+the task's **base commit** (`git show <base>:.swarm/checks.toml`), never from
+the working tree: a change cannot add, relax or delete the checks that judge
+it (and from Q6 on the file is read-only to the agent as well). Without a
+profile the gate is exactly the one before: `QUALITY_FAST_CHECK` on the
+changed Python files, then `QUALITY_CHECKS`, then the task's `verify_cmd`.
+
+`make profile-init TARGET=<checkout>` proposes a profile from the
+repository's manifests (pyproject tools; `package.json` scripts for lint,
+type-check and test; Go and Cargo equivalents) and prints it. Review it,
+commit it to the target repository's base branch.
+
+## Format
+
+Every command is an argv — a TOML list of strings — and runs without a
+shell, in the clone's root.
+
+```toml
+[[fast]]                         # stage 1: each check on the changed files its globs match
+run = ["ruff", "check", "--force-exclude"]
+files = ["**/*.py"]              # required for a fast check; a check with no match is skipped
+
+[[fast]]
+run = ["npx", "--no-install", "eslint"]
+files = ["**/*.ts", "**/*.tsx"]
+
+[[types]]                        # stage 2: type checks
+run = ["npx", "--no-install", "tsc", "--noEmit"]
+
+[[full]]                         # stage 3: tests and whole-tree checks
+run = ["pytest", "-q"]
+ok = [0, 5]                      # exit codes that count as green; default [0]
+
+[tests]
+paths = ["tests/**", "**/test_*.py", "**/*.test.*"]   # globs that identify test files
+run = ["pytest", "-q"]                                # runs a given list of test files (appended)
+
+[protected]
+paths = [".forgejo/**"]          # never changed by the agent (Q6), beside the tests and this file
+
+[timeouts]                       # seconds per command, by stage; default QUALITY_CHECK_TIMEOUT_S
+fast = 120
+types = 600
+full = 1800
+
+[toolchain]                      # what the target image needs (Q8): node, python
+node = "22"
+```
+
+Globs: `**` is any number of directories (also none), `*` anything within
+one path segment, `?` one character; a path is relative to the root.
+
+## How the gate runs it
+
+fast → types → full → `verify_cmd`. Within a stage every check runs; a red
+stage returns at once with only its own output, so the repair prompt
+carries only what failed. A tool that is not installed is red ("gate tool
+<name> is not installed"), never skipped. A profile that does not parse is
+red. Timings: `tasks.gate_stage1_ms` (fast), `tasks.gate_types_ms`,
+`tasks.gate_stage2_ms` (full + `verify_cmd`). The escalation lane's sealed
+gate (R15) reads the same file from the same base commit inside its
+container. `SWARM_CHECKS_PROFILE=0` ignores the file: the gate before Q5.
+
+`tests.run` with pytest: a bug fix's new test files (only the Python ones)
+must fail on the base with exit 1 — a collection or usage error is not a
+failure (Q7, D-079); and when a change touches a file that can change
+collection, every test that passes on the base must still pass, read from a
+`--junitxml` report (Q6, D-079). Another runner keeps "any exit but 0 and 5
+fails" and has no pass-to-pass check.
+
+This repository's own profile is `.swarm/checks.toml`: the gate as it is,
+plus `mypy` over the agent modules that pass it cleanly today.

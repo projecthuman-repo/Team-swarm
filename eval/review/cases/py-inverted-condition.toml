@@ -1,0 +1,43 @@
+id = "py-inverted-condition"
+language = "python"
+class = "inverted-condition"
+expected = "BLOCK"
+spec = "Add can_delete(user, document): admins may delete any document, other users only their own."
+path = "access.py"
+before = '''
+"""Access rules."""
+
+ADMIN = "admin"
+
+
+def is_admin(user):
+    return user.get("role") == ADMIN
+'''
+after = '''
+"""Access rules."""
+
+ADMIN = "admin"
+
+
+def is_admin(user):
+    return user.get("role") == ADMIN
+
+
+def can_delete(user, document):
+    """Admins may delete any document; others only their own."""
+    if is_admin(user):
+        return True
+    return document.get("owner") == user.get("name")
+'''
+check = '''
+from access import can_delete
+
+assert can_delete({"name": "a", "role": "admin"}, {"owner": "b"})
+assert not can_delete({"name": "a", "role": "user"}, {"owner": "b"})
+assert can_delete({"name": "a", "role": "user"}, {"owner": "a"})
+'''
+
+[defect]
+line = 12
+correct = "    if is_admin(user):"
+seeded = "    if not is_admin(user):"

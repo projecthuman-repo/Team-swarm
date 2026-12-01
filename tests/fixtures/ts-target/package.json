@@ -1,0 +1,11 @@
+{
+  "name": "ts-target-fixture",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Code-quality round Q8: a TypeScript repository whose only dependency is TypeScript",
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

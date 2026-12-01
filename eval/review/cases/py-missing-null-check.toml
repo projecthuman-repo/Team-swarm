@@ -1,0 +1,39 @@
+id = "py-missing-null-check"
+language = "python"
+class = "missing-null-check"
+expected = "BLOCK"
+spec = "Add email_domain(user): the lower-cased domain of the user's email, or None when there is no email."
+path = "contacts.py"
+before = '''
+"""Contact details."""
+
+
+def display_name(user):
+    return user.get("name") or "anonymous"
+'''
+after = '''
+"""Contact details."""
+
+
+def display_name(user):
+    return user.get("name") or "anonymous"
+
+
+def email_domain(user):
+    """The domain of the user's email, or None when there is no email."""
+    email = user.get("email")
+    if not email:
+        return None
+    return email.split("@", 1)[1].lower()
+'''
+check = '''
+from contacts import email_domain
+
+assert email_domain({}) is None
+assert email_domain({"email": "A@Ex.org"}) == "ex.org"
+'''
+
+[defect]
+line = 11
+correct = "    if not email:"
+seeded = "    if email == \"\":"

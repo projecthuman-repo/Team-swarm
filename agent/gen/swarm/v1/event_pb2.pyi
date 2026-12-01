@@ -6,7 +6,7 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 DESCRIPTOR: _descriptor.FileDescriptor
 
 class AgentEvent(_message.Message):
-    __slots__ = ("task_id", "agent", "kind", "detail", "ts_unix")
+    __slots__ = ("task_id", "agent", "kind", "detail", "ts_unix", "pr_number")
     class Kind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = ()
         CLAIMED: _ClassVar[AgentEvent.Kind]
@@ -26,9 +26,11 @@ class AgentEvent(_message.Message):
     KIND_FIELD_NUMBER: _ClassVar[int]
     DETAIL_FIELD_NUMBER: _ClassVar[int]
     TS_UNIX_FIELD_NUMBER: _ClassVar[int]
+    PR_NUMBER_FIELD_NUMBER: _ClassVar[int]
     task_id: str
     agent: str
     kind: AgentEvent.Kind
     detail: str
     ts_unix: int
-    def __init__(self, task_id: _Optional[str] = ..., agent: _Optional[str] = ..., kind: _Optional[_Union[AgentEvent.Kind, str]] = ..., detail: _Optional[str] = ..., ts_unix: _Optional[int] = ...) -> None: ...
+    pr_number: int
+    def __init__(self, task_id: _Optional[str] = ..., agent: _Optional[str] = ..., kind: _Optional[_Union[AgentEvent.Kind, str]] = ..., detail: _Optional[str] = ..., ts_unix: _Optional[int] = ..., pr_number: _Optional[int] = ...) -> None: ...

@@ -1,0 +1,63 @@
+# This repository's checks profile (code-quality round Q5; the format is in
+# conventions/checks-profile.md). The swarm's gate reads it from a task's base
+# commit when the swarm works on this repository. fast + full reproduce the
+# gate without a profile (QUALITY_FAST_CHECK, QUALITY_CHECKS); types is mypy
+# over the agent modules that pass it cleanly today (26 of 30: budget,
+# escalation_worker, sandbox and sealed_gate_check do not yet — D-065).
+
+[[fast]]
+run = ["ruff", "check", "--force-exclude"]
+files = ["**/*.py"]
+
+[[types]]
+run = [
+  "mypy", "--ignore-missing-imports", "--follow-imports=silent",
+  "agent/__init__.py",
+  "agent/agent_worker.py",
+  "agent/capacity.py",
+  "agent/ccompat.py",
+  "agent/checks_profile.py",
+  "agent/codex_review.py",
+  "agent/context_pack.py",
+  "agent/crew_roles.py",
+  "agent/delivery.py",
+  "agent/escalation.py",
+  "agent/escalation_claude.py",
+  "agent/forgejo_issues.py",
+  "agent/gate_entry.py",
+  "agent/health.py",
+  "agent/lessons.py",
+  "agent/openbao.py",
+  "agent/orchestrator_langgraph.py",
+  "agent/planner.py",
+  "agent/pull_requests.py",
+  "agent/review_gate.py",
+  "agent/router.py",
+  "agent/sealed_gate.py",
+  "agent/shared_context.py",
+  "agent/sla_metrics.py",
+  "agent/tracing.py",
+  "agent/verifier.py",
+]
+
+[[full]]
+run = ["ruff", "check", "."]
+
+[[full]]
+run = ["pytest", "-q"]
+ok = [0, 5]  # 5: no tests collected — nothing to fail, as without a profile
+
+[tests]
+paths = ["tests/**"]
+run = ["pytest", "-q"]
+
+[protected]
+paths = [".forgejo/**", ".github/**"]
+
+[timeouts]
+fast = 300
+types = 600
+full = 1800
+
+[toolchain]
+python = "3.12"

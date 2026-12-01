@@ -1,0 +1,33 @@
+id = "py-clean-pager"
+language = "python"
+class = "clean"
+expected = "PASS"
+twin = "py-off-by-one"  # the same change with its defect
+spec = "Add page(items, number, size) to pager.py: the items on 1-based page `number`, `size` items per page."
+path = "pager.py"
+before = '''
+"""Paging helpers."""
+
+
+def page_count(total, size):
+    return (total + size - 1) // size
+'''
+after = '''
+"""Paging helpers."""
+
+
+def page_count(total, size):
+    return (total + size - 1) // size
+
+
+def page(items, number, size):
+    """The items on page `number` (1-based) of `size` items each."""
+    start = (number - 1) * size
+    return items[start:start + size]
+'''
+check = '''
+from pager import page
+
+assert page(list(range(10)), 1, 3) == [0, 1, 2]
+assert page(list(range(10)), 4, 3) == [9]
+'''
