@@ -72,6 +72,8 @@ def _node(root: str, out: dict) -> None:
     engines = pkg.get("engines", {}).get("node", "")
     m = re.search(r"\d+", engines)  # Q16 (C21): the first number of a range, not all its digits
     major = m.group(0) if m else "22"
+    if os.environ.get("TARGET_NODE_Q16", "1") == "0":  # as before Q16: every digit before a "."
+        major = "".join(c for c in engines.split(".")[0] if c.isdigit()) or "22"
     out["toolchain"]["node"] = major
     # Q8: every command runs `node` itself — a target image carries the node
     # binary but not npm/npx (Artistic-2.0), so package scripts are not run

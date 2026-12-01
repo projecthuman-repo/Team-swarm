@@ -2781,3 +2781,63 @@ the major is the first number in the range (`>=18 <21` → 18, `^20 || ^22`
 that is not one to three digits with "give a major version, such as "22";
 nothing built". Tests: `test_the_node_major_is_the_first_number_of_the_range`,
 `test_a_node_value_that_is_not_a_major_stops_the_build`.
+
+(j) *A reader's review of (a)–(i): four corrections, one commit.* (1) C13
+went too far: only files named like a test module were run, overriding
+`tests.paths` and the default globs, so a real test under another name —
+Jest's `src/__tests__/sub.js` (a default glob), `test/sub.js` under
+`node --test`, a profile's `check_*.py` — was never run and its commit was
+not a candidate (mined correctly before (a)). Now every held-out file is run
+at the base and the fix, as in Q9, and a file *not* named like a test module
+that fails at the fix is not a test (a conftest, helper or data file: held
+out, not in `fail_to_pass`/`pass_to_pass`, so the grader never runs it); a
+test module that fails at the fix still rejects the commit, and a commit left
+with no test is not a candidate. pytest's exit 5 alone (the finding's
+alternative) would still reject on a data file (exit 4) or a helper that
+does not import. `is_test_module` is unchanged, now only the name test. (2)
+C15 went too far: `tree_env` put the worktree's `src/` and root first on
+`PYTHONPATH` for every run, which `pack_eval.grade` and the gate never do, so
+a flat or uninstalled src-layout project whose tests import only with that
+path was mined as valid and could never be resolved. Now
+`mine_pack.checkout_paths` asks the python on the run's `PATH` for its
+`sys.path` and shadows only the entries that lie in the checkout (an editable
+install of the target) with the worktree's copies; anything else adds
+nothing, so the miner rejects such a commit as the parent of (c) did ("fail
+at the fixing commit"). An import-hook editable install (setuptools' strict
+mode) puts no path in the checkout and is not shadowed — said plainly. (3)
+C16 was incomplete: a manifest no lockfile follows (a fixture's
+`package.json`, `[project].dependencies` in a requirements-only repository)
+still failed the task. Now a manifest counts only when a lockfile of its kind
+(npm/pnpm/yarn for `package.json`, `uv.lock` for `pyproject.toml`) lies
+beside it, or in an ancestor directory whose manifest declares a workspace
+(`workspaces`, `pnpm-workspace.yaml`, `[tool.uv.workspace]`), at the base or
+in the change (`sandbox._governed`); `pnpm.overrides` and
+`pnpm.patchedDependencies` are dependency fields. This changes the second
+assertion of `test_a_new_manifest_without_dependencies_is_not_a_dependency_change`:
+old `assert changes(tmp_path / "2", {"a.py": "x = 1\n"}, {"pyproject.toml": PY}) == ["pyproject.toml"]`,
+new `... == []` (no lockfile follows the new manifest). (4) Switches: the
+paragraph at the head of this entry is superseded. Each fix now has a switch
+that restores the behaviour before Q16, documented in `.env.example` and the
+README options table: `SWARM_DEPS_Q16=0` (agent setting, `deploy/agent-settings.toml`,
+passed to the sealed gate — any `package.json`/`pyproject.toml` edit is a
+dependency change and the last venv in path order wins, as Q8: (d), (f), (3));
+`MINE_PACK_Q16=0` (every held-out file is a test, the miner's own
+environment, local branches only, a rerun keeps the earlier instances, as
+Q9: (a)–(c), (g), (h), (1), (2)); `TARGET_NODE_Q16=0` (`profile-init` joins
+every digit before the first `.`, `target-image` passes `node` unchecked:
+(i) — it also lets a minor such as `"20.11"`, which named a real
+`node:20.11-slim` before (i), build again). C17's switch stays
+`ESCALATION_GATE_IMAGE` ((e)). Tests (`tests/test_q16_target_and_packs_2.py`,
+14; 13 fail on (a)–(i)'s code): `test_a_node_test_without_a_marker_in_its_name_is_mined`
+(`src/__tests__/sub.js`, `test/sub.js`; Node present here),
+`test_a_profiles_own_test_names_are_mined`,
+`test_a_test_module_that_fails_at_the_fix_still_rejects` (kept),
+`test_a_test_only_an_added_path_could_import_is_rejected_as_the_grader_would`
+(flat and src layout), `test_only_import_paths_into_the_checkout_are_shadowed`,
+`test_a_manifest_no_lockfile_follows_is_not_a_dependency_change`,
+`test_a_workspace_members_manifest_follows_the_root_lockfile`,
+`test_pnpm_overrides_are_a_dependency_change`,
+`test_swarm_deps_q16_0_restores_q8_in_a_target_image`,
+`test_mine_pack_q16_0_mines_as_q9`, `test_target_node_q16_0_restores_the_node_value`,
+`test_the_switches_are_documented`; (c)'s editable-install test passes
+unchanged.

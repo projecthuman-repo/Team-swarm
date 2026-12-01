@@ -266,8 +266,11 @@ a lockfile at the base commit (`SWARM_DEPS_ROOT`; with several Python
 lockfiles the shallowest one's venv is first on `PATH`); a lockfile without
 one fails the task at once (`no dependency cache for <file>`), and so does a
 change to a lockfile or to a manifest's dependency fields (`dependency
-change needs a rebuilt target image`); any other manifest edit — a
-`[tool.ruff]` table, a `package.json` script — goes to the gate.
+change needs a rebuilt target image`) where a lockfile follows that
+manifest (beside it, or a workspace root's above it); any other manifest
+edit — a `[tool.ruff]` table, a `package.json` script, a fixture's
+`package.json` — goes to the gate. `SWARM_DEPS_Q16=0` restores Q8's rule
+(any manifest edit) and venv order (the last lockfile's).
 Commands in a TypeScript profile run tools with `node` (no npm in the
 image): `node node_modules/typescript/bin/tsc --noEmit`, `node --test
 "build/test/**/*.test.js"`.
@@ -559,7 +562,7 @@ code for, on the owner's host:
    whenever a lockfile changes (a task that changes one, or a manifest's
    dependency fields, fails with `dependency change needs a rebuilt target
    image`). `[toolchain] node` is a major version (`"22"`); anything else
-   stops the build.
+   stops the build (`TARGET_NODE_Q16=0`: passed unchecked, as before).
 3. Set `FORGEJO_OWNER`, `FORGEJO_REPO` and `AGENT_IMAGE=<tag>` for the
    agents (`deploy/.env`, or the ConfigMap and `install.sh` on Kubernetes).
 4. Protect that repository's `integration` branch with required status
@@ -585,7 +588,8 @@ changes only on an `ADOPT` from a paired comparison on a mined pack:
    caches), or the target's own virtualenv (the worktree's code is imported
    ahead of an editable install; a checkout's `node_modules` is linked in).
    A plain clone is mined from `origin/integration` when there is no local
-   `integration`; the branch walked is printed.
+   `integration`; the branch walked is printed. `MINE_PACK_Q16=0` mines as
+   Q9 did.
 2. `make baseline PACK=<name> [RUNS=3]` — records the environment
    (`eval/reports/<name>/environment.json`: capacity probe, `ollama show`,
    vLLM arguments, engine versions, settings) and runs the pack under

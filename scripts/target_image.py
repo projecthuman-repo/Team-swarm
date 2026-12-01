@@ -60,7 +60,8 @@ def toolchain(target: str) -> dict[str, str]:
             f"(only {', '.join(sorted(SUPPORTED))}); nothing built"
         )
     node = str(chain.get("node", "22"))
-    if not re.fullmatch(r"\d{1,3}", node):  # Q16 (C21): it names the node:<major>-slim image
+    check = os.environ.get("TARGET_NODE_Q16", "1") != "0"  # 0: passed unchecked, as before Q16
+    if check and not re.fullmatch(r"\d{1,3}", node):  # Q16 (C21): node:<major>-slim names it
         raise TargetError(f"target-image: [toolchain] node = {node!r} — give a major version, "
                           "such as \"22\"; nothing built")  # fmt: skip
     python = chain.get("python")

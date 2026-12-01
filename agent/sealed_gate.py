@@ -52,6 +52,7 @@ _PASSED = (
     "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
     "QUALITY_FAST_CHECK", "QUALITY_CHECKS", "QUALITY_CHECK_TIMEOUT_S",
     "SWARM_CHECKS_PROFILE",  # Q16 (C12)
+    "SWARM_DEPS_Q16",  # Q16 (C18): the venv order of prepare_dependencies in the gate
     "GIT_NO_REPLACE_OBJECTS",  # Q16 (C08): the base commit itself, as in the worker
 )  # fmt: skip
 _FIXED = {

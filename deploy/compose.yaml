@@ -109,6 +109,7 @@ x-agent-base: &agent-base
     PROTECT_TESTS: "${PROTECT_TESTS:-1}"
     REPRO_ENFORCE: "${REPRO_ENFORCE:-1}"
     BLOCKED_EXIT: "${BLOCKED_EXIT:-1}"
+    SWARM_DEPS_Q16: "${SWARM_DEPS_Q16:-1}"
     QUALITY_FAST_CHECK: "${QUALITY_FAST_CHECK-ruff check --force-exclude}"
     QUALITY_CHECKS: "${QUALITY_CHECKS:-ruff check .;pytest -q}"
     QUALITY_CHECK_TIMEOUT_S: "${QUALITY_CHECK_TIMEOUT_S:-300}"

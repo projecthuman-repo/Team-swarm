@@ -218,9 +218,7 @@ def test_only_a_dependency_change_needs_a_rebuilt_image(tmp_path, edit, expected
 
 def test_a_new_manifest_without_dependencies_is_not_a_dependency_change(tmp_path):
     assert changes(tmp_path, {"a.py": "x = 1\n"}, {"pyproject.toml": "[tool.ruff]\n"}) == []
-    assert changes(tmp_path / "2", {"a.py": "x = 1\n"}, {"pyproject.toml": PY}) == [
-        "pyproject.toml"
-    ]
+    assert changes(tmp_path / "2", {"a.py": "x = 1\n"}, {"pyproject.toml": PY}) == []
 
 
 # --- C17: AGENT_IMAGE in deploy/.env reaches the lane's sealed gate ---------------------

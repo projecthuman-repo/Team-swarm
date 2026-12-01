@@ -555,3 +555,9 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `scripts/profile_init.py` `_node`; `scripts/target_image.py` `toolchain` | extended | Q16 — C21 (D-080 (i)) |
 | `eval/packs/README.md`, RUNBOOK (target image, onboarding, baseline), Makefile `mine-pack` help | extended | Q16 — D-080 |
 | `tests/test_q16_target_and_packs.py` | generated (new) | Q16 — D-080 |
+| `scripts/mine_pack.py` `q16_on` (`MINE_PACK_Q16`), `checkout_paths`, `tree_env`, `mine` (every held-out file run; a non-test name failing at the fix is not a test), `branch_of` | extended | Q16 — C13 / C15 / C19 / C20 corrected after review, switch `MINE_PACK_Q16=0` (D-080 (j)) |
+| `agent/sandbox.py` `deps_q16_on` (`SWARM_DEPS_Q16`), `_governed`, `_declares_workspace`, `MANIFEST_LOCKS`, `PNPM_DEPENDENCIES`, `manifest_dependencies`, `dependency_changes`, `prepare_dependencies`; `agent/sealed_gate.py` `_PASSED` | extended | Q16 — C16 (a manifest a lockfile follows) / C18, switch `SWARM_DEPS_Q16=0` (D-080 (j)) |
+| `deploy/agent-settings.toml` `SWARM_DEPS_Q16`; `deploy/compose.yaml`, `deploy/k8s/agent-settings.yaml`, `.env.example` (generated; `MINE_PACK_Q16`, `TARGET_NODE_Q16` by hand) | extended | Q16 — D-080 (j) |
+| `scripts/profile_init.py` `_node`; `scripts/target_image.py` `toolchain` (`TARGET_NODE_Q16`) | extended | Q16 — C21 switch (D-080 (j)) |
+| `eval/packs/README.md`, RUNBOOK (target image, onboarding, baseline), README options table | extended | Q16 — D-080 (j) |
+| `tests/test_q16_target_and_packs.py` (one assertion, D-080 (j)); `tests/test_q16_target_and_packs_2.py` | extended; generated (new) | Q16 — D-080 (j) |

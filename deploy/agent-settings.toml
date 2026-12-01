@@ -205,6 +205,12 @@ group = "gate"
 help = "1 = SWARM_BLOCKED.md from the engine (or in an escalated patch) ends the task as `blocked` (Q7, Q16); 0 = as before"
 
 [[setting]]
+name = "SWARM_DEPS_Q16"
+default = "1"
+group = "gate"
+help = "in a target image (Q8): 1 = only a lockfile, or a dependency field of a manifest a lockfile follows, is a dependency change, and the shallowest Python lockfile's venv is first on PATH (Q16); 0 = any package.json / pyproject.toml edit is, and the last venv in path order wins, as Q8"
+
+[[setting]]
 name = "QUALITY_FAST_CHECK"
 default = "ruff check --force-exclude"
 keep_empty = true

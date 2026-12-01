@@ -4,22 +4,26 @@
 
 Walks the first-parent history of the repository's integration branch (else
 main, else HEAD; a local branch, else origin's). A candidate is a commit that
-changes at least one test module — a file under the profile's `tests.paths`
-(else the swarm's default globs) named like a test (`test_*.py`, `*_test.py`,
-`*.test.js`, `*.spec.ts`, …). For each candidate, the parent is the base and
-the commit is the fix; every file under `tests.paths` the commit added or
-changed is held out (conftest, helpers and data too), and only its test
-modules are run. Validation, in the target's own environment (run this where
-its dependencies are installed — a target image, whose caches each scratch
-worktree gets, or its own virtualenv; the worktree's own code is imported
-first, never an installed copy of the target, and a checkout's node_modules
-is linked into it):
+changes at least one file under the profile's `tests.paths` (else the swarm's
+default globs). For each candidate, the parent is the base and the commit is
+the fix; every file under `tests.paths` the commit added or changed is held
+out (conftest, helpers and data too). Validation, in the target's own
+environment (run this where its dependencies are installed — a target image,
+whose caches each scratch worktree gets, or its own virtualenv, where an
+editable install of the target is shadowed by the worktree's copy; a
+checkout's node_modules is linked into the worktree):
 
   - each held-out file is run with the profile's `tests.run` (else
     `pytest -q`) at the base (with the held-out files copied in) and at the fix;
+  - a file not named like a test module (`test_*.py`, `*_test.py`,
+    `*.test.js`, `*.spec.ts`, …) that fails at the fix is not a test (a
+    conftest, helper or data file): held out, not run by the grader;
   - fail-to-pass: fails at the base, passes at the fix; pass-to-pass: passes
-    at both; a held-out file that fails at the fix rejects the candidate;
+    at both; a test module that fails at the fix rejects the candidate;
   - at least one fail-to-pass file, and at least one non-test file changed.
+
+MINE_PACK_Q16=0 mines as Q9 did (every held-out file is a test, the miner's
+own environment, local branches only, a rerun keeps earlier instances).
 
 Valid instances go to eval/packs/<PACK>/<id>/ — task.json and held_out/ (the
 test files at the fixing commit, which the engine never sees); the rest to
@@ -57,6 +61,14 @@ _TEST_MODULE = re.compile(rf"^(test_.+\.py|.+[._-](test|spec){_CODE}|test-.+{_CO
 TIMEOUT_S = int(os.environ.get("MINE_TEST_TIMEOUT_S", "600"))
 
 
+def q16_on() -> bool:
+    """MINE_PACK_Q16=0 mines as Q9 did: every changed file under tests.paths is
+    run as a test (C13), in the miner's own environment (C14, C15), from a
+    local branch only (C20), and a pack mined again keeps its earlier
+    instances (C19)."""
+    return os.environ.get("MINE_PACK_Q16", "1") != "0"
+
+
 def git(repo: str, *args: str, check: bool = True) -> str:
     return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True,
                           check=check).stdout  # fmt: skip
@@ -64,7 +76,7 @@ def git(repo: str, *args: str, check: bool = True) -> str:
 
 def branch_of(repo: str) -> str:
     for name in ("integration", "main"):  # Q16 (C20): a plain clone has origin's only
-        for ref in (name, f"origin/{name}"):
+        for ref in (name, f"origin/{name}") if q16_on() else (name,):
             if git(repo, "rev-parse", "--verify", "--quiet", ref, check=False).strip():
                 return ref
     return "HEAD"
@@ -116,13 +128,41 @@ def size(repo: str, base: str, fix: str, code_files: list[str]) -> dict:
     return {"files": len(code_files), "hunks": hunks, "lines": lines}
 
 
+def checkout_paths(repo: str, tree: str, env: dict) -> list[str]:
+    """The worktree's copies of the import paths that lie in the checkout —
+    an editable install of the target (Q16 C15) — for the python on PATH.
+    Nothing else is added, so a held-out test imports what the grader's run
+    of `tests_run` would (pack_eval.grade)."""
+    found = [shutil.which(n, path=env.get("PATH")) for n in ("python", "python3")]
+    python = next(filter(None, found), None)
+    if not python:
+        return []
+    script = "import json, sys; print(json.dumps(sys.path[1:]))"  # [0]: the cwd of -c
+    try:
+        proc = subprocess.run([python, "-c", script], cwd=tree, env=env, capture_output=True,
+                              text=True, timeout=60)  # fmt: skip
+        entries = json.loads(proc.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return []
+    real = os.path.realpath(repo)
+    out = []
+    for entry in entries:
+        path = os.path.realpath(entry) if entry else ""
+        if path == real or path.startswith(real + os.sep):
+            out.append(os.path.normpath(os.path.join(tree, os.path.relpath(path, real))))
+    return out
+
+
 def tree_env(repo: str, tree: str, rev: str) -> dict:
     """The environment the held-out tests run in, in the scratch worktree
     `tree` of `rev` (Q16 C14, C15): a target image's caches (SWARM_DEPS_ROOT;
     a lockfile without one is sandbox.DependencyError), else the checkout's
-    node_modules linked beside each lockfile; the worktree's own code first
-    on PYTHONPATH, ahead of an (editable) install of the target."""
+    node_modules linked beside each lockfile; an import path into the
+    checkout (an editable install of the target) is shadowed by the
+    worktree's copy."""
     env = dict(os.environ)
+    if not q16_on():
+        return env
     if sandbox.deps_root():
         env = asyncio.run(sandbox.prepare_dependencies(tree, env, rev, sandbox.deps_root()))
     else:
@@ -133,8 +173,9 @@ def tree_env(repo: str, tree: str, rev: str) -> dict:
             link = os.path.join(tree, os.path.dirname(path), "node_modules")
             if os.path.isdir(modules) and not os.path.lexists(link):
                 os.symlink(modules, link)
-    first = [os.path.join(tree, "src")] if os.path.isdir(os.path.join(tree, "src")) else []
-    env["PYTHONPATH"] = os.pathsep.join([*first, tree, *filter(None, [env.get("PYTHONPATH")])])
+    first = checkout_paths(repo, tree, env)
+    if first:
+        env["PYTHONPATH"] = os.pathsep.join([*first, *filter(None, [env.get("PYTHONPATH")])])
     return env
 
 
@@ -173,7 +214,7 @@ def mine(target: str, out_dir: str, max_instances: int = 100, workdir: str | Non
     commits = git(target, "rev-list", "--first-parent", branch).split()
     valid, rejected = [], []
     os.makedirs(out_dir, exist_ok=True)
-    for name in os.listdir(out_dir):  # Q16 (C19): an earlier run's instances go
+    for name in os.listdir(out_dir) if q16_on() else ():  # Q16 (C19): earlier instances go
         if os.path.isfile(os.path.join(out_dir, name, "task.json")):
             shutil.rmtree(os.path.join(out_dir, name))
     for fix in commits:
@@ -195,9 +236,8 @@ def mine(target: str, out_dir: str, max_instances: int = 100, workdir: str | Non
                     held_paths.append(path)
             else:
                 code.append(path)
-        tests = [p for p in held_paths if is_test_module(p)]
-        if not tests:
-            continue  # not a candidate: no test module changed
+        if not held_paths:
+            continue  # not a candidate: no test file changed
         record = {"commit": fix, "base": base}
         if not code:
             rejected.append({**record, "reason": "no non-test change"})
@@ -205,11 +245,17 @@ def mine(target: str, out_dir: str, max_instances: int = 100, workdir: str | Non
         held = {p: subprocess.run(["git", "show", f"{fix}:{p}"], cwd=target, capture_output=True,
                                   check=True).stdout for p in held_paths}  # fmt: skip
         try:
-            at_base = run_tests(target, base, run, tests, held, workdir)
-            at_fix = run_tests(target, fix, run, tests, {}, workdir)
+            at_base = run_tests(target, base, run, held_paths, held, workdir)
+            at_fix = run_tests(target, fix, run, held_paths, {}, workdir)
         except sandbox.DependencyError as err:  # a lockfile the target image has no cache for
             rejected.append({**record, "reason": str(err)})
             continue
+        # Q16 (C13): a file not named like a test module (a conftest, helper or
+        # data file — or a test under another name) that fails at the fixing
+        # commit is not a test: held out, not run by the grader
+        tests = [p for p in held_paths if not q16_on() or is_test_module(p) or at_fix[p]]
+        if not tests:
+            continue  # not a candidate: no test among the changed files
         failing_at_fix = [p for p in tests if not at_fix[p]]
         if failing_at_fix:
             rejected.append({**record, "reason": "held-out tests fail at the fixing commit: "

@@ -1020,6 +1020,13 @@ def deps_root() -> str:
     return os.environ.get("SWARM_DEPS_ROOT", "")
 
 
+def deps_q16_on() -> bool:
+    """SWARM_DEPS_Q16=0 restores Q8's dependency handling in a target image:
+    any package.json / pyproject.toml edit is a dependency change (C16), and
+    the venv of the last Python lockfile in path order wins (C18)."""
+    return os.environ.get("SWARM_DEPS_Q16", "1") != "0"
+
+
 def lockfile_kind(path: str) -> str | None:
     return LOCKFILES.get(os.path.basename(path))
 
@@ -1062,7 +1069,7 @@ async def prepare_dependencies(repo: str, env: dict, base: str, root: str) -> di
             venvs.append((path.count("/"), kind != "uv", path, venv))
     # Q16 (C18): the shallowest lockfile's venv (uv.lock before requirements.txt
     # at one depth) is first on PATH and is VIRTUAL_ENV — not the last in path order
-    for *_, venv in sorted(venvs, reverse=True):
+    for *_, venv in sorted(venvs, reverse=True) if deps_q16_on() else venvs:
         env["PATH"] = os.path.join(venv, "bin") + os.pathsep + env.get("PATH", "")
         env["VIRTUAL_ENV"] = venv
     if exclude and os.path.isdir(os.path.join(repo, ".git")):  # never part of the change
@@ -1080,6 +1087,9 @@ PACKAGE_JSON_DEPENDENCIES = (
     "dependencies", "devDependencies", "optionalDependencies", "peerDependencies",
     "bundleDependencies", "bundledDependencies", "overrides", "resolutions", "workspaces",
 )  # fmt: skip
+PNPM_DEPENDENCIES = ("overrides", "patchedDependencies")  # package.json "pnpm": {...}
+# a manifest whose lockfile (and so the image's cache) can follow it (C16)
+MANIFEST_LOCKS = {"package.json": ("npm", "pnpm", "yarn"), "pyproject.toml": ("uv",)}
 
 
 def manifest_dependencies(path: str, text: str | None):
@@ -1090,7 +1100,11 @@ def manifest_dependencies(path: str, text: str | None):
     try:
         if os.path.basename(path) == "package.json":
             data = json.loads(text)
-            return {k: data[k] for k in PACKAGE_JSON_DEPENDENCIES if k in data}
+            out = {k: data[k] for k in PACKAGE_JSON_DEPENDENCIES if k in data}
+            pnpm = data.get("pnpm", {})
+            if isinstance(pnpm, dict):
+                out.update({f"pnpm.{k}": pnpm[k] for k in PNPM_DEPENDENCIES if k in pnpm})
+            return out
         data = tomllib.loads(text)
     except (ValueError, TypeError, AttributeError):
         return None
@@ -1117,14 +1131,48 @@ async def _manifest_changes_dependencies(repo: str, env: dict, base: str, path: 
     return before is not None and after is not None and before != after
 
 
+def _declares_workspace(repo: str, directory: str, name: str) -> bool:
+    try:
+        with open(os.path.join(repo, directory, name), errors="replace") as f:
+            text = f.read()
+        if name == "package.json":
+            data = json.loads(text)
+            pnpm = os.path.join(repo, directory, "pnpm-workspace.yaml")
+            return (isinstance(data, dict) and "workspaces" in data) or os.path.isfile(pnpm)
+        return "workspace" in tomllib.loads(text).get("tool", {}).get("uv", {})
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
+
+
+def _governed(repo: str, path: str, locks: set[str]) -> bool:
+    """Q16 (C16): a lockfile of the manifest's kind lies beside it, or in an
+    ancestor directory whose manifest declares a workspace — a manifest no
+    lockfile follows (a fixture, an example) has no cache to rebuild."""
+    name, here = os.path.basename(path), os.path.dirname(path)
+    for lock in locks:
+        there = os.path.dirname(lock)
+        if lockfile_kind(lock) not in MANIFEST_LOCKS[name]:
+            continue
+        if there == here or ((there == "" or here.startswith(there + "/"))
+                             and _declares_workspace(repo, there, name)):  # fmt: skip
+            return True
+    return False
+
+
 async def dependency_changes(repo: str, env: dict, base: str) -> list[str]:
     """Lockfiles the run changed, and manifests whose dependency fields it
-    changed (a target image cannot follow). Q16 (C16): any other manifest
-    edit — a [tool.ruff] table, a package.json script — is left to the gate."""
+    changed where a lockfile follows them (a target image cannot follow).
+    Q16 (C16): any other manifest edit — a [tool.ruff] table, a package.json
+    script, a fixture's package.json — is left to the gate."""
+    touched = await touched_paths(repo, env, base)
+    if not deps_q16_on():  # SWARM_DEPS_Q16=0: as Q8
+        return [p for p in touched if lockfile_kind(p) or os.path.basename(p) in MANIFESTS]
+    locks = set(await lockfiles_at(repo, env, base)) | {p for p in touched if lockfile_kind(p)}
     out = []
-    for p in await touched_paths(repo, env, base):
+    for p in touched:
         if lockfile_kind(p) or (
             os.path.basename(p) in MANIFESTS
+            and _governed(repo, p, locks)
             and await _manifest_changes_dependencies(repo, env, base, p)
         ):
             out.append(p)

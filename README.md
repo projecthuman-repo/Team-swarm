@@ -214,6 +214,7 @@ docs ships runnable:
 | Existing tests editable (Q6) | protected, restored from the base | `PROTECT_TESTS=0`; per task: label `swarm-tests-change` |
 | No fail-to-pass / no blocked exit (Q7) | a bug fix's new test must fail on the base; `SWARM_BLOCKED.md` ends the task | `REPRO_ENFORCE=0` / `BLOCKED_EXIT=0` |
 | Target image (Q8) | the agent image | `make target-image TARGET=<checkout>` + `AGENT_IMAGE=<tag>` |
+| Target image and miner before their Q16 fixes | a lockfile-followed manifest's dependency fields, the shallowest venv; helpers that fail at the fix are not tests; a node range's first number | `SWARM_DEPS_Q16=0` / `MINE_PACK_Q16=0` / `TARGET_NODE_Q16=0` |
 | Architect mode off (Q13) | `--architect` | `SWARM_ARCHITECT=0` |
 | mini-swe-agent engine, sealed (Q12) | aider | `make engine-image ENGINE=mini` + `make engines` (`AGENT_ENGINE=mini-swe-agent`; on a host only with `ENGINE_ON_HOST=1`) |
 | Candidates for swarm-hard tasks (Q14) | one run | `SPECULATIVE_CANDIDATES=3` (`make speculative TASK=<id>` for one task) |
