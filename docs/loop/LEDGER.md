@@ -461,3 +461,8 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `tests/fixtures/ts-target/` | generated (new) | Q8 — the TypeScript fixture |
 | `conventions/licensing.md` "Target images"; RUNBOOK §5 | extended | Q8 |
 | `tests/test_q8_target_image.py` | generated (new) | Q8 |
+| `scripts/mine_pack.py`, `make mine-pack` | generated (new) / extended | Q9 |
+| `eval/packs/README.md` | generated (new) | Q9 — the pack format |
+| `eval/golden/README.md` | extended | Q9 — "the smoke pack" |
+| `tests/swarm_fixtures.py` fake Forgejo `GET /issues/{n}` | extended | Q9 |
+| `tests/test_q9_mine_pack.py` | generated (new) | Q9 |

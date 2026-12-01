@@ -43,7 +43,7 @@ endif
         models models-35b models-bf16 migrate logs footprint \
         verify-integration tools ingest-container lock sync torch-cpu-lock \
         ci-local hooks up-lite down-lite ollama clean disk-usage perses-migrate \
-        profile-init target-image
+        profile-init target-image mine-pack
 
 quickstart: up bootstrap ## start infra and bootstrap everything
 
@@ -239,6 +239,12 @@ profile-init: ## propose a checks profile (.swarm/checks.toml) for TARGET=<check
 target-image: ## build a target image for TARGET=<checkout>: the agent image + the profile's [toolchain] (node, python) + a dependency cache per lockfile (Q8); TARGET_IMAGE=<tag>
 	@test -n "$(TARGET)" || { echo "usage: make target-image TARGET=<checkout> [TARGET_IMAGE=<tag>]" >&2; exit 2; }
 	python scripts/target_image.py $(TARGET) $(if $(TARGET_IMAGE),--tag $(TARGET_IMAGE))
+
+PACK ?=
+MAX ?= 100
+mine-pack: ## mine a task pack with held-out tests from TARGET=<checkout>'s history into eval/packs/PACK (Q9); run where the target's dependencies are installed
+	@test -n "$(TARGET)" -a -n "$(PACK)" || { echo "usage: make mine-pack TARGET=<checkout> PACK=<name> [MAX=100]" >&2; exit 2; }
+	python scripts/mine_pack.py $(TARGET) --pack $(PACK) --max $(MAX)
 
 gen: ## regenerate protobuf code from proto/ (needs grpcio-tools; or use buf)
 	python -m grpc_tools.protoc -Iproto \

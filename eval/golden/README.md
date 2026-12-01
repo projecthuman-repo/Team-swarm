@@ -1,4 +1,10 @@
-# eval/golden — the shadow-eval task pack (v4.1 T6.1)
+# eval/golden — the smoke pack (v4.1 T6.1)
+
+The ten synthetic tasks below are the **smoke pack**: a quick check that the
+flow works end to end. They are not the yardstick a default is decided by —
+that is a mined pack with held-out tests (`eval/packs/<name>/`, `make
+mine-pack`, code-quality round Q9) run by `scripts/shadow_eval.py --pack`
+with repeats and an interval (Q10; `conventions/evaluation.md`).
 
 Golden tasks replayed by `scripts/shadow_eval.py` to compare a candidate
 config (model, scaffold, flag) against the current default before ANY

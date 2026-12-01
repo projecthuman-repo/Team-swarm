@@ -1921,3 +1921,24 @@ with Node 22.23.4 and a real `npm ci` cache; the image build and the run
 inside it with `--network none` are `make verify-integration`
 (`scripts/target_image_smoke.sh`, which runs `scripts/target_task_smoke.py`
 in the image).
+
+## D-069 — Q9: task packs with held-out tests, mined from history
+
+`scripts/mine_pack.py` (`make mine-pack`). Granularity is the test *file*,
+not the test function: the profile's `tests.run` takes a list of files in
+every language the round supports, so a held-out file is run on its own at
+the base (the held-out copies in place, in a scratch worktree) and at the
+fix — fail-to-pass when it fails then passes, pass-to-pass when it passes at
+both, and a candidate is rejected when any held-out file fails at the fix,
+when none is fail-to-pass, or when the commit changes no non-test file. A
+commit that changes no test file is not a candidate. The reference size is
+the non-test diff's files, `@@` hunks (`--unified=0`) and lines added +
+removed. The role is `frontend` when most changed non-test files have a
+front-end extension, else `backend`; labels come from the linked issue. The
+task text is the linked issue (`#<n>` in the message, `FORGEJO_TOKEN` set:
+`GET /repos/{o}/{r}/issues/{n}`), else the commit message cut at the first
+patch line. *This repository's own history* is not mined in the session:
+each commit would need its own `uv.lock` synced into an environment, beyond
+the session's limits; the run is deferred (`make mine-pack TARGET=.
+PACK=team-swarm MAX=100`, owner step 5). `eval/golden/README.md` now calls
+the ten-task pack the smoke pack.
