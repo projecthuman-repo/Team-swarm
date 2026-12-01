@@ -3145,3 +3145,22 @@ installed engines `test_the_installed_engines_look_up_no_host_but_the_model`
 The `real` tests run where `SWARM_ENGINE_TEST_HOME` holds the engine
 environments; they ran here against mini-swe-agent 2.4.6 and
 openhands-sdk 1.65.0 installed from `uv.lock`, and skip in `make ci-local`.
+
+(f) *C35 after the reading — OpenHands' 124 was still never charged.* (d)
+made the runner exit 124 with its tokens line at its wall time, but the
+sandbox ran the engine with `_run(..., check=True)`: any non-zero exit
+raised `RuntimeError` before `parse_tokens` and `budget.spend`, so a run
+that reached its wall time failed the task without charging what it spent
+(mini's stop exits 0 and was charged). Now, for a sealed engine (not a
+custom `AGENT_ENGINE_CMD`), `engine_until_green` runs it with
+`check=False`, parses and charges its tokens (and adds them to the run's
+`tokens_spent`), and then raises the same `RuntimeError` on a non-zero
+exit, so the task still fails as before (poisoned, its metrics recorded);
+aider, Codex and a custom command are unchanged. Switch: the group's
+(`AGENT_ENGINE=aider`). Test:
+`tests/test_q16_engines.py::test_a_sealed_engines_failed_run_is_charged_before_it_fails`
+(the stand-in OpenHands and mini exit 124 with their token shape through
+`sandbox.run_sandboxed_aider`: the task fails with `exited 124`, the budget
+and the failed run's `tokens_spent` hold 1500 where both were 0, nothing is
+pushed). A run the sandbox itself kills (a step longer than the margin) is
+still not charged, as (d) says.

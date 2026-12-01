@@ -1690,10 +1690,16 @@ async def run_sandboxed_aider(
             check_out = ""
             for cycle in range(MAX_REPAIR_CYCLES + 1):
                 _heartbeat(workdir)
-                _, out = await _run(engine_cmd(prompt), repo, env, TASK_TIMEOUT_S)
+                cmd = engine_cmd(prompt)
+                # Q16 (C35): a sealed engine's failed run (OpenHands' 124 at its wall
+                # time) is charged what it spent before it fails the task as before
+                sealed = ENGINE in engines.SEALED and not ENGINE_CMD
+                code, out = await _run(cmd, repo, env, TASK_TIMEOUT_S, check=not sealed)
                 spent = max(parse_tokens(out), 1)  # engine-aware (aider|codex)
                 result.tokens_spent += spent
                 await budget.spend(spent)
+                if code != 0:
+                    raise RuntimeError(f"{cmd[0]} exited {code}:\n{out[-2000:]}")
                 if deps_root():  # Q8: a target image cannot follow a dependency change
                     changed = await dependency_changes(repo, env, base)
                     if changed:

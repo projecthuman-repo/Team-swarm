@@ -23,10 +23,20 @@ import pytest
 
 from agent import engines, sandbox
 from agent.engines import MINI, OPENHANDS
-from tests.swarm_fixtures import GIT_ENV
+from tests.swarm_fixtures import GIT_ENV, scripted  # noqa: F401
+from tests.test_q0_scripted_engine import SLUGIFY, Budget
 from tests.test_q2_guidance_and_sampling import clone
-from tests.test_q12_engines import REAL, ROOT, ChatServer, chat, openhands_run, real  # noqa: F401
+from tests.test_q12_engines import (  # noqa: F401
+    REAL,
+    ROOT,
+    ChatServer,
+    chat,
+    openhands_run,
+    real,
+    stand_in,
+)
 from tests.test_r19_agent_limits import compose_cli
+from tests.test_r20_claim_lost import new_task
 
 LIQUID = "Templates: wrap Liquid in {% raw %}{{ page.title }}{% endraw %}.\nLater: {{ 7*6 }}"
 
@@ -233,6 +243,22 @@ def test_the_openhands_runner_raises_an_error_before_its_wall_time(monkeypatch):
     monkeypatch.setattr(openhands_run, "build", lambda args, workspace: conversation)
     with pytest.raises(RuntimeError, match="model down"):
         openhands_run.main(ARGS)
+
+
+@pytest.mark.parametrize("engine,shape", [(OPENHANDS, "openhands"), (MINI, "mini")])
+def test_a_sealed_engines_failed_run_is_charged_before_it_fails(stand_in, monkeypatch, engine,
+                                                                shape):  # fmt: skip
+    """OpenHands' 124 at its wall time (or any failed sealed run) through the
+    sandbox: the task still fails, after what the run spent is charged."""
+    monkeypatch.setenv("ENGINE_ON_HOST", "1")
+    monkeypatch.setattr(sandbox, "ENGINE", engine)
+    stand_in.play([{"write": SLUGIFY, "tokens": shape, "exit": 124}])
+    task, budget = new_task(title="add slugify"), Budget()
+    with pytest.raises(sandbox.PoisonError, match="exited 124") as failed:
+        asyncio.run(sandbox.run_sandboxed_aider(task, "tok", budget=budget))
+    assert budget.used == 1500  # before: 0, the sandbox raised before parsing the tokens
+    assert failed.value.result.tokens_spent == 1500  # the failed run's recorded metrics
+    assert f"feature/{task.task_id}" not in stand_in.branches()
 
 
 class SlowChat(http.server.BaseHTTPRequestHandler):

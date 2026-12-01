@@ -585,3 +585,5 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `deploy/Containerfile.engine` `LITELLM_LOCAL_MODEL_COST_MAP` | extended | Q16 — C49 (D-082 (e)) |
 | `scripts/engine_image_check.py` (a decoy `mini.yaml`, the engines' environment) | extended | Q16 — C32, C49 (D-082) |
 | `tests/test_q16_engines.py` | generated (new) | Q16 — D-082 |
+| `agent/sandbox.py` `engine_until_green` (a sealed engine's failed run charged before it fails) | extended | Q16 — C35 after the reading (D-082 (f)) |
+| `tests/test_q16_engines.py` `test_a_sealed_engines_failed_run_is_charged_before_it_fails` | extended | Q16 — D-082 (f) |

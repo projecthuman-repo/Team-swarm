@@ -282,7 +282,8 @@ dependency group and installed in its own environment; both run in process
 on the task's clone, with steps = the task's budget / `ENGINE_STEP_TOKENS`
 and wall time `TASK_TIMEOUT_S` less `ENGINE_TIME_MARGIN_S` (120 s, at most
 half; Q16), so the engine stops itself and its tokens are counted before the
-sandbox kills it. mini reads its own `mini.yaml` by its absolute path, never
+sandbox kills it (OpenHands then exits 124: the task fails, charged what
+it spent). mini reads its own `mini.yaml` by its absolute path, never
 one in the target's clone; litellm uses the model cost map it ships
 (`LITELLM_LOCAL_MODEL_COST_MAP=True`), so neither engine looks up a host at
 start (Q16). They run only in the sealed engine image
