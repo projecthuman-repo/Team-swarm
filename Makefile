@@ -44,7 +44,7 @@ endif
         verify-integration tools ingest-container lock sync torch-cpu-lock \
         ci-local hooks up-lite down-lite ollama clean disk-usage perses-migrate \
         profile-init target-image mine-pack review-eval engine-image engines \
-        baseline compare compare-all
+        baseline compare compare-all finish-check finish-up
 
 quickstart: up bootstrap ## start infra and bootstrap everything
 
@@ -302,6 +302,12 @@ sync: ## uv sync --frozen GROUPS="agent dev" EXTRAS="embeddings" (never agent + 
 
 torch-cpu-lock: ## enable CPU torch wheels for the torch extras and re-lock (needs download.pytorch.org)
 	./scripts/torch_cpu_lock.sh
+
+finish-check: ## finish loop: decide every row of docs/loop/FINISH.md from artifacts; last line FINISH-CHECK: COMPLETE | OWNER <n> | OPEN <n>
+	@./scripts/finish_check.sh
+
+finish-up: ## finish loop: bring the runtime up from nothing (so far: the container daemon); safe to repeat
+	@./scripts/finish_up.sh
 
 # Every check that needs a runtime host (Podman, GPU, the running spine).
 # Tasks that cannot prove their acceptance in a dev session append their

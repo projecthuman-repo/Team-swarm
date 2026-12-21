@@ -3429,3 +3429,57 @@ Tests (`tests/test_q16_equivalence_fanout.py`):
 line(s)" and the smaller of two equally scored candidates wins; without
 the fix the first wins) and `test_a_single_run_through_candidates_is_not_measured`
 (n=1 or not hard: still no measure). No existing test changed.
+
+## D-085 — F1: how the finish check decides
+
+The charter leaves the form open; decided here.
+
+(a) *Recorded results.* A check that cannot be repeated on every run (a step
+of `make verify-integration`, a test suite, a push that must be refused) is
+run through `scripts/finish_record.sh`, which writes its result, commit and
+duration: the steps into `docs/loop/verify-integration.tsv`, the others into
+`docs/loop/finish-evidence.tsv` (a file §6 does not name). A run on
+uncommitted code, or during which the code moved, is written `<commit>-dirty`
+and never accepted.
+
+(b) *Stale.* "Code" is everything outside `docs/` and `eval/reports/`, as the
+charter says, and also not `eval/last_report.md` (a step of the target writes
+it) nor `eval/packs/team-swarm/` (F7's data; no step reads it). Otherwise
+committing F5's and F7's own results would make every step stale. The
+evidence of F1–F6 may be older than the code: F10 asks for fresh suites and
+fresh steps on the final tree.
+
+(c) *Blocks.* `docs/loop/blocked.tsv` holds what this machine cannot do, with
+a kind that is probed on every run (host, gpu, disk, estimate, attempts). A
+block covers only the item its key names (`F3:model`, `F5:<step>`; the list is
+in the script's header), and counts only with its action in `OWNER_STOP.md`;
+work that can be done here stays `open`.
+
+(d) *Exit codes.* COMPLETE 0, OPEN 1, OWNER 3. make prints its own "Error"
+line on standard error after the verdict; the verdict is the last line on
+standard output (`make finish-check 2>/dev/null`).
+
+(e) *Heartbeat.* The time of the last sign of work — the log grew, the job's
+processes used the processor, or the containers used at least half a
+processor (a build, a model answering) — not of a ticking keeper, which would
+stay fresh over a hung command. `finish_job.sh stop` is added: restarting a
+hung job needs a way to end it.
+
+(f) *The reading.* A reviewer given only the diff and the acceptance refuted
+the first version with twelve findings; all were fixed, each with a test where
+one can exist. The worst: a block on a row hid the row's own failures, and
+the comparisons' real numbers (7a, 8b, 11c) were not recognised, so F9 could
+never close.
+
+## D-086 — F0: corrections to the charter's facts
+
+- `ghcr.io` is reachable but its layers come from
+  `pkg-containers.githubusercontent.com`, which is refused, so no Python image
+  of the tree builds until it is allowed (uv is copied from ghcr.io).
+- Docker Hub is on the default list, and its anonymous limit (100 pulls an
+  hour) is shared with other users of the address: 429 on the first day.
+  `mirror.gcr.io`, Google's public cache of Docker Hub, is reachable.
+- A container on an ordinary network opened TCP connections to public
+  addresses without the proxy. Nothing in this loop builds on that: a
+  container that must fetch is given the proxy.
+- This VM shows 59 GB free, not 30.

@@ -606,3 +606,10 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `tests/test_q16_equivalence_fanout.py` | generated (new) | Q16 — D-084 (b) |
 | `docs/loop/OWNER_STOP.md` rewritten per §6 (the earlier rounds' text in its history, `git show fb32d6a:docs/loop/OWNER_STOP.md`) | extended | Q16 |
 | `docs/loop/STATE.md` Q16 row; the round closed | extended | Q16 |
+| `scripts/finish_check.sh`, `make finish-check` | generated (new) | F1 — D-085 |
+| `scripts/finish_record.sh`, `scripts/finish_lib.sh` | generated (new) | F1 — D-085 (a), (b) |
+| `scripts/finish_job.sh` | generated (new) | F1 — D-085 (e) |
+| `scripts/finish_up.sh`, `make finish-up` (starts the container daemon) | generated (new) | F1 |
+| `tests/test_f1_finish.py` | generated (new) | F1 |
+| `docs/loop/FINISH.md`, `JOURNAL.md`, `HANDOFF.md`, `HOST.md`; `STATE.md` "Finish round" | generated (new) / extended | F0, F1 |
+| `.gitignore`: `docs/loop/logs/`, `deploy/.secrets/` | extended | F1 |

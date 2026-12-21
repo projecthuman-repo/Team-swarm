@@ -459,3 +459,24 @@ first row that is not `DONE` / `DONE-DEFERRED-INTEGRATION`.
 | Q16 | Close-out | DONE | **One adversarial review over Q1–Q15**: eight area finders (Q0–Q2, Q3–Q4, Q5–Q7, Q8–Q9, Q10/Q11/Q13, Q12, Q14–Q15, switches and the standing rules), one skeptic per finding trying to refute it by reproduction: 53 findings, **51 confirmed**, 2 refuted. **All 51 fixed**, each with a test that fails without it, in eight groups (D-077 guidance and settings; D-078 commit, push and pull requests; D-079 profile, protected tests, fail-to-pass — the escalation lane now applies Q6/Q7; D-080 target image and miner; D-081 the evaluation; D-082 the sealed engines; D-083 candidates and lessons; D-084 the equivalence test); **each fix commit read once by a reader that did not write it**, the reader's confirmed problems fixed in one follow-up commit per group, which ended the reviewing (16 commits). New restoring switches: `SWARM_PUSH_FORCE`, `SWARM_ROUND_METRICS`, `SWARM_CHECKS_PROFILE`, `SWARM_DEPS_Q16`, `TARGET_NODE_Q16`, `MINE_PACK_Q16`, `EVAL_Q16`, `ENGINE_TIME_MARGIN_S`. **§7 as a test** (`tests/test_q16_equivalence.py`): feature/lean-precise's head and this tree run the same scripted scenarios with every switch at its restoring value — equal outcome, counters, prompts, aider's argv, every command the sandbox runs, the pushed branch and the worker's database writes. Version 4.3.0 (pyproject, relay package and lock, the project line of uv.lock); README (the v4.3 section, its targets, the options table), RUNBOOK (guidance, the checks profile, the engines, candidates, lessons, onboarding a repository, the pull-request flow, baseline and comparisons), `.env.example`; LEDGER and DECISIONS current (D-076–D-084); `OWNER_STOP.md` rewritten per §6. **Final tree**: `make ci-local` 1014 passed, 19 skipped; `REQUIRE_POSTGRES=1` 1010 passed, 23 skipped (fastembed, the headroom / Strix / engine environments, NATS — each named); **the real-server queue scenarios** (`tests/test_r12_nats.py`, `tests/test_r13_nats.py` on a throwaway nats-server 2.12.15 with natscli 0.5.2) 6 passed; the engine tests with the real mini-swe-agent 2.4.6 and OpenHands SDK 1.65.0 environments 46 passed. D-076. |
 
 **The code-quality round is closed** (2026-12-01): every row Q0–Q16 is DONE or DONE-DEFERRED-INTEGRATION with its exact deferred command; what remains is the owner's (`OWNER_STOP.md`).
+
+## Finish round (F0–F10)
+
+Opened 2026-12-21 on `feature/code-quality` at `c738766`, in a cloud VM. The
+charter is [FINISH.md](FINISH.md). This table is for reading: `make
+finish-check` decides each row from artifacts and never reads it. Resume:
+paste Post 2; it continues from the first open row.
+
+| id | row | status | evidence |
+|---|---|---|---|
+| F0 | Preflight | DONE | `docs/loop/HOST.md`: the daemon runs, a container ran, an internal network isolates, the push is accepted; five hosts to allow |
+| F1 | The finish check | DONE | `make finish-check`, `make finish-up`, `scripts/finish_job.sh`, `scripts/finish_record.sh`; `tests/test_f1_finish.py`; D-085 |
+| F2 | Tools | OPEN |  |
+| F3 | Images, the model server and the model | OPEN |  |
+| F4 | Forgejo, provisioned by one script | OPEN |  |
+| F5 | `make verify-integration`, step by step | OPEN |  |
+| F6 | The first target is this repository | OPEN |  |
+| F7 | A task pack from this repository's history | OPEN |  |
+| F8 | The baseline | OPEN | needs a GPU |
+| F9 | The eleven comparisons | OPEN | need the baseline |
+| F10 | Close | OPEN |  |
