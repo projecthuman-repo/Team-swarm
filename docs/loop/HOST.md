@@ -17,19 +17,20 @@ the thing was done on this machine, not assumed. No secrets here.
 ## Hosts
 
 Each registry was asked once for a manifest and the first kilobyte of a
-layer, from the VM through its proxy.
+layer, from the VM through its proxy. The five hosts at the end were then
+added to the environment on the owner's approval (2026-12-21) and asked again.
 
 | host | needed for | result |
 |---|---|---|
 | `registry-1.docker.io`, `production.cloudfront.docker.com` | most images | reachable, but Docker Hub allows 100 anonymous pulls an hour per address and this address is shared: **429 on 2026-12-21** |
 | `mirror.gcr.io` | the same images, Google's public Docker Hub cache | reachable; served pgvector, nats, ollama, openbao, perses, node |
 | `gcr.io` | the relay's base image | reachable |
-| `ghcr.io` | uv (every Python image), LiteLLM and the Strix sandbox (the Strix step) | manifests reachable |
-| `pkg-containers.githubusercontent.com` | the layers of every ghcr.io image | **refused by the network settings** |
-| `codeberg.org` | the Forgejo image (F4, F5) | **refused by the network settings** |
-| `registry.ollama.ai` | the Ornith and all-minilm models (F3, F5) | **refused by the network settings** |
-| `dd20bb891979d25aebc8bec07b2b3bbc.r2.cloudflarestorage.com` | where registry.ollama.ai redirects for the model files | not asked; not in the settings. The name is the one in Ollama's issue tracker (#3594, #10151) |
-| `deb.debian.org` | `git` in the agent and Codex images (apt) | not asked; not in the settings, and in no list the documentation gives |
+| `ghcr.io` | uv (every Python image), LiteLLM and the Strix sandbox (the Strix step) | reachable |
+| `pkg-containers.githubusercontent.com` | the layers of every ghcr.io image | refused, **allowed since**: served a uv layer |
+| `codeberg.org` | the Forgejo image (F4, F5) | refused, **allowed since**: reachable, but Codeberg itself answered 429 (its rate limit) |
+| `registry.ollama.ai` | the Ornith (5.6 GB) and all-minilm (46 MB) models (F3, F5) | refused, **allowed since**: both manifests served |
+| `dd20bb891979d25aebc8bec07b2b3bbc.r2.cloudflarestorage.com` | where registry.ollama.ai redirects for the model files | **allowed since**: served both models' files |
+| `deb.debian.org` | `git` in the agent and Codex images (apt) | **allowed since**: 200 |
 | `huggingface.co` and its storage hosts, `download.pytorch.org` | the fastembed model, the CPU torch wheels | not asked; already in the settings |
 | `github.com` release files, `pypi.org`, `registry.npmjs.org` | syft, percli, packages | not asked; the documentation's default list has them |
 
@@ -40,7 +41,7 @@ for) is refused too; the gate passes without it, so it is not on the list.
 probe from inside a container without the proxy, was refused by the session's
 permission check and was not repeated. The steps that need them will tell.
 
-The five hosts to add under "Allowed domains":
+The five hosts added under "Allowed domains":
 
 ```
 pkg-containers.githubusercontent.com

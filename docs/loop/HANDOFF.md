@@ -11,10 +11,9 @@ as a job (`scripts/finish_job.sh`), about 14 minutes. For a quick answer before
 a commit, run the test files in four parallel pytest processes, each with its
 own database and TMPDIR: under 4 minutes.
 
-**Before F3 and F4:** the hosts in `HOST.md` must be allowed. Ask for each
-with the step that needs it. One still refused becomes a line in
-`blocked.tsv` (`F3:model<tab>host<tab>registry.ollama.ai<tab>reason`) with its
-action in `OWNER_STOP.md`; `make finish-check` asks the host again each time.
+**Network:** the owner allowed the five hosts of `HOST.md`; all answer. A host
+that is refused later goes into `blocked.tsv`
+(`F3:model<tab>host<tab>name<tab>reason`) with its action in `OWNER_STOP.md`.
 
 **How the check works:** `make finish-check` prints its verdict last on
 standard output; make adds its own "Error 1" on standard error, so run
@@ -23,6 +22,8 @@ standard output; make adds its own "Error 1" on standard error, so run
 names it expects are in `scripts/finish_check.sh` (`proved "…"`).
 
 **Traps found:**
+- Codeberg answered 429 for `forgejo:11` on 2026-12-21: wait, ask again once,
+  before looking for another source.
 - Docker Hub answers 429 (100 pulls an hour, shared address). Pull from
   `mirror.gcr.io/<image>` (`library/` for official ones). F3 should give the
   daemon that mirror through an optional input, never a default.
