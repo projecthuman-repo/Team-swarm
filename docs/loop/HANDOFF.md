@@ -7,7 +7,9 @@ Rewritten every turn, under 40 lines. The charter is `FINISH.md`.
 **Next unit:** F2 — syft and percli 0.55.1 from their GitHub releases,
 checksums verified, into `~/.local/bin`, installed by `make finish-up`; then
 `scripts/finish_record.sh docs/loop/finish-evidence.tsv "F2 ci-local" -- make ci-local`
-as a job (`scripts/finish_job.sh`), about 14 minutes.
+as a job (`scripts/finish_job.sh`), about 14 minutes. For a quick answer before
+a commit, run the test files in four parallel pytest processes, each with its
+own database and TMPDIR: under 4 minutes.
 
 **Before F3 and F4:** the hosts in `HOST.md` must be allowed. Ask for each
 with the step that needs it. One still refused becomes a line in
