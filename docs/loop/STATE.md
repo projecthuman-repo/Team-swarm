@@ -479,4 +479,7 @@ paste Post 2; it continues from the first open row.
 | F7 | A task pack from this repository's history | DONE | `eval/packs/team-swarm`: 84 validated, 8 rejected with their reasons; D-099 |
 | F8 | The baseline | WITH THE OWNER | prepared: the pack, the command, the estimate (210 h here); needs a GPU |
 | F9 | The eleven comparisons | WITH THE OWNER | prepared: `compare-all-plan.md`; need the baseline |
-| F10 | Close | OPEN |  |
+| F10 | Close | DONE | on the final code: `make ci-local` 1163 passed, 19 skipped, every gate; the suite with Postgres 1159 passed, 23 skipped; every step of `verify-integration.tsv` fresh; `OWNER_STOP.md` rewritten; pull request #4's text brought up to date |
+
+**The finish round is closed** (2026-12-22). Left: what needs the owner or a GPU
+(F5's two long steps, F8, F9) and one proof of F3, all in [OWNER_STOP.md](OWNER_STOP.md).

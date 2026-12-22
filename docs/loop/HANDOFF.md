@@ -33,3 +33,5 @@ the session. Commit first: a result on uncommitted code is never accepted.
 - L2.3 adds the embeddings extra to `.venv`: `uv sync --frozen --group agent --group
   dev --extra orchestration` afterwards.
 - A step that passes in seconds: read what it did (D-102).
+- `make ci-local` wants the pinned `uv` 0.11.32 first on PATH; the one in `.venv`
+  (0.13.7, from an extra) exports the lock differently.

@@ -29,7 +29,7 @@ git tag lean-closing-round a357273;  git tag lean-last-fixes 52516a6
 git tag quality-phase-a f6d6c09;  git tag quality-phase-b a3a25cc
 git tag quality-phase-c f0ade37;  git tag quality-phase-d d1f86a1
 git tag quality-fixes 047b6e7;  git tag quality-close c738766
-git tag finish-close @FINISH_CLOSE@
+git tag finish-close 6da35a8
 git push origin --tags
 ```
 

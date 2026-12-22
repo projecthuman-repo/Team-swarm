@@ -8,3 +8,6 @@ F4 push to main refused, to feature/x accepted	PASS	525bcb8532ab8976d21a7ab01b47
 F3 images build	PASS	525bcb8532ab8976d21a7ab01b474b977f708b37	32	2026-12-22T02:53:26Z
 F3 generation	PASS	5825bc9b172abe7d53696553157c03c50b7aef40	224	2026-12-22T03:04:48Z
 F3 compose unchanged	PASS	5825bc9b172abe7d53696553157c03c50b7aef40	396	2026-12-22T03:11:24Z
+F6 fast, types and full in the target image without network	PASS	6da35a8acc30b6cdf37091f2c5ac19bbd85ea948	995	2026-12-22T19:56:51Z
+F10 ci-local	PASS	6da35a8acc30b6cdf37091f2c5ac19bbd85ea948	968	2026-12-22T20:29:08Z
+F10 postgres suite	PASS	6da35a8acc30b6cdf37091f2c5ac19bbd85ea948	770	2026-12-22T20:41:58Z
