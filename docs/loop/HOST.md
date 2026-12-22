@@ -14,6 +14,30 @@ the thing was done on this machine, not assumed. No secrets here.
 - internal network: ok — on an `--internal` network a peer answered on port 8000; 1.1.1.1:443 and a GitHub address gave "Network is unreachable"
 - push: ok — `git push --dry-run origin feature/code-quality` accepted
 
+## The model on this machine (F3, 2026-12-22)
+
+Ollama 0.40.25 in the compose service (`MODEL_SERVER=container`), Ornith 9B
+Q4_K_M, nothing else running. Ollama computes on the processor; the "GPU"
+share `ollama ps` shows is its name for a repacked buffer.
+
+- prompt tokens per second: 40 (1000 tokens)
+- output tokens per second: 3.2 (60 tokens; 3.0 over a 300-token answer)
+
+The model thinks before it answers: "What is 2 + 2?" took 298 output tokens
+and 130 seconds. The estimate for one engine run (aider: an architect and an
+editor call) is 5,000 prompt tokens each and 4,000 output tokens together:
+about 25 minutes, to be corrected by the first real task (F5). From it:
+
+| step that calls the model | engine runs | estimate here |
+|---|---|---|
+| L1.5 lite smoke | 1 (3 with two repairs) | 0.5-1.5 h |
+| R13 triage (`verify_cmd false`) | 3 | 1.5 h |
+| L3.2 observability | 1 | 0.5 h |
+| R7 Codex audit | 1 | 0.5 h |
+| Q13 smoke baseline, ten tasks | 10-30 | 4-12 h |
+| L2.3/L3.3/R4 shadow-eval, ten tasks for three embedders | 30-90 | 12-38 h |
+| R7 Strix quick scan | an agent loop, many calls | to be measured |
+
 ## Hosts
 
 Each registry was asked once for a manifest and the first kilobyte of a
@@ -27,7 +51,8 @@ added to the environment on the owner's approval (2026-12-21) and asked again.
 | `gcr.io` | the relay's base image | reachable |
 | `ghcr.io` | uv (every Python image), LiteLLM and the Strix sandbox (the Strix step) | reachable |
 | `pkg-containers.githubusercontent.com` | the layers of every ghcr.io image | refused, **allowed since**: served a uv layer |
-| `codeberg.org` | the Forgejo image (F4, F5) | refused, **allowed since**: reachable, but Codeberg itself answered 429 (its rate limit) |
+| `codeberg.org` | the Forgejo image (F4, F5) | allowed since, but **Codeberg itself blocks this address** ("Your IP address has been blocked by Codeberg") |
+| `data.forgejo.org` | Forgejo's own mirror, which its documentation names for this case | allowed on the owner's approval (2026-12-22): served `forgejo:11` (11.0.16) |
 | `registry.ollama.ai` | the Ornith (5.6 GB) and all-minilm (46 MB) models (F3, F5) | refused, **allowed since**: both manifests served |
 | `dd20bb891979d25aebc8bec07b2b3bbc.r2.cloudflarestorage.com` | where registry.ollama.ai redirects for the model files | **allowed since**: served both models' files |
 | `deb.debian.org` | `git` in the agent and Codex images (apt) | **allowed since**: 200 |
@@ -41,7 +66,7 @@ for) is refused too; the gate passes without it, so it is not on the list.
 probe from inside a container without the proxy, was refused by the session's
 permission check and was not repeated. The steps that need them will tell.
 
-The five hosts added under "Allowed domains":
+The hosts added under "Allowed domains":
 
 ```
 pkg-containers.githubusercontent.com
@@ -49,4 +74,5 @@ codeberg.org
 registry.ollama.ai
 dd20bb891979d25aebc8bec07b2b3bbc.r2.cloudflarestorage.com
 deb.debian.org
+data.forgejo.org
 ```

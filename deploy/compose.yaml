@@ -183,17 +183,21 @@ services:
       retries: 20
 
   apicurio:
-    image: apicurio/apicurio-registry:3.3.0
+    # 3.3.0 never activates its PostgreSQL datasource (Apicurio #8205)
+    image: apicurio/apicurio-registry:3.3.1
     environment:
       APICURIO_STORAGE_KIND: sql
       APICURIO_STORAGE_SQL_KIND: postgresql
-      APICURIO_DATASOURCE_URL: jdbc:postgresql://postgres/swarm
+      # its own database (scripts/bootstrap.sh creates it): in `swarm` its table
+      # `outbox` collides with the swarm's
+      APICURIO_DATASOURCE_URL: jdbc:postgresql://postgres/apicurio
       APICURIO_DATASOURCE_USERNAME: postgres
       APICURIO_DATASOURCE_PASSWORD: dev
     depends_on:
       postgres:
         condition: service_healthy
     networks: [swarm-internal]
+    restart: unless-stopped # until bootstrap has made its database
     ports: ["${SWARM_BIND_ADDR:-127.0.0.1}:8081:8080"]
 
   valkey:

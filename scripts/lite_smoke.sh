@@ -34,6 +34,10 @@ FULL=(-f deploy/compose.yaml)
   && FULL+=(-f deploy/compose.agent-pids-limit.yaml)
 [ -n "${AGENT_MEM_LIMIT-$(./scripts/dotenv_value.sh AGENT_MEM_LIMIT)}" ] \
   && FULL+=(-f deploy/compose.agent-mem-limit.yaml)
+# F3: where the model server runs, and a proxy for the builds; nothing by default
+INPUTS=() inputs="$(./scripts/runtime_inputs.sh compose)" || exit 1
+while IFS= read -r arg; do [ -z "$arg" ] || INPUTS+=("$arg"); done <<< "$inputs"
+FULL+=(${INPUTS[@]+"${INPUTS[@]}"})
 [ -n "$RUNTIME" ] || { echo "lite-smoke: neither podman nor docker found" >&2; exit 1; }
 [ -n "${LITE_SMOKE_FORGEJO_TOKEN:-}" ] || {
   echo "lite-smoke: set LITE_SMOKE_FORGEJO_TOKEN to the Forgejo bot token (see header)" >&2
@@ -80,11 +84,10 @@ jq -n '{data: {token: env.LITE_SMOKE_FORGEJO_TOKEN}}' \
   | curl -sf -X POST "${OPENBAO_ADDR:-http://localhost:8200}/v1/secret/data/swarm/forgejo" \
       -H "X-Vault-Token: ${OPENBAO_TOKEN:-dev-root}" -d @- >/dev/null || exit 1
 make --no-print-directory ollama || exit 1
-"$RUNTIME" exec "$("$RUNTIME" ps -qf name=ollama | head -1)" ollama pull "$MODEL" || exit 1
+./scripts/model_server.sh ollama pull "$MODEL" || exit 1
 # R4: the agents embed through Ollama (EMBEDDING_BACKEND=api); without the
 # model they only degrade to text-only search, but the smoke should run as shipped.
-"$RUNTIME" exec "$("$RUNTIME" ps -qf name=ollama | head -1)" \
-  ollama pull "${LITE_SMOKE_EMBED_MODEL:-all-minilm}" || exit 1
+./scripts/model_server.sh ollama pull "${LITE_SMOKE_EMBED_MODEL:-all-minilm}" || exit 1
 make --no-print-directory forgejo || exit 1
 "$RUNTIME" compose "${FULL[@]}" --profile swarm up -d --build relay agent-backend || exit 1
 

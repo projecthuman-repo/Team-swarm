@@ -14,3 +14,5 @@ tests/
 deploy/headroom-assets/
 relay/dist/
 .cache
+# the finish loop's own tooling (docs/loop/FINISH.md)
+scripts/finish_*

@@ -1,0 +1,13 @@
+# MODEL_SERVER=container-nvidia: the `ollama` service gets this machine's
+# NVIDIA GPUs. Needs the NVIDIA Container Toolkit
+# (https://docs.ollama.com/docker). Without this file the service computes on
+# the processor, whatever the machine has.
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

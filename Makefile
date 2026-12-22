@@ -28,6 +28,22 @@ endif
 ifneq ($(AGENT_MEM_LIMIT),)
 COMPOSE += -f deploy/compose.agent-mem-limit.yaml
 endif
+# F3: where the model server runs (container | container-nvidia | host) and what
+# a machine behind a proxy hands to image builds and model pulls — each on the
+# make command line, in the environment or in deploy/.env; scripts/runtime_inputs.sh
+# says what they mean. Unset, every command is what it was. Before AGENT_IMAGE's
+# override, which takes the agents' build away again.
+MODEL_SERVER ?= $(shell ./scripts/dotenv_value.sh MODEL_SERVER)
+FETCH_PROXY ?= $(shell ./scripts/dotenv_value.sh FETCH_PROXY)
+FETCH_CA ?= $(shell ./scripts/dotenv_value.sh FETCH_CA)
+FETCH_NETWORK ?= $(shell ./scripts/dotenv_value.sh FETCH_NETWORK)
+ifneq ($(MODEL_SERVER)$(FETCH_PROXY)$(FETCH_CA)$(FETCH_NETWORK),)
+RUNTIME_INPUTS = $(shell MODEL_SERVER='$(MODEL_SERVER)' FETCH_PROXY='$(FETCH_PROXY)' \
+  FETCH_CA='$(FETCH_CA)' FETCH_NETWORK='$(FETCH_NETWORK)' \
+  ./scripts/runtime_inputs.sh $(1) || echo refused-by-runtime_inputs.sh)
+BUILD_INPUTS := $(call RUNTIME_INPUTS,build)
+COMPOSE += $(call RUNTIME_INPUTS,compose)
+endif
 # Q8: the agents run a target image (make target-image) when AGENT_IMAGE is set
 AGENT_IMAGE ?= $(shell ./scripts/dotenv_value.sh AGENT_IMAGE)
 ifneq ($(AGENT_IMAGE),)
@@ -44,7 +60,8 @@ endif
         verify-integration tools ingest-container lock sync torch-cpu-lock \
         ci-local hooks up-lite down-lite ollama clean disk-usage perses-migrate \
         profile-init target-image mine-pack review-eval engine-image engines \
-        baseline compare compare-all finish-check finish-up
+        baseline compare compare-all finish-check finish-up \
+        forgejo-provision
 
 quickstart: up bootstrap ## start infra and bootstrap everything
 
@@ -62,7 +79,7 @@ up-lite: ## lite spine: nats, postgres+pgvector, valkey, openbao (no apicurio/se
 down-lite: ## stop the lite spine (and the add-ons started on it: ollama, forgejo); keeps volumes
 	$(COMPOSE_LITE) down --remove-orphans
 
-ollama: ## start only the ollama service of the full compose file (lite path)
+ollama: ## start only the ollama service of the full compose file (lite path); MODEL_SERVER=container|container-nvidia|host
 	$(COMPOSE) up -d ollama
 
 clean: ## system prune + remove dangling volumes (keeps the swarm's own data volumes)
@@ -76,6 +93,9 @@ bootstrap: ## schema + JetStream streams/consumers + dev secrets + Apicurio sche
 
 swarm: ## start the containerized relay + all four role agents
 	$(COMPOSE) --profile swarm up -d --build
+
+forgejo-provision: ## make the local Forgejo ready for the swarm (F4): installed, admin, swarm/sandbox-repo, bot and its token in OpenBao, branch protection; idempotent
+	./scripts/forgejo_provision.sh
 
 forgejo: ## self-hosted git + Actions (GPLv3, isolated service)
 	$(COMPOSE) --profile forgejo up -d forgejo
@@ -115,11 +135,11 @@ codex-engine: ## Codex engine lane (v4.2 T7.3; R16): sealed on swarm-internal; C
 ENGINE ?= mini
 # Q16 (C33): the engine image carries the agent code of its base, so swarm-agent:dev is
 # rebuilt from the tree (the layer cache keeps it cheap); a target image (AGENT_IMAGE) as built
-AGENT_BASE_BUILD = $(if $(AGENT_IMAGE),,$(RUNTIME) build -f deploy/Containerfile.agent -t swarm-agent:dev .)
+AGENT_BASE_BUILD = $(if $(AGENT_IMAGE),,$(RUNTIME) build -f deploy/Containerfile.agent -t swarm-agent:dev .$(if $(BUILD_INPUTS), $(BUILD_INPUTS)))
 engine-image: ## build the sealed engine image (Q12): ENGINE=mini on AGENT_IMAGE (default swarm-agent:dev, rebuilt from the tree); openhands is not evaluable
 	$(AGENT_BASE_BUILD)
 	$(RUNTIME) build -f deploy/Containerfile.engine --build-arg ENGINE=$(ENGINE) \
-	  --build-arg AGENT_IMAGE=$(or $(AGENT_IMAGE),swarm-agent:dev) -t swarm-engine-$(ENGINE):dev .
+	  --build-arg AGENT_IMAGE=$(or $(AGENT_IMAGE),swarm-agent:dev) -t swarm-engine-$(ENGINE):dev . $(BUILD_INPUTS)
 
 engines: ## run the sealed mini-swe-agent worker (Q12): the `engines` profile, swarm-internal only (on AGENT_IMAGE, default swarm-agent:dev rebuilt from the tree)
 	$(AGENT_BASE_BUILD)
@@ -216,21 +236,16 @@ migrate: ## apply db/migrations/*.sql in order (idempotent; optional/ is applied
 
 EMBED_MODEL ?= all-minilm
 REVIEW_MODEL ?=
-models: ## pull the default Ornith model, the embedding model (EMBED_MODEL) and, with REVIEW_MODEL=<tag>, a second model for the reviewers (Q11) into the ollama container
-	$(RUNTIME) exec -it $$($(RUNTIME) ps -qf name=ollama | head -1) \
-	  ollama pull maxwell1500/ornith-9b:Q4_K_M
-	$(RUNTIME) exec -it $$($(RUNTIME) ps -qf name=ollama | head -1) \
-	  ollama pull $(EMBED_MODEL)
-	$(if $(REVIEW_MODEL),$(RUNTIME) exec -it $$($(RUNTIME) ps -qf name=ollama | head -1) \
-	  ollama pull $(REVIEW_MODEL))
+models: ## pull the default Ornith model, the embedding model (EMBED_MODEL) and, with REVIEW_MODEL=<tag>, a second model for the reviewers (Q11) into the model server (MODEL_SERVER)
+	./scripts/model_server.sh ollama pull maxwell1500/ornith-9b:Q4_K_M
+	./scripts/model_server.sh ollama pull $(EMBED_MODEL)
+	$(if $(REVIEW_MODEL),./scripts/model_server.sh ollama pull $(REVIEW_MODEL))
 
 models-35b: ## 35B MoE Q4 for 24GB+ nodes (both architect and editor roles)
-	$(RUNTIME) exec -it $$($(RUNTIME) ps -qf name=ollama | head -1) \
-	  ollama pull maxwell1500/ornith-35b:Q4_K_M
+	./scripts/model_server.sh ollama pull maxwell1500/ornith-35b:Q4_K_M
 
 models-bf16: ## 9B bf16 for 48-80GB nodes (T4.5 lineup; higher fidelity)
-	$(RUNTIME) exec -it $$($(RUNTIME) ps -qf name=ollama | head -1) \
-	  ollama pull maxwell1500/ornith-9b:bf16
+	./scripts/model_server.sh ollama pull maxwell1500/ornith-9b:bf16
 
 test:
 	pytest -q
@@ -327,12 +342,12 @@ verify-integration: ## run every deferred integration check (runtime host)
 	@$(VI) "L2.2+ real-Postgres tests (hybrid retrieval SQL) on the spine" env REQUIRE_POSTGRES=1 uv run --no-sync pytest -q
 	@$(VI) "R12 queue on a throwaway nats:2.12: long task delivered once, killed holder taken over, transient failure retried, five failures in SWARM_DLQ; R20 a stalled holder that lost its claim leaves no outcome; R13 a terminated task is not in SWARM_DLQ and is triaged" ./scripts/r12_queue_scenarios.sh
 	@$(VI) "L2.3 fastembed option embeds: embed('hello') is a 384-vector" env EMBEDDING_BACKEND=fastembed EMBEDDING_MODEL=BAAI/bge-small-en-v1.5 uv run --frozen --group agent --extra embeddings python -c "from agent.lessons import embed; v = embed('hello'); assert v is not None and len(v) == 384, v; print('384-dim ok')"
-	@$(VI) "R4 api embedder against the spine's Ollama: embed('hello') is a 384-vector" env EMBEDDING_BACKEND=api EMBEDDING_API_BASE=http://localhost:11434/v1 EMBEDDING_MODEL=$(EMBED_MODEL) uv run --no-sync python -c "from agent.lessons import embed; v = embed('hello'); assert v is not None and len(v) == 384, v; print('384-dim ok')"
+	@$(VI) "R4 api embedder against the spine's Ollama: embed('hello') is a 384-vector" env EMBEDDING_BACKEND=api EMBEDDING_API_BASE=$${OLLAMA_API_BASE:-http://localhost:11434}/v1 EMBEDDING_MODEL=$(EMBED_MODEL) uv run --no-sync python -c "from agent.lessons import embed; v = embed('hello'); assert v is not None and len(v) == 384, v; print('384-dim ok')"
 	@$(VI) "L2.3/L3.3/R4 shadow-eval, full ten-task golden pack per embedder: api default and fastembed first-pass green rate >= the v4.1 baseline" ./scripts/embeddings_shadow.sh
 	@$(VI) "L3.2 observability: gauges scraped, task span in Jaeger, Perses dashboard" ./scripts/observability_smoke.sh
 	@$(VI) "L3.2 percli lint of the Perses dashboard (needs percli)" percli lint -f deploy/observability/perses-sla.json
 	@$(VI) "R13 triage on the running spine: a task with verify_cmd false ends failed with a reason, its MSG_TERMINATED advisory is published, make dlq opens a needs-human issue for it" uv run --no-sync python scripts/r13_triage_smoke.py
-	@$(VI) "R7 v4.2 Codex lane image builds (the build itself runs codex --version)" $(RUNTIME) build -f deploy/Containerfile.codex -t swarm-codex:dev .
+	@$(VI) "R7 v4.2 Codex lane image builds (the build itself runs codex --version)" $(RUNTIME) build -f deploy/Containerfile.codex -t swarm-codex:dev . $(BUILD_INPUTS)
 	@$(VI) "R7 v4.2 Codex offline-egress audit (the lane image on the internal network; needs the spine's Ollama with a model)" ./scripts/codex_egress_audit.sh
 	@$(VI) "R7 v4.2 Strix quick scan from the locked security group (needs Docker + the model gateway)" ./scripts/strix_quick_scan.sh
 	@$(VI) "R15 the escalation lane's sealed gate: a patch whose test opens a socket and looks for a host process is red (container mode; builds swarm-agent:dev when absent)" ./scripts/escalation_lane.sh --sealed-check

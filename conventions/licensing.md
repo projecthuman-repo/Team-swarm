@@ -69,11 +69,12 @@ Every compose service and Kubernetes image the swarm runs but does not build.
 |---|---|---|---|---|
 | NATS JetStream | `nats:2.12` | Apache-2.0 | A | message bus |
 | Postgres + pgvector | `pgvector/pgvector:pg16` | PostgreSQL | A | source of truth, vector memory |
-| Apicurio Registry | `apicurio/apicurio-registry:3.3.0` | Apache-2.0 | A | Protobuf schema registry |
+| Apicurio Registry | `apicurio/apicurio-registry:3.3.1` | Apache-2.0 | A | Protobuf schema registry |
 | Valkey | `valkey/valkey:9.0` | BSD-3-Clause | A | locks, budgets, hand-off |
 | SeaweedFS | `chrislusf/seaweedfs:latest` | Apache-2.0 | A | artifact store |
 | OpenBao | `openbao/openbao:2.5.0` | MPL-2.0 | A | leased secrets |
 | Ollama | `ollama/ollama:latest` | MIT | A | Tier A inference |
+| Model forwarder | `python:3.12-slim` | PSF-2.0 (Python), Debian packages' licences | A | `MODEL_SERVER=host` only: runs `deploy/model_forward.py` |
 | vLLM | `vllm/vllm-openai:latest` | Apache-2.0 | A | `--profile vllm`, Tier B |
 | LiteLLM | `ghcr.io/berriai/litellm:main-latest` | MIT | A | `--profile litellm`; core only, `enterprise/` unused |
 | Qdrant | `qdrant/qdrant:latest` | Apache-2.0 | A | `--profile qdrant` |

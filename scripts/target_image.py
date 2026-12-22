@@ -106,12 +106,19 @@ def write_context(target: str, context: str) -> tuple[dict, list[tuple[str, str,
     return chain, caches
 
 
+def fetch_flags() -> list[str]:
+    """F3: what a machine behind a proxy hands to a build; nothing by default."""
+    script = os.path.join(ROOT, "scripts", "runtime_inputs.sh")
+    out = subprocess.run([script, "build"], stdout=subprocess.PIPE, text=True, check=True)
+    return out.stdout.splitlines()
+
+
 def build_command(runtime: str, context: str, chain: dict, tag: str, agent_image: str) -> list[str]:
     return [runtime, "build", "-f", os.path.join(ROOT, "deploy", "Containerfile.target"),
             "--build-arg", f"AGENT_IMAGE={agent_image}",
             "--build-arg", f"NODE_VERSION={chain.get('node', '22')}",
             "--build-arg", f"WITH_NODE={1 if 'node' in chain else 0}",
-            "-t", tag, context]  # fmt: skip
+            "-t", tag, context, *fetch_flags()]  # fmt: skip
 
 
 def main(argv: list[str] | None = None) -> int:

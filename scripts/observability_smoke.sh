@@ -15,13 +15,17 @@ JAEGER="${JAEGER_URL:-http://localhost:16686}"
 PERSES="${PERSES_URL:-http://localhost:8090}"
 [ -n "$RUNTIME" ] || { echo "obs-smoke: neither podman nor docker found" >&2; exit 1; }
 
-"$RUNTIME" compose -f deploy/compose.yaml --profile observability up -d || exit 1
+# F3: where the model server runs, and a proxy for the builds; nothing by default
+INPUTS=() inputs="$(./scripts/runtime_inputs.sh compose)" || exit 1
+while IFS= read -r arg; do [ -z "$arg" ] || INPUTS+=("$arg"); done <<< "$inputs"
+"$RUNTIME" compose -f deploy/compose.yaml ${INPUTS[@]+"${INPUTS[@]}"} --profile observability up -d || exit 1
 FILES=(-f deploy/compose.yaml)
 # R19: the agent limits that are set (environment, else deploy/.env), as `make up`
 [ -n "${AGENT_PIDS_LIMIT-$(./scripts/dotenv_value.sh AGENT_PIDS_LIMIT)}" ] \
   && FILES+=(-f deploy/compose.agent-pids-limit.yaml)
 [ -n "${AGENT_MEM_LIMIT-$(./scripts/dotenv_value.sh AGENT_MEM_LIMIT)}" ] \
   && FILES+=(-f deploy/compose.agent-mem-limit.yaml)
+FILES+=(${INPUTS[@]+"${INPUTS[@]}"})
 "$RUNTIME" compose "${FILES[@]}" --profile swarm up -d relay agent-backend || exit 1
 
 wait_for() { # $1 = description, rest = command that must succeed

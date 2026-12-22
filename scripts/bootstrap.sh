@@ -35,7 +35,7 @@ else
 fi
 
 if [ "$DRY_RUN" = 1 ]; then
-  echo "==> dry run: would wait for postgres, ensure the langfuse database,"
+  echo "==> dry run: would wait for postgres, ensure the apicurio and langfuse databases,"
   echo "    apply db/schema.sql, create JetStream streams + consumers, seed"
   echo "    OpenBao dev secrets (forgejo telegram slack discord)"
   if [ "$LITE" = 1 ]; then
@@ -54,11 +54,16 @@ for _ in $(seq 1 60); do
   sleep 2
 done
 
-echo "==> ensuring langfuse database exists (observability profile)"
-"$RUNTIME" exec "$("$RUNTIME" ps -qf name=postgres | head -1)" \
-  psql -U postgres -tc "SELECT 1 FROM pg_database WHERE datname='langfuse'" \
-  | grep -q 1 || "$RUNTIME" exec "$("$RUNTIME" ps -qf name=postgres | head -1)" \
-  psql -U postgres -c "CREATE DATABASE langfuse"
+echo "==> ensuring the databases of apicurio and langfuse exist"
+pg="$("$RUNTIME" ps -qf name=postgres | head -1)"
+for db in apicurio langfuse; do
+  "$RUNTIME" exec "$pg" psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$db'" \
+    | grep -q 1 && continue
+  "$RUNTIME" exec "$pg" psql -U postgres -c "CREATE DATABASE $db"
+  if [ "$db" = apicurio ] && running apicurio; then # it could not start without it
+    "$RUNTIME" restart "$("$RUNTIME" ps -qf name=apicurio | head -1)" >/dev/null
+  fi
+done
 
 echo "==> applying db/schema.sql (idempotent)"
 if command -v psql >/dev/null 2>&1; then
@@ -93,12 +98,16 @@ if [ "$LITE" = 1 ]; then
   echo "    For the full spine: make up && ./scripts/register_schemas.sh"
 else
   echo "==> registering Protobuf schemas with Apicurio (compatibility-gated)"
+  for _ in $(seq 1 60); do # it takes a while to start
+    curl -sf -m 3 "$APICURIO_URL/apis/registry/v3/system/info" >/dev/null && break
+    sleep 2
+  done
   ./scripts/register_schemas.sh || echo "    (apicurio not ready yet — rerun scripts/register_schemas.sh)"
 fi
 
 echo
 echo "Bootstrap complete. Next steps:"
-echo "  1. Pull a model:        $RUNTIME exec -it \$($RUNTIME ps -qf name=ollama | head -1) ollama pull maxwell1500/ornith-9b:Q4_K_M"
+echo "  1. Pull the models:     make models"
 echo "  2. Store real secrets:  curl -X POST $OPENBAO_ADDR/v1/secret/data/swarm/forgejo -H 'X-Vault-Token: $OPENBAO_TOKEN' -d '{\"data\":{\"token\":\"<bot token>\"}}'"
 echo "  3. Start the swarm:     make swarm   (relay + backend agent)"
 echo "  4. Inject a test task:  make inject"

@@ -51,7 +51,15 @@ ensure_gate_image() {
   fi
   if ! "$rt" image inspect "$image" >/dev/null 2>&1; then
     echo "building the sealed gate image $image from deploy/Containerfile.agent"
-    "$rt" build -f deploy/Containerfile.agent -t "$image" .
+    # F3: what a machine behind a proxy hands to a build; nothing by default
+    local fetch=() inputs="" arg
+    for arg in FETCH_PROXY FETCH_CA FETCH_NETWORK; do
+      [ -n "${!arg-$(./scripts/dotenv_value.sh "$arg")}" ] || continue
+      inputs="$(./scripts/runtime_inputs.sh build)"
+      break
+    done
+    while IFS= read -r arg; do [ -z "$arg" ] || fetch+=("$arg"); done <<< "$inputs"
+    "$rt" build -f deploy/Containerfile.agent -t "$image" . ${fetch[@]+"${fetch[@]}"}
   fi
 }
 

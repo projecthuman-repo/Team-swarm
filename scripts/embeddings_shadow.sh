@@ -12,7 +12,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export CONTEXT_PACK=1
-API_BASE="${EMBEDDING_API_BASE:-http://localhost:11434/v1}"
+API_BASE="${EMBEDDING_API_BASE:-${OLLAMA_API_BASE:-http://localhost:11434}/v1}"
 
 run_cfg() { # $1 = label, $2 = uv extra ("-" = none), rest = env assignments
   local label="$1" extra=()

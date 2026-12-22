@@ -12,10 +12,13 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 RUNTIME="$(command -v podman || command -v docker)"
 fail=0
+# F3: what a machine behind a proxy hands to a build; nothing by default
+FETCH=() inputs="$(./scripts/runtime_inputs.sh build)" || exit 1
+while IFS= read -r arg; do [ -z "$arg" ] || FETCH+=("$arg"); done <<< "$inputs"
 
 check() { # $1 = image (Containerfile suffix), $2 = target MB
   local tag="swarm-$1:dev" bytes mb
-  if ! "$RUNTIME" build -f "deploy/Containerfile.$1" -t "$tag" .; then
+  if ! "$RUNTIME" build -f "deploy/Containerfile.$1" -t "$tag" . ${FETCH[@]+"${FETCH[@]}"}; then
     echo "BUILD FAILED  $1"
     fail=1
     return

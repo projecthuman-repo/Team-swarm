@@ -3495,3 +3495,83 @@ never close.
   owner approved running both.
 - First runs on this tree: `percli lint` passes; the license gate with syft
   passes zone C (28 packages) and zone B (1230 packages).
+
+## D-088 — F3: the build inputs
+
+- Three optional settings, default none: `FETCH_PROXY`, `FETCH_CA`,
+  `FETCH_NETWORK` (`scripts/runtime_inputs.sh` explains them; the Makefile and
+  every script that builds or composes asks it). The proxy goes in as Docker's
+  predefined build arguments, which leave no trace in a layer; the certificate
+  as a build secret, copied only into builder stages, which are thrown away.
+  The runtime stages are untouched, apt's step included.
+- This VM's proxy carries https only and answers plain http with 405, and
+  Debian's images use http sources. `scripts/finish_proxy.py`, started by
+  `make finish-up` only then, stands in front of it and upgrades the request.
+  It belongs to the loop, not to the product.
+- Proof that nothing changed without the inputs: the rendered compose files
+  are byte-identical to `c738766`'s, and each image is file by file identical
+  (path, mode, owner, content) to the one the old Containerfile gives on the
+  same sources (`scripts/finish_proofs.sh unchanged`).
+- `scripts/finish_*` is left out of the images (`.dockerignore`).
+- `tests/conftest.py` clears the four settings: the suite must test the code,
+  not this machine's `deploy/.env`. No assertion changed.
+
+## D-089 — F3: where the model server runs
+
+- `MODEL_SERVER` = `container` (default, as before), `container-nvidia`
+  (`deploy/compose.ollama-nvidia.yaml`) or `host`
+  (`deploy/compose.ollama-host.yaml`: the service `ollama` becomes a forwarder,
+  `deploy/model_forward.py`, one port to one fixed address). The forwarder is
+  a standard-library script on `python:3.12-slim`, so no new licence or image.
+- `make models`, `models-35b`, `models-bf16` and the lite smoke pull through
+  `scripts/model_server.sh`: a terminal is used when there is one, never needed.
+- Pulling behind a proxy: the download is made by the server, not the client.
+  A one-shot server with the inputs pulls into the running service's volume;
+  the service itself gets neither proxy nor certificate.
+- Found: `bootstrap.sh` right after `make up` finds Apicurio not serving yet,
+  says so and goes on; `make finish-up` waits and registers the schemas.
+
+## D-090 — F4: provisioning
+
+- Forgejo is installed by its own tools inside the container
+  (`environment-to-ini`, `forgejo migrate`): the compose service is unchanged
+  and `make forgejo` alone still offers the web installer.
+- `scripts/forgejo_setup.sh` had the admin token on curl's command line and
+  hid every failure with `|| true`; on a new repository that hid a missing
+  `integration` branch. It now creates what is missing, keeps what exists, and
+  stops on an error.
+- The charter names one source for the image; Codeberg blocks this address.
+  The image comes from `data.forgejo.org`, and is tagged with the name compose
+  uses. The block itself is respected: nothing asks Codeberg by another way.
+- The seed (`deploy/forgejo/sandbox-repo`) has the paging bug golden task 002
+  describes, unnoticed by its own tests.
+
+## D-091 — found by F3: the schema registry never started
+
+Two defects of `deploy/compose.yaml`, one behind the other:
+
+1. Apicurio 3.3.0 never activates the PostgreSQL datasource
+   `APICURIO_STORAGE_SQL_KIND=postgresql` asks for (Apicurio #8205, fixed in
+   3.3.1), so the container exited at start. Now 3.3.1.
+2. It was given the swarm's database, where its table `outbox` collides with
+   the swarm's. Now `apicurio`, its own, which `scripts/bootstrap.sh` creates
+   as it does Langfuse's; `restart: unless-stopped` carries it over until then,
+   and bootstrap waits for it before registering the schemas.
+
+No switch restores the old values: with them the service cannot run. Nothing
+is lost — the registry's only content is the two contracts bootstrap registers.
+These are the deliberate differences the proof `unchanged` allows for.
+
+## D-092 — F3, F4: what the readers found
+
+Two rounds of independent readers confirmed 26 defects in the first versions;
+all are fixed, each with a test or a proof where one can exist. The worst:
+`MODEL_SERVER=host` met a 403 from an Ollama on its loopback (it refuses a
+foreign Host header, reproduced here with a real one); a Forgejo that asks for
+a sign-in would have been installed again over its own secret key; a comment
+in `deploy/.env` silently dropped the proxy; the proof of F4 passed when it
+could read nothing.
+
+`MODEL_SERVER=host` was run here against a real Ollama on this VM's own
+network: from an agent container through the forwarder, with no way out. The
+Mac case and `container-nvidia` could not be.

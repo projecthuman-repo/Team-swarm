@@ -615,3 +615,17 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `.gitignore`: `docs/loop/logs/`, `deploy/.secrets/` | extended | F1 |
 | `scripts/finish_tools.sh` (syft 1.58.0, percli 0.55.1, pinned by SHA-256); `scripts/finish_up.sh` runs it | generated (new) / extended | F2 |
 | `tests/test_f2_tools.py` | generated (new) | F2 |
+| `scripts/runtime_inputs.sh`, `deploy/compose.fetch.yaml`, `deploy/compose.fetch-proxy.yaml`; `FETCH_PROXY`, `FETCH_CA`, `FETCH_NETWORK` (default none) | generated (new) | F3 — D-088 |
+| `deploy/Containerfile.*` (a builder step that is empty without `FETCH_CA`) | extended | F3 — D-088 |
+| `MODEL_SERVER` (default `container`, as before); `deploy/compose.ollama-nvidia.yaml`, `deploy/compose.ollama-host.yaml`, `deploy/model_forward.py` | generated (new) | F3 — D-089 |
+| `scripts/model_server.sh`; `make models`, `models-35b`, `models-bf16`, `scripts/lite_smoke.sh` pull through it, without a terminal too | generated (new) / extended | F3 — D-089 |
+| `make swarm`, `chat`, `headroom`, `engines`, `codex-engine`, `engine-image`, `target-image`, the image steps and smokes take the inputs | extended | F3 — D-088 |
+| `scripts/bootstrap.sh` next-steps text (`make models`) | extended | F3 |
+| `.dockerignore` (`scripts/finish_*`); `tests/conftest.py` (clears the four settings) | extended | F3 — D-088 |
+| `scripts/finish_proofs.sh`, `finish_image_diff.py`, `finish_generation.py`, `finish_proxy.py`; `scripts/finish_up.sh` (images, spine, Forgejo, models) | generated (new) / extended | F3, F4 |
+| `tests/test_f3_runtime_inputs.py`, `tests/test_f4_forgejo.py` | generated (new) | F3, F4 |
+| `scripts/forgejo_provision.sh`, `make forgejo-provision`, `deploy/forgejo/sandbox-repo/` | generated (new) | F4 — D-090 |
+| `scripts/forgejo_setup.sh` (idempotent; the token on standard input; a failure stops it) | extended | F4 — D-090 |
+| `deploy/compose.yaml` `apicurio` (3.3.1, its own database, a restart policy); `scripts/bootstrap.sh` creates the database and waits for the registry | extended | F3 — D-091 |
+| `scripts/dotenv_value.sh` (a trailing comment is not part of the value, as compose reads it) | extended | F3 |
+| `scripts/embeddings_shadow.sh`, the R4 step: `OLLAMA_API_BASE` when set | extended | F3 |

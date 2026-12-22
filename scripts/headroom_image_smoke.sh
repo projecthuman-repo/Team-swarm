@@ -10,8 +10,11 @@ PORT="${HEADROOM_SMOKE_PORT:-18787}"
 NAME="swarm-headroom-smoke"
 [ -n "$RUNTIME" ] || { echo "headroom-smoke: neither podman nor docker found" >&2; exit 1; }
 
+# F3: what a machine behind a proxy hands to a build; nothing by default
+FETCH=() inputs="$(./scripts/runtime_inputs.sh build)" || exit 1
+while IFS= read -r arg; do [ -z "$arg" ] || FETCH+=("$arg"); done <<< "$inputs"
 "$RUNTIME" image inspect swarm-headroom:dev >/dev/null 2>&1 \
-  || "$RUNTIME" build -f deploy/Containerfile.headroom -t swarm-headroom:dev . || exit 1
+  || "$RUNTIME" build -f deploy/Containerfile.headroom -t swarm-headroom:dev . ${FETCH[@]+"${FETCH[@]}"} || exit 1
 "$RUNTIME" run -d --rm --name "$NAME" -p "127.0.0.1:$PORT:8787" swarm-headroom:dev >/dev/null || exit 1
 
 code=000

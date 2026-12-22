@@ -5,9 +5,14 @@
 # distroless Node 22, non-root.
 
 FROM node:22-slim AS builder
+# FETCH_CA (optional; scripts/runtime_inputs.sh): trusted in this stage only
+ARG FETCH_CA=
+RUN --mount=type=secret,id=fetch_ca if [ -s /run/secrets/fetch_ca ]; then \
+      cat /run/secrets/fetch_ca > /etc/fetch_ca.pem; \
+    fi
 WORKDIR /app
 COPY relay/package.json relay/package-lock.json relay/tsconfig.json ./
-RUN npm ci
+RUN [ ! -s /etc/fetch_ca.pem ] || export NODE_EXTRA_CA_CERTS=/etc/fetch_ca.pem; npm ci
 COPY relay/relay.ts relay/relay_cdc.ts ./
 RUN npm run typecheck && npm run build
 

@@ -29,6 +29,18 @@ def opt_in_flags_off(monkeypatch):
     # run without it; tests/test_q4_pull_requests.py (and any test that wants
     # it) switches it back on.
     monkeypatch.setenv("SWARM_OPEN_PR", "0")
+    # Finish loop F3: this machine's own settings in deploy/.env (a proxy for
+    # the builds, where the model server runs) must not change what the suite
+    # tests; a test that wants one sets it.
+    for name in (
+        "MODEL_SERVER",
+        "MODEL_SERVER_HOST",
+        "MODEL_SERVER_PORT",
+        "FETCH_PROXY",
+        "FETCH_CA",
+        "FETCH_NETWORK",
+    ):
+        monkeypatch.setenv(name, "")
     # Review R15: the escalation lane's gate is sealed in a container by
     # default. The R11 lane tests exercise the host-run gate, which stays
     # behind ESCALATION_GATE=host; tests/test_r15_sealed_gate.py sets
