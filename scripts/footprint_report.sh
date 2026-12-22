@@ -31,7 +31,7 @@ if [ -n "$RUNTIME" ] && "$RUNTIME" info >/dev/null 2>&1; then
   "$RUNTIME" images --format '{{.Repository}}:{{.Tag}}' \
     | grep -Ei 'swarm|deploy[-_]|team-swarm' \
     | while read -r img; do
-        printf '| `%s` | %s |\n' "$img" "$("$RUNTIME" image inspect --format '{{.Size}}' "$img")"
+        printf '| `%s` | %s |\n' "$img" "$(python3 scripts/image_bytes.py "$RUNTIME" "$img")"
       done
   echo
   echo '```'

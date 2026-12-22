@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Build the swarm images and check their size targets (Lean & Precise L1.4):
 #   agent <= 850 MB · ingest <= 450 MB · relay <= 160 MB · headroom <= 760 MB
-#   (1 MB = 10^6 bytes of `image inspect .Size`). Builds all four, reports
+#   (1 MB = 10^6 bytes of the files in the image's layers, which is what
+#   `image inspect .Size` says outside Docker's containerd image store;
+#   scripts/image_bytes.py). Builds all four, reports
 #   all, then fails if any build failed or any image is over its target.
 #   Targets follow the evidence (review R6, DECISIONS D-040): the agent's
 #   locked environment with the quality-gate tools measures ~574 MB before
@@ -23,7 +25,7 @@ check() { # $1 = image (Containerfile suffix), $2 = target MB
     fail=1
     return
   fi
-  bytes="$("$RUNTIME" image inspect --format '{{.Size}}' "$tag")"
+  bytes="$(python3 scripts/image_bytes.py "$RUNTIME" "$tag")" || { fail=1; return; }
   mb=$((bytes / 1000000))
   if [ "$mb" -le "$2" ]; then
     echo "ok    $1: ${mb} MB (target <= $2 MB)"

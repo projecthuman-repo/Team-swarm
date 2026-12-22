@@ -41,6 +41,8 @@ def files(runtime: str, image: str) -> dict[str, tuple]:
                     if IGNORED.match(path):
                         continue
                     data = tar.extractfile(m).read() if m.isreg() else b""
+                    if path.endswith(".pyc"):  # its header holds the source's timestamp
+                        data = data[16:]
                     out[path] = (m.type, oct(m.mode), m.uid, m.gid, m.linkname,
                                  hashlib.sha256(data).hexdigest())  # fmt: skip
     finally:
