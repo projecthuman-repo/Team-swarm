@@ -31,6 +31,9 @@ conventions/checks-profile.md:
     [toolchain]               # what a target image needs (Q8)
     node = "22"
     python = "3.12"
+    uv_groups = ["agent"]     # optional, for uv.lock: groups and extras beside its defaults
+    uv_extras = ["postgres"]
+    apt = ["make", "jq"]      # optional: Debian packages the checks need
 """
 
 from __future__ import annotations
@@ -42,6 +45,7 @@ from dataclasses import dataclass, field
 
 PATH = ".swarm/checks.toml"
 STAGES = ("fast", "types", "full")
+TOOLCHAIN_LISTS = ("uv_groups", "uv_extras", "apt")
 _KEYS = {"fast", "types", "full", "tests", "protected", "timeouts", "toolchain"}
 
 
@@ -65,7 +69,7 @@ class Profile:
     tests_run: list[str] = field(default_factory=list)
     protected_paths: list[str] = field(default_factory=list)
     timeouts: dict[str, int] = field(default_factory=dict)
-    toolchain: dict[str, str] = field(default_factory=dict)
+    toolchain: dict[str, str | list[str]] = field(default_factory=dict)
 
 
 def _argv(value, where: str) -> list[str]:
@@ -120,8 +124,10 @@ def parse(text: str) -> Profile:
             raise ProfileError(f"[timeouts] {stage}: a stage name and a positive number of seconds")
         profile.timeouts[stage] = seconds
     toolchain = data.get("toolchain", {})
-    if not all(isinstance(v, str) for v in toolchain.values()):
+    if not all(isinstance(v, str) for k, v in toolchain.items() if k not in TOOLCHAIN_LISTS):
         raise ProfileError("[toolchain] values are version strings")
+    for name in TOOLCHAIN_LISTS:
+        _strings(toolchain.get(name, []), f"[toolchain] {name}")
     profile.toolchain = dict(toolchain)
     return profile
 

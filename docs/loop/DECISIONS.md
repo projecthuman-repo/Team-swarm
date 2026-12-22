@@ -3689,3 +3689,48 @@ A reader confirmed eight defects in the first version (among them: a
 - *Found, not changed:* a Strix scan of the default target `./` copies the whole
   checkout into its sandbox, `deploy/.secrets/` included (throwaway keys, a
   local model; still, point `STRIX_TARGET` at a clean checkout).
+
+## D-098 — F6: this repository as the first target
+
+`make target-image TARGET=.` had never run on the swarm's own repository. In
+order of appearance:
+
+- The profile named no `node`, but the tree has npm lockfiles: added.
+- The default tag took the folder's name; `Team-swarm` is no image name.
+  Lower case, single separators; a name that was valid is unchanged.
+- 52 of its tests failed inside the image: no `make`, `jq`, `curl`, `ps`, and
+  only the lockfile's default groups. A target image could name neither, so
+  `[toolchain]` takes three optional lists: `uv_groups`, `uv_extras`, `apt`.
+  Names only (checked against a pattern); absent, the build is what it was.
+- One test commits under the machine's git identity; the container has none.
+  `tests/conftest.py` supplies one where there is none, in a global
+  configuration that includes the machine's own.
+- With `AGENT_IMAGE` in `deploy/.env`, as this unit asks, four tests saw it
+  through the Makefile and compose. During the suite both ignore this tree's
+  own `deploy/.env` (`SWARM_DOTENV_IGNORE`, `COMPOSE_ENV_FILES`); a test's own
+  tree keeps its file. The same held for `AGENT_PIDS_LIMIT` before.
+
+The proof is `scripts/finish_proofs.sh target-gate`: the committed tree, the
+sealed gate's own entry point, no network, read-only, no capabilities, and the
+workspace mounted as `SANDBOX_TMPFS_SIZE` says (`4g,exec` in this machine's
+`deploy/.env`: these tests write scripts and run them). `fast` looks at changed
+files only, so its base is the tree before the finish loop.
+
+A reader confirmed six defects in the first version (among them: `apt = ["git-"]`
+would have removed git from the image, and the supplied git configuration hid
+the machine's own); all are fixed.
+
+## D-099 — F7: which history is mined
+
+The miner walks `integration`, else `main`, else HEAD. This repository's `main`
+has three commits; the 123 of the rounds are on `feature/code-quality`. `TARGET`
+was therefore a fresh clone of that one branch, and `--repository .` keeps this
+machine's path out of the pack: `make baseline PACK=team-swarm`, run in a
+checkout that has the branch (or `main` once it is merged), needs no `MIRROR=`.
+Limit, checks and rejections are the miner's own. `DATABASE_URL` pointed nowhere,
+so no held-out test touched the running database: they skip, as in a gate.
+
+The pre-commit hooks rewrote four held-out files (formatting). They are copies
+of tests as their commits had them, so the four hooks that rewrite skip
+`eval/packs/*/*/held_out/`; the ones that only look (keys, merge conflicts,
+size) and `ruff check .` still cover them. All 171 files equal their commits'.

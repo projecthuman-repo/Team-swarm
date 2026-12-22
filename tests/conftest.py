@@ -8,12 +8,34 @@ failure — deferred is not skipped.
 """
 
 import os
+import subprocess
 import uuid
 
 import pytest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgres://postgres:dev@localhost:5432/swarm")
+
+
+@pytest.fixture(autouse=True, scope="session")
+def a_git_identity(tmp_path_factory):
+    """F6: some tests commit under the machine's own git identity. Where there is
+    none (the agent and target images) they get this one: a global configuration
+    that reads the machine's own first."""
+    home = tmp_path_factory.mktemp("git")  # outside any checkout, whose own identity is its own
+    asked = subprocess.run(["git", "config", "user.email"], cwd=home, capture_output=True)
+    if asked.returncode == 0 or "GIT_CONFIG_GLOBAL" in os.environ:
+        yield
+        return
+    path = home / "config"
+    xdg = os.environ.get("XDG_CONFIG_HOME") or "~/.config"
+    path.write_text(
+        f"[include]\n\tpath = {xdg}/git/config\n\tpath = ~/.gitconfig\n"
+        "[user]\n\tname = suite\n\temail = suite@example.invalid\n"
+    )
+    os.environ["GIT_CONFIG_GLOBAL"] = str(path)
+    yield
+    del os.environ["GIT_CONFIG_GLOBAL"]
 
 
 @pytest.fixture(autouse=True)
@@ -42,6 +64,10 @@ def opt_in_flags_off(monkeypatch):
         "FETCH_NETWORK",
     ):
         monkeypatch.setenv(name, "")
+    # F6: nor what only the file says (AGENT_IMAGE, the agents' limits), to the
+    # Makefile and scripts, and to compose; a test's own tree keeps its deploy/.env
+    monkeypatch.setenv("SWARM_DOTENV_IGNORE", os.path.join(ROOT, "deploy", ".env"))
+    monkeypatch.setenv("COMPOSE_ENV_FILES", os.devnull)
     # Review R15: the escalation lane's gate is sealed in a container by
     # default. The R11 lane tests exercise the host-run gate, which stays
     # behind ESCALATION_GATE=host; tests/test_r15_sealed_gate.py sets

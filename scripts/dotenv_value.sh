@@ -6,6 +6,7 @@
 # agent limits).
 cd "$(dirname "$0")/.." || exit 0
 [ -n "${1:-}" ] && [ -f deploy/.env ] || exit 0
+[ "$(pwd -P)/deploy/.env" != "${SWARM_DOTENV_IGNORE:-}" ] || exit 0 # the test suite's own runs
 v="$(sed -n "s/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}$1[[:space:]]*=[[:space:]]*//p" deploy/.env | tail -n 1)"
 v="${v%"${v##*[![:space:]]}"}"
 case "$v" in

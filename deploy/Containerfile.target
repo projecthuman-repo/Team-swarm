@@ -64,7 +64,7 @@ RUN set -eu; mkdir -p /out; for dir in /opt/swarm-deps/*/; do \
       kind="$(cat "$dir/kind")"; key="$(basename "$dir")"; venv="/opt/swarm-deps/$key/venv"; \
       case "$kind" in \
         uv)  UV_PROJECT_ENVIRONMENT="$venv" uv sync --frozen --no-install-project \
-               --project "$dir" ;; \
+               --project "$dir" $(cat "$dir/sync-args" 2>/dev/null) ;; \
         pip) uv venv "$venv" && VIRTUAL_ENV="$venv" uv pip install -r "$dir/requirements.txt" ;; \
         *) continue ;; \
       esac; \
@@ -74,6 +74,14 @@ RUN set -eu; mkdir -p /out; for dir in /opt/swarm-deps/*/; do \
 # --- the target image ---------------------------------------------------------
 FROM ${AGENT_IMAGE}
 USER root
+# Debian packages the profile names ([toolchain] apt); none by default. Names,
+# never regular expressions (Pattern-Only)
+ARG APT_PACKAGES=
+RUN if [ -n "$APT_PACKAGES" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends \
+        -o APT::Cmd::Pattern-Only=true $APT_PACKAGES \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
 COPY --from=node-runtime /out/bin/ /usr/local/bin/
 COPY --from=node-deps /out/ /opt/swarm-deps/
 COPY --from=python-deps /out/ /opt/swarm-deps/

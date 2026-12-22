@@ -196,10 +196,35 @@ forgejo_push() { # F4: the bot's token from OpenBao works, and may push feature/
   rm -rf "${work:?}"
 }
 
+target_gate() { # F6: this repository's own gate, on its committed tree, in its target image, sealed
+  local image nonce out size
+  image="$(./scripts/dotenv_value.sh AGENT_IMAGE)"
+  [ -n "$image" ] || fail "deploy/.env has no AGENT_IMAGE"
+  work="$(mktemp -d)"
+  git bundle create -q "$work/tree" HEAD
+  chmod -R a+rX "$work"
+  nonce="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  # as the agents run (compose.yaml), without their network. The profile is read
+  # at the base; the committed one must parse there too
+  size="${SANDBOX_TMPFS_SIZE:-$(./scripts/dotenv_value.sh SANDBOX_TMPFS_SIZE)}"
+  out="$("$RUNTIME" run --rm -i --init --network none --read-only --cap-drop ALL \
+    --security-opt no-new-privileges --tmpfs "/tmp:size=${size:-4g}" --tmpfs /home/swarm:size=1g \
+    -v "$work/tree:/tree:ro" --entrypoint sh "$image" -c '
+      git clone -q /tree /tmp/repo 2> /dev/null || exit 1
+      python -c "from agent import checks_profile as c; c.parse(open(\"/tmp/repo/\" + c.PATH).read())" || exit 1
+      exec python -m agent.gate_entry --repo /tmp/repo --base "$1"' _ "$(git rev-parse "$BASE")" \
+    <<< "$nonce" | sed -n "s/^SWARM-GATE-RESULT $nonce //p")"
+  rm -rf "${work:?}"
+  jq -r '.output[-1500:], "green: \(.green); fast \(.stage1_ms) ms, types \(.types_ms) ms, full \(.stage2_ms) ms"' <<< "$out"
+  jq -e '.green and ([.stage1_ms, .types_ms, .stage2_ms] | all(. != null))' <<< "$out" > /dev/null \
+    || fail "the gate is not green in $image"
+}
+
 case "${1:-}" in
   forgejo-again) forgejo_again ;;
   forgejo-push) forgejo_push ;;
   images | unchanged | embed | generation) "$1" ;;
   agent-network) agent_network ;;
-  *) echo "usage: finish_proofs.sh images | unchanged | embed | generation | agent-network | forgejo-again | forgejo-push" >&2; exit 2 ;;
+  target-gate) target_gate ;;
+  *) echo "usage: finish_proofs.sh images | unchanged | embed | generation | agent-network | forgejo-again | forgejo-push | target-gate" >&2; exit 2 ;;
 esac

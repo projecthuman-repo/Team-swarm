@@ -135,6 +135,9 @@ tracks. What the final image contains:
   `node:<version>-slim` — never npm (Artistic-2.0) or corepack, which stay in
   the builder stages that run `npm ci` / pnpm / yarn, exactly as in the Codex
   lane image; the profile's commands run tools with `node` itself;
+- the Debian packages the profile names under `apt`, from the image's own
+  distribution and under their own licenses: like the dependencies below, the
+  target's checks run them, nothing of the swarm links them;
 - `/opt/swarm-deps/<sha256 of the lockfile>/node_modules` or `…/venv`: the
   **target repository's own dependencies**, installed from its own lockfile,
   under their own licenses. They are the target's, not the swarm's: the

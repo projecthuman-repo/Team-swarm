@@ -39,6 +39,12 @@ minutes for a whole small task with one repair. From it:
 | L2.3/L3.3/R4 shadow-eval, ten tasks for three embedders | 30 or more | at least 11 h: 30 tasks of 22 min |
 | R7 Strix quick scan | an agent loop, many calls | 24 h or more (below) |
 
+**The baseline** (F8). The pack has 84 tasks and each is run three times: 252
+runs. A run takes about 22 minutes of the model and one or two passes of the
+gate, which for this pack is the repository's whole suite, 8 to 15 minutes.
+
+- baseline estimate: 210 h on this machine (252 runs of about 50 minutes)
+
 **The Strix scan**, tried on 2026-12-22: its first request has 61,981 tokens.
 That needs a window of about 128,000 tokens (`OLLAMA_CONTEXT_LENGTH=131072`)
 and, at 40 tokens a second, 26 minutes before the first answer — for the

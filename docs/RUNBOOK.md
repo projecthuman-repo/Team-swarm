@@ -281,9 +281,13 @@ before.
 agent image's Python, `make target-image TARGET=<checkout>
 [TARGET_IMAGE=<tag>]` builds `deploy/Containerfile.target`: the agent image
 plus the profile's `[toolchain]` (Node — the `node` binary only — and
-Python; anything else stops the build naming it) and a dependency cache per
+Python; `uv_groups` and `uv_extras` of the `uv.lock` nearest the root; Debian
+packages under `apt`; anything else stops the build naming it) and a dependency cache per
 lockfile, keyed by the lockfile's SHA-256. The build has network; the
-agents do not. Set `AGENT_IMAGE=<tag>` (shell, `make` call or `deploy/.env`:
+agents do not. Build it again after `make finish-up` or an update rebuilt
+`swarm-agent:dev`, on which it stands. A repository whose tests write scripts
+and run them also needs `SANDBOX_TMPFS_SIZE=4g,exec`: the workspace is mounted
+noexec otherwise. Set `AGENT_IMAGE=<tag>` (shell, `make` call or `deploy/.env`:
 `make up` then adds `deploy/compose.agent-image.yaml`; Kubernetes:
 `deploy/k8s/install.sh` sets the image; the sealed escalation gate follows
 it — `scripts/escalation_lane.sh` reads `deploy/.env` too, and never builds

@@ -61,3 +61,8 @@ full = 1800
 
 [toolchain]
 python = "3.12"
+node = "22" # relay/, deploy/codex/ and a fixture have npm lockfiles
+# what the tests need beside the default groups (they skip or fail without)
+uv_groups = ["agent"]
+uv_extras = ["orchestration"]
+apt = ["curl", "jq", "make", "procps"]

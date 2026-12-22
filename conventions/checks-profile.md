@@ -48,6 +48,9 @@ full = 1800
 
 [toolchain]                      # what the target image needs (Q8): node, python
 node = "22"
+uv_groups = ["agent"]            # optional, for the uv.lock nearest the root: groups and
+uv_extras = ["postgres"]         #   extras the checks need beside the default ones
+apt = ["make", "jq"]             # optional: Debian packages the checks need
 ```
 
 Globs: `**` is any number of directories (also none), `*` anything within
