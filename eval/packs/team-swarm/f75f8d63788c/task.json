@@ -1,0 +1,23 @@
+{
+  "id": "f75f8d63788c",
+  "repository": ".",
+  "base": "59b55debe7164c38912538b22b3ca08c98362977",
+  "fix": "f75f8d63788c02cd662c058402f2eec32498f035",
+  "title": "quality(Q6): make existing tests and the gate's configuration read-only",
+  "body": "Before the gate, every protected file a run modified, deleted or renamed\nis restored from the base commit and the restore committed (a protected\nconfig file the run added is removed): the base's test files (the profile's\ntests.paths, or the default globs), the profile, the CI workflow\ndirectories and protected.paths. The gate output and so the repair prompt\nname the restored files; new test files are kept; a change that is only\nrestored edits is \"no change\". A task labelled swarm-tests-change (or with\nthe title marker) may change existing tests \u2014 never the profile or CI \u2014\nand its pull request lists them. tasks.protected_restored, on /metrics\n(swarm_protected_restored_total, a separate quality-gauge group) and in\nmake sla. The task message carries the rule; AGENTS.md gains rule 8.\nPROTECT_TESTS=0 restores the flow before. D-066.\n\nAcceptance (tests/test_q6_protected_tests.py, scripted engine, real\nPostgres): a deleted failing test -> restored, the gate red on the real\nfailure, the repair prompt names the file; a weakened assertion ->\nrestored; a new test file -> kept; with the label -> kept and listed; the\nprofile edited with the label -> restored. make ci-local 698 passed, 8\nskipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q6_protected_tests.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 16,
+    "hunks": 32,
+    "lines": 273
+  }
+}

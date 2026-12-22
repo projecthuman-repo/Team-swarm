@@ -1,0 +1,23 @@
+{
+  "id": "38b9d36e8f7b",
+  "repository": ".",
+  "base": "48395b9afbc9a7f121d314cb4e18131f546a0d96",
+  "fix": "38b9d36e8f7bbc0d9eba9317df09f9e39368700f",
+  "title": "quality(Q16): keep the swarm's guidance file off the branch and give each engine the rules its switches leave",
+  "body": "C01 \u2014 Codex's AGENTS.override.md was kept out of commits only by .git/info/exclude, so a target .gitignore that re-includes it got it committed, pushed, and counted as a change (a no-change run ended done). engine_setup now records the files it writes; commit_work unstages them, unchanged/touched_paths/workspace_diff exclude them, and drop_swarm_files squashes away a commit of the file Codex makes itself.\n\nC02 \u2014 a target AGENTS.md that fit 32 KiB but not beside the swarm's files was dropped while the override still shadowed it, so Codex lost the target's rules. The target's file now has the bound first and the swarm's files fill what is left, for every engine; a target file over the bound alone gets no override and Codex reads it itself.\n\nC03 \u2014 QUALITY_FAST_CHECK was rendered with `:-` in compose, so its documented empty = off never reached the compose agents. It is now keep_empty and the generated files are regenerated.\n\nC50 \u2014 BLOCKED_EXIT=0 and PROTECT_TESTS=0 left AGENTS.md rules 7 and 8 in the engine's guidance. With either switch at 0 the engine now gets a copy of AGENTS.md in the task's scratch directory with rule 7 in R21's words and/or rule 8 left out; AGENTS.md itself is unchanged.\n\nFiles: agent/sandbox.py, deploy/agent-settings.toml, deploy/compose.yaml, .env.example, conventions/agents-md.md, docs/RUNBOOK.md, docs/loop/DECISIONS.md, docs/loop/LEDGER.md, tests/test_q16_guidance_and_settings.py\n\nEvidence: tests/test_q16_guidance_and_settings.py (18 tests; 16 fail without the fix) shows the override never on a pushed branch or in its history with an allow-list .gitignore (sandbox flow and worker with Postgres), a no-change run red, a 26 KiB target AGENTS.md kept for aider and Codex, compose passing an empty QUALITY_FAST_CHECK, and the switch-rendered AGENTS.md equal to feature/lean-precise's with both switches at 0; make ci-local: 840 passed, 13 skipped; REQUIRE_POSTGRES=1: 836 passed, 17 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q16_guidance_and_settings.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 8,
+    "hunks": 31,
+    "lines": 221
+  }
+}

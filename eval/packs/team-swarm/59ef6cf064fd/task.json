@@ -1,0 +1,23 @@
+{
+  "id": "59ef6cf064fd",
+  "repository": ".",
+  "base": "f0ade372a301080b48e4017b9db9405683376b15",
+  "fix": "59ef6cf064fd73939fb27dfa4c6f8e1300996113",
+  "title": "quality(Q14): produce speculative candidates in the flow and push the winner",
+  "body": "SPECULATIVE_CANDIDATES (default 1). agent/candidates.py `run`, called by\nthe worker, pack runs and scripts/speculative_patch.py (make speculative):\nfor a swarm-hard task with a value above 1 and a budget that passes the\npre-check, that many candidates, each the whole sandbox flow in its own\nworkspace and kept instead of pushed; among the green ones, selection by\ncross-testing (how many of the others' new test files pass on it), then\nthe smaller change, then the lower token cost. Only the winner is pushed,\non the task's own branch; its pull request lists every candidate with its\nscore. With 1 (or not swarm-hard, or a budget too small) it is the one\ncall the worker always made.\n\nFiles: agent/candidates.py (new), agent/agent_worker.py,\nagent/sandbox.py (push_branch, extracted unchanged),\nscripts/speculative_patch.py, scripts/pack_eval.py,\ndeploy/agent-settings.toml (+ generated compose, ConfigMap, .env.example),\ntests/test_q14_candidates.py, docs/loop/{STATE,LEDGER,DECISIONS}.md (D-074).\n\nEvidence: 8 tests (scripted candidates keyed by their hints, real\nPostgres, bare remote, fake Forgejo): of one red and two green candidates\nthe one that passes the other's tests wins although it is the larger\nchange, and only the task's branch reaches the remote; a value of 1 runs\nthe same single prompt as unset; a budget too small gives one run; inside\nan evaluation nothing is pushed. Found and fixed: the winner's line showed\nthe task's total tokens. make ci-local: 814 passed, 13 skipped.\nREQUIRE_POSTGRES=1: 810 passed, 17 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q14_candidates.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 12,
+    "hunks": 30,
+    "lines": 391
+  }
+}

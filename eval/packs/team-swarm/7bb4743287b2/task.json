@@ -1,0 +1,23 @@
+{
+  "id": "7bb4743287b2",
+  "repository": ".",
+  "base": "e288c373f4c062fa9b7f9fa3da25472340c24e03",
+  "fix": "7bb4743287b220a03a6a2ca6e2d60ebb4bc7541e",
+  "title": "quality(Q10): measure resolution over repeated pack runs, with error bars",
+  "body": "shadow_eval.py --pack <name> --label <L> [--runs 3] [--mirror <checkout>]\nruns a mined pack through the worker's sandbox flow on a scratch bare clone\n(base moved onto integration per run); the push is replaced by a delivery\nthat grades the final workspace with the held-out tests, so pack runs never\npush. Results append to eval/runs/<pack>/<label>.jsonl (gitignored) as they\nfinish; an interrupted pack resumes. --pack-report A [B] reports resolved\n(deciding), green, green-but-unresolved, no change, blocked, tokens per\nresolved task, by size tercile and role, and with B the paired comparison\nby task (Miller, arXiv 2411.00640): mean, SE, 95 % interval, ADOPT / REJECT\n/ NO DIFFERENCE DETECTED with the tasks needed for 80 % power.\n\nFiles: agent/eval_stats.py (new), scripts/pack_eval.py (new),\nscripts/shadow_eval.py, agent/sandbox.py (DELIVERY), tests/fake_engine.py\n(keyed scripts), tests/test_q10_pack_eval.py (new), .gitignore,\ndocs/loop/{STATE,LEDGER,DECISIONS}.md (D-070).\n\nEvidence: 11 new tests \u2014 hand-computed intervals and all three verdicts\n(27 tasks needed in the NO DIFFERENCE case); a scripted engine resolving\n1 of 3 tasks over 2 runs gives exactly resolved 1/3, green 2/3,\ngreen-but-unresolved 1/3, no change 1/3, and the mirror gains no branch;\nan interrupted run resumes with only the missing runs; the smoke pack's\ncommands unchanged. make ci-local: 737 passed, 8 skipped.\nREQUIRE_POSTGRES=1: 734 passed, 12 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q10_pack_eval.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 8,
+    "hunks": 12,
+    "lines": 455
+  }
+}

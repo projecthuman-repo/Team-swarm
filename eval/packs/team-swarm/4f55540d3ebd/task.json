@@ -1,0 +1,23 @@
+{
+  "id": "4f55540d3ebd",
+  "repository": ".",
+  "base": "38b9d36e8f7bbc0d9eba9317df09f9e39368700f",
+  "fix": "4f55540d3ebd89b4bbf1be89a3a36bd3f6acef2b",
+  "title": "quality(Q16): keep the swarm's guidance file out of the fast stage's files",
+  "body": "C01 \u2014 the reader of 38b9d36 found changed_files, which picks each fast check's files, still listed the swarm's AGENTS.override.md, so a target's markdown check (files = [\"**/*.md\"]) ran on it and could turn the gate red over a file that is never committed. changed_files now takes the same exclude pathspec as unchanged and touched_paths.\n\nFiles: agent/sandbox.py, conventions/agents-md.md, docs/RUNBOOK.md, docs/loop/DECISIONS.md, docs/loop/LEDGER.md, tests/test_q16_guidance_and_settings.py\n\nEvidence: tests/test_q16_guidance_and_settings.py test_the_fast_stage_never_sees_the_override (fails without the fix: changed_files lists the override) shows a red **/*.md fast check never run on the override and the gate green with an allow-list .gitignore; make ci-local: 841 passed, 13 skipped; REQUIRE_POSTGRES=1: 837 passed, 17 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q16_guidance_and_settings.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 5,
+    "hunks": 6,
+    "lines": 32
+  }
+}

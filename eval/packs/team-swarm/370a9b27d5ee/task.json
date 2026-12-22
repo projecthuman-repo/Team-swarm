@@ -1,0 +1,23 @@
+{
+  "id": "370a9b27d5ee",
+  "repository": ".",
+  "base": "010d1806eedb042cc8f064be6c1d2ea55cdcf81b",
+  "fix": "370a9b27d5ee4281a3179ccb45061457c947f407",
+  "title": "lean(L3.4): bring README, RUNBOOK and .env.example up to v4.1.1",
+  "body": "Files: README.md (title, intro, v4.1.1 section, targets table, models and\noptions rows), docs/RUNBOOK.md (version pins, \u00a72 migrations 006-009, \u00a710\nlocked CI + zones, Footprint), .env.example (every variable the code\nreads), relay/package.json + package-lock.json (4.1.1),\ntests/test_docs_consistency.py, docs/loop/{STATE,LEDGER,DECISIONS}.md (D-032).\n\nEvidence: every make target named in README/RUNBOOK exists; all 78 env\nvars read by the Python code and the relay are in .env.example (22 gaps\nclosed); versions are 4.1.1. 161 tests pass, ruff clean.\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_docs_consistency.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 8,
+    "hunks": 17,
+    "lines": 183
+  }
+}

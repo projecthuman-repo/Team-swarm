@@ -1,0 +1,23 @@
+{
+  "id": "c4b3888b130b",
+  "repository": ".",
+  "base": "9327ba1ce65f968a5dfe3169af9e2993093e5f81",
+  "fix": "c4b3888b130bf6d7311b2e0863905e73c782dfa9",
+  "title": "lean(L3.1): split the license gate into zones A, B and C",
+  "body": "Files: .forgejo/scripts/license_gate.py (--zone, --paths, per-path syft\nscans, services table), conventions/licensing.md, .forgejo/workflows/ci.yaml\nand scripts/ci_local.sh (zones C and B), Makefile (gate, verify-integration),\nREADME.md (rule 9), AGENTS.md (rule 4), guardrails.md (rule 9),\ntests/test_license_gate.py, docs/loop/{STATE,LEDGER,DECISIONS}.md (D-027).\n\nEvidence: AGPL fails C and B, GPL-3.0 fails C and passes B; zone A lists\nForgejo, OpenObserve, Grafana; missing path fails closed; 127 tests pass.\nDeferred: real syft scans (verify-integration).\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_license_gate.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 11,
+    "hunks": 25,
+    "lines": 274
+  }
+}

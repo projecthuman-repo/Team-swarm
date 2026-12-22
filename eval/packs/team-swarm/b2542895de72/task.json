@@ -1,0 +1,26 @@
+{
+  "id": "b2542895de72",
+  "repository": ".",
+  "base": "f75f8d63788c02cd662c058402f2eec32498f035",
+  "fix": "b2542895de722195275d906ee572e1dce6424cb7",
+  "title": "quality(Q7): make a bug fix prove its test; let an impossible task say so",
+  "body": "Fail-to-pass: for a bug task (label `bug`, or a title starting `Bug:`) a\ngreen gate also needs the change's new test files \u2014 run with the profile's\ntests.run (else pytest -q) on a scratch worktree of the base plus only\nthose files \u2014 to fail there; a pass, or no new test, turns the gate red\nwith the reason (a repair cycle). Every other task's new tests are run the\nsame way and recorded (tasks.new_tests_fail_on_base). REPRO_ENFORCE=0\nrestores the flow before.\n\nBlocked: the task message tells the engine to write SWARM_BLOCKED.md at\nthe root when the task cannot be done as specified. Finding it, the sandbox\nruns no gate and no repair and pushes nothing; the task fails with\n`blocked: <reason>` (morning triage's issue carries the text), never handed\noff; tasks.blocked, swarm_blocked_total. AGENTS.md rule 7 says so; the R21\ntest's exact-text assertion changed with it (D-067 (e)). BLOCKED_EXIT=0\nrestores the flow before. D-067.\n\nAcceptance (tests/test_q7_fail_to_pass_and_blocked.py, scripted engine,\nreal Postgres): a bug task whose new test passes on the base -> red with the\nreason; whose new test fails on the base and passes on the change -> green;\nno test added -> red; a non-bug task -> recorded only; a blocked file -> no\ngate, no push, failed with the reason, one triage issue; the R21 test on\nrule 7 passes. make ci-local 707 passed, 8 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q7_fail_to_pass_and_blocked.py",
+    "tests/test_r21_agents_md.py"
+  ],
+  "pass_to_pass": [
+    "tests/test_q6_protected_tests.py"
+  ],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 14,
+    "hunks": 26,
+    "lines": 241
+  }
+}

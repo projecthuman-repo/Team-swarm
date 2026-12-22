@@ -1,0 +1,23 @@
+{
+  "id": "5f7d59157758",
+  "repository": ".",
+  "base": "4f55540d3ebd89b4bbf1be89a3a36bd3f6acef2b",
+  "fix": "5f7d59157758e77da026b378ca9a038ece0bd11a",
+  "title": "quality(Q16): keep aider's bookkeeping out of the change, reuse a lost pull request, check the pushed commit, and give the forced push and the round's metrics writes their switches",
+  "body": "C04 \u2014 with aider (the default engine) a run that changed nothing was a change: aider appends `.aider*` to the target's .gitignore on start, and Q3 committed, gated and pushed that line into an armed pull request. `.aider*` is now one of the scratch excludes the sandbox writes to .git/info/exclude (SWARM_COMMIT_WORK on), so aider's `git check-ignore` finds it ignored and leaves .gitignore alone, and its history and tag cache are never staged or counted.\n\nC05 \u2014 a POST /pulls whose response was lost was retried into Forgejo's 409 and the task failed with pr-not-opened although its pull request existed. A refused POST (409 or any error, retries exhausted included) now re-reads GET /pulls/{base}/{head} and reuses an open pull request, armed as usual; only when none is open is it PullRequestNotOpened.\n\nC06 \u2014 with SWARM_COMMIT_WORK=0 alone, an engine's uncommitted edits passed the working-tree check while the push sent HEAD, the base. push_branch now takes the base and refuses `no change produced` when HEAD's tree equals it (unless ALLOW_EMPTY_CHANGE=1); Q14's winning candidate goes through the same check.\n\nC46 \u2014 every push (worker, candidates, escalation lane) was --force with no switch to restore the plain push. New SWARM_PUSH_FORCE (default 1; 0 = `git push -u origin <branch>` / the lane's `git push <remote> HEAD:refs/heads/<branch>` of feature/lean-precise).\n\nC47 \u2014 a failed run's metrics and the round's metrics statement were written whatever the switches said, changing the SLA's first-pass denominator. New SWARM_ROUND_METRICS (default 1; 0 = only the v4.1 statement, only after a success; the lane writes its two stage timings only).\n\nFiles: agent/sandbox.py, agent/pull_requests.py, agent/candidates.py, agent/agent_worker.py, agent/escalation_worker.py, deploy/agent-settings.toml, deploy/compose.yaml, deploy/k8s/agent-settings.yaml, .env.example, README.md, docs/RUNBOOK.md, docs/loop/DECISIONS.md (D-078), docs/loop/LEDGER.md, tests/test_q16_push_and_pr.py\n\nEvidence: tests/test_q16_push_and_pr.py, 17 tests, 12 of which fail without the fix: the installed aider's check_gitignore edits .gitignore without the excludes and not with them; an aider-like engine that changes nothing is failed `no change produced` and never pushed, and with a change its branch carries no .gitignore or .aider* file; a lost POST response and another run's 409 reuse the one open pull request (armed), and through the worker the task is done with its pr_number; SWARM_COMMIT_WORK=0 alone with uncommitted edits is failed and not pushed; SWARM_PUSH_FORCE=0 leaves a remote branch with a human's commit alone (worker and lane); with every restoring switch plus the two new ones a failed run leaves the row's metrics and sla first_pass as inserted, a green run and the lane write no round column. No existing test changed. make ci-local: 858 passed, 13 skipped; REQUIRE_POSTGRES=1: 854 passed, 17 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q16_push_and_pr.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 13,
+    "hunks": 32,
+    "lines": 289
+  }
+}

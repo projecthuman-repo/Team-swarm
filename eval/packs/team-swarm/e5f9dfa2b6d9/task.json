@@ -1,0 +1,23 @@
+{
+  "id": "e5f9dfa2b6d9",
+  "repository": ".",
+  "base": "23e58bfd9bc9f4bd03d5ce1351ab8acb4956a875",
+  "fix": "e5f9dfa2b6d965923e9c7e07285c8eefcd6c3f13",
+  "title": "quality(Q16): keep existing tests running, read the base itself, protect non-ASCII paths, count only test failures on the base, apply Q6 and Q7 in the escalation lane, and give the checks profile a switch",
+  "body": "C07 \u2014 a new conftest.py (or pytest.ini) could skip, deselect or leave out an existing test and the gate went green with the broken change pushed. When the change touches a file that can change collection, a green gate is now followed by a pass-to-pass run: every test that passes on the base (JUnit report on a scratch worktree) must run and pass with the change, else red (PROTECT_TESTS=0 restores the flow before).\n\nC08 \u2014 an engine's `git replace` of the base swapped the profile and protected files the gate read from the base. build_env sets GIT_NO_REPLACE_OBJECTS=1, so git reads the base commit itself (not set when both SWARM_CHECKS_PROFILE=0 and PROTECT_TESTS=0).\n\nC09 \u2014 git C-quoted non-ASCII paths, so such test files were not protected, an added non-ASCII workflow was kept and fast-check globs skipped such files. The Q5/Q6/Q8 path listings now use `git -z` through _git_paths.\n\nC10 \u2014 fails_on_base counted a pytest usage error (a data file under tests/, exit 4) as \"fails on the base\", bypassing the bug-fix rule. With pytest only the new Python files are run and only exit 1 counts; a data file alone is no test (REPRO_ENFORCE=0 restores the flow before).\n\nC11 \u2014 the escalation lane applied neither Q6 nor Q7. It now restores protected paths in the patch before the gate (gate and push clones alike), runs pass-to-pass and fail-to-pass after a green gate (git calls first with the lane's own git on the host; inside the sealed container via gate_entry flags), reads the task's labels, puts the rules in the escalation prompt and records the metrics, under the worker's switches.\n\nC12 \u2014 no switch restored the gate where .swarm/checks.toml exists. New SWARM_CHECKS_PROFILE (default 1; 0 = no profile is read), in deploy/agent-settings.toml and so in compose, the ConfigMap and .env.example, and passed into the sealed gate.\n\nFiles: agent/sandbox.py, agent/checks_profile.py, agent/sealed_gate.py, agent/gate_entry.py, agent/escalation_worker.py, agent/escalation_claude.py, deploy/agent-settings.toml, deploy/compose.yaml, deploy/k8s/agent-settings.yaml, .env.example, README.md, docs/RUNBOOK.md, conventions/checks-profile.md, docs/loop/DECISIONS.md (D-079), docs/loop/LEDGER.md, tests/test_q16_profile_and_protection.py\n\nEvidence: tests/test_q16_profile_and_protection.py (23 tests; 19 fail on the previous commit, the other 4 pin the switches and the green paths): a collect_ignore conftest, a skip-all conftest and a --deselect pytest.ini are failed and not pushed; a git-replace engine is failed with the profile restored; a deleted non-ASCII test is restored and pushed; a data file neither reproduces a bug nor counts as a test; the lane restores a deleted test, enforces fail-to-pass on the host and in the sealed container, and its switches restore it; SWARM_CHECKS_PROFILE=0 runs QUALITY_CHECKS where a profile exists; make ci-local: 882 passed, 13 skipped; REQUIRE_POSTGRES=1: 878 passed, 17 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q16_profile_and_protection.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 15,
+    "hunks": 60,
+    "lines": 737
+  }
+}

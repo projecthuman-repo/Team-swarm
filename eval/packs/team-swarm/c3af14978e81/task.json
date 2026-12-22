@@ -1,0 +1,23 @@
+{
+  "id": "c3af14978e81",
+  "repository": ".",
+  "base": "89bbda9870482149a94999b63ed66876d3fe4bd6",
+  "fix": "c3af14978e81c26051d3f6ae3e748223cb24c391",
+  "title": "lean(R6): set the image size targets from the measured environments",
+  "body": "Files:\n- scripts/image_sizes.sh: agent <= 850 MB, ingest <= 450 MB,\n  relay <= 160 MB (unchanged), headroom <= 760 MB (R1).\n- README.md, docs/RUNBOOK.md, docs/loop/STATE.md (L1.4 row, R6 row).\n- tests/test_containerfiles.py: the script's four targets and the three\n  documents must agree; the gate tools stay in the agent image.\n- docs/loop/DECISIONS.md (D-040), docs/loop/LEDGER.md.\n\nAcceptance evidence:\n- The agent's locked environment with the gate tools is ~574 MB before\n  the base image and git (forecast ~785 MB); the ingest environment is\n  236 MB before the base image.\n- make ci-local passes (256 passed, 2 skipped).\n- Deferred to verify-integration: ./scripts/image_sizes.sh (real image\n  sizes need a container runtime).\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_containerfiles.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 6,
+    "hunks": 9,
+    "lines": 33
+  }
+}

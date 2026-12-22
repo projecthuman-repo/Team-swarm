@@ -1,0 +1,24 @@
+{
+  "id": "5690821e6c13",
+  "repository": ".",
+  "base": "e5f9dfa2b6d965923e9c7e07285c8eefcd6c3f13",
+  "fix": "5690821e6c13e34c64342aa8c827a62cbe2ff64a",
+  "title": "quality(Q16): decide pass-to-pass before the gate runs code and run it on the change as gated, seal the lane's after-gate checks against git replace and scratch edits, say a collection error on the base as such, and give the lane Q7's blocked exit",
+  "body": "C07 \u2014 the worker and the sealed lane took the pass-to-pass trigger after the gate had run the change's code, so a conftest that skips every test and deletes itself in pytest_unconfigure was not checked and the change was pushed. The worker now takes the touched paths and HEAD before the gate and runs the change's tests on a scratch worktree of that commit; gate_entry prepares the after-gate worktrees (the change's own one included) before check_workspace (PROTECT_TESTS=0 as before).\n\nC08 / C11 \u2014 in the sealed lane GIT_NO_REPLACE_OBJECTS never reached the container and the base worktrees were made after the patch's code ran, so a conftest's `git replace` of the base made a vacuous bug-fix test count as failing there. The variable is kept by lane_gate_env and passed by sealed_gate, the worktrees are made before the gate, and a scratch tree whose digest changed while the gate ran is red.\n\nC10 \u2014 a new test that fails on the base with a collection error (exit 2) was reported as \"pass on the unchanged code as well\". The message now says pytest exited 2 (a collection or usage error) and that the test must fail as a test; counting exit 2 again is not offered, as a non-test helper module would reopen C10 (REPRO_ENFORCE=0 is the switch).\n\nC11 \u2014 an escalated patch carrying SWARM_BLOCKED.md was gated and pushed as done. The lane now reads the file before the gate and fails the task as `blocked: <reason>` with tasks.blocked set, and the escalation prompt carries BLOCKED_RULE (BLOCKED_EXIT=0 as before).\n\nFiles: agent/sandbox.py, agent/gate_entry.py, agent/sealed_gate.py, agent/escalation_worker.py, deploy/agent-settings.toml, .env.example, docs/RUNBOOK.md, docs/loop/DECISIONS.md (D-079 (h)-(k)), docs/loop/LEDGER.md, tests/test_q16_protection_followup.py, tests/test_q16_profile_and_protection.py (one assertion, D-079 (k))\n\nEvidence: tests/test_q16_protection_followup.py (13 tests; 12 fail on e5f9dfa, the other pins BLOCKED_EXIT=0): a self-deleting conftest is red with broken and with working code (worker, host lane, sealed lane), the reader's git-replace patch and a scratch-tree edit are red in the sealed lane, a collection error on the base is named in the repair prompt (worker and lane), and a blocked patch is not gated or pushed and is recorded as blocked through the lane's handle; make ci-local: 895 passed, 13 skipped; REQUIRE_POSTGRES=1: 891 passed, 17 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q16_profile_and_protection.py",
+    "tests/test_q16_protection_followup.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 9,
+    "hunks": 48,
+    "lines": 325
+  }
+}

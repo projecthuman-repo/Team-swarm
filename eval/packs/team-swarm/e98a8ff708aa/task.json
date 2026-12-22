@@ -1,0 +1,23 @@
+{
+  "id": "e98a8ff708aa",
+  "repository": ".",
+  "base": "d7b59dd9a72bd8c3d347bcb881aa0a050f81aa30",
+  "fix": "e98a8ff708aae6d82fbe13fd777634ebcb6c0acb",
+  "title": "finish(F5): give the model gateway its key and measure the Strix scan",
+  "body": "- the rolling LiteLLM image no longer starts without a master key: one is\n  generated once in deploy/.secrets, `make litellm` hands it over, `make strix`\n  sends it, Kubernetes reads it from a secret; reviewers and planner send\n  OPENAI_API_KEY when there is one\n- Strix's first request has 61,981 tokens: 26 minutes of reading per agent on\n  this processor. Its step and the 30-task shadow evaluation are above the\n  eight-hour limit and wait for the owner (docs/loop/blocked.tsv, HOST.md)\n\nEvidence: gateway 200 with the key, 401 without, a chat answer. A fresh reader\nconfirmed five defects around the first version; four are fixed, the fifth\n(a scan of ./ copies deploy/.secrets into its own sandbox) is older and noted.\nSuite with Postgres: 1136 passed, 19 skipped, 2 failed; both fixed (a setting\nnot listed, a test that looked too early) and their files run again: 49 passed.\nEvery other gate passes. D-097.\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_f5_integration.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 15,
+    "hunks": 23,
+    "lines": 117
+  }
+}

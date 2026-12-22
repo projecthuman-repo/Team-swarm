@@ -1,0 +1,23 @@
+{
+  "id": "2451ddc245f2",
+  "repository": ".",
+  "base": "5690821e6c13e34c64342aa8c827a62cbe2ff64a",
+  "fix": "2451ddc245f2423d360bd5ac425addda7689a182",
+  "title": "quality(Q16): run only test modules when mining, give mined worktrees the target's dependencies and own code, fail a task only on a dependency change, bring AGENT_IMAGE from deploy/.env to the lane's gate, let the root venv win, rebuild a re-mined pack, mine a plain clone's origin/integration, and take a node range's first major",
+  "body": "C13 \u2014 the miner ran every changed file under tests.paths as a test, so a fix that also touched a conftest, helper or data file was rejected as failing at the fixing commit. Every such file is still held out, but only files named like test modules (mine_pack.is_test_module) are run and counted.\n\nC14 \u2014 the miner's scratch worktrees had no dependencies, so no JS/TS instance could be mined. Each worktree now gets the target image's caches (SWARM_DEPS_ROOT, via sandbox.prepare_dependencies; a lockfile without a cache rejects the candidate) or else the checkout's node_modules linked in.\n\nC15 \u2014 in the target's own virtualenv an editable install made the base and the fix import the checkout's code. The worktree's src/ and root now come first on PYTHONPATH.\n\nC16 \u2014 any package.json or pyproject.toml edit failed the task in a target image with \"dependency change needs a rebuilt target image\", which no rebuild fixes. A manifest now counts only when its dependency fields differ from the base; lockfile changes count as before.\n\nC17 \u2014 AGENT_IMAGE set in deploy/.env never reached the escalation lane's sealed gate, and a missing target image was \"built\" from Containerfile.agent. escalation_lane.sh now reads it through dotenv_value.sh and exports it, never builds a target image, and sealed_gate.ready() names make target-image.\n\nC18 \u2014 with several Python lockfiles the venv of the last in path order was first on PATH and VIRTUAL_ENV. The shallowest lockfile's venv (uv.lock first at one depth) now wins.\n\nC19 \u2014 re-mining a pack kept the earlier run's instances, so a rejected commit could stay in the pack. mine() now removes the pack's earlier instance directories first.\n\nC20 \u2014 a plain clone with integration only on origin was mined from main without a word. branch_of now tries origin/integration and origin/main too, and the branch walked is printed.\n\nC21 \u2014 profile_init turned a node range such as \">=18 <21\" into \"1821\", passed unchecked to the image build. It now takes the first number, and target_image stops a node value that is not a major version.\n\nFiles: agent/sandbox.py, agent/sealed_gate.py, scripts/mine_pack.py, scripts/escalation_lane.sh, scripts/profile_init.py, scripts/target_image.py, Makefile, .env.example, docs/RUNBOOK.md, eval/packs/README.md, docs/loop/DECISIONS.md (D-080), docs/loop/LEDGER.md, tests/test_q16_target_and_packs.py\n\nEvidence: tests/test_q16_target_and_packs.py (31 tests; 21 fail without the fix, the other 10 pin the behaviour kept): fixes with a conftest, data file or helper are mined; Node targets are mined with a checkout's node_modules and with target-image caches; an editable .pth no longer hides the worktree's code; [tool.ruff] and package.json script edits are not dependency changes while dependency, dependency-group and lockfile edits are; the lane script with deploy/.env AGENT_IMAGE gates in that image and never builds it; the root uv.lock venv wins; a re-mined pack holds only the new run; a plain clone is mined from origin/integration; \">=18 <21\" gives 18 and node \"1821\" stops the build; make ci-local: 926 passed, 13 skipped; REQUIRE_POSTGRES=1: 922 passed, 17 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q16_target_and_packs.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 12,
+    "hunks": 40,
+    "lines": 377
+  }
+}

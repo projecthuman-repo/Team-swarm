@@ -10,8 +10,12 @@ repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.3
     hooks:
+      # held_out/: copies of tests as their commits had them (make mine-pack);
+      # never rewritten. The hooks that only look still read them.
       - id: ruff
+        exclude: ^eval/packs/[^/]+/[^/]+/held_out/
       - id: ruff-format
+        exclude: ^eval/packs/[^/]+/[^/]+/held_out/
 
   - repo: https://github.com/astral-sh/uv-pre-commit
     rev: 0.11.32
@@ -26,5 +30,7 @@ repos:
       - id: check-merge-conflict
       - id: detect-private-key
       - id: end-of-file-fixer
+        exclude: ^eval/packs/[^/]+/[^/]+/held_out/
       - id: trailing-whitespace
         args: [--markdown-linebreak-ext=md]
+        exclude: ^eval/packs/[^/]+/[^/]+/held_out/

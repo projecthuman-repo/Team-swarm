@@ -1,0 +1,23 @@
+{
+  "id": "5a381a0e123a",
+  "repository": ".",
+  "base": "f081cec6db17d50e4a03ae23901ca097e1315573",
+  "fix": "5a381a0e123a539ef71eba905661215db81b13a4",
+  "title": "lean(R22): R19 second reader \u2014 deploy/.env limits, smokes, no silent skip",
+  "body": "Confirmed by the reader of e629bcb, each fixed with a test that fails on\nthe code it read (D-059 (a)\u2013(e)):\n- a limit set in deploy/.env (which compose reads) gave no limit: the\n  Makefile now falls back to scripts/dotenv_value.sh (?=), command line\n  and environment still win;\n- lite_smoke.sh and observability_smoke.sh start agent-backend with the\n  limit overrides when set (environment, else deploy/.env);\n- rendered() skipped on any compose render failure; it now skips only\n  without a compose CLI and asserts the render (a broken override: 2 fail);\n- codex-engine never had a limit; the docs now say so.\n\nEvidence: tests/test_r19_agent_limits.py 18 passed; 3 of the new tests\nfail with the old Makefile/smokes; make ci-local 593 passed, 8 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_r19_agent_limits.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 8,
+    "hunks": 8,
+    "lines": 86
+  }
+}

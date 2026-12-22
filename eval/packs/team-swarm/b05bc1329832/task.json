@@ -1,0 +1,25 @@
+{
+  "id": "b05bc1329832",
+  "repository": ".",
+  "base": "5a381a0e123a539ef71eba905661215db81b13a4",
+  "fix": "b05bc1329832d670f05463202e8b122f95746e35",
+  "title": "lean(R22): R18 second reader \u2014 the count, and no silent skip",
+  "body": "Confirmed by the reader of 03570b4, each fixed with a test that fails on\nthe code it read (D-059 (f), (g)):\n- conventions/licensing.md quoted 373 registry packages from the old\n  lock; the gate prints 377 for the R18 lock (zone C python-only, exit 0);\n- tests/test_r18_checkpoints.py skipped the whole module without the\n  orchestration extra, even under REQUIRE_POSTGRES=1; it is now a\n  collection error there, naming the uv sync to run.\n\nEvidence: the two new tests fail on the old text/guard and pass now;\nmake ci-local 595 passed, 8 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_license_gate_python.py"
+  ],
+  "pass_to_pass": [
+    "tests/test_r18_checkpoints.py"
+  ],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 3,
+    "hunks": 3,
+    "lines": 18
+  }
+}

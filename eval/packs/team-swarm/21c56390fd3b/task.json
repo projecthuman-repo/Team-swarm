@@ -1,0 +1,24 @@
+{
+  "id": "21c56390fd3b",
+  "repository": ".",
+  "base": "6eb0640d4529a1ff63421bfeaddc53621f86e155",
+  "fix": "21c56390fd3b63a8d83e873fe24552b2540d2446",
+  "title": "quality(Q16): make the equivalence test compare aider's argv, every sandbox command and the worker's writes, and stop measuring a change nothing reads",
+  "body": "C48 \u2014 the equivalence driver ran a custom engine command, kept only each prompt and ran only the sandbox, so SWARM_GUIDANCE_FILES, SWARM_MODEL_SETTINGS, SWARM_ARCHITECT, the push's flags and the worker's database writes were never compared, and its restoring set lacked every switch D-077..D-083 added. The driver now runs the real aider path (an `aider` on PATH execs the scripted engine), records every command agent.sandbox._run is given in both trees (placeholders for temporary paths, the tree, the worker id and scratch names; one commit date), and with a database runs each scenario through agent_worker.process (acks, the row's written columns, the outbox, the commands, the remote); the restoring set gains SWARM_CHECKS_PROFILE=0, SWARM_PUSH_FORCE=0, SWARM_ROUND_METRICS=0 and the other Q16 switches, and the one remaining difference it found \u2014 Q3's `git diff --numstat` with nothing to read it, in the worker and the escalation lane \u2014 is gone: sandbox.change_measured() measures the change only for the round's metrics, the pull request's body or Q14's selection (switch SWARM_ROUND_METRICS=0 with SWARM_OPEN_PR=0 and one candidate).\n\nFiles: agent/sandbox.py, agent/agent_worker.py, tests/equivalence_driver.py, tests/test_q16_equivalence.py, tests/test_q16_equivalence_seen.py, deploy/agent-settings.toml, .env.example, README.md, docs/RUNBOOK.md, docs/loop/DECISIONS.md, docs/loop/LEDGER.md\n\nEvidence: tests/test_q16_equivalence_seen.py (8 tests) shows the round's tree and fb32d6a are equal at the worker level for all three scenarios (acks, written columns, outbox events, aider's argv, every command, the remote), the round's values of SWARM_GUIDANCE_FILES, SWARM_MODEL_SETTINGS, SWARM_ARCHITECT, SWARM_PUSH_FORCE, SWARM_ROUND_METRICS and SWARM_CHECKS_PROFILE each change what the driver prints (--read, --model-settings-file, no --architect, --force, GIT_NO_REPLACE_OBJECTS, the numstat, changed_files 2), and the worker and the lane run no numstat when restored and one per reader; without the sandbox change the two-tree tests (and tests/test_q16_equivalence.py with its extended RESTORING, recorded in D-084) fail on the numstat; one existing test's RESTORING/CLEARED extended as recorded in D-084; make ci-local: 1012 passed, 19 skipped; REQUIRE_POSTGRES=1: 1008 passed, 23 skipped (exit 0 in 748 s, run without the 590 s wrapper, which stops this suite before the end on this host).\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q16_equivalence.py",
+    "tests/test_q16_equivalence_seen.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 8,
+    "hunks": 11,
+    "lines": 123
+  }
+}

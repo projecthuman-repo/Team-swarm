@@ -1,0 +1,23 @@
+{
+  "id": "f7575233c587",
+  "repository": ".",
+  "base": "c097a9808f0f1007a1673967b35399b2ffdb41d7",
+  "fix": "f7575233c58726fa8c75fe5dba82cd1cc31a7d0f",
+  "title": "quality(Q2): give aider the guidance and the model maker's settings",
+  "body": "Guidance (the design of v4.2 T7.5): aider gets --read, by absolute path,\nfor SWARM_GUIDANCE_FILES (default the five files the image ships) and for\nthe target repository's own AGENTS.md when the base commit has one, within\n32 KiB. Codex reads AGENTS.override.md / AGENTS.md at the project root\n(codex-rs agents_md.rs at rust-v0.167.0): the sandbox writes the same files\nthere as an untracked, git-excluded AGENTS.override.md.\n\nSampling (the model card of Ornith-1.0-9B): for an Ornith model or editor\nmodel the sandbox writes an aider model-settings file \u2014 use_temperature 0.6,\ntop_p 0.95, top_k 20 (Ollama options; extra_body for an OpenAI-compatible\nserver), reasoning_tag think \u2014 and keeps the edit formats aider chooses\ntoday. Codex has no sampling setting (recorded). Switches:\nSWARM_GUIDANCE_FILES= and SWARM_MODEL_SETTINGS=0 restore today's argv. D-062.\n\nAcceptance (tests/test_q2_guidance_and_sampling.py, 21 tests): aider\n0.86.2's own --verbose in a scratch clone lists the five files under read:\nand, for each documented Ornith name, use_temperature 0.6 and reasoning_tag\nthink; aider's model differs from today's only in those three fields; the\nrequest body carries temperature, top_p and top_k on Ollama and on an\nOpenAI-compatible server; switches off -> today's argv byte for byte;\ngpt-oss:20b gets no file. make ci-local 639 passed, 8 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q2_guidance_and_sampling.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 10,
+    "hunks": 17,
+    "lines": 232
+  }
+}

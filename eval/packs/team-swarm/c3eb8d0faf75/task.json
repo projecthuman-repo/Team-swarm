@@ -1,0 +1,23 @@
+{
+  "id": "c3eb8d0faf75",
+  "repository": ".",
+  "base": "7eb4b1831e9b826fd3249e88543c3895d9fcb46e",
+  "fix": "c3eb8d0faf75c5ad493f0736e621756487d473d8",
+  "title": "lean(R21): AGENTS.md says what happens to a failed task",
+  "body": "Rule 7 told the agents that failing a task routes it to the DLQ; since\nR13 a failed task reaches morning triage as a needs-human issue.\n\n- AGENTS.md rule 7: \"\u2026 that routes it to morning triage as a\n  `needs-human` issue. Do not thrash.\" Nothing else in the file changed.\n- tests/test_r21_agents_md.py: rule 7 names morning triage and the\n  needs-human issue, and not the DLQ\n\nEvidence: agents-md gate 2096 bytes within the cap. make ci-local: 583\npassed, 8 skipped. REQUIRE_POSTGRES=1: 579 passed, 12 skipped. D-058.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_r21_agents_md.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 4,
+    "hunks": 4,
+    "lines": 13
+  }
+}

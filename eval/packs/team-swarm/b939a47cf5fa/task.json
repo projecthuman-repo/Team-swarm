@@ -1,0 +1,27 @@
+{
+  "id": "b939a47cf5fa",
+  "repository": ".",
+  "base": "f77e8c3e590e2244e4fabfcbfcb6c7104602472c",
+  "fix": "b939a47cf5fa15e84f484ef6b918f99aac920f96",
+  "title": "lean(R17): fix the findings of the R12\u2013R16 review",
+  "body": "Adversarial review of 4a9bffa..f77e8c3: 15 agents, 11 findings, 10\nconfirmed, 1 rejected \u2014 6 distinct defects, each fixed with a test that\nfails on the unfixed code.\n\n- sealed gate: the image's entry point from /app with python -P (it ran\n  from the mounted clone: always red in the real image, and a patch could\n  supply its own agent/gate_entry.py); PYTHONPATH dropped for the checks;\n  the fake runtime now mirrors the image\n- make graph, HIL=1: per-run keys reset per delivery, the pause read from\n  the graph's state, no recorded outcome -> retry (a redelivery was\n  terminated unrun and left claimed)\n- triage: a blank or NULL title no longer crashes every pass\n- make dlq-replay SEQ=: clears the reason and the triage mark\n- heartbeat from the won claim until the outcome is recorded, in all three\n  consumers\n- remaining \"-> DLQ\" statements for terminated tasks corrected\n\nEvidence: make ci-local: 554 passed, 7 skipped. REQUIRE_POSTGRES=1: 550\npassed, 11 skipped. tests/test_r12_nats.py + test_r13_nats.py on\nnats-server 2.12.15: 5 passed. D-054; STATE \"Adversarial review of\nR12\u2013R16\".\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_r15_sealed_gate.py"
+  ],
+  "pass_to_pass": [
+    "tests/test_r12_delivery.py",
+    "tests/test_r13_triage.py",
+    "tests/test_r14_graph.py"
+  ],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 12,
+    "hunks": 49,
+    "lines": 200
+  }
+}

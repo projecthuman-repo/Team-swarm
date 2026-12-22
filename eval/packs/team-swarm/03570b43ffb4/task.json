@@ -1,0 +1,25 @@
+{
+  "id": "03570b43ffb4",
+  "repository": ".",
+  "base": "7690add0d0e164481f46485617eae8fbc32391b0",
+  "fix": "03570b43ffb4259e952a5f19d762e420e3c8491c",
+  "title": "lean(R18): durable graph checkpoints install from the lock",
+  "body": "GRAPH_CHECKPOINT=postgres needed langgraph-checkpoint-postgres, which was\nin no extra, so make graph always checkpointed in memory.\n\n- orchestration extra: langgraph-checkpoint-postgres>=3.2 and\n  psycopg[binary]>=3.2 (its own libpq); uv lock adds four packages and\n  changes nothing else; requirements-orchestration.txt regenerated\n- conventions/licensing.md: psycopg (LGPL-3.0-only) host-run\n  orchestration only, imported unmodified, Zone B, in no image\n- test beside the Claude SDK one: no image closure contains psycopg or\n  the checkpoint package\n\nEvidence: license_gate --zone C/--zone B --python-only exit 0 (377\nentries, 188 in no image). With the real package on real Postgres:\nopen_checkpointer sets up its tables in the test schema, a task run\nwrites checkpoints there, a second process on the same database reads\nthat task's checkpoint and handles the redelivery to done. make\nci-local: 561 passed, 7 skipped. REQUIRE_POSTGRES=1: 557 passed, 11\nskipped. D-055.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_r11_flow.py"
+  ],
+  "pass_to_pass": [
+    "tests/test_r18_checkpoints.py"
+  ],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 10,
+    "hunks": 60,
+    "lines": 376
+  }
+}
