@@ -44,6 +44,7 @@ import contextvars
 import json
 import logging
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -51,6 +52,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import tomllib
 
 log = logging.getLogger("codex-review")
 
@@ -93,8 +95,8 @@ REVIEW_SCHEMA = {
 MAX_DIFF_CHARS = int(os.environ.get("CODEX_REVIEW_MAX_DIFF_CHARS", "60000"))
 REVIEW_PROMPT = (
     "Review the code changes below: the complete diff of this repository against "
-    "the base commit {base} (committed and uncommitted work alike). You may read "
-    "files for context; the diff is what you judge. "
+    "the base commit {base} (committed and uncommitted work alike). With tools, you may "
+    "read files for context; the diff is what you judge. "
     "Report only defects the author would fix: bugs, security problems, behaviour "
     "changes without a test. Give each finding a priority: 0 = blocks the merge, "
     "1 = urgent, 2 = normal, 3 = nit. Reply with one JSON object and nothing else: "
@@ -236,6 +238,43 @@ def diff_against(sha: str, cwd: str = ".") -> str:
     return diff
 
 
+def review_env(tmp: str) -> dict:
+    """The environment `codex exec` runs in.
+
+    With Ollama, Codex 0.167.0 needs more than CODEX_REVIEW_FLAGS says
+    (agent/sandbox.py CODEX_LOCAL_FLAGS): a CODEX_HOME made here says it, and
+    keeps the run offline like deploy/codex/config.toml. A config.toml of your
+    own in CODEX_HOME (default ~/.codex) that names a model_provider is used as
+    it is instead; without one Codex cannot run on Ollama at all.
+    """
+    from agent.sandbox import CODEX_LOCAL_FLAGS
+
+    if "ollama" not in re.split(r"[\s=]+", CODEX_REVIEW_FLAGS):
+        return dict(os.environ)
+    home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
+    try:
+        with open(os.path.join(home, "config.toml"), "rb") as f:
+            if "model_provider" in tomllib.load(f):
+                return dict(os.environ)
+    except OSError:
+        pass  # none
+    except ValueError:
+        return dict(os.environ)  # Codex says what is wrong with it
+    keys = [x for x in shlex.split(CODEX_LOCAL_FLAGS) if x != "-c"]
+    keys = [x.replace("=ollama", '="ollama"') for x in keys]
+    keys += ["check_for_update_on_startup=false", "analytics.enabled=false"]
+    keys += ["feedback.enabled=false", 'otel.metrics_exporter="none"', "features.plugins=false"]
+    # Ollama refuses --output-schema beside tools; the diff is in the prompt
+    keys += [f"features.{x}=false" for x in ("shell_tool", "unified_exec", "view_image")]
+    keys += ["features.multi_agent=false", "features.goals=false", 'web_search="disabled"']
+    keys += ["tools.experimental_request_user_input.enabled=false"]
+    made = os.path.join(tmp, "home")
+    os.mkdir(made)
+    with open(os.path.join(made, "config.toml"), "w") as f:
+        f.write("\n".join(keys) + "\n")
+    return dict(os.environ) | {"CODEX_HOME": made}
+
+
 def run_codex_review(base: str, cwd: str = ".") -> str:
     """Run the review; returns the raw `--json` event stream (stdout).
 
@@ -267,13 +306,15 @@ def run_codex_review(base: str, cwd: str = ".") -> str:
         proc = run_command(
             cmd,
             cwd=cwd,
+            env=review_env(tmp),
             input=REVIEW_PROMPT.format(base=sha, diff=diff).encode(),
             capture_output=True,
             timeout=REVIEW_TIMEOUT_S,
         )
     stdout = proc.stdout.decode(errors="replace")
     if proc.returncode != 0:
-        tail = (proc.stderr.decode(errors="replace") or stdout)[-300:]
+        # with --json the reason is the last event; stderr may hold only a warning
+        tail = (proc.stderr.decode(errors="replace") + stdout)[-300:]
         raise ReviewFailed(f"codex review exited {proc.returncode}: {tail}")
     return stdout
 

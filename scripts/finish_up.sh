@@ -7,7 +7,8 @@
 #   HTTPS_PROXY, SSL_CERT_FILE  become FETCH_PROXY / FETCH_CA / FETCH_NETWORK in
 #       deploy/.env (git-ignored), in lines marked `# finish-up` that each run
 #       writes anew; a line of your own wins. A proxy that only speaks CONNECT
-#       gets scripts/finish_proxy.py in front of it
+#       gets scripts/finish_proxy.py in front of it. With the model on the
+#       processor, OLLAMA_CONTEXT_LENGTH=16384 is written there the same way
 #   FINISH_REGISTRY_MIRROR      a Docker Hub mirror for a daemon started here
 #       (Docker Hub allows an address 100 anonymous pulls an hour); default
 #       Google's public cache, empty = none
@@ -54,6 +55,16 @@ fi
 proxy="${HTTPS_PROXY:-${https_proxy:-}}"
 case "$proxy" in *@*) die "HTTPS_PROXY has credentials: FETCH_PROXY takes none (they would show in process lists)" ;; esac
 [ ! -f deploy/.env ] || sed -i '/ # finish-up$/d' deploy/.env
+setting() {
+  grep -qE "^$1=" deploy/.env 2> /dev/null && return
+  [ -z "$(tail -c 1 deploy/.env 2> /dev/null)" ] || echo >> deploy/.env # a last line without its end
+  echo "$1=$2 # finish-up" >> deploy/.env
+}
+# Codex cannot work in the 4096 tokens Ollama gives a model on the processor;
+# with a GPU, Ollama chooses by its memory
+case "${MODEL_SERVER-$(./scripts/dotenv_value.sh MODEL_SERVER)}" in
+  "" | container) setting OLLAMA_CONTEXT_LENGTH 16384 ;;
+esac
 front="$LOGS/finish_proxy" # .pid, .upstream
 if [ -s "$front.pid" ] && [ "$(cat "$front.upstream" 2> /dev/null)" != "$proxy" ] \
   && grep -q finish_proxy.py "/proc/$(cat "$front.pid")/cmdline" 2> /dev/null; then
@@ -74,7 +85,6 @@ if [ -n "$proxy" ]; then
     fi
     proxy="http://127.0.0.1:$SHIM_PORT"
   fi
-  setting() { grep -qE "^$1=" deploy/.env 2> /dev/null || echo "$1=$2 # finish-up" >> deploy/.env; }
   setting FETCH_PROXY "$proxy"
   [ -z "${SSL_CERT_FILE:-}" ] || setting FETCH_CA "$SSL_CERT_FILE"
   case "$proxy" in *://127.*:* | *://localhost:*) setting FETCH_NETWORK host ;; esac

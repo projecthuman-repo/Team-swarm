@@ -36,6 +36,7 @@ def opt_in_flags_off(monkeypatch):
         "MODEL_SERVER",
         "MODEL_SERVER_HOST",
         "MODEL_SERVER_PORT",
+        "OLLAMA_CONTEXT_LENGTH",
         "FETCH_PROXY",
         "FETCH_CA",
         "FETCH_NETWORK",

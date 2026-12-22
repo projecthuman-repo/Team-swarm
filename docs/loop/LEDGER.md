@@ -639,3 +639,8 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `relay/relay.ts`, `relay/relay_cdc.ts` (reconnect without end; the sweep after a failure) | extended | F5 — D-095 |
 | `scripts/lite_smoke.sh` (a real task) | extended | F5 — D-095 |
 | `README.md`, `docs/RUNBOOK.md` "Bringing a machine up" | extended | F3, F10 |
+| `agent/sandbox.py` `CODEX_LOCAL_FLAGS`, default of `CODEX_EXEC_FLAGS` | extended | F5 — D-096 |
+| `agent/codex_review.py` `review_env`, the error's tail | extended | F5 — D-096 |
+| `OLLAMA_CONTEXT_LENGTH`, `deploy/compose.ollama-context.yaml` | new | F5 — D-096; unset = as before |
+| `scripts/codex_egress_audit.sh` flags | extended | F5 — D-096 |
+| `scripts/observability_smoke.sh` (keeps the spine's `HOSTPORTS` mode) | extended | F5 — D-096 |

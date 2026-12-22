@@ -66,6 +66,10 @@ task takes the better part of an hour). Set `MODEL_SERVER` in `deploy/.env`:
 | `container-nvidia` | the same service with the machine's NVIDIA GPUs | the NVIDIA Container Toolkit |
 | `host` | Ollama on the machine itself, as on a Mac (no container can use its GPU); the service only forwards that one port to it | Ollama installed; on Linux see `deploy/compose.ollama-host.yaml` |
 
+Codex needs a larger context window than Ollama's default on the processor or a
+GPU below 24 GB: set `OLLAMA_CONTEXT_LENGTH=16384` there too (with
+`MODEL_SERVER=host`, where that Ollama is started). aider asks for its own.
+
 **Behind a proxy**, set `FETCH_PROXY`, `FETCH_CA` and `FETCH_NETWORK`
 (`scripts/runtime_inputs.sh` explains them): image builds and model pulls use
 them; no image, service or agent keeps them.

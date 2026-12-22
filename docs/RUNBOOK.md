@@ -32,6 +32,8 @@ ends with its **Verify** step. Tier A (Podman) is the dev path; Tier B
    or `host` (Ollama on the machine itself; the service `ollama` becomes a
    forwarder of that one port, `deploy/model_forward.py`). Agents reach
    `http://ollama:11434` in every mode and have no way out in any.
+   `OLLAMA_CONTEXT_LENGTH` (tokens) is the window for requests that name none;
+   the Codex engine needs 16384.
 3. **Behind a proxy**, also in `deploy/.env`: `FETCH_PROXY` (its URL, no
    credentials), `FETCH_CA` (absolute path of a PEM bundle to trust besides
    the public roots) and `FETCH_NETWORK=host` when the proxy listens on this
@@ -775,7 +777,11 @@ Additive to everything above; `aider` stays default, `bandit` stays on.
   finding, never a PASS.
 - **Codex engine (T7.2), what the defaults mean:** `AGENT_ENGINE=codex`
   runs `codex exec --oss --local-provider ollama -m <CODEX_MODEL>
-  --sandbox danger-full-access --skip-git-repo-check --color never`.
+  --sandbox danger-full-access --skip-git-repo-check --color never` and five
+  `-c` settings (`CODEX_LOCAL_FLAGS` in `agent/sandbox.py`): the provider, and
+  no second system message, which Ornith's chat template refuses. The model
+  server needs `OLLAMA_CONTEXT_LENGTH=16384` or more on the processor or a GPU
+  below 24 GB. The review gets the same through a `CODEX_HOME` of its own.
   `CODEX_MODEL` defaults to the swarm's model as Ollama lists it; without
   `-m` the CLI uses its own `gpt-oss:20b` and asks Ollama to pull it.
   `CODEX_OSS_BASE_URL` (set in the `codex-engine` service) is where the

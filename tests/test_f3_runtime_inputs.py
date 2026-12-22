@@ -16,7 +16,7 @@ import pytest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 NAMES = ("MODEL_SERVER", "MODEL_SERVER_HOST", "MODEL_SERVER_PORT", "FETCH_PROXY", "FETCH_CA",
-         "FETCH_NETWORK")  # fmt: skip
+         "FETCH_NETWORK", "OLLAMA_CONTEXT_LENGTH")  # fmt: skip
 MODES = ("container", "container-nvidia", "host")
 PROFILES = ("swarm", "chat", "headroom", "engines", "codex")
 SCRIPT = os.path.join(ROOT, "scripts", "runtime_inputs.sh")
@@ -121,6 +121,23 @@ def test_the_three_modes_render():
     assert (
         host["read_only"] is True and host["cap_drop"] == ["ALL"] and host["user"] == "65534:65534"
     )
+
+
+def test_the_context_window_changes_the_model_server_and_nothing_else():
+    code, files = inputs("compose", OLLAMA_CONTEXT_LENGTH="16384")
+    assert (code, files) == (0, ["-f", "deploy/compose.ollama-context.yaml"])
+    code, files = inputs("compose", OLLAMA_CONTEXT_LENGTH="16384", MODEL_SERVER="host")
+    assert (code, files) == (0, ["-f", "deploy/compose.ollama-host.yaml"])  # not its Ollama
+    for wrong in ("16k", "-1", "1 2"):
+        assert inputs("compose", OLLAMA_CONTEXT_LENGTH=wrong) == (1, [])
+    for mode in MODES[:2]:
+        plain, longer = (
+            rendered(MODEL_SERVER=mode),
+            rendered(MODEL_SERVER=mode, OLLAMA_CONTEXT_LENGTH="16384"),
+        )
+        assert longer["services"]["ollama"].pop("environment") == {"OLLAMA_CONTEXT_LENGTH": "16384"}
+        plain["services"]["ollama"].pop("environment", None)
+        assert longer == plain
 
 
 @pytest.mark.parametrize("mode", MODES)

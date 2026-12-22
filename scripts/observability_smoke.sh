@@ -18,6 +18,17 @@ PERSES="${PERSES_URL:-http://localhost:8090}"
 # F3: where the model server runs, and a proxy for the builds; nothing by default
 INPUTS=() inputs="$(./scripts/runtime_inputs.sh compose)" || exit 1
 while IFS= read -r arg; do [ -z "$arg" ] || INPUTS+=("$arg"); done <<< "$inputs"
+# R5: the network mode the spine runs in now, unless HOSTPORTS says otherwise.
+# Composed without it, the spine would be created again without its host ports,
+# and nothing below could reach it.
+pg="$("$RUNTIME" ps -qf name=postgres | head -1)"
+if [ -z "${HOSTPORTS:-}" ] && [ -n "$pg" ] && "$RUNTIME" inspect "$pg" | grep -qF "\"${SWARM_HOST_NET:-swarm-host}\""; then
+  HOSTPORTS=1
+fi
+if [ "${HOSTPORTS:-0}" = 1 ]; then
+  ./scripts/hostports_network.sh || exit 1
+  INPUTS+=(-f deploy/compose.hostports.yaml)
+fi
 "$RUNTIME" compose -f deploy/compose.yaml ${INPUTS[@]+"${INPUTS[@]}"} --profile observability up -d || exit 1
 FILES=(-f deploy/compose.yaml)
 # R19: the agent limits that are set (environment, else deploy/.env), as `make up`

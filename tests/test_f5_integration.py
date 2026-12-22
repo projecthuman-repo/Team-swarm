@@ -368,3 +368,116 @@ async def test_a_shutdown_while_the_outcome_is_written_gives_the_task_back(monke
     with pytest.raises(asyncio.CancelledError):
         await running
     assert "release" in order
+
+
+@pytest.mark.parametrize("networks, env, expected", [
+    ('"deploy_swarm-internal", "swarm-host"', {}, True),
+    ('"deploy_swarm-internal"', {}, False),
+    ('"deploy_swarm-internal"', {"HOSTPORTS": "1"}, True),
+    ('"deploy_swarm-internal", "swarm-host"', {"HOSTPORTS": "0"}, False),
+    ('"deploy_swarm-internal", "mine"', {"SWARM_HOST_NET": "mine"}, True),
+])  # fmt: skip
+def test_the_observability_smoke_keeps_the_spines_network_mode(tmp_path, networks, env, expected):
+    """It recreated the spine without its host ports, then could not reach it."""
+    log = tmp_path / "log"
+    exe = tmp_path / "docker"
+    exe.write_text(
+        f"#!/bin/sh\necho \"$*\" >> {log}\ncase $1 in ps) echo c1 ;; inspect) echo '{networks}' ;; "
+        "compose) exit 9 ;; esac\n"  # stops the smoke at its first compose call
+    )
+    exe.chmod(0o755)
+    (tmp_path / "podman").symlink_to(exe)  # preferred where there is one
+    clean = {k: v for k, v in os.environ.items() if k not in ("HOSTPORTS", "SWARM_HOST_NET")}
+    clean |= {"PATH": f"{tmp_path}:/usr/bin:/bin"} | env
+    r = subprocess.run([os.path.join(ROOT, "scripts", "observability_smoke.sh")], env=clean,
+                       capture_output=True, text=True)  # fmt: skip
+    assert r.returncode == 1
+    [call] = [x for x in log.read_text().splitlines() if x.startswith("compose")]
+    assert ("compose.hostports.yaml" in call) is expected
+
+
+# --- Codex with Ollama and Ornith -----------------------------------------------------------
+
+
+def codex_settings(flags):
+    """What `-c key=value …` says, as the configuration file would hold it."""
+    import shlex
+    import tomllib
+
+    words = shlex.split(flags)
+    keys = [words[i + 1] for i, word in enumerate(words) if word == "-c"]
+    return tomllib.loads("\n".join(k.replace("=ollama", '="ollama"') for k in keys))
+
+
+CODEX_NEEDS = {
+    "model_provider": "ollama",
+    "include_permissions_instructions": False,
+    "include_collaboration_mode_instructions": False,
+    "include_apps_instructions": False,
+    "skills": {"include_instructions": False},
+}
+
+
+def test_codex_sends_the_models_template_one_system_message():
+    from agent import sandbox
+
+    assert codex_settings(sandbox.CODEX_EXEC_FLAGS) == CODEX_NEEDS
+    audit = open(os.path.join(ROOT, "scripts", "codex_egress_audit.sh")).read()
+    flags = audit.split("FLAGS=(")[1].split(")")[0]
+    assert codex_settings(flags.replace("# CODEX_LOCAL_FLAGS there", "")) == CODEX_NEEDS
+    example = open(os.path.join(ROOT, ".env.example")).read()
+    [line] = [x for x in example.splitlines() if x.startswith("#CODEX_EXEC_FLAGS=--")]
+    assert codex_settings(line) == CODEX_NEEDS
+
+
+def test_the_codex_review_gets_the_same_settings_from_a_home_of_its_own(tmp_path, monkeypatch):
+    import tomllib
+
+    from agent import codex_review
+
+    home = tmp_path / "codex"
+    home.mkdir()
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    monkeypatch.setattr(codex_review, "CODEX_REVIEW_FLAGS", "--oss --local-provider ollama")
+    env = codex_review.review_env(str(work))
+    assert env == dict(os.environ) | {"CODEX_HOME": str(work / "home")}
+    made = tomllib.loads((work / "home" / "config.toml").read_text())
+    with open(os.path.join(ROOT, "deploy", "codex", "config.toml"), "rb") as f:
+        offline = tomllib.load(f)
+    tools = ("shell_tool", "unified_exec", "view_image", "multi_agent", "goals")
+    # no tools: Ollama refuses a structured answer beside them
+    offline["features"] |= dict.fromkeys(tools, False)
+    offline |= {"web_search": "disabled"}
+    offline |= {"tools": {"experimental_request_user_input": {"enabled": False}}}
+    assert made == CODEX_NEEDS | offline
+    assert list(home.iterdir()) == []
+
+    # another provider, or a configuration that names one: as before
+    monkeypatch.setattr(codex_review, "CODEX_REVIEW_FLAGS", "--profile mine")
+    assert codex_review.review_env(str(work)) == dict(os.environ)
+    monkeypatch.setattr(codex_review, "CODEX_REVIEW_FLAGS", "--oss --local-provider=ollama")
+    for text, own in (('model_provider = "x"', True), ("not toml", True), ("[otel]", False)):
+        (home / "config.toml").write_text(text)
+        (work / text[:3].strip()).mkdir()
+        got = codex_review.review_env(str(work / text[:3].strip()))
+        assert (got == dict(os.environ)) is own, text
+
+
+@pytest.mark.parametrize("before, server, after", [
+    (None, "", "OLLAMA_CONTEXT_LENGTH=16384 # finish-up\n"),
+    ("A=1", "container", "A=1\nOLLAMA_CONTEXT_LENGTH=16384 # finish-up\n"),
+    ("OLLAMA_CONTEXT_LENGTH=9\n", "", "OLLAMA_CONTEXT_LENGTH=9\n"),
+    ("A=1\n", "container-nvidia", "A=1\n"),
+])  # fmt: skip
+def test_finish_up_sets_the_context_window(tmp_path, before, server, after):
+    text = open(os.path.join(ROOT, "scripts", "finish_up.sh")).read()
+    part = "setting() {" + text.split("setting() {", 1)[1].split("esac", 1)[0] + "esac\n"
+    (tmp_path / "deploy").mkdir()
+    env = tmp_path / "deploy" / ".env"
+    if before is not None:
+        env.write_text(before)
+    subprocess.run(["bash", "-c", part], cwd=tmp_path, check=True,
+                   env=os.environ | {"MODEL_SERVER": server})  # fmt: skip
+    assert env.read_text() == after

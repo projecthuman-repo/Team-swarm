@@ -218,9 +218,18 @@ def codex_model() -> str:
 #                                   The container is the sandbox — as for aider.
 #   --skip-git-repo-check           the clone is not a "trusted" project
 #   --color never                   plain `tokens used\n<N>` for the meter
+# What Codex 0.167.0 needs to work with Ollama and Ornith (finish loop F5):
+# `--local-provider` picks the endpoint but not the provider of the run, and
+# Ornith's chat template takes one system message, the first, while Codex sends
+# each of these blocks as a further one (HTTP 500 from /v1/responses).
+CODEX_LOCAL_FLAGS = (
+    "-c model_provider=ollama -c include_permissions_instructions=false "
+    "-c include_collaboration_mode_instructions=false "
+    "-c include_apps_instructions=false -c skills.include_instructions=false"
+)
 CODEX_EXEC_FLAGS = os.environ.get("CODEX_EXEC_FLAGS") or (  # Q1: empty = the default
     f"--oss --local-provider ollama -m {codex_model()} "
-    "--sandbox danger-full-access --skip-git-repo-check --color never"
+    f"--sandbox danger-full-access --skip-git-repo-check --color never {CODEX_LOCAL_FLAGS}"
 )
 
 # aider prints e.g. "Tokens: 4.2k sent, 1.1k received."

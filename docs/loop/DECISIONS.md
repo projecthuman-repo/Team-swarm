@@ -3637,3 +3637,36 @@ Seen, and not a defect of the flow: in the first real task the model, repairing
 an unused import, overwrote its own new test with a copy of the source file.
 The gate stayed green: the file lints, and no test fails. A new test that
 tests nothing is recorded for a bug fix only (Q7).
+
+## D-096 — F5: Codex had never run on this model server
+
+The offline-egress audit (T7.1, R7) was the first thing to start Codex 0.167.0
+against Ollama with Ornith. Four causes, one behind the other:
+
+1. `--oss --local-provider ollama` picks the endpoint, not the provider of the
+   run: "This chat uses ollama, but your current provider is openai". Added:
+   `-c model_provider=ollama`.
+2. Ollama answered 500, "System message must be at the beginning.": Codex sends
+   its permission, collaboration, apps and skills blocks as further developer
+   messages, Ornith's chat template takes one. Four `-c …=false` switches leave
+   one. Read from the request itself, through a recorder on the internal network.
+3. "request (8671 tokens) exceeds the available context size (4096)": what
+   Ollama gives a model below 24 GB of GPU memory. New optional input
+   `OLLAMA_CONTEXT_LENGTH` (`deploy/compose.ollama-context.yaml`, chosen by
+   `scripts/runtime_inputs.sh`); unset, nothing changes. `make finish-up` sets
+   16384 when the model is on the processor.
+4. The review lane also asks for a structured answer, which Ollama refuses
+   beside tools. The diff is in its prompt, so its tools are off.
+
+The flags are `CODEX_LOCAL_FLAGS` in `agent/sandbox.py`. The review's command
+line is pinned by its tests, so it gets the same keys, and the offline profile,
+from a `CODEX_HOME` made for the run — unless a `config.toml` of one's own names
+a `model_provider`. Its error now ends with Codex's last event, not with a
+warning. `CODEX_EXEC_FLAGS` replaces the whole string as before.
+
+Also: the observability smoke recreated the spine without its host ports when
+`HOSTPORTS=1` had started it; it now keeps the mode the spine runs in.
+
+A reader confirmed eight defects in the first version (among them: a
+`deploy/.env` without a final newline lost its last value, and any
+`config.toml` switched the review's fix off); all are fixed, with tests.

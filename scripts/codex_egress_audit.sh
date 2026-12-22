@@ -84,7 +84,11 @@ TASK='print the current working directory and exit'
 MODEL="${CODEX_MODEL:-maxwell1500/ornith-9b:Q4_K_M}"
 # The engine's default flags (agent/sandbox.py CODEX_EXEC_FLAGS).
 FLAGS=(--oss --local-provider ollama -m "$MODEL" --sandbox danger-full-access
-       --skip-git-repo-check --color never)
+       --skip-git-repo-check --color never
+       # CODEX_LOCAL_FLAGS there
+       -c model_provider=ollama -c include_permissions_instructions=false
+       -c include_collaboration_mode_instructions=false
+       -c include_apps_instructions=false -c skills.include_instructions=false)
 if [ "$in_image" = 1 ]; then
   echo "==> auditing: $IMAGE on network $NETWORK (internal: no route out), model at ollama:11434"
   set +e
@@ -116,7 +120,8 @@ fi
 if [ "$RC" -ne 0 ]; then
   echo "AUDIT RESULT: INCONCLUSIVE — run failed (rc=$RC)."
   echo "Check that Ollama (>= 0.13.4, Codex's minimum) lists the model as '$MODEL'"
-  echo "(make models pulls it; CODEX_MODEL names another) and re-run before deciding placement."
+  echo "(make models pulls it; CODEX_MODEL names another) with a context window of 16384 tokens"
+  echo "or more (OLLAMA_CONTEXT_LENGTH in deploy/.env) and re-run before deciding placement."
   exit 3
 fi
 if [ "$in_image" = 1 ]; then

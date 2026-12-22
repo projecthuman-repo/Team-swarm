@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What two optional settings add to the container commands, one argument per
+# What the optional settings below add to the container commands, one argument per
 # line (finish loop F3). The Makefile and the scripts that build or compose
 # all ask here. Nothing set -> nothing printed: the commands are what they were.
 #   runtime_inputs.sh compose   -f <override file> …
@@ -11,6 +11,10 @@
 #                     the NVIDIA Container Toolkit)
 #   host              Ollama runs on this machine itself (a Mac: no container
 #                     can use its GPU); the service `ollama` only forwards
+#
+# OLLAMA_CONTEXT_LENGTH — the window, in tokens, the two container modes load a
+# model with when a request names none (default: Ollama's own choice);
+# deploy/compose.ollama-context.yaml.
 #
 # FETCH_PROXY, FETCH_CA, FETCH_NETWORK — for a machine that reaches the
 # internet through a proxy (default: none). They serve what must fetch — image
@@ -26,9 +30,12 @@
 # Each is read from the environment, else from deploy/.env.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-for name in MODEL_SERVER FETCH_PROXY FETCH_CA FETCH_NETWORK; do
+for name in MODEL_SERVER OLLAMA_CONTEXT_LENGTH FETCH_PROXY FETCH_CA FETCH_NETWORK; do
   [ -n "${!name+set}" ] || printf -v "$name" '%s' "$(./scripts/dotenv_value.sh "$name")"
 done
+case "$OLLAMA_CONTEXT_LENGTH" in
+  *[!0-9]*) echo "OLLAMA_CONTEXT_LENGTH=$OLLAMA_CONTEXT_LENGTH: a number of tokens is needed" >&2; exit 1 ;;
+esac
 case "$FETCH_PROXY$FETCH_CA$FETCH_NETWORK" in
   *[[:space:]]*) echo "FETCH_PROXY, FETCH_CA, FETCH_NETWORK: no value may hold a space" >&2; exit 1 ;;
 esac
@@ -49,6 +56,8 @@ case "${1:-}" in
       host) printf '%s\n' -f deploy/compose.ollama-host.yaml ;;
       *) echo "MODEL_SERVER=$MODEL_SERVER: expected container, container-nvidia or host" >&2; exit 1 ;;
     esac
+    [ -z "$OLLAMA_CONTEXT_LENGTH" ] || [ "$MODEL_SERVER" = host ] \
+      || printf '%s\n' -f deploy/compose.ollama-context.yaml
     ;;
   build)
     [ -z "$FETCH_NETWORK" ] || printf '%s\n' "--network=$FETCH_NETWORK"

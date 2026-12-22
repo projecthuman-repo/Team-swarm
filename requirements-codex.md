@@ -28,8 +28,15 @@ Codex drives local models with the reserved provider id `ollama`:
 export CODEX_HOME=/path/to/offline/codex-home   # must exist; see deploy/codex/config.toml
 export CODEX_OSS_BASE_URL=http://localhost:11434/v1   # the `ollama` provider (Ollama >= 0.13.4)
 codex exec --oss --local-provider ollama -m maxwell1500/ornith-9b:Q4_K_M \
-  --sandbox danger-full-access --skip-git-repo-check --color never "<task>"
+  --sandbox danger-full-access --skip-git-repo-check --color never \
+  -c model_provider=ollama -c include_permissions_instructions=false \
+  -c include_collaboration_mode_instructions=false \
+  -c include_apps_instructions=false -c skills.include_instructions=false "<task>"
 ```
+
+The `-c` settings: `--local-provider` does not choose the provider by itself,
+and Ornith's chat template refuses a second system message. Ollama must load
+the model with 16384 tokens of context or more (`OLLAMA_CONTEXT_LENGTH`).
 
 Without `-m` the CLI selects its own default (`gpt-oss:20b`) and asks Ollama
 to pull it. `--sandbox danger-full-access` because Codex's sandbox is
