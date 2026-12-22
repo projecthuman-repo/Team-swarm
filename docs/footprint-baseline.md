@@ -136,3 +136,35 @@ Compressed wheel bytes per resolved set (PyPI JSON sizes; `*` = sdist fallback).
 | `requirements-dev.txt` | 27 | 22.0 | grpcio 7.4, virtualenv 6.0, grpcio-tools 2.8, pygments 1.3, setuptools 0.9 |
 | `requirements-ccompat.txt` | 16 | 11.5 | confluent-kafka 5.0, cryptography 4.8, protobuf 0.3, googleapis-common-protos 0.3, authlib 0.3 |
 | `requirements-elevation.txt` | 0 | 0.0 |  |
+
+## Finish round — the first measurement with a container runtime (2026-12-22)
+
+`make footprint` as the step L0.1 of `make verify-integration`, code `13e7a3d`,
+in the cloud VM of [HOST.md](loop/HOST.md) (Docker, no GPU). Sizes are the
+unpacked layers, as `scripts/image_bytes.py` counts them on any image store.
+
+| image | size (bytes) |
+|---|---:|
+| `deploy-agent-backend:latest` | 832211664 |
+| `swarm-agent:dev` | 832211573 |
+| `swarm-target-team-swarm:dev` | 3162987815 |
+| `swarm-engine-mini:dev` | 1327894295 |
+| `swarm-codex:dev` | 1362147270 |
+| `swarm-relay:dev` | 148788349 |
+| `deploy-relay:latest` | 148788349 |
+| `swarm-headroom:dev` | 677323534 |
+| `swarm-ingest:dev` | 366593117 |
+
+```
+TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
+Images          25        16        27.36GB   9.257GB (33%)
+Containers      19        15        394.8MB   40.96kB (0%)
+Local Volumes   21        12        5.933GB   91.75kB (0%)
+Build Cache     96        0         12.53GB   3.211MB
+```
+
+Latency lines of the same run: average publish to claim 17 min 44 s, 95th
+percentile 25 min 34 s. **Above the 10-minute target**, and not a measure of the
+queue: one worker on a processor took the few smoke tasks one after another, and
+each waited for the one before it. A measurement that counts needs the GPU
+machine and several workers.
