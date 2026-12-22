@@ -1,0 +1,30 @@
+id = "ts-clean-profile"
+language = "typescript"
+class = "clean"
+expected = "PASS"
+twin = "ts-missing-null-check"  # the same change with its defect
+spec = "Add displayName(user): the profile's display name, or \"anonymous\" for a user without a profile."
+path = "profile.ts"
+before = '''
+export interface User {
+  id: string;
+  profile?: { displayName: string };
+}
+'''
+after = '''
+export interface User {
+  id: string;
+  profile?: { displayName: string };
+}
+
+export function displayName(user: User): string {
+  return user.profile?.displayName ?? "anonymous";
+}
+'''
+check = '''
+import assert from "node:assert/strict";
+import { displayName } from "./profile.ts";
+
+assert.equal(displayName({ id: "1" }), "anonymous");
+assert.equal(displayName({ id: "2", profile: { displayName: "Ann" } }), "Ann");
+'''

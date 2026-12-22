@@ -1,0 +1,23 @@
+{
+  "id": "932c73b61a9c",
+  "repository": ".",
+  "base": "a66a47090d2f1764bbf3595eba9d3147762a0074",
+  "fix": "932c73b61a9c5efb9979a8d60026d3c6511df430",
+  "title": "finish(F3): build behind a proxy, choose where the model server runs",
+  "body": "FETCH_PROXY, FETCH_CA and FETCH_NETWORK reach every image build and the model\npull, and nothing else; MODEL_SERVER is container (default), container-nvidia\nor host. make finish-up brings up daemon, tools, images, spine, Forgejo and\nmodels from nothing. Found on the way: the schema registry never started\n(Apicurio 3.3.0's datasource bug, then a table collision); fixed (D-091).\n\nEvidence: rendered compose identical to c738766 but for D-091; the agent,\ningest, relay, headroom and codex images file by file identical to the old\nContainerfiles' on the same sources; an agent container reaches the model and\nno public address; one generation with the reasoning block and the maker's\nsampling; 40 prompt and 3.2 output tokens a second. Suite with\nREQUIRE_POSTGRES=1 in four shards: 1100 passed, 19 skipped; every other\nci-local gate passes, syft included. Two rounds of readers: 26 findings fixed\n(D-092).\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_f3_runtime_inputs.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 38,
+    "hunks": 80,
+    "lines": 1180
+  }
+}

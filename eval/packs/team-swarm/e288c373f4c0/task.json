@@ -1,0 +1,23 @@
+{
+  "id": "e288c373f4c0",
+  "repository": ".",
+  "base": "a3a25cc7c1bbb112d1c56ddfb178ec640a5f5fb3",
+  "fix": "e288c373f4c062fa9b7f9fa3da25472340c24e03",
+  "title": "quality(Q9): mine task packs with held-out tests from history",
+  "body": "scripts/mine_pack.py / make mine-pack TARGET=<checkout> PACK=<name>\nMAX=100: walks the first-parent history of integration (else main); a\ncandidate is a commit that changes a test file (the profile's tests.paths,\nelse the default globs); each held-out test file is run with tests.run at\nthe base (the held-out copies in place) and at the fix. Valid instances \u2014\nat least one fail-to-pass file, none failing at the fix, a non-test change\n\u2014 go to eval/packs/<name>/<id>/ (task.json: repository, base, fix, title,\nbody, labels, role, fail_to_pass, pass_to_pass, tests_run, reference\nfiles/hunks/lines; held_out/); the rest to rejected.jsonl with the reason.\nThe task text is the linked Forgejo issue when a token is set, else the\ncommit message cut before any patch text. eval/golden is the smoke pack.\nD-069.\n\nAcceptance (tests/test_q9_mine_pack.py, a fixture repository with a\nscripted history): the valid instance emitted, the seeded invalid ones\nrejected (test passes at base; test fails at the fix; no non-test change).\nDeferred: mining this repository's own history (owner step 5).\nmake ci-local 727 passed, 8 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q9_mine_pack.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 8,
+    "hunks": 9,
+    "lines": 309
+  }
+}

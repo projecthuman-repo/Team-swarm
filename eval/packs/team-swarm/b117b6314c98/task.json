@@ -1,0 +1,24 @@
+{
+  "id": "b117b6314c98",
+  "repository": ".",
+  "base": "deb95e543935856cbf4ac73746de7ba497812079",
+  "fix": "b117b6314c984968dd51ae865f476c63c1ca5120",
+  "title": "quality(Q12): add mini-swe-agent and OpenHands as sealed engines",
+  "body": "AGENT_ENGINE=mini-swe-agent (2.4.6, MIT) and AGENT_ENGINE=openhands\n(openhands-sdk/-tools 1.65.0; the `openhands` CLI has no headless mode, so\nthe adapter drives the SDK) beside aider, Codex and a custom command.\nagent/engines builds each invocation from the tool's own source: the\nagent's litellm model and endpoint, steps from the task's budget\n(ENGINE_STEP_TOKENS) and TASK_TIMEOUT_S, Q2's sampling, Q2's guidance in the\nform each engine takes it, and a token parser. Each is locked alone in its\nown group, in conflict pairs with every other group; no image closure and\nno CI environment changed. Both run commands the model writes, so they run\nonly in the sealed engine image (deploy/Containerfile.engine, own env,\nseal marker; the `engines` compose profile on swarm-internal only):\nelsewhere the worker refuses to start, and the sandbox refuses the task,\nunless ENGINE_ON_HOST=1. The license gate passes mini's closure (image map\n`engine`) and refuses OpenHands' (func-timeout LGPL, a proprietary lmnr\nproxy), so OpenHands is built into no image and is listed as not\nevaluable in OWNER_STOP. Nothing becomes a default.\n\nFiles: agent/engines/{__init__,openhands_run}.py, agent/sandbox.py,\nagent/agent_worker.py, pyproject.toml, uv.lock,\nrequirements-orchestration.txt, deploy/Containerfile.engine,\ndeploy/compose.yaml, Makefile (engine-image, engines, verify step),\ndeploy/agent-settings.toml (+ generated ConfigMap, .env.example),\n.forgejo/scripts/license_gate.py, conventions/licensing.md,\nscripts/engine_image_{smoke.sh,check.py}, tests/fake_engine.py,\ntests/test_q12_engines.py, tests/test_license_gate_python.py (the image\nmap's key set, D-072 (f)), docs/loop/{STATE,LEDGER,DECISIONS,OWNER_STOP}.md.\n\nEvidence: 22 tests. The installed mini's --help lists every flag used;\nthe real mini and the real OpenHands SDK each ran the built invocation\nagainst a scripted chat server (file written in the clone, 240 tokens,\nsampling and guidance received); the scripted engine stands in for each\nend to end through the worker on real Postgres; unsealed is refused before\nthe engine runs; rendered compose shows mini-engine on swarm-internal\nonly. Found by the real tool and fixed: mini resolves -c files by their\n.yaml name. make ci-local: 797 passed, 13 skipped. REQUIRE_POSTGRES=1:\n793 passed, 17 skipped. Deferred: scripts/engine_image_smoke.sh in\nmake verify-integration; a real task is a baseline step (Q13).\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_license_gate_python.py",
+    "tests/test_q12_engines.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 21,
+    "hunks": 371,
+    "lines": 6190
+  }
+}

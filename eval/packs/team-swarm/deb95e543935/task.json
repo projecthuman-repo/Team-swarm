@@ -1,0 +1,23 @@
+{
+  "id": "deb95e543935",
+  "repository": ".",
+  "base": "7bb4743287b220a03a6a2ca6e2d60ebb4bc7541e",
+  "fix": "deb95e543935856cbf4ac73746de7ba497812079",
+  "title": "quality(Q11): measure the reviewers' catch rate on a seeded review pack",
+  "body": "eval/review/cases: 20 seeded changes (12 Python, 8 TypeScript; 16 named\ndefect classes), each a correct change with one line replaced at a stated\nplace, and 10 clean changes (their correct twins), each with its expected\nfinding and a check that proves it. scripts/review_eval.py and\n`make review-eval REVIEWER=lenses[,rubric][,codex] RUNS=3` run a reviewer\nconfiguration over the pack \u2014 reviewers see the spec and diff only,\nfindings aggregated as the gate does \u2014 and report the catch rate on seeded\ncases, the false-block rate on clean ones and the reviewer-error rate, by\nclass and language; REPORT=\"A B\" adds Q10's paired comparison by case.\nVERIFIER_MODEL / VERIFIER_API_BASE are the dimension; `make models\nREVIEW_MODEL=<tag>` pulls a second model. No default changes.\n\nFiles: eval/review/README.md, eval/review/cases/*.toml (30),\nscripts/review_eval.py, Makefile (review-eval, models REVIEW_MODEL),\ntests/test_q11_review_eval.py, docs/loop/{STATE,LEDGER,DECISIONS}.md (D-071).\n\nEvidence: 41 tests. Each seeded case's check passes on the correct change\nand fails on the seeded one (TypeScript under Node 22.23.4), the seeded\nline is the only difference and is in the reviewed diff; each clean case's\ncheck passes. A scripted reviewer gives exactly catch 60 %, false block\n10 %; two scripted configurations compare paired (ADOPT on catch, NO\nDIFFERENCE on clean); rubric, Codex (scratch repository) and unreachable\nreviewer paths; resume. make ci-local: 779 passed, 8 skipped.\nREQUIRE_POSTGRES=1: 775 passed, 12 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q11_review_eval.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 36,
+    "hunks": 39,
+    "lines": 1571
+  }
+}

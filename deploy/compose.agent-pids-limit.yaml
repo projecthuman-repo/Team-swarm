@@ -1,0 +1,16 @@
+# Review R19 — a pids limit on the compose agents, only when one is set:
+#
+#   AGENT_PIDS_LIMIT=512 make up / make swarm
+#
+# The Makefile adds this file when AGENT_PIDS_LIMIT is set (it is not
+# otherwise: before R15 the agents had no limit, and they have none again
+# by default). The escalation lane's sealed gate follows the same variable,
+# with its own default of 512 (agent/sealed_gate.py).
+x-agent-pids: &agent-pids
+  pids_limit: ${AGENT_PIDS_LIMIT}
+
+services:
+  agent-backend: *agent-pids
+  agent-frontend: *agent-pids
+  agent-review: *agent-pids
+  agent-triage: *agent-pids

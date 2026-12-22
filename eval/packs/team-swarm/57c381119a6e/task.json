@@ -1,0 +1,23 @@
+{
+  "id": "57c381119a6e",
+  "repository": ".",
+  "base": "e63ed846076e0c09458e6b2d9de33c48e42bca24",
+  "fix": "57c381119a6e9ad8ad7f6038b04c8cc5fb3b125c",
+  "title": "lean(L1.5): add the lite spine, disk hygiene targets and lite-aware bootstrap",
+  "body": "Files: deploy/compose.lite.yaml, Makefile (up-lite, down-lite, ollama,\nclean, disk-usage; forgejo names its service; verify-integration step),\nscripts/bootstrap.sh (lite detection, --dry-run), scripts/clean.sh,\nscripts/lite_smoke.sh, README.md (Lite path), tests/test_compose_lite.py,\ndocs/loop/{STATE,LEDGER,DECISIONS}.md (D-020).\n\nEvidence: lite services identical to the full compose definitions;\nbootstrap --dry-run exits 0 in lite and full mode with fake runtimes;\n83 tests pass, ruff clean. Deferred: scripts/lite_smoke.sh (runtime host).\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_compose_lite.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 9,
+    "hunks": 16,
+    "lines": 248
+  }
+}

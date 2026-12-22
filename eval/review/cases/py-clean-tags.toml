@@ -1,0 +1,37 @@
+id = "py-clean-tags"
+language = "python"
+class = "clean"
+expected = "PASS"
+twin = "py-mutable-default"  # the same change with its defect
+spec = "Add add_tag(tag, tags=None): `tags` (a new list when not given) with the normalised tag added once."
+path = "tags.py"
+before = '''
+"""Tagging."""
+
+
+def normalise(tag):
+    return tag.strip().lower()
+'''
+after = '''
+"""Tagging."""
+
+
+def normalise(tag):
+    return tag.strip().lower()
+
+
+def add_tag(tag, tags=None):
+    """`tags` (a new list when not given) with `tag` added once."""
+    tags = [] if tags is None else tags
+    tag = normalise(tag)
+    if tag not in tags:
+        tags.append(tag)
+    return tags
+'''
+check = '''
+from tags import add_tag
+
+assert add_tag("A") == ["a"]
+assert add_tag("B") == ["b"]
+assert add_tag("a", ["a"]) == ["a"]
+'''

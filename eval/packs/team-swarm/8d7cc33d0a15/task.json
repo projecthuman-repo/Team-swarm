@@ -1,0 +1,24 @@
+{
+  "id": "8d7cc33d0a15",
+  "repository": ".",
+  "base": "6ab3dfd78c73412ef2a1dbf767b270cd353119e6",
+  "fix": "8d7cc33d0a159670959ef5eb7d743969564197a4",
+  "title": "lean(L3.2): add Jaeger, Prometheus and Perses with /metrics SLA gauges",
+  "body": "Files: agent/sla_metrics.py, agent/health.py (/metrics + 60 s refresh),\nagent/agent_worker.py (pool to health, tokens_spent), agent/tracing.py\n(events as OTLP spans), scripts/sla_report.py (imports the queries),\nrelay/relay.ts (/metrics), db/migrations/009_task_tokens.sql, db/schema.sql,\ndeploy/compose.yaml (jaeger, prometheus, perses; OTLP default),\ndeploy/observability/{prometheus.yml,perses-sla.json,perses/},\npyproject.toml + uv.lock + requirements (prometheus-client 0.26.0),\nMakefile (perses-migrate, verify-integration), scripts/observability_smoke.sh,\ndocs/RUNBOOK.md \u00a711, .env.example, tests/test_observability.py,\ntests/test_gate_timing.py, docs/loop/{STATE,LEDGER,DECISIONS}.md (D-029).\n\nEvidence: /metrics over real HTTP renders all nine gauges; collect() on a\nreal Postgres; task events reach /v1/traces with the task trace id; configs\nparse with the expected targets and thresholds. 134 passed, 1 skipped.\nDeferred: observability smoke and percli lint (verify-integration).\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_gate_timing.py",
+    "tests/test_observability.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 23,
+    "hunks": 47,
+    "lines": 1027
+  }
+}

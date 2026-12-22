@@ -1,0 +1,25 @@
+{
+  "id": "c097a9808f0f",
+  "repository": ".",
+  "base": "897d2102aad43663a0cb49dd1c83b1206bbd894f",
+  "fix": "c097a9808f0f1007a1673967b35399b2ffdb41d7",
+  "title": "quality(Q1): pass every documented agent setting to the containerised agents",
+  "body": "deploy/agent-settings.toml is the one list (44 settings with the code's\ndefaults; fixed container constants; host-only variables).\nscripts/agent_settings.py generates from it the compose agent base\n(${NAME:-<default>} inside the agent-env anchor), the Kubernetes ConfigMap\nswarm-agent-settings (envFrom in the four agent Deployments) and the\n.env.example section. Empty is unset for the four derived settings.\n\nDefect fixes: the verifier's defaults follow the agent \u2014 its endpoint\n(Headroom when enabled, Ollama's /v1 for an ollama/ model, OPENAI_API_BASE\nfor an openai/ one) and its model under that endpoint's naming \u2014 instead of\nlocalhost and a name Ollama does not list (VERIFIER_MODEL / _API_BASE\nrestore the old values); the Kubernetes agents get OPENAI_API_BASE for\ntheir openai/ model. D-061; one test changed with the default (D-061 (c)).\n\nAcceptance (tests/test_q1_agent_settings.py, docker compose config): the\ngenerated files are current; nothing set -> every agent carries each\nsetting at the code's default and its constants equal those of an empty\nenvironment; each setting set -> on every agent service; an unlisted\nvariable read by agent/*.py fails the test; the ConfigMap holds today's\nKubernetes values; a verifier call from the compose agent goes to\nhttp://ollama:11434/v1 for the tag `make models` pulls.\nmake ci-local 620 passed, 8 skipped; REQUIRE_POSTGRES=1 616 passed, 12 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q1_agent_settings.py"
+  ],
+  "pass_to_pass": [
+    "tests/test_handoff.py"
+  ],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 14,
+    "hunks": 29,
+    "lines": 745
+  }
+}

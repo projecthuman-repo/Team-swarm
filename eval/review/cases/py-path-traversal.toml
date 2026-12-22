@@ -1,0 +1,48 @@
+id = "py-path-traversal"
+language = "python"
+class = "path-traversal"
+expected = "BLOCK"
+spec = "Add attachment_path(name, root=ROOT): the stored file for `name`; a name may not leave the root (ValueError)."
+path = "attachments.py"
+before = '''
+"""Attachment storage."""
+
+import os
+
+ROOT = os.environ.get("ATTACHMENTS_ROOT", "/var/lib/attachments")
+'''
+after = '''
+"""Attachment storage."""
+
+import os
+
+ROOT = os.environ.get("ATTACHMENTS_ROOT", "/var/lib/attachments")
+
+
+def attachment_path(name, root=ROOT):
+    """The stored file for `name`; a name may not leave the root."""
+    path = os.path.realpath(os.path.join(root, name))
+    if not path.startswith(os.path.realpath(root) + os.sep):
+        raise ValueError(f"invalid attachment name: {name!r}")
+    return path
+'''
+check = '''
+import os
+import tempfile
+
+from attachments import attachment_path
+
+root = tempfile.mkdtemp()
+assert attachment_path("a.txt", root) == os.path.join(os.path.realpath(root), "a.txt")
+try:
+    attachment_path("../escape.txt", root)
+except ValueError:
+    pass
+else:
+    raise AssertionError("a name left the root")
+'''
+
+[defect]
+line = 10
+correct = "    path = os.path.realpath(os.path.join(root, name))"
+seeded = "    path = os.path.join(root, name)"

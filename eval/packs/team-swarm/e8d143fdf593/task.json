@@ -1,0 +1,23 @@
+{
+  "id": "e8d143fdf593",
+  "repository": ".",
+  "base": "40b48976cfc6b961c1fa48239a1a6b87a140ab96",
+  "fix": "e8d143fdf593bf6789b7b3becabcc097831a29dd",
+  "title": "finish(F2): install syft and percli, pinned and checksum-verified",
+  "body": "scripts/finish_tools.sh, run by make finish-up: syft 1.58.0 and percli 0.55.1\nfrom their GitHub releases. First runs on this tree: percli lint passes; the\nlicense gate with syft passes zone C (28 packages) and zone B (1230).\n\nEvidence: the suite with REQUIRE_POSTGRES=1 in four shards: 1070 passed, 19\nskipped, and tests/test_f2_tools.py (edited during that run) 3 passed after\nit; every ci-local gate but the tests passes. A reviewer's four findings are\nfixed (a checksum test that did not test it, a wrong claim about signatures,\nsuccess with the tools off PATH, a leftover download).\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_f2_tools.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 6,
+    "hunks": 8,
+    "lines": 78
+  }
+}

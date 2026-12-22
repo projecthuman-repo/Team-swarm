@@ -1,0 +1,23 @@
+{
+  "id": "9327ba1ce65f",
+  "repository": ".",
+  "base": "4c3da38a2581bbb64e17ce9b5e0380cbecceb4b0",
+  "fix": "9327ba1ce65f968a5dfe3169af9e2993093e5f81",
+  "title": "lean(L2.5): prune published outbox rows and vacuum in the morning routine",
+  "body": "Files: scripts/db_maintenance.py, scripts/morning_routine.sh (step 5/5),\nscripts/sla_report.py (outbox rows line), .env.example\n(OUTBOX_RETENTION_DAYS), tests/test_db_maintenance.py,\ndocs/loop/{STATE,LEDGER,DECISIONS}.md (D-026).\n\nEvidence: fake-connection test asserts the DELETE, three VACUUM (ANALYZE)\nstatements and no open transaction; real Postgres keeps recent/unpublished\nrows and a second run deletes 0. 120 tests pass, ruff + bandit clean.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_db_maintenance.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 7,
+    "hunks": 12,
+    "lines": 91
+  }
+}

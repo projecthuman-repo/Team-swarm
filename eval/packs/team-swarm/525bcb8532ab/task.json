@@ -1,0 +1,23 @@
+{
+  "id": "525bcb8532ab",
+  "repository": ".",
+  "base": "932c73b61a9c5efb9979a8d60026d3c6511df430",
+  "fix": "525bcb8532ab8976d21a7ab01b474b977f708b37",
+  "title": "finish(F5): measure an image the same way on every store",
+  "body": "Docker 29's containerd image store reports the compressed layers plus their\nunpacked copy as an image's size, a third more than the unit the targets are\nset in. scripts/image_bytes.py adds up the files in the layers there and\nleaves other stores as they were. Real sizes: agent 832, ingest 366, relay\n148, headroom 677 MB, all within their targets. The loop's image comparison\nreads bytecode without its timestamp header.\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_f5_integration.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 4,
+    "hunks": 5,
+    "lines": 63
+  }
+}

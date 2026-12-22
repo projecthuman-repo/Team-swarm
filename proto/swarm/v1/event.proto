@@ -19,4 +19,6 @@ message AgentEvent {
   Kind   kind    = 3;
   string detail  = 4;
   int64  ts_unix = 5;
+  // Code-quality round Q4: the pull request a PR_OPENED event opened (0 = none).
+  int64  pr_number = 6;
 }

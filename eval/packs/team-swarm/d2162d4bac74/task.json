@@ -1,0 +1,24 @@
+{
+  "id": "d2162d4bac74",
+  "repository": ".",
+  "base": "7bda19cd4a313ec42d4aa925ce851b884624f787",
+  "fix": "d2162d4bac74958f9e2807732d5d95ed515d850e",
+  "title": "lean(R17): fix what the second reader of the fix commit found",
+  "body": "A reader that did not write b939a47 confirmed its fixes and found two\nolder defects in the code it touches:\n\n- sealed gate: the checks (model-written code, same uid, children of the\n  entry point) could read the nonce from /proc/<ppid>/mem and write a\n  forged green line to /proc/<ppid>/fd/1; the entry is now non-dumpable\n  (prctl(PR_SET_DUMPABLE, 0)) right after reading the nonce\n- make graph: GRAPH_CHECKPOINT=postgres built the sync PostgresSaver,\n  which the async graph cannot use; main() now opens AsyncPostgresSaver\n  (falls back to memory with a warning when the package is absent)\n\nEvidence: the reader's /proc attack, run with every capability dropped\n(setpriv), is red now and was green before; the postgres path runs a task\nwith a stand-in for the async saver. make ci-local: 557 passed, 7\nskipped. REQUIRE_POSTGRES=1: 553 passed, 11 skipped. tests/test_r12_nats.py\n+ test_r13_nats.py on nats-server 2.12.15: 5 passed. D-054 (g), (h).\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_r14_graph.py",
+    "tests/test_r15_sealed_gate.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 5,
+    "hunks": 11,
+    "lines": 110
+  }
+}

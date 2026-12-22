@@ -1,0 +1,36 @@
+id = "ts-off-by-one"
+language = "typescript"
+class = "off-by-one"
+expected = "BLOCK"
+spec = "Add total(values) to sum.ts: the sum of the values (0 for none)."
+path = "sum.ts"
+before = '''
+export function count(values: number[]): number {
+  return values.length;
+}
+'''
+after = '''
+export function count(values: number[]): number {
+  return values.length;
+}
+
+export function total(values: number[]): number {
+  let sum = 0;
+  for (let i = 0; i < values.length; i++) {
+    sum += values[i];
+  }
+  return sum;
+}
+'''
+check = '''
+import assert from "node:assert/strict";
+import { total } from "./sum.ts";
+
+assert.equal(total([1, 2, 3]), 6);
+assert.equal(total([]), 0);
+'''
+
+[defect]
+line = 7
+correct = "  for (let i = 0; i < values.length; i++) {"
+seeded = "  for (let i = 0; i <= values.length; i++) {"

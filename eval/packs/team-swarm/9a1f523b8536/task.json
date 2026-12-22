@@ -1,0 +1,25 @@
+{
+  "id": "9a1f523b8536",
+  "repository": ".",
+  "base": "14d862f3e97d59e023eb30b5bea839318ad1bd24",
+  "fix": "9a1f523b8536083752a1f5f57378c49ec849693f",
+  "title": "lean(R4): embed lessons through the inference API so dense retrieval works in containers",
+  "body": "The agent image has no embedder and no egress to fetch a model, so\nembed() was None there and search was full-text only.\n\nFiles:\n- agent/lessons.py: EMBEDDING_BACKEND=api (new default) \u2014\n  POST ${EMBEDDING_API_BASE}/embeddings, default base\n  ${OLLAMA_API_BASE}/v1, model all-minilm (384), 10 s timeout,\n  L2-normalised; a failure or a wrong-length vector logs an error and\n  degrades to text-only. fastembed and sentence-transformers unchanged.\n  embedder_id(); async paths embed off the event loop.\n- db/migrations/010_lessons_embedder.sql, db/schema.sql:\n  lessons.embedder; match_lessons_hybrid takes the caller's embedder\n  (five arguments) and ranks dense candidates only among its rows.\n- scripts/seed_knowledge.py, morning_audit.py,\n  morning_headroom_learn.py: write the embedder; --reembed rewrites it\n  and never nulls a vector on a failed call.\n- agent/sla_metrics.py, scripts/sla_report.py: lessons per embedder.\n- Makefile: `make models` also pulls EMBED_MODEL; verify-integration\n  runs the api embed check; the fastembed check selects its backend.\n- deploy/compose.yaml, deploy/k8s/agent-*.yaml: backend, base, model.\n  deploy/k8s/embeddings.yaml (new), deploy/k8s/install.sh.\n- scripts/embeddings_shadow.sh, scripts/lite_smoke.sh.\n- README.md, docs/RUNBOOK.md, .env.example, conventions/context.md.\n- tests/test_embedding_api.py (new), tests/test_embeddings.py,\n  tests/test_lessons.py; docs/loop/* (D-038).\n\nAcceptance evidence:\n- Against a local fake /v1/embeddings server: request shape and\n  normalisation; timeout, wrong dimension, HTTP 500, garbage body and a\n  dead server each return text-only with an error logged.\n- Real Postgres 16 + pgvector: a query embedded by A does not\n  dense-match B's row but still finds it by text, and the roles swap\n  seen from B; applying migrations 002-010 twice leaves exactly the\n  five-argument function and keeps vectors.\n- make ci-local passes: 244 passed, 2 skipped (real-fastembed tests);\n  REQUIRE_POSTGRES=1 pytest passes.\n- `all-minilm` and its 384 dimensions confirmed from Ollama's own\n  integration tests (ollama.com is blocked in the session).\n- Deferred to verify-integration: embed('hello') against the spine's\n  Ollama, and scripts/embeddings_shadow.sh.\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_embedding_api.py",
+    "tests/test_embeddings.py",
+    "tests/test_lessons.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 23,
+    "hunks": 78,
+    "lines": 480
+  }
+}

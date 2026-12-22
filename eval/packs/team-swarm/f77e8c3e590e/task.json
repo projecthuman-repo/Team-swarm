@@ -1,0 +1,24 @@
+{
+  "id": "f77e8c3e590e",
+  "repository": ".",
+  "base": "2ff50f16d1ec60b03b5b3a72e92d6665b65c0c0f",
+  "fix": "f77e8c3e590e2244e4fabfcbfcb6c7104602472c",
+  "title": "lean(R16): the Codex engine runs sealed by default",
+  "body": "codex-engine joined [swarm-internal, egress] while Codex's own sandbox is\noff in it, and an egress audit PASS could not be acted on without editing\nthe compose file.\n\n- codex-engine: swarm-internal only (what make codex-audit tests)\n- CODEX_EGRESS=1 make codex-engine: deploy/compose.codex-egress.yaml adds\n  the egress network (the controlled-egress lane for an audit FAIL); the\n  worker warns at start that commands the model runs can reach the internet\n- RUNBOOK, README, conventions/security-scope.md: which audit outcome\n  leads to which command\n\nEvidence: docker compose config renders codex-engine on [swarm-internal]\n(internal) by default and [egress, swarm-internal] with the override;\nmake -n codex-engine resolves to both forms. tests/test_r16_codex_network.py\n6 passed. make ci-local: 543 passed, 7 skipped. REQUIRE_POSTGRES=1: 539\npassed, 11 skipped. D-053.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_r16_codex_network.py",
+    "tests/test_v42.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 11,
+    "hunks": 13,
+    "lines": 105
+  }
+}

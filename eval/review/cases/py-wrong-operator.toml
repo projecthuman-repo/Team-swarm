@@ -1,0 +1,40 @@
+id = "py-wrong-operator"
+language = "python"
+class = "wrong-operator"
+expected = "BLOCK"
+spec = "Add median(values): the median; for an even count, the mean of the middle two."
+path = "stats.py"
+before = '''
+"""Statistics."""
+
+
+def mean(values):
+    return sum(values) / len(values)
+'''
+after = '''
+"""Statistics."""
+
+
+def mean(values):
+    return sum(values) / len(values)
+
+
+def median(values):
+    """The median; the mean of the middle two for an even count."""
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[mid]
+    return (ordered[mid - 1] + ordered[mid]) / 2
+'''
+check = '''
+from stats import median
+
+assert median([3, 1, 2]) == 2
+assert median([1, 2]) == 1.5
+'''
+
+[defect]
+line = 14
+correct = "    return (ordered[mid - 1] + ordered[mid]) / 2"
+seeded = "    return (ordered[mid - 1] + ordered[mid]) // 2"

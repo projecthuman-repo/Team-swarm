@@ -1,0 +1,8 @@
+{"commit": "6eb0640d4529a1ff63421bfeaddc53621f86e155", "base": "09035a315bd547f48a76f4bc1165b8b6b2b5777e", "reason": "held-out tests pass at the base (no fail-to-pass)"}
+{"commit": "23e58bfd9bc9f4bd03d5ce1351ab8acb4956a875", "base": "5f7d59157758e77da026b378ca9a038ece0bd11a", "reason": "held-out tests pass at the base (no fail-to-pass)"}
+{"commit": "a3a25cc7c1bbb112d1c56ddfb178ec640a5f5fb3", "base": "b2542895de722195275d906ee572e1dce6424cb7", "reason": "held-out tests fail at the fixing commit: tests/fixtures/ts-target/test/sum.test.ts"}
+{"commit": "897d2102aad43663a0cb49dd1c83b1206bbd894f", "base": "fb32d6a1cd77be92b8369130fc7d216818a99967", "reason": "held-out tests pass at the base (no fail-to-pass)"}
+{"commit": "82c1561a536f01dd0af22bcc097bca7748a9e985", "base": "b05bc1329832d670f05463202e8b122f95746e35", "reason": "held-out tests pass at the base (no fail-to-pass)"}
+{"commit": "80660a84e898687d2c0db6f6c9e3c9c8c7542752", "base": "5707922e1a28223c08db9d5c18bf7cc51382482a", "reason": "held-out tests pass at the base (no fail-to-pass)"}
+{"commit": "57f7fbb0d3bda875adf2c648658dd875cac60072", "base": "bca09a876f03f282b915ce398efa56ca504e7143", "reason": "held-out tests pass at the base (no fail-to-pass)"}
+{"commit": "39e50c510361a658e592c63753c555ae439bcc83", "base": "5f86522dbccde420d0dfcc57fcc70aab766b7195", "reason": "held-out tests pass at the base (no fail-to-pass)"}

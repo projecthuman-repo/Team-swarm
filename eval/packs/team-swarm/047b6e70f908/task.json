@@ -1,0 +1,23 @@
+{
+  "id": "047b6e70f908",
+  "repository": ".",
+  "base": "21c56390fd3b63a8d83e873fe24552b2540d2446",
+  "fix": "047b6e70f908c029b56a43e9fa3ff1bebd95714f",
+  "title": "quality(Q16): measure every candidate of a fan-out, whatever its n",
+  "body": "C48 (follow-up) \u2014 sandbox.change_measured() inferred Q14's selection from SPECULATIVE_CANDIDATES (default 1), so `make speculative`'s own n (3 when the variable is unset) with SWARM_ROUND_METRICS=0 and SWARM_OPEN_PR=0 measured no candidate, the selection lost \"the smaller change\" and the Candidates section said \"None changed line(s)\". candidates.run now sets the context flag sandbox.FAN_OUT around each candidate's run and change_measured() is true while it is set; one candidate with no reader is still not measured.\n\nFiles: agent/sandbox.py, agent/candidates.py, tests/test_q16_equivalence_fanout.py, docs/loop/DECISIONS.md, docs/loop/LEDGER.md\n\nEvidence: tests/test_q16_equivalence_fanout.py (2 tests) shows that with SPECULATIVE_CANDIDATES unset, the switches off and n=2 no candidate reads \"None changed line(s)\" and the smaller of two equally scored candidates wins (without the fix the first wins), and that n=1 or a task that is not hard is still not measured; make ci-local: 1014 passed, 19 skipped; REQUIRE_POSTGRES=1: 1010 passed, 23 skipped (exit 0 in 745 s, run without the 590 s wrapper, which stopped this suite at 55% with no failure on this host).\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q16_equivalence_fanout.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 4,
+    "hunks": 7,
+    "lines": 36
+  }
+}

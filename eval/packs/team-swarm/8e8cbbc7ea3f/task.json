@@ -1,0 +1,26 @@
+{
+  "id": "8e8cbbc7ea3f",
+  "repository": ".",
+  "base": "4cdb04b9aa52c8b4723cd85043842d6ea3d2b9cf",
+  "fix": "8e8cbbc7ea3f62f54e14d266181064eb523c562c",
+  "title": "Merge pull request #2 from projecthuman-repo/claude/agent-swarm-repo-taafee",
+  "body": "Claude/agent swarm repo taafee",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_capacity.py",
+    "tests/test_elevation.py",
+    "tests/test_planner.py",
+    "tests/test_quality_loop.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 69,
+    "hunks": 162,
+    "lines": 8863
+  }
+}

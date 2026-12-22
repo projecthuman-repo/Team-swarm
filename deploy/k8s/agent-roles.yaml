@@ -27,6 +27,8 @@ spec:
       containers:
         - name: agent
           image: localhost:5000/swarm-agent:latest
+          envFrom: # Q1: every agent setting (generated from deploy/agent-settings.toml)
+            - configMapRef: { name: swarm-agent-settings }
           env:
             - { name: AGENT_ROLE, value: frontend }
             - { name: NATS_URL, value: nats://nats:4222 }
@@ -34,7 +36,12 @@ spec:
             - { name: VALKEY_URL, value: valkey://valkey-primary:6379 }
             - { name: OPENBAO_INJECTED_DIR, value: /vault/secrets }
             - { name: OLLAMA_API_BASE, value: http://vllm:8000 }
-            - { name: AIDER_MODEL, value: openai/Ornith-1.0-35B }
+            # Q1: the model is a setting (agent-settings.yaml); vLLM's OpenAI API:
+            - { name: OPENAI_API_BASE, value: http://vllm:8000/v1 }
+            - { name: HEADROOM_STATS_URL, value: "http://headroom:8787" }
+            - { name: EMBEDDING_BACKEND, value: api }
+            - { name: EMBEDDING_API_BASE, value: "http://embeddings:11434/v1" }
+            - { name: EMBEDDING_MODEL, value: all-minilm }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -43,8 +50,8 @@ spec:
             - { name: tmp, mountPath: /tmp }
             - { name: home, mountPath: /home/swarm }
       volumes:
-        - name: tmp
-          emptyDir: { sizeLimit: 2Gi }
+        - name: tmp # L1.6: /tmp workspace cap (compose: SANDBOX_TMPFS_SIZE, default 4g)
+          emptyDir: { sizeLimit: 4Gi }
         - name: home
           emptyDir: { sizeLimit: 1Gi }
 ---
@@ -73,6 +80,8 @@ spec:
       containers:
         - name: agent
           image: localhost:5000/swarm-agent:latest
+          envFrom: # Q1: every agent setting (generated from deploy/agent-settings.toml)
+            - configMapRef: { name: swarm-agent-settings }
           env:
             - { name: AGENT_ROLE, value: review }
             - { name: NATS_URL, value: nats://nats:4222 }
@@ -80,7 +89,12 @@ spec:
             - { name: VALKEY_URL, value: valkey://valkey-primary:6379 }
             - { name: OPENBAO_INJECTED_DIR, value: /vault/secrets }
             - { name: OLLAMA_API_BASE, value: http://vllm:8000 }
-            - { name: AIDER_MODEL, value: openai/Ornith-1.0-35B }
+            # Q1: the model is a setting (agent-settings.yaml); vLLM's OpenAI API:
+            - { name: OPENAI_API_BASE, value: http://vllm:8000/v1 }
+            - { name: HEADROOM_STATS_URL, value: "http://headroom:8787" }
+            - { name: EMBEDDING_BACKEND, value: api }
+            - { name: EMBEDDING_API_BASE, value: "http://embeddings:11434/v1" }
+            - { name: EMBEDDING_MODEL, value: all-minilm }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -89,8 +103,8 @@ spec:
             - { name: tmp, mountPath: /tmp }
             - { name: home, mountPath: /home/swarm }
       volumes:
-        - name: tmp
-          emptyDir: { sizeLimit: 2Gi }
+        - name: tmp # L1.6: /tmp workspace cap (compose: SANDBOX_TMPFS_SIZE, default 4g)
+          emptyDir: { sizeLimit: 4Gi }
         - name: home
           emptyDir: { sizeLimit: 1Gi }
 ---
@@ -119,6 +133,8 @@ spec:
       containers:
         - name: agent
           image: localhost:5000/swarm-agent:latest
+          envFrom: # Q1: every agent setting (generated from deploy/agent-settings.toml)
+            - configMapRef: { name: swarm-agent-settings }
           env:
             - { name: AGENT_ROLE, value: triage }
             - { name: NATS_URL, value: nats://nats:4222 }
@@ -126,7 +142,12 @@ spec:
             - { name: VALKEY_URL, value: valkey://valkey-primary:6379 }
             - { name: OPENBAO_INJECTED_DIR, value: /vault/secrets }
             - { name: OLLAMA_API_BASE, value: http://vllm:8000 }
-            - { name: AIDER_MODEL, value: openai/Ornith-1.0-35B }
+            # Q1: the model is a setting (agent-settings.yaml); vLLM's OpenAI API:
+            - { name: OPENAI_API_BASE, value: http://vllm:8000/v1 }
+            - { name: HEADROOM_STATS_URL, value: "http://headroom:8787" }
+            - { name: EMBEDDING_BACKEND, value: api }
+            - { name: EMBEDDING_API_BASE, value: "http://embeddings:11434/v1" }
+            - { name: EMBEDDING_MODEL, value: all-minilm }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -135,7 +156,7 @@ spec:
             - { name: tmp, mountPath: /tmp }
             - { name: home, mountPath: /home/swarm }
       volumes:
-        - name: tmp
-          emptyDir: { sizeLimit: 2Gi }
+        - name: tmp # L1.6: /tmp workspace cap (compose: SANDBOX_TMPFS_SIZE, default 4g)
+          emptyDir: { sizeLimit: 4Gi }
         - name: home
           emptyDir: { sizeLimit: 1Gi }

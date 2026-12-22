@@ -33,6 +33,9 @@ spec:
             - { name: ROUTE_API_FALLBACK, value: "0" }
             - { name: FALLBACK_API_BASE, value: "" }
             - { name: FALLBACK_API_MODEL, value: "" }
+            # LiteLLM does not start without it; install.sh creates the secret once
+            - name: LITELLM_MASTER_KEY
+              valueFrom: { secretKeyRef: { name: litellm-master-key, key: key } }
           ports:
             - containerPort: 4000
           securityContext:

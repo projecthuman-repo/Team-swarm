@@ -1,0 +1,39 @@
+id = "py-boundary-comparison"
+language = "python"
+class = "boundary-comparison"
+expected = "BLOCK"
+spec = "Add discount(total): 10 % off orders of 100 or more, rounded to cents; otherwise 0."
+path = "pricing.py"
+before = '''
+"""Order pricing."""
+
+
+def subtotal(lines):
+    return sum(qty * price for qty, price in lines)
+'''
+after = '''
+"""Order pricing."""
+
+
+def subtotal(lines):
+    return sum(qty * price for qty, price in lines)
+
+
+def discount(total):
+    """10 % off orders of 100 or more."""
+    if total >= 100:
+        return round(total * 0.10, 2)
+    return 0.0
+'''
+check = '''
+from pricing import discount
+
+assert discount(100) == 10.0
+assert discount(99.99) == 0.0
+assert discount(200) == 20.0
+'''
+
+[defect]
+line = 10
+correct = "    if total >= 100:"
+seeded = "    if total > 100:"

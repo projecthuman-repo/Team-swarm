@@ -1,0 +1,29 @@
+# MODEL_SERVER=host: Ollama runs on this machine itself — a Mac, where no
+# container can use the GPU, or any machine that already runs it. The service
+# keeps its name, so everything on swarm-internal still finds the model at
+# http://ollama:11434, but it is only a forwarder: that one port to the
+# machine's Ollama, and nothing else (deploy/model_forward.py).
+#
+# On Linux, Ollama must listen where a container can reach it: by default it
+# listens on the loopback only. Start it with OLLAMA_HOST set to the address
+# of the container bridge (`docker network inspect bridge`), never 0.0.0.0 on
+# a machine others can reach; set MODEL_SERVER_HOST to the same address, and
+# OLLAMA_API_BASE=http://<that address>:11434 for what runs on this host itself.
+# On a Mac, containers reach its loopback and neither is needed.
+#   MODEL_SERVER_HOST  the machine as a container sees it (host.docker.internal)
+#   MODEL_SERVER_PORT  Ollama's port there (11434)
+services:
+  ollama:
+    image: python:3.12-slim
+    entrypoint: ["python", "-I", "/model_forward.py"]
+    environment:
+      MODEL_SERVER_HOST: ${MODEL_SERVER_HOST:-host.docker.internal}
+      MODEL_SERVER_PORT: ${MODEL_SERVER_PORT:-11434}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes: !override ["./model_forward.py:/model_forward.py:ro"]
+    ports: !reset [] # the machine's own Ollama has the port
+    init: true # stops at once on SIGTERM
+    read_only: true
+    user: "65534:65534"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges=true"]

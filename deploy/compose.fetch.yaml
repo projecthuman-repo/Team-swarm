@@ -1,0 +1,27 @@
+# FETCH_CA / FETCH_NETWORK for the images compose builds
+# (`make swarm`, chat, headroom, engines, codex-engine). The Makefile and the
+# smokes add this file only when one of them is set
+# (scripts/runtime_inputs.sh). Build inputs only: no service gets the proxy or
+# the certificate, and no runtime image keeps them. FETCH_PROXY is in
+# deploy/compose.fetch-proxy.yaml: an empty one here would switch off the proxy
+# the container runtime may already have in its own configuration.
+x-fetch: &fetch
+  network: ${FETCH_NETWORK:-default}
+  args:
+    FETCH_CA: ${FETCH_CA:-}
+  secrets: [fetch_ca]
+
+secrets:
+  fetch_ca:
+    file: ${FETCH_CA:-/dev/null}
+
+services:
+  relay: { build: *fetch }
+  agent-backend: { build: *fetch }
+  agent-frontend: { build: *fetch }
+  agent-review: { build: *fetch }
+  agent-triage: { build: *fetch }
+  chat-ingress: { build: *fetch }
+  headroom: { build: *fetch }
+  mini-engine: { build: *fetch }
+  codex-engine: { build: *fetch }

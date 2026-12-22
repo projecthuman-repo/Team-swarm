@@ -1,0 +1,24 @@
+{
+  "id": "bca09a876f03",
+  "repository": ".",
+  "base": "5b53d1482cf20f7b07664ae336230a6cfb93912b",
+  "fix": "bca09a876f03f282b915ce398efa56ca504e7143",
+  "title": "lean(R8): fix findings of the R9\u2013R11 review",
+  "body": "From the finders of the adversarial review of a0ef813..f6fbb00; each fix\nhas a test. Table in docs/loop/STATE.md, decisions in D-047.\n\nEscalation lane (R11):\n- A failure that was not a PoisonError \u2014 a gate timeout, an SDK error, a\n  clone or push timeout \u2014 killed the lane and left the task `claimed`\n  with no FAILED event. Every failure now ends in FAILED with its reason.\n- extract_patch applied only the first fenced block of a reply; a\n  truncated patch could be green and pushed. All fenced diffs are joined.\n- The gate environment is an allowlist. The denylist dropped\n  GIT_CONFIG_KEY_n but kept COUNT/VALUE (every git call in the gate\n  failed, stage 1 was skipped) and passed service addresses through.\n- Rubric notes come last in the stored gate output, where the escalation\n  prompt keeps them.\n- The worker's and the lane's message handling are functions (`process`,\n  moved unchanged) and are tested end to end: hand-off acks and leaves\n  the task `escalated`; without flag or label the task fails as before;\n  a second hand-off is refused. The fixture's remote URL now carries the\n  secret, so the token assertions can fail; the feature/* guard and the\n  token scrubbing have tests.\n- `make dlq-replay` of a message from the lane's subject re-injects the\n  task on its role subject. Wording about SWARM_DLQ corrected: term()\n  does not feed that stream (D-047 (d)).\n\nLicense gate (R9):\n- GPL-3.0 section 13 is matched literally; it was a wildcard span that\n  could hide text between a stray heading and the real paragraph.\n- \"Affero GPL\" / \"Affero General Public License\" is the AGPL family, so\n  the GCC-exception acknowledgement no longer clears it.\n\nFiles: agent/{sandbox,agent_worker,escalation,escalation_worker,\nescalation_claude}.py, .forgejo/scripts/license_gate.py,\nscripts/dlq_triage.py, scripts/bootstrap_jetstream.sh,\nconventions/escalation.md, docs/RUNBOOK.md, .env.example,\ntests/test_r11_flow.py, tests/test_license_gate_python.py,\ndocs/loop/{STATE,DECISIONS,LEDGER}.md\n\nEvidence: tests/test_r11_flow.py 61 passed on real Postgres;\nlicense_gate.py --zone C --python-only exit 0 on the real lock;\nmake ci-local: 434 passed, 2 skipped, all gates passed.\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_license_gate_python.py",
+    "tests/test_r11_flow.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 14,
+    "hunks": 40,
+    "lines": 398
+  }
+}

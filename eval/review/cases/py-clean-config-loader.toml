@@ -1,0 +1,41 @@
+id = "py-clean-config-loader"
+language = "python"
+class = "clean"
+expected = "PASS"
+twin = "py-swallowed-exception"  # the same change with its defect
+spec = "Add load(text): the JSON configuration in `text` over DEFAULTS; invalid JSON raises ValueError."
+path = "config_loader.py"
+before = '''
+"""Configuration."""
+
+import json
+
+DEFAULTS = {"workers": 4}
+'''
+after = '''
+"""Configuration."""
+
+import json
+
+DEFAULTS = {"workers": 4}
+
+
+def load(text):
+    """The configuration in `text` over the defaults; invalid JSON is an error."""
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as err:
+        raise ValueError(f"invalid configuration: {err}") from err
+    return {**DEFAULTS, **data}
+'''
+check = '''
+from config_loader import load
+
+assert load('{"workers": 8}') == {"workers": 8}
+try:
+    load("{")
+except ValueError:
+    pass
+else:
+    raise AssertionError("invalid JSON accepted")
+'''

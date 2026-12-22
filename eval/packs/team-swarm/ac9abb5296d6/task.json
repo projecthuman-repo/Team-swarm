@@ -1,0 +1,23 @@
+{
+  "id": "ac9abb5296d6",
+  "repository": ".",
+  "base": "87da98d00052898fa7fc816648d9ee9ad6a24133",
+  "fix": "ac9abb5296d655c527cd872e0aed005f6981b228",
+  "title": "quality(Q16): charge a sealed engine's failed run before it fails the task",
+  "body": "C35 \u2014 the OpenHands runner now exits 124 with its tokens line at its wall time, but the sandbox ran the engine with check=True, so any non-zero exit raised before parse_tokens and budget.spend and the run's tokens were never charged; for a sealed engine (no custom AGENT_ENGINE_CMD) the sandbox now runs it with check=False, parses and charges its tokens, and then raises the same error on a non-zero exit, so the task still fails as before (D-082 (f); switch: AGENT_ENGINE=aider).\n\nFiles: agent/sandbox.py, tests/test_q16_engines.py, docs/RUNBOOK.md, docs/loop/DECISIONS.md, docs/loop/LEDGER.md\n\nEvidence: tests/test_q16_engines.py::test_a_sealed_engines_failed_run_is_charged_before_it_fails (stand-in OpenHands and mini exiting 124 through sandbox.run_sandboxed_aider: the task fails with \"exited 124\", the budget and the failed run's tokens_spent hold 1500, nothing is pushed; both cases fail without the fix, where the budget held 0); make ci-local: 987 passed, 19 skipped; REQUIRE_POSTGRES=1: 983 passed, 23 skipped (exit 0 in 652 s, run without the 590 s wrapper, which stopped it at 64% on this host).\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q16_engines.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 4,
+    "hunks": 5,
+    "lines": 32
+  }
+}

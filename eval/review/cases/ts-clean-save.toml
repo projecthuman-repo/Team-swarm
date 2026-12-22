@@ -1,0 +1,38 @@
+id = "ts-clean-save"
+language = "typescript"
+class = "clean"
+expected = "PASS"
+twin = "ts-missing-await"  # the same change with its defect
+spec = "Add saveAll(store, entries): put every entry into the store, in order, and resolve to the number saved once all are stored."
+path = "save.ts"
+before = '''
+export interface Store {
+  put(key: string, value: string): Promise<void>;
+}
+'''
+after = '''
+export interface Store {
+  put(key: string, value: string): Promise<void>;
+}
+
+export async function saveAll(store: Store, entries: Record<string, string>): Promise<number> {
+  for (const [key, value] of Object.entries(entries)) {
+    await store.put(key, value);
+  }
+  return Object.keys(entries).length;
+}
+'''
+check = '''
+import assert from "node:assert/strict";
+import { saveAll } from "./save.ts";
+
+const saved: string[] = [];
+const store = {
+  put: async (key: string) => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    saved.push(key);
+  },
+};
+assert.equal(await saveAll(store, { a: "1", b: "2" }), 2);
+assert.deepEqual(saved, ["a", "b"]);
+'''

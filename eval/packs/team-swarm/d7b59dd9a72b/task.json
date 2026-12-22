@@ -1,0 +1,24 @@
+{
+  "id": "d7b59dd9a72b",
+  "repository": ".",
+  "base": "f4e1cf2859f825ff016223bd6780e8e3c77deeed",
+  "fix": "d7b59dd9a72bd8c3d347bcb881aa0a050f81aa30",
+  "title": "finish(F5): make Codex work with Ollama and Ornith",
+  "body": "The offline-egress audit could never finish: Codex 0.167.0 named the wrong\nprovider, sent Ornith's chat template several system messages (HTTP 500) and\ndid not fit the 4096 tokens Ollama gives a model on the processor.\n\n- CODEX_LOCAL_FLAGS (engine, audit, docs); the review lane gets the same keys,\n  no tools and the offline profile from a CODEX_HOME made for the run\n- OLLAMA_CONTEXT_LENGTH, an optional overlay; unset, nothing changes\n- the observability smoke keeps the host ports the spine runs with\n\nEvidence: audit PASS on the internal network; a real sealed review of a\nplanted paging bug: BLOCK, one P0 finding (7 min 50 s). A fresh reader\nconfirmed eight defects in the first version, all fixed. Suite with Postgres\n1135 passed, 17 skipped; every other gate passes. D-096.\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_f3_runtime_inputs.py",
+    "tests/test_f5_integration.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 15,
+    "hunks": 35,
+    "lines": 207
+  }
+}

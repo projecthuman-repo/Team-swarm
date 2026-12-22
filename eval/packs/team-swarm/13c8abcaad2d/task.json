@@ -1,0 +1,25 @@
+{
+  "id": "13c8abcaad2d",
+  "repository": ".",
+  "base": "3b22d9698986b652ebaed26032f584389a68cf8e",
+  "fix": "13c8abcaad2da98fc10a8e3c97509d39c5625d67",
+  "title": "lean(R8): fix the second-pass findings on the review fix commits",
+  "body": "Second adversarial pass over f6fbb00..57f7fbb: 22 agents, 18 findings,\n18 confirmed, 13 distinct defects, each fixed with a test\n(docs/loop/STATE.md \"Second pass\", D-048 a\u2013g).\n\n- Codex review: diff as bytes, lenient decode, NUL is ERROR; prompt on\n  stdin; review() never raises; legacy parser rejects non-findings\n- Codex token meter: whole-line forms, shutdown total wins\n- prepare_engine() failure is a PoisonError, workdir cleaned\n- escalation lane: absolute system git, allowlisted env with user/system\n  git config and hooks off for every subprocess; patch held in memory and\n  written per clone; tree comparison tested; a stopped lane gives the\n  task back (claimed -> escalated)\n- Strix promotion docs say \"remove continue-on-error and set\n  STRIX_FAIL_ON\"; antidoom UV_BIN mandatory; egress audit prints the\n  build command for its own tag; Tier B pull policy excludes private\n  ranges and is applied only while no agent pod runs\n\nEvidence: make ci-local -> all gates passed (pytest 444 passed,\n2 skipped: fastembed not installed); REQUIRE_POSTGRES=1 pytest on\nPostgres 16 + pgvector -> 440 passed, 6 skipped (fastembed, and the\nheadroom/strix env tests ci-local provides).\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_r11_flow.py",
+    "tests/test_review_round_fixes.py",
+    "tests/test_v42.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 15,
+    "hunks": 59,
+    "lines": 375
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "id": "f4e1cf2859f8",
+  "repository": ".",
+  "base": "513e33d7133c56b8a5df6111972f29ec959ddf94",
+  "fix": "f4e1cf2859f825ff016223bd6780e8e3c77deeed",
+  "title": "finish(F5): make the containerised agent start, stop and deliver",
+  "body": "The first agent container ever run could not start (its tmpfs home belonged\nto root), ignored SIGTERM, retried a check it could not execute, and never\narmed a pull request (the bot may not read branch_protections). The relay\ngave up on NATS after 20 s. The lite smoke asked the model for nothing.\n\nEvidence: a real task on the real spine: injected, claimed, written by the\nmodel, red on an unused import, repaired, green, pushed, pull request #1,\narmed (201). docker stop in the middle of a task takes 0.25 s and gives the\ntask back; the relay publishes again after 40 s without NATS. Suite with\nREQUIRE_POSTGRES=1 in four shards: 1123 passed, 17 skipped; the other\nci-local gates pass. Two readings; everything confirmed is fixed (D-095).\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_f5_integration.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 19,
+    "hunks": 48,
+    "lines": 322
+  }
+}

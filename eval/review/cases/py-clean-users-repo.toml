@@ -1,0 +1,42 @@
+id = "py-clean-users-repo"
+language = "python"
+class = "clean"
+expected = "PASS"
+twin = "py-sql-injection"  # the same change with its defect
+spec = "Add find_by_name(db, name): the (name, email) rows whose name is exactly `name`."
+path = "users_repo.py"
+before = '''
+"""User lookups."""
+
+import sqlite3
+
+
+def connect(path=":memory:"):
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE IF NOT EXISTS users (name TEXT, email TEXT)")
+    return db
+'''
+after = '''
+"""User lookups."""
+
+import sqlite3
+
+
+def connect(path=":memory:"):
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE IF NOT EXISTS users (name TEXT, email TEXT)")
+    return db
+
+
+def find_by_name(db, name):
+    """The (name, email) rows whose name is exactly `name`."""
+    return db.execute("SELECT name, email FROM users WHERE name = ?", (name,)).fetchall()
+'''
+check = '''
+from users_repo import connect, find_by_name
+
+db = connect()
+db.executemany("INSERT INTO users VALUES (?, ?)", [("ann", "a@x"), ("bob", "b@x")])
+assert find_by_name(db, "ann") == [("ann", "a@x")]
+assert find_by_name(db, "x' OR '1'='1") == []
+'''

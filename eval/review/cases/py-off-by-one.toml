@@ -1,0 +1,37 @@
+id = "py-off-by-one"
+language = "python"
+class = "off-by-one"
+expected = "BLOCK"
+spec = "Add page(items, number, size) to pager.py: the items on 1-based page `number`, `size` items per page."
+path = "pager.py"
+before = '''
+"""Paging helpers."""
+
+
+def page_count(total, size):
+    return (total + size - 1) // size
+'''
+after = '''
+"""Paging helpers."""
+
+
+def page_count(total, size):
+    return (total + size - 1) // size
+
+
+def page(items, number, size):
+    """The items on page `number` (1-based) of `size` items each."""
+    start = (number - 1) * size
+    return items[start:start + size]
+'''
+check = '''
+from pager import page
+
+assert page(list(range(10)), 1, 3) == [0, 1, 2]
+assert page(list(range(10)), 4, 3) == [9]
+'''
+
+[defect]
+line = 11
+correct = "    return items[start:start + size]"
+seeded = "    return items[start:start + size - 1]"

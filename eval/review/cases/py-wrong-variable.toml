@@ -1,0 +1,36 @@
+id = "py-wrong-variable"
+language = "python"
+class = "wrong-variable"
+expected = "BLOCK"
+spec = "Add scale(values, factor, offset): each value times `factor`, plus `offset`."
+path = "series.py"
+before = '''
+"""Series helpers."""
+
+
+def total(values):
+    return sum(values)
+'''
+after = '''
+"""Series helpers."""
+
+
+def total(values):
+    return sum(values)
+
+
+def scale(values, factor, offset):
+    """Each value times `factor`, plus `offset`."""
+    return [v * factor + offset for v in values]
+'''
+check = '''
+from series import scale
+
+assert scale([1, 2], 3, 1) == [4, 7]
+assert scale([], 2, 5) == []
+'''
+
+[defect]
+line = 10
+correct = "    return [v * factor + offset for v in values]"
+seeded = "    return [v * factor + factor for v in values]"

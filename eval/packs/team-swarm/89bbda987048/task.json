@@ -1,0 +1,24 @@
+{
+  "id": "89bbda987048",
+  "repository": ".",
+  "base": "9a1f523b8536083752a1f5f57378c49ec849693f",
+  "fix": "89bbda9870482149a94999b63ed66876d3fe4bd6",
+  "title": "lean(R5): bind published ports to loopback and prove host reachability and spine isolation",
+  "body": "Fourteen services published host ports while attached only to the\ninternal network; rootful Podman and Docker do not forward ports for\nsuch containers, and every published port bound all interfaces.\n\nFiles:\n- deploy/compose.yaml, deploy/compose.lite.yaml: all 26 published ports\n  bind to ${SWARM_BIND_ADDR:-127.0.0.1}.\n- deploy/compose.hostports.yaml, deploy/compose.hostports.lite.yaml\n  (new): attach exactly the internal-only port publishers to the\n  external network swarm-host; agents and the relay never join it.\n- scripts/hostports_network.sh (new): creates swarm-host with outbound\n  NAT off per runtime (Docker enable_ip_masquerade=false, Podman\n  no_default_route=true).\n- Makefile: HOSTPORTS=1 adds the override to every compose target and\n  creates the network before `up` / `up-lite`.\n- scripts/lite_smoke.sh: right after the spine is up, the host must\n  reach 5432, 4222, 6379, 8200 (exit 3) and an outbound TCP connection\n  from the postgres container must fail (exit 4).\n- scripts/lite_smoke_modes.sh (new), scripts/vi_summary.sh: default mode\n  first, HOSTPORTS=1 only when the ports are unreachable; the mode the\n  host needs is recorded and printed.\n- .env.example, README.md, docs/RUNBOOK.md.\n- tests/test_hostports.py (new), tests/test_observability.py.\n- docs/loop/* (D-039).\n\nAcceptance evidence:\n- tests/test_hostports.py (11): every published port is loopback-bound\n  by default; with the override no service that publishes a port is\n  internal-only, and the override names exactly those services;\n  agent-* and relay are on swarm-internal alone in every combination.\n- `docker compose config` validates both file combinations (config\n  only: there is no daemon here); 21 ports resolve to 127.0.0.1.\n- make ci-local passes (255 passed, 2 skipped).\n- Deferred to verify-integration: scripts/lite_smoke_modes.sh. Neither\n  mode was exercised here \u2014 no container runtime.\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_hostports.py",
+    "tests/test_observability.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 15,
+    "hunks": 43,
+    "lines": 318
+  }
+}

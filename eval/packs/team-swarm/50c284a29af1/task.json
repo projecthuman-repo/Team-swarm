@@ -1,0 +1,27 @@
+{
+  "id": "50c284a29af1",
+  "repository": ".",
+  "base": "f6fbb008e14a395ddc9c5017afa5f19b51d1c7ea",
+  "fix": "50c284a29af149cec46f5cb31d8ee470ae622bab",
+  "title": "lean(R8): fix the confirmed findings of the R1\u2013R7 review (1/2)",
+  "body": "The adversarial review of cfe17c5..079ea12 (39 agents; 35 findings, each\ngiven to a skeptic: 31 confirmed, 4 rejected) found 11 distinct defects\noutside the Codex engine and review lanes. Each fix has a test; the table\nis in docs/loop/STATE.md, the decisions in D-045.\n\n- License gate: a lock entry from PyTorch's CPU index (what\n  `make torch-cpu-lock` writes) is judged by the pypi.org metadata of its\n  public version instead of ending in exit 2; a git, URL or path source,\n  any other registry, or an image closure line that is not a pin is\n  exit 2 instead of passing unjudged; BUSL / Commons Clause / Elastic\n  free text can no longer be cleared by an override row.\n- Strix lane: strix-agent 1.7.0 exits 2 when it has findings and writes\n  no report when it has none; the script now treats both as a completed\n  scan. STRIX_FAIL_ON makes it blocking. The workflow prints findings\n  instead of routing them to a database the runner cannot reach.\n- Headroom: compose and k8s set OPENAI_TARGET_API_URL, the upstream\n  variable the 0.31.0 proxy reads.\n- Codex lane image: the npm payload is deploy/codex/package-lock.json,\n  installed with `npm ci`; npm and corepack are no longer shipped; the\n  gate scans the lock in Zone C.\n- verify-integration: a backtick in a step label ran a command on the host.\n- Antidoom compose runs in the clone with the host's uv.\n- Tier B: a temporary egress policy for the one-time embedding model pull.\n- Stale statements in conventions/licensing.md and STATE corrected;\n  version labels follow 4.2.0.\n\nFiles: .forgejo/scripts/license_gate.py, .forgejo/workflows/security.yaml,\nscripts/strix_quick_scan.sh, deploy/compose.yaml, deploy/k8s/headroom.yaml,\ndeploy/k8s/embeddings.yaml, deploy/k8s/embeddings-model-pull.yaml (new),\ndeploy/k8s/install.sh, deploy/Containerfile.codex,\ndeploy/codex/package{,-lock}.json (new), deploy/antidoom/{compose.yaml,\nREADME.md}, deploy/observability/perses-sla.json, Makefile, pyproject.toml,\nconventions/licensing.md, docs/RUNBOOK.md,\ntests/test_license_gate_python.py, tests/test_v42.py,\ntests/test_headroom_proxy.py, tests/test_review_round_fixes.py (new),\ndocs/loop/{STATE,DECISIONS,LEDGER}.md\n\nEvidence:\n- license_gate.py --zone C --python-only and --zone B --python-only on\n  the real lock: exit 0, unchanged counts\n- the forwarding test runs the real 0.31.0 proxy against a fake upstream\n- the Strix script is driven with a fake CLI through every exit path\n- make ci-local: 383 passed, 2 skipped; all gates passed\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_license_gate_python.py",
+    "tests/test_review_round_fixes.py",
+    "tests/test_v42.py"
+  ],
+  "pass_to_pass": [
+    "tests/test_headroom_proxy.py"
+  ],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 21,
+    "hunks": 51,
+    "lines": 554
+  }
+}

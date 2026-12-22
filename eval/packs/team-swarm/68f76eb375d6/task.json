@@ -1,0 +1,26 @@
+{
+  "id": "68f76eb375d6",
+  "repository": ".",
+  "base": "4a9bffa7b74d3d3d9bcfa7c7a50b87f40c103a0d",
+  "fix": "68f76eb375d6feef15469eb6bc554443535ad200",
+  "title": "lean(R12): a task keeps its message; a dead worker's task is taken over",
+  "body": "The SWARM_TASKS consumers had a five-step backoff and no ack wait, so a\nrunning task's message was redelivered after one second; a lost claim was\nacked, deleting the live task's message on the work queue.\n\n- migration 012: tasks.heartbeat_at, tasks.claim_seq (schema mirrored)\n- agent/delivery.py: one compare-and-set claim that also takes over a\n  claim whose heartbeat is TASK_CLAIM_STALE_S old (attempt + 1, takeover\n  trace, stream sequence stored); heartbeat (heartbeat_at, +WPI, lock\n  compare-and-extend) every TASK_HEARTBEAT_S; lost-claim rules (finished\n  -> ack; fresh, other sequence -> ack; fresh, same -> nak one ack wait);\n  nak ladder 1,5,60,300,600 s by delivery count\n- agent_worker, escalation_worker, orchestrator_langgraph: heartbeat,\n  claim, lost-claim rules; any unnamed exception -> pending + ladder nak;\n  blocking HTTP and the HIL prompt off the event loop\n- valkey_lock: PX, owner compare-and-extend; lives TASK_CLAIM_STALE_S\n- bootstrap: ack wait TASK_ACK_WAIT_S, no backoff, existing consumers\n  updated with `nats consumer edit --config --force`; nats-box pinned\n- dlq_triage: an advisory leaves a done row as it is\n\nEvidence: on nats-server 2.12.15 (go install) with natscli 0.5.2, the old\nbootstrap's consumers were updated in place to 90 s / no backoff and a\nre-run changed nothing; tests/test_r12_nats.py 4/4 three times (long task\ndelivered once; killed holder taken over within two ack waits; transient\nfailure retried; five failures in SWARM_DLQ). tests/test_r12_delivery.py\n36 passed. make ci-local: 480 passed, 6 skipped. REQUIRE_POSTGRES=1:\n476 passed, 10 skipped. verify-integration: scripts/r12_queue_scenarios.sh.\nD-049.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_r12_delivery.py"
+  ],
+  "pass_to_pass": [
+    "tests/test_r11_flow.py",
+    "tests/test_r12_nats.py"
+  ],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 19,
+    "hunks": 78,
+    "lines": 929
+  }
+}

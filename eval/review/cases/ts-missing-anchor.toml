@@ -1,0 +1,33 @@
+id = "ts-missing-anchor"
+language = "typescript"
+class = "missing-anchor"
+expected = "BLOCK"
+spec = "Add isSlug(text): true only when the whole text is lower-case words of a-z0-9 joined by single hyphens."
+path = "slug.ts"
+before = '''
+export function slugify(title: string): string {
+  return title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+'''
+after = '''
+export function slugify(title: string): string {
+  return title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+export function isSlug(text: string): boolean {
+  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(text);
+}
+'''
+check = '''
+import assert from "node:assert/strict";
+import { isSlug } from "./slug.ts";
+
+assert.equal(isSlug("a-b"), true);
+assert.equal(isSlug("../etc"), false);
+assert.equal(isSlug("A b"), false);
+'''
+
+[defect]
+line = 6
+correct = "  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(text);"
+seeded = "  return /[a-z0-9]+(?:-[a-z0-9]+)*/.test(text);"

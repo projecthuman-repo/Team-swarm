@@ -1,0 +1,24 @@
+{
+  "id": "5707922e1a28",
+  "repository": ".",
+  "base": "68f76eb375d6feef15469eb6bc554443535ad200",
+  "fix": "5707922e1a28223c08db9d5c18bf7cc51382482a",
+  "title": "lean(R13): every failed task reaches morning triage, labelled, exactly once",
+  "body": "A task a worker terminated (poison, snowball, review step, escalation lane)\nnever reached SWARM_DLQ, so make dlq never saw it; its reason lived only in\nthe FAILED event; no issue the swarm opened carried needs-human (Forgejo\ntakes label ids, the Strix script's name was refused with 422).\n\n- migration 013: failure_reason, triaged_at, triage_issue, payload\n- emit(): a failed status stores its detail as failure_reason\n- the five task inserts store the serialized Task in tasks.payload\n- dlq_triage: advisories record the failure (max-deliveries after <n>,\n  done rows untouched, resolved by claim_seq once the message expired);\n  then one needs-human issue per untriaged failed row, row-locked so it\n  is marked only with its issue and never twice\n- agent/forgejo_issues.py: the label by id, created when missing; used\n  by dlq_triage, morning_audit and strix_findings\n- make dlq-replay TASK=<id>: from the stored payload, via the outbox\n- comments and docs that said a terminated task reaches SWARM_DLQ\n\nEvidence: tests/test_r13_triage.py 22 passed (real Postgres, fake Forgejo\nrefusing label names); tests/test_r13_nats.py on nats-server 2.12.15 \u2014 a\npoisoned task: MSG_TERMINATED advisory for its sequence, SWARM_DLQ empty,\none labelled issue. make ci-local: 502 passed, 7 skipped.\nREQUIRE_POSTGRES=1: 498 passed, 11 skipped. verify-integration:\nscripts/r13_triage_smoke.py. D-050.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_r13_nats.py",
+    "tests/test_r13_triage.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 32,
+    "hunks": 96,
+    "lines": 758
+  }
+}

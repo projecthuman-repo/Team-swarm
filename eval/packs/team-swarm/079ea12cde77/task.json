@@ -1,0 +1,28 @@
+{
+  "id": "079ea12cde77",
+  "repository": ".",
+  "base": "c3af14978e81c26051d3f6ae3e748223cb24c391",
+  "fix": "079ea12cde777e3533c5a3f6997467ccd93d4978",
+  "title": "lean(R7): land v4.2 \"Elevation+\" on the lean toolchain",
+  "body": "Cherry-picks ce2edd9 (Codex and Claude SDK engines, Strix lane, Antidoom)\nonto this branch and makes it a citizen of the lean toolchain. Version\n4.2.0.\n\nConflicts (five files, both sides kept): Makefile (.PHONY union; v4.2's\ntargets beside the lean migrate header), README.md (title), docs/RUNBOOK.md\n(Footprint section, then v4.2 operations), requirements-elevation.txt (the\ngenerated stub), deploy/compose.yaml (loopback port line + the two v4.2\nservices).\n\nFiles:\n- pyproject.toml, uv.lock: extra escalation = claude-agent-sdk>=0.2\n  (locks 0.2.180); group security = strix-agent>=1.0.4 (locks 1.7.0),\n  declared in conflict with agent, ingest and headroom-proxy;\n  version 4.2.0.\n- requirements-security.txt (now generated), requirements-escalation.txt\n  (new), scripts/lock_export.sh, .forgejo/scripts/diff_size_gate.sh.\n- deploy/Containerfile.codex: from uv.lock, @openai/codex pinned\n  (0.167.0), Node runtime kept.\n- deploy/compose.yaml, deploy/k8s/strix.yaml: codex-engine read-only\n  with capped tmpfs; STRIX_LLM and telemetry off for Strix.\n- agent/codex_review.py: the pinned CLI's invocation; fails closed.\n- scripts/codex_egress_audit.sh: real config keys; lane image on the\n  internal network.\n- .forgejo/workflows/security.yaml, scripts/strix_findings.py,\n  scripts/strix_quick_scan.sh (new): Strix from the locked group, valid\n  flags, the report shape it writes.\n- deploy/antidoom/train.sh: only flags upstream defines.\n- Makefile: shadow-eval-engines runs each engine in its own process;\n  strix-scan; verify-integration gains the Codex image build, the Codex\n  egress audit and the Strix quick scan.\n- .forgejo/workflows/ci.yaml, scripts/ci_local.sh: AGENTS.md gate in\n  both, through uv.\n- .forgejo/scripts/license_gate.py: fourth closure (codex image).\n- conventions/licensing.md, .env.example, README.md, docs/RUNBOOK.md,\n  requirements-codex.md, relay/package.json, relay/package-lock.json.\n- tests/test_v42.py and the tests that pin versions, closures and\n  generated files; docs/loop/* (D-041).\n- Unchanged from ce2edd9: agent/sandbox.py and agent/verifier.py hunks,\n  .forgejo/scripts/agents_md_gate.py, the three conventions files,\n  deploy/antidoom/README.md and compose.yaml, scripts/doomloop_probe.py,\n  knowledge/README.md, deploy/k8s/install.sh.\n\nAcceptance evidence:\n- make ci-local passes: 292 passed, 2 skipped; tests/test_v42.py 35.\n- uv lock: 374 packages. The agent, ingest and headroom exports and the\n  nine earlier generated requirements files are byte-identical.\n- license_gate.py --zone C --python-only: exit 0 (373 entries, four\n  image closures, 184 entries in no image).\n- Every v4.2 make target, option and variable is present (test).\n- v4.2 corrections were checked against each tool's source at the\n  pinned version (Codex rust-v0.167.0, strix-agent 1.7.0, Antidoom main);\n  none of those tools ran here.\n- Deferred to verify-integration: the Codex lane image build,\n  scripts/codex_egress_audit.sh, scripts/strix_quick_scan.sh.\n- Not verified: the image name ghcr.io/usestrix/strix:latest; the shape\n  of Codex's real review output (DECISIONS D-041 (e)).\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_docs_consistency.py",
+    "tests/test_license_gate_python.py",
+    "tests/test_phase3_review.py",
+    "tests/test_v42.py"
+  ],
+  "pass_to_pass": [
+    "tests/test_requirements_consistency.py"
+  ],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 43,
+    "hunks": 287,
+    "lines": 3548
+  }
+}

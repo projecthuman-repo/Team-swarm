@@ -1,0 +1,23 @@
+{
+  "id": "09035a315bd5",
+  "repository": ".",
+  "base": "ac9abb5296d655c527cd872e0aed005f6981b228",
+  "fix": "09035a315bd547f48a76f4bc1165b8b6b2b5777e",
+  "title": "quality(Q16): keep candidates' outcomes, tokens, revisions and workspaces as one run's, claim before make speculative, and make the triage lessons idempotent and switchable",
+  "body": "C36 \u2014 a rejected push of the winning candidate escaped as a transient RuntimeError, so the task was retried and every candidate re-run; the winner's delivery now turns RuntimeError/FileNotFoundError into a PoisonError carrying the run's result, so the task fails with term() like the single run.\n\nC37 \u2014 a cross-test that hung raised TimeoutError out of candidates.run and threw every green candidate away; a timeout now scores 0 for that pair and selection and the push go on.\n\nC38 \u2014 BudgetExceeded in a later candidate escaped and discarded the earlier green one; after the first candidate it now ends the fan-out, lists that candidate red with its tokens, and selects among the green ones (in the first candidate it is raised as the single run's).\n\nC39 \u2014 with no green candidate the row's tokens_spent was the first candidate's only; the total of every candidate (an overrun's included) is now written on the failure's result too.\n\nC40 \u2014 the candidates shared the rubric counter, so later candidates lost their forced revision; ReviewGate now counts its own MISSes and judges from an offset that candidates.run sets per candidate, with the counter's update still under R22's claim guard.\n\nC41 \u2014 the candidates' cands-* scratch (repository copies with the token URL) survived a killed worker because reap_orphans takes only task-*; the scratch is now task-<id>-cands-*, heart-beaten while the run lives.\n\nC42 \u2014 make speculative force-pushed the task's branch without the claim; the script now takes the claim with delivery.claim (a pending or failed task, or a stale claim), beats its heartbeat, cancels on a lost claim, releases it to its old status, and refuses any other task without running.\n\nC43 \u2014 the morning step rewrote capped human-triage lessons every morning past LESSONS_MAX_PER_TAG; it now writes only each role's newest that many closed issues, oldest first, so the next morning writes none.\n\nC44 \u2014 one unreadable triage issue (404, 5xx) aborted the morning step for every issue after it; such an issue now skips only its own row.\n\nC45 \u2014 with SWARM_COMMIT_WORK=0 the lesson's \"repair changed\" list held the gate's .pyc caches; the snapshot diff now leaves out _SCRATCH_EXCLUDES by pathspec, whatever SWARM_COMMIT_WORK says.\n\nC51 \u2014 LESSONS_FROM_OUTCOMES=0 still put stored human-triage lessons in the context pack; build_context now searches that tag only with the flag on.\n\nFiles: agent/candidates.py, agent/review_gate.py, agent/sandbox.py, agent/context_pack.py, agent/outcome_lessons.py, scripts/speculative_patch.py, scripts/triage_lessons.py, deploy/agent-settings.toml, .env.example, docs/RUNBOOK.md, docs/loop/DECISIONS.md (D-083), docs/loop/LEDGER.md, tests/test_q16_candidates_and_lessons.py\n\nEvidence: tests/test_q16_candidates_and_lessons.py (15 tests; 13 fail without the fixes, the 2 controls \u2014 a first-candidate budget overrun and SWARM_COMMIT_WORK=1 \u2014 pass either way) shows a rejected winner push ends failed + term with both candidates' tokens, a hanging cross-test leaves the task done with the right winner, a later budget overrun delivers the earlier green candidate with 3000 tokens and no third run, a no-green task's row holds all 9000 tokens, two candidates each get their rubric revision (4 runs, rubric_misses 2), the scratch is removed by reap_orphans, make speculative refuses a live worker's or a done task and claims then releases a failed one, the morning step writes 3, 0, 0 then 1, 0 past a cap of 3 and survives a 404, the repair list is slug.py alone with SWARM_COMMIT_WORK=0, and the flag off keeps a stored triage lesson out of the pack; no existing test changed; make ci-local: 1002 passed, 19 skipped; REQUIRE_POSTGRES=1: 998 passed, 23 skipped (exit 0 in 731 s, run without the 590 s wrapper, which stopped it at 63% on this host).\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q16_candidates_and_lessons.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 12,
+    "hunks": 42,
+    "lines": 363
+  }
+}

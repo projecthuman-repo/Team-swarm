@@ -1,0 +1,23 @@
+{
+  "id": "d86b77b4b65e",
+  "repository": ".",
+  "base": "122154ddb87173333b7aef911822eeef2c98b97f",
+  "fix": "d86b77b4b65ec8ab945cd82ac2c0a70743aeeb1e",
+  "title": "finish(F1): decide the finish loop from artifacts",
+  "body": "make finish-check reads files, recorded results, git and live probes, never\nSTATE.md, and ends with COMPLETE, OWNER <n> or OPEN <n>. finish_job.sh runs\none long job at a time with a work-based heartbeat; finish_record.sh ties a\nresult to the commit it ran on; make finish-up starts the daemon.\n\nEvidence: tests/test_f1_finish.py 54 passed. The whole suite with\nREQUIRE_POSTGRES=1 on pgvector 16 and coverage, in four shards: 1066 passed,\n19 skipped, coverage 84 %; the F1 files were changed after it and only their\nown tests rerun. Every other ci-local gate passes (syft deferred to F2). Read\ntwice by a reviewer given the diff and the acceptance: 14 findings, all fixed\n(D-085).\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_f1_finish.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 13,
+    "hunks": 14,
+    "lines": 753
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "id": "fdc3f371d3ba",
+  "repository": ".",
+  "base": "ca5034c94d26be31209b2cfea68801c6f5b84d20",
+  "fix": "fdc3f371d3ba135dbbea188ef92caa8141415045",
+  "title": "lean(R1): build the Headroom proxy image from the lock",
+  "body": "The proxy image could not start: it installed headroom-ai unpinned\n(0.43.1 today, 0.31.0 everywhere else) and without the `proxy` extra, so\n`headroom proxy` exited with \"Proxy dependencies not installed\".\n\nFiles:\n- pyproject.toml, uv.lock: group headroom-proxy =\n  [\"headroom-ai[proxy]==0.31.0\"], declared conflict with `agent`.\n- requirements-headroom-proxy.txt (generated), scripts/lock_export.sh,\n  .forgejo/scripts/diff_size_gate.sh (generated list).\n- deploy/Containerfile.headroom: two-stage from uv.lock, like the ingest\n  image; environment block, uid 10001 and CMD unchanged.\n- .forgejo/workflows/ci.yaml, scripts/ci_local.sh: one locked headroom\n  environment, used by the start-up test and the headroom gate.\n- Makefile: `make tools` constrained by the lock; verify-integration\n  runs the image smoke.\n- deploy/observability/prometheus.yml: job `headroom`\n  (headroom:8787/metrics).\n- scripts/image_sizes.sh (headroom <= 760 MB),\n  scripts/headroom_image_smoke.sh (new).\n- tests/test_headroom_proxy.py (new), tests/test_containerfiles.py,\n  tests/test_observability.py, tests/test_requirements_consistency.py.\n- conventions/licensing.md, README.md,\n  scripts/morning_headroom_learn.py, docs/loop/*.\n\nAcceptance evidence:\n- uv lock: +magika, sqlite-vec, watchdog (356 packages); 92 pins in the\n  group, no torch; agent and ingest exports byte-identical before/after.\n- tests/test_headroom_proxy.py starts `headroom proxy` from an\n  environment synced with --only-group headroom-proxy: /health 200 in\n  11 s (version 0.31.0); /metrics serves headroom_requests_total.\n- The same test fails on an environment installed the old way\n  (headroom-ai 0.43.1, \"No module named 'fastapi'\").\n- make ci-local passes: 196 passed, 2 skipped (real-fastembed tests);\n  the headroom gate passes in the locked environment.\n- Deferred to verify-integration: the image build and size\n  (./scripts/image_sizes.sh) and the image answering /health\n  (./scripts/headroom_image_smoke.sh).\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_containerfiles.py",
+    "tests/test_headroom_proxy.py",
+    "tests/test_observability.py"
+  ],
+  "pass_to_pass": [
+    "tests/test_requirements_consistency.py"
+  ],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 18,
+    "hunks": 217,
+    "lines": 1171
+  }
+}
