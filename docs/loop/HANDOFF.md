@@ -2,32 +2,34 @@
 
 Rewritten every turn, under 40 lines. The charter is `FINISH.md`.
 
-**Now:** F0, F1, F2 and F4 are closed. F3 lacks one proof, `F3 finish-up from
-empty`. F5 is under way: the model-free steps pass; the first steps that call
-the model are running.
+**Now:** F0 to F9 are done as far as this machine goes. What waits for the owner is
+`OWNER_STOP.md`: F5's two long steps, F8, F9. One proof of F3 was not made here,
+`F3 finish-up from empty`: it deletes every container, image and volume first, and
+the session's permission check refused that without the owner's word. Recorded on
+a new machine it needs no deleting (OWNER_STOP.md, step 2).
 
-**Next units:** 1. the model steps one at a time, shortest first (estimates in
-`HOST.md`); 2. fix what they find, together; 3. on the final code, record all
-23 steps; 4. F6, F7, then the owner rows F8 and F9, then F10.
+**The code is frozen** at the commit named in `verify-integration.tsv`. Any change
+outside `docs/`, `eval/reports/` and `eval/packs/team-swarm` makes every recorded step
+stale, the five-hour baseline (Q13) included. Known and left for that reason: the
+help line of `make finish-up` in the Makefile still says "so far".
 
-**How to run a step:** `docs/loop/logs/vi.sh '<regex>'` is this machine's
-wrapper (git-ignored; rebuild it from D-093): it sets `UV_PYTHON=3.12`, the
-venv first on PATH, `LITE_SMOKE_FORGEJO_TOKEN` from
-`deploy/.secrets/swarm-bot.token`, the lengthened limits, and calls
-`make verify-integration VI=./scripts/finish_step.sh` with `STEPS`. Start it
-with `scripts/finish_job.sh start vi -- …`. Commit first: a result on
-uncommitted code is marked `-dirty` and never accepted.
+**How to run a step:** `docs/loop/logs/vi.sh '<regex>'` is this machine's wrapper
+(git-ignored; rebuild it from D-093): `UV_PYTHON=3.12`, the venv first on PATH,
+`LITE_SMOKE_FORGEJO_TOKEN` from `deploy/.secrets/swarm-bot.token`, the lengthened
+limits, then `make verify-integration VI=./scripts/finish_step.sh` with `STEPS`.
+Start it with `scripts/finish_job.sh start vi -- …`; the job outlives a restart of
+the session. Commit first: a result on uncommitted code is never accepted.
 
 **The verdict** is the last line on standard output:
 `make finish-check 2>/dev/null`.
 
 **Traps found:**
-- After a restore: `make finish-up` (two minutes with the images on disk).
-- Disk: about 70 GB in all. `docker builder prune -f` gives back the most; the
-  proof `unchanged` needs 8 GB free.
-- Docker needs `HOSTPORTS=1` here; the lite smoke finds that out itself and
-  takes the full spine down on the way (`make finish-up` after it).
-- Never edit code while a step is being recorded; docs are free.
+- After a restart of the session the proxy's port changes and the Docker daemon
+  keeps the old one: stop `dockerd`, then `make finish-up`.
+- Disk: about 70 GB in all. `docker builder prune -f` gives back the most.
+- The lite smoke takes the full spine down on the way: `make finish-up` after it.
 - The suites want pgvector: container `finish-test-pg` on port 55432, one
   database per shard (`swarm_a` to `swarm_d`), four pytest processes: 4 min.
-- Codeberg blocks this address; the image comes from `data.forgejo.org`.
+- L2.3 adds the embeddings extra to `.venv`: `uv sync --frozen --group agent --group
+  dev --extra orchestration` afterwards.
+- A step that passes in seconds: read what it did (D-102).

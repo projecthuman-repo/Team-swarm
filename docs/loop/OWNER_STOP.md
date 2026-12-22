@@ -160,6 +160,10 @@ dependency groups names it under `[toolchain]` (`uv_groups`, `uv_extras`, `apt`)
   model's new test became a copy of the source file while it repaired something
   else, and the gate stayed green: that is caught for bug fixes only
   (`REPRO_ENFORCE`).
+- **The first numbers of the model.** Ten small tasks under today's defaults: 2 green
+  at the first try, 1 after a repair, 3 cut off by the 30-minute limit this
+  processor is too slow for, 3 red after two repairs, 1 declined as too vague
+  (HOST.md). The flow around the model held in every one.
 - **Found, not changed:** what the engine itself commits is authored "Your Name",
   aider's placeholder where git has no identity; what the swarm commits is the
   bot's. Cosmetic, and the pull request is the bot's in either case.

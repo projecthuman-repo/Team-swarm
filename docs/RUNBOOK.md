@@ -46,6 +46,11 @@ ends with its **Verify** step. Tier A (Podman) is the dev path; Tier B
    forgets it on restart: run the target again.
 6. **`make finish-check`** says what is proven on this machine.
 
+A Docker daemon that `make finish-up` started keeps the proxy it was started
+with. Where that address changes (a cloud session that was restarted), pulls
+fail with "proxyconnect … connection refused": stop that `dockerd` and run
+`make finish-up` again. Images and volumes stay.
+
 ## 1. Contracts
 
 `proto/swarm/v1/*.proto` are the wire contracts. Regenerate code with

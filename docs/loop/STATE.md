@@ -474,9 +474,9 @@ paste Post 2; it continues from the first open row.
 | F2 | Tools | DONE | syft 1.58.0 and percli 0.55.1, checksums verified; `make ci-local` green with both licence gates over the real tree; `tests/test_f2_tools.py`; D-086 |
 | F3 | Images, the model server and the model | ONE PROOF OPEN | seven images build through optional inputs and are byte for byte what they were without them; `MODEL_SERVER` in three modes; Ornith 9B answers, 40 prompt and 3.2 output tokens a second here; agents reach the model and nothing public. `F3 finish-up from empty` needs the owner's word: it deletes every container, image and volume of this machine first |
 | F4 | Forgejo, provisioned by one script | DONE | `make forgejo-provision`: a second run changes nothing; the bot's push to `main` is refused, to `feature/x` accepted; D-092 |
-| F5 | `make verify-integration`, step by step | OPEN |  |
+| F5 | `make verify-integration`, step by step | DONE HERE, 2 STEPS WITH THE OWNER | 20 of 23 steps PASS on the final code, the real escalation run SKIP by design; the shadow evaluation (30 tasks) and the Strix scan are above eight hours on this processor. Real tasks end in pull requests armed for `integration`; the ten-task baseline: 2 green at the first try, 1 after a repair (HOST.md); D-093 to D-102 |
 | F6 | The first target is this repository | DONE | `swarm-target-team-swarm:dev`; fast, types and full green inside it with no network; D-098 |
 | F7 | A task pack from this repository's history | DONE | `eval/packs/team-swarm`: 84 validated, 8 rejected with their reasons; D-099 |
-| F8 | The baseline | OPEN | needs a GPU |
-| F9 | The eleven comparisons | OPEN | need the baseline |
+| F8 | The baseline | WITH THE OWNER | prepared: the pack, the command, the estimate (210 h here); needs a GPU |
+| F9 | The eleven comparisons | WITH THE OWNER | prepared: `compare-all-plan.md`; need the baseline |
 | F10 | Close | OPEN |  |
