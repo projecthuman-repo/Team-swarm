@@ -413,7 +413,28 @@ def run_side(pack, settings, runs, args, kind="pack", hard_only=False) -> list[d
             f"the side {show(settings)} failed (exit {proc.returncode}); "
             "rerun the same command to resume"
         )
-    return load_side(pack, settings, args, kind, hard_only)
+    results = load_side(pack, settings, args, kind, hard_only)
+    refuse_unanswered(results, side_path(pack, settings, args, kind, hard_only), kind)
+    return results
+
+
+class NoResult(SystemExit):
+    """A side that ran and says nothing: its comparison has no report (D-102)."""
+
+
+def refuse_unanswered(results: list[dict], path: str, kind: str = "pack") -> None:
+    """D-102: a side in which every run hit the time limit, or no reviewer ever
+    answered (an error blocks, so it "catches" every defect), is no result: no
+    report, no row in DECISIONS.md."""
+    if not (results and pack_eval.q16_on()):
+        return
+    if kind == "review":
+        if all(set(r.get("findings", {}).values()) == {"ERROR"} for r in results):
+            raise NoResult(f"no reviewer answered in any of {len(results)} run(s); that is no "
+                             f"result. Remove {path} to run them again.")  # fmt: skip
+    elif all(r.get("timed_out") for r in results):
+        raise NoResult(f"{pack_eval.ONLY_TIMEOUTS.format(len(results))} "
+                         f"Remove {path} to run them again.")  # fmt: skip
 
 
 def side_path(pack, settings, args, kind="pack", hard_only=False) -> str:
@@ -555,6 +576,7 @@ def baseline(args) -> int:
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "environment.json"), "w") as f:
         json.dump(environment(), f, indent=2)
+        f.write("\n")  # it is committed: the hooks want a last line's end
     print(f"baseline: environment -> {os.path.join(out_dir, 'environment.json')}")
     if args.pack == SMOKE:  # the smoke pack (eval/golden): its own runner, one run
         cmd = [
@@ -659,6 +681,24 @@ def compare(args, row: dict | None = None) -> int:
     return 0
 
 
+def check_named_models() -> None:
+    """D-102: a second model that was never pulled makes its side red (a reviewer
+    that does not answer blocks), and the comparison would call that a result."""
+    if not pack_eval.q16_on():
+        return
+    for name in ("EVAL_REVIEW_MODEL", "EVAL_MAKER_MODEL", "AIDER_EDITOR_MODEL"):
+        model = os.environ.get(name, "")
+        if name == "EVAL_REVIEW_MODEL" and os.environ.get("VERIFIER_API_BASE"):
+            continue  # the reviewers have a server of their own
+        if (
+            model
+            and not model.startswith("openai/")
+            and "404" in ollama_show(model).get("error", "")
+        ):
+            raise SystemExit(f"{name}={model}: the model server does not have it (make models); "
+                             "nothing run")  # fmt: skip
+
+
 def compare_all(args) -> int:
     rows = comparisons()
     runnable = [r for r in rows if not r.get("skip")]
@@ -692,6 +732,8 @@ def compare_all(args) -> int:
             file=sys.stderr,
         )
         return 2
+    check_named_models()
+    without = []
     for row in runnable:
         if os.path.exists(os.path.join(args.reports_dir, args.pack, f"{row['name']}.md")):
             print(f"{row['n']} {row['name']}: done (its report exists)")
@@ -700,8 +742,14 @@ def compare_all(args) -> int:
             hard = row.get("hard_only", False)
             left = estimate_s(args.pack, [(row["a"], hard), (row["b"], hard)], args.runs, args)
             print(f"{row['n']} {row['name']}: estimate {_minutes(left)}", flush=True)
-        compare(args, row)
-    return 0
+        try:
+            compare(args, row)
+        except NoResult as err:  # the others go on; a rerun comes back to this one
+            print(f"{row['n']} {row['name']}: NO RESULT: {err}", file=sys.stderr)
+            without.append(row["n"])
+    if without:
+        print(f"compare-all: no result for {', '.join(map(str, without))}", file=sys.stderr)
+    return 1 if without else 0
 
 
 def main(argv: list[str] | None = None) -> int:

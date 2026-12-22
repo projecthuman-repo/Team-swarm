@@ -1422,7 +1422,9 @@ async def _run(
         _kill_group(proc.pid)
     out = out_bytes.decode(errors="replace")
     if check and proc.returncode != 0:
-        raise RuntimeError(f"{cmd[0]} exited {proc.returncode}:\n{out[-2000:]}")
+        failed = RuntimeError(f"{cmd[0]} exited {proc.returncode}:\n{out[-2000:]}")
+        failed.output = out  # whole: an engine's token count may lie before the tail
+        raise failed
     return proc.returncode or 0, out
 
 
@@ -1760,7 +1762,11 @@ async def run_sandboxed_aider(
                 # Q16 (C35): a sealed engine's failed run (OpenHands' 124 at its wall
                 # time) is charged what it spent before it fails the task as before
                 sealed = ENGINE in engines.SEALED and not ENGINE_CMD
-                code, out = await _run(cmd, repo, env, TASK_TIMEOUT_S, check=not sealed)
+                try:
+                    code, out = await _run(cmd, repo, env, TASK_TIMEOUT_S, check=not sealed)
+                except RuntimeError as err:  # D-102: what it spent before it failed counts
+                    result.tokens_spent += parse_tokens(getattr(err, "output", ""))
+                    raise
                 spent = max(parse_tokens(out), 1)  # engine-aware (aider|codex)
                 result.tokens_spent += spent
                 await budget.spend(spent)

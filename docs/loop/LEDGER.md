@@ -655,3 +655,5 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `scripts/register_schemas.sh` (waits for the registry) | extended | F5 |
 | `scripts/lite_smoke.sh` (a plain task text) | extended | F5 — D-100 |
 | `scripts/observability_smoke.sh`, `scripts/r13_triage_smoke.py` (a real task) | extended | F5 — D-101 |
+| `scripts/pack_eval.py` `asked_a_model`, `scripts/shadow_eval.py` (the same rule; a process for each side; the host's `FORGEJO_URL`) | extended | F5 — D-102 |
+| `agent/sandbox.py` (a failed engine's tokens), `scripts/evaluate.py` `check_named_models`, `refuse_unanswered` | extended | F5 — D-102 |

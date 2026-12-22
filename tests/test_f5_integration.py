@@ -3,6 +3,7 @@
 import asyncio
 import importlib.util
 import io
+import json
 import os
 import re
 import shutil
@@ -600,3 +601,235 @@ def test_schemas_wait_for_the_registry_and_a_refusal_fails_at_once(not_ready, re
     server.shutdown()
     assert r.returncode == code, r.stderr
     assert seen == ["GET"] * (not_ready + 1) + ["POST"] * (1 if refused else 3)
+
+
+@pytest.fixture
+def smoke_runner(tmp_path, monkeypatch):
+    """scripts/shadow_eval.py on a golden pack of two, its engine replaced."""
+    import argparse
+
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import shadow_eval
+
+    from agent import openbao, sandbox
+
+    golden = tmp_path / "eval" / "golden"
+    golden.mkdir(parents=True)
+    for n in (1, 2):
+        (golden / f"{n}.json").write_text(json.dumps({"title": f"t{n}", "role": "backend"}))
+    monkeypatch.setattr(shadow_eval, "GOLDEN_DIR", str(golden))
+    monkeypatch.setattr(openbao, "lease_secret", lambda name: "tok")
+    monkeypatch.setattr(sandbox, "ENGINE_CMD", "")
+    monkeypatch.setattr(sandbox, "ENGINE", "aider")
+    calls = []
+
+    async def run(outcomes):
+        async def engine(task, secret, budget):
+            calls.append(task.title)
+            outcome = outcomes[min(len(calls), len(outcomes)) - 1]
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        monkeypatch.setattr(sandbox, "run_sandboxed_aider", engine)
+        args = argparse.Namespace(report=None, dry_run=False, single="x", candidate=[])
+        code = await shadow_eval.main_async(args)
+        return code, json.loads((tmp_path / "eval" / "x.json").read_text())
+
+    run.calls, run.saved = calls, tmp_path / "eval" / "x.json"
+    return run
+
+
+def spent(tokens, error=None):
+    from agent import sandbox
+
+    result = sandbox.RunResult(branch="b", tokens_spent=tokens, first_pass_green=error is None)
+    if error is None:
+        return result
+    err = sandbox.PoisonError(error)
+    err.result = result
+    return err
+
+
+async def test_a_pack_nobody_worked_on_is_not_a_result(smoke_runner):
+    """Every clone failed, the ten tasks took two seconds, and the step passed."""
+    from agent import sandbox
+
+    for nobody in (sandbox.PoisonError("git exited 128"), spent(1, "no change"), spent(3, "red")):
+        smoke_runner.calls.clear()
+        with pytest.raises(SystemExit, match="1.json: the engine spent no tokens, twice"):
+            await smoke_runner([nobody])
+        assert smoke_runner.calls == ["t1", "t1"] and not smoke_runner.saved.exists()
+
+
+async def test_a_red_run_or_a_timeout_is_a_result(smoke_runner, monkeypatch):
+    code, saved = await smoke_runner(
+        [spent(1, "aider crashed"), spent(5000, "red"), TimeoutError()]
+    )
+    assert code == 0 and smoke_runner.calls == ["t1", "t1", "t2"]  # the crash was tried again
+    assert [r["error"] for r in saved["results"]] == ["red", ""] and saved["green_rate"] == 0
+    from agent.budget import BudgetExceeded
+
+    smoke_runner.calls.clear()
+    code, saved = await smoke_runner([BudgetExceeded("200001 > 200000")])
+    assert code == 0 and smoke_runner.calls == ["t1", "t2"] and saved["green_rate"] == 0
+    smoke_runner.calls.clear()
+    smoke_runner.saved.unlink()
+    with pytest.raises(SystemExit, match="all 2 run.s. ended at the engine's time limit"):
+        await smoke_runner([TimeoutError("aider exceeded 1800s")])
+    assert not smoke_runner.saved.exists()
+    code, saved = await smoke_runner([spent(5000)])
+    assert saved["green_rate"] == 1
+    from agent import sandbox
+
+    monkeypatch.setattr(sandbox, "ENGINE_CMD", "a scripted engine {message}")
+    code, saved = await smoke_runner([spent(2)])  # taken at its word
+    assert code == 0 and saved["green_rate"] == 1
+
+
+def test_each_side_of_a_candidate_runs_in_its_own_process(tmp_path, monkeypatch):
+    """`--candidate AIDER_MODEL=…` compared the default with itself: the sandbox
+    had read its settings before the override was in the environment."""
+    import argparse
+
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import shadow_eval
+
+    golden = tmp_path / "eval" / "golden"
+    golden.mkdir(parents=True)
+    (golden / "1.json").write_text('{"title": "t"}')
+    monkeypatch.setattr(shadow_eval, "GOLDEN_DIR", str(golden))
+    monkeypatch.setenv("AIDER_MODEL", "ollama/a")
+    seen = []
+
+    def side(cmd, env):
+        seen.append((cmd[-2:], env["AIDER_MODEL"]))
+        run = {"label": cmd[-1], "green_rate": 0.5, "avg_tokens": 1, "avg_latency_s": 1}
+        (golden.parent / f"{cmd[-1]}.json").write_text(json.dumps(run))
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(shadow_eval.subprocess, "run", side)
+    args = argparse.Namespace(report=None, dry_run=False, single=None,
+                              candidate=["AIDER_MODEL=ollama/b"])  # fmt: skip
+    assert asyncio.run(shadow_eval.main_async(args)) == 0
+    assert seen == [(["--single", "default"], "ollama/a"), (["--single", "candidate"], "ollama/b")]
+    assert "candidate `AIDER_MODEL=ollama/b`" in (golden.parent / "last_report.md").read_text()
+
+
+async def test_a_mined_pack_stops_where_nobody_works(tmp_path, monkeypatch):
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import mine_pack
+    import pack_eval
+
+    from agent import sandbox
+
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C", str(repo)]
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+    base = subprocess.run(
+        [*git, "rev-parse", "HEAD"], capture_output=True, text=True
+    ).stdout.strip()
+    pack = [{"id": i, "repository": str(repo), "base": base} for i in ("a", "b")]
+    monkeypatch.setattr(mine_pack, "load_pack", lambda path: pack)
+    monkeypatch.setattr(sandbox, "ENGINE_CMD", "")
+    monkeypatch.setattr(sandbox, "ENGINE", "aider")
+    ran = []
+
+    async def one_run(inst, run, *args, **kwargs):
+        ran.append(inst["id"])
+        return {"task": inst["id"], "run": run, "tokens": 5000 if inst["id"] == "a" else 1}
+
+    monkeypatch.setattr(pack_eval, "one_run", one_run)
+    out = tmp_path / "a.jsonl"
+    with pytest.raises(SystemExit, match="b: the engine spent no tokens, twice.*goes on from here"):
+        await pack_eval.run_pack("p", "a", runs=1, out=str(out))
+    assert ran == ["a", "b", "b"]
+    assert [json.loads(line)["task"] for line in out.read_text().splitlines()] == ["a"]
+
+
+async def test_an_engine_that_failed_is_charged_what_it_printed(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from agent import sandbox
+
+    class Budget:
+        async def spend(self, n):
+            pass
+
+    seed = tmp_path / "seed"
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run(["git", "init", "-q", "-b", "integration", str(seed)], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], cwd=seed, check=True)
+    exe = tmp_path / "engine"
+    # the count, then a traceback longer than the tail an error quotes
+    exe.write_text("#!/bin/sh\necho 'Tokens: 4.0k sent, 500 received.'\nseq 2000\nexit 1\n")
+    exe.chmod(0o755)
+    monkeypatch.setattr(sandbox, "_remote", lambda secret: f"file://{seed}")
+    monkeypatch.setattr(sandbox, "SANDBOX_WORKDIR", str(tmp_path / "work"))
+    monkeypatch.setattr(sandbox, "ENGINE_CMD", f"{exe} {{message}}")
+    task = SimpleNamespace(task_id="0" * 8, title="x", branch="feature/x", spec_ref="",
+                           verify_cmd="", role="backend", budget_tokens=0)  # fmt: skip
+    with pytest.raises(sandbox.PoisonError, match="exited 1") as stopped:
+        await sandbox.run_sandboxed_aider(task, "tok", budget=Budget())
+    assert stopped.value.result.tokens_spent == 4500
+
+
+def test_a_side_in_which_nobody_answered_makes_no_report(monkeypatch):
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import evaluate
+
+    silent = {"findings": {"qa": "ERROR", "security": "ERROR"}}
+    with pytest.raises(SystemExit, match="no reviewer answered in any of 2 run.s..*Remove p"):
+        evaluate.refuse_unanswered([silent, silent], "p", "review")
+    evaluate.refuse_unanswered([silent, {"findings": {"qa": "BLOCK"}}], "p", "review")
+    with pytest.raises(SystemExit, match="all 2 run.s. ended at the engine's time limit.*Remove p"):
+        evaluate.refuse_unanswered([{"timed_out": True}] * 2, "p")
+    evaluate.refuse_unanswered([{"timed_out": True}, {"tokens": 5000}], "p")
+    evaluate.refuse_unanswered([], "p")
+    monkeypatch.setenv("EVAL_Q16", "0")
+    evaluate.refuse_unanswered([{"timed_out": True}], "p")
+
+
+def test_a_named_model_the_server_does_not_have_stops_the_comparisons(monkeypatch):
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import evaluate
+
+    answer = {"error": "HTTPError: 404 Client Error: Not Found"}
+    monkeypatch.setattr(evaluate, "ollama_show", lambda model: answer)
+    for name in ("EVAL_REVIEW_MODEL", "EVAL_MAKER_MODEL", "AIDER_EDITOR_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    evaluate.check_named_models()
+    monkeypatch.setenv("EVAL_REVIEW_MODEL", "never-pulled:1")
+    with pytest.raises(SystemExit, match="EVAL_REVIEW_MODEL=never-pulled:1: the model server does"):
+        evaluate.check_named_models()
+    monkeypatch.setenv("VERIFIER_API_BASE", "http://elsewhere:8000/v1")  # not this server's
+    evaluate.check_named_models()
+    monkeypatch.delenv("VERIFIER_API_BASE")
+    answer = {"family": "x"}
+    evaluate.check_named_models()
+
+
+def test_compare_all_goes_on_past_a_side_without_a_result(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import evaluate
+
+    rows = [{"n": n, "name": f"c{n}", "title": "", "a": {}, "b": {"X": n}} for n in ("1", "2")]
+    monkeypatch.setattr(evaluate, "comparisons", lambda: rows)
+    monkeypatch.setattr(evaluate, "estimate_s", lambda *args: None)
+    monkeypatch.setattr(evaluate, "check_named_models", lambda: None)
+    monkeypatch.setattr(evaluate.pack_eval, "load_results", lambda path: [{"task": "a"}])
+    seen = []
+
+    def compare(args, row):
+        seen.append(row["n"])
+        if row["n"] == "1":
+            evaluate.refuse_unanswered([{"timed_out": True}], "p")
+
+    monkeypatch.setattr(evaluate, "compare", compare)
+    args = SimpleNamespace(pack="p", runs=1, dry_run=False, reports_dir=str(tmp_path),
+                           runs_dir=str(tmp_path))  # fmt: skip
+    assert evaluate.compare_all(args) == 1 and seen == ["1", "2"]
+    assert "1 c1: NO RESULT: all 1 run(s) ended" in capsys.readouterr().err

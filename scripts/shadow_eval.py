@@ -39,6 +39,7 @@ import glob
 import json
 import logging
 import os
+import subprocess
 import sys
 import time
 import uuid
@@ -62,9 +63,10 @@ def load_golden_pack() -> list[dict]:
 
 async def run_config(label: str, env_overrides: dict, pack: list[dict]) -> dict:
     """Run the golden pack under one config; returns metrics."""
+    import pack_eval
     from swarm.v1 import task_pb2
 
-    from agent.budget import ValkeyBudget
+    from agent.budget import BudgetExceeded, ValkeyBudget
     from agent.openbao import lease_secret
     from agent.sandbox import run_sandboxed_aider
 
@@ -99,10 +101,25 @@ async def run_config(label: str, env_overrides: dict, pack: list[dict]) -> dict:
                 verify_cmd=item.get("verify_cmd", ""),
             )
             start = time.monotonic()
-            try:
-                res = await run_sandboxed_aider(
-                    task, secret, budget=ValkeyBudget("eval", tid, 200_000)
-                )
+            for again in (True, False):
+                res, why, late = None, "", False
+                try:
+                    res = await run_sandboxed_aider(
+                        task, secret, budget=ValkeyBudget("eval", tid, 200_000)
+                    )
+                    spent = res.tokens_spent
+                except Exception as err:  # noqa: BLE001 - the pack goes on
+                    why = str(err)[:200]
+                    failed = getattr(err, "result", None)
+                    spent = failed.tokens_spent if failed is not None else 0
+                    late = isinstance(err, TimeoutError)
+                    if late or isinstance(err, BudgetExceeded):
+                        break  # it worked, and too much
+                if pack_eval.asked_a_model(spent):
+                    break
+                if not again:
+                    raise SystemExit(pack_eval.NOBODY_WORKED.format(item["name"], why))
+            if res is not None:
                 results.append(
                     {
                         "name": item["name"],
@@ -112,7 +129,7 @@ async def run_config(label: str, env_overrides: dict, pack: list[dict]) -> dict:
                         "latency_s": time.monotonic() - start,
                     }
                 )
-            except Exception as err:
+            else:
                 results.append(
                     {
                         "name": item["name"],
@@ -120,9 +137,12 @@ async def run_config(label: str, env_overrides: dict, pack: list[dict]) -> dict:
                         "green": False,
                         "tokens": 0,
                         "latency_s": time.monotonic() - start,
-                        "error": str(err)[:200],
+                        "error": why,
+                        **({"timed_out": True} if late else {}),
                     }
                 )
+        if results and all(r.get("timed_out") for r in results):
+            raise SystemExit(pack_eval.ONLY_TIMEOUTS.format(len(results)))
         return summarize(label, results)
     finally:
         if pool is not None:
@@ -293,17 +313,23 @@ async def main_async(args: argparse.Namespace) -> int:
         return 0
     overrides = dict(kv.split("=", 1) for kv in args.candidate)
     log.info("running %d golden tasks x 2 configs", len(pack))
-    default = await run_config("default", {}, pack)
-    candidate = await run_config(",".join(args.candidate) or "candidate", overrides, pack)
-    write_report(markdown_report(default, candidate))
-    for label, summary in (("default", default), ("candidate", candidate)):
-        with open(os.path.join(os.path.dirname(GOLDEN_DIR), f"{label}.json"), "w") as f:
-            json.dump(summary, f, indent=2)
+    # a process for each side: the sandbox reads its settings when it is imported
+    sides = {}
+    for label, env in (("default", {}), ("candidate", overrides)):
+        cmd = [sys.executable, os.path.abspath(__file__), "--single", label]
+        if subprocess.run(cmd, env={**os.environ, **env}).returncode != 0:
+            return 1
+        with open(os.path.join(os.path.dirname(GOLDEN_DIR), f"{label}.json")) as f:
+            sides[label] = json.load(f)
+    sides["candidate"]["label"] = ",".join(args.candidate) or "candidate"
+    write_report(markdown_report(sides["default"], sides["candidate"]))
     return 0
 
 
 def main() -> None:
     logging.basicConfig(level="INFO")
+    # this runs on the host, where the agents' `forgejo` is no name (.env.example)
+    os.environ.setdefault("FORGEJO_URL", "http://localhost:3000")
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
         "--candidate",

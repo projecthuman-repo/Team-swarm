@@ -3765,3 +3765,40 @@ after its step was over, the second was still in one answer when the engine's
 90 minutes ended, and was tried again. Both ask for one small function now; what
 the steps assert is unchanged. The abandoned task was marked failed by hand, with
 that as its reason, so that the queue does not offer it again.
+
+## D-102 — F5: a baseline that passed without running a task
+
+Q13 passed in two seconds. The smoke runner is started on the host, where the
+sandbox's default `http://forgejo:3000` is no name: all ten clones failed, each
+was booked as a task that is not green, and "green rate 0% over 10 task(s)" is
+exit 0. The shadow evaluation would have passed the same way, 0% being no worse
+than 0%, and so would a night of a mined pack without its model.
+
+- On the host the runner's Forgejo is `http://localhost:3000`, as in every other
+  host script and in `.env.example`.
+- One rule in both runners (`pack_eval.asked_a_model`): a run in which a real
+  engine spent no tokens is tried once more, and if that repeats, the evaluation
+  stops there, does not record the run and exits non-zero. A missing engine,
+  model, repository or database, and a model server that dies in the night, all
+  end so; a mined pack goes on from there with the same command. A timeout and a
+  red run are results as before, unless every run was a timeout; a scripted
+  engine is taken at its word. An engine that fails is charged the tokens it
+  printed, so that a task it always fails on cannot be taken for a dead model.
+- `scripts/evaluate.py` writes no report and no decision from a side in which every
+  run hit the time limit, or in which no reviewer ever answered: an error blocks,
+  so those reviewers would have caught every defect. The runners record and count
+  both as before. `make compare-all` refuses an `EVAL_REVIEW_MODEL`, `EVAL_MAKER_MODEL` or
+  `AIDER_EDITOR_MODEL` the model server does not have.
+- `EVAL_Q16=0` runs mined packs and comparisons as before; the smoke runner always
+  has the rule. `make compare-all` goes on past a side without a result, names it
+  and ends non-zero.
+- `--candidate KEY=VALUE` runs each side in its own process. Settings are read
+  when the sandbox is imported, so an override of the model changed nothing and
+  the default was compared with itself. `make compare` never had this.
+
+The first version asked the server and the repository beforehand; a reader showed
+five ways past it and three setups it broke, hence the rule on what a run spent.
+Its second reading found the timeouts, the lost token counts and the reviewers.
+Left as it is: a reviewer model that dies in the middle of comparison 11b or 11c
+makes the remaining runs red.
+The false PASS was never committed.

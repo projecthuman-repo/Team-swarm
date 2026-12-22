@@ -280,8 +280,14 @@ async def run_pack(pack: str, label: str, runs: int = 3, mirror: str | None = No
                     subprocess.run(["git", "update-ref", "refs/heads/integration", inst["base"]],
                                    cwd=bare, check=True)  # fmt: skip
                 sandbox._remote = lambda secret, bare=bare: f"file://{bare}"
-                record = await one_run(inst, run, task_pb2, review_gate, sandbox, BlockedError,
-                                       PoisonError, pool=scopes.get(run, pool))  # fmt: skip
+                for again in (True, False):
+                    record = await one_run(inst, run, task_pb2, review_gate, sandbox, BlockedError,
+                                           PoisonError, pool=scopes.get(run, pool))  # fmt: skip
+                    if not q16 or record.get("timed_out") or asked_a_model(record["tokens"]):
+                        break
+                    if not again:
+                        raise SystemExit(NOBODY_WORKED.format(inst["id"], record.get("error", ""))
+                                         + " The same command goes on from here.")  # fmt: skip
                 with open(out, "a") as f:
                     f.write(json.dumps(record) + "\n")
         if pool is not None and outcome_lessons.enabled():
@@ -330,6 +336,29 @@ def put_base(source: str, remote: str, base: str) -> None:
     subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "push", "-q", "--no-verify",
                     "--force", remote, *(f"{base}:refs/heads/{b}" for b in branches)],
                    cwd=source, check=True)  # fmt: skip
+
+
+NOBODY_WORKED = (
+    "{}: the engine spent no tokens, twice: no model answered it, or it never started ({}). "
+    "Stopped, and this run is not recorded: a green rate nobody worked for is no result."
+)
+
+
+ONLY_TIMEOUTS = (
+    "all {} run(s) ended at the engine's time limit (TASK_TIMEOUT_S): the engine or its model "
+    "hangs, or the limit is too short for this machine; that is no result."
+)
+
+
+def asked_a_model(tokens: int) -> bool:
+    """Whether a run cost what any answer of a model costs (D-102). The sandbox
+    counts 1 for an engine that reported none. A scripted or custom engine
+    reports what it likes and is always taken at its word."""
+    from agent import sandbox
+
+    if sandbox.ENGINE_CMD or sandbox.ENGINE == "nano-claude-code":  # prints no count
+        return True
+    return tokens >= 100
 
 
 async def one_run(inst, run, task_pb2, review_gate, sandbox, BlockedError, PoisonError,
