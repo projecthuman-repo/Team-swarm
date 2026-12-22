@@ -92,6 +92,80 @@ def test_the_gateways_local_route_names_a_model_ollama_has():
     assert f"ollama pull {tag}\n" in open(os.path.join(ROOT, "Makefile")).read()
 
 
+def test_the_gateway_gets_a_key_and_strix_sends_it(tmp_path):
+    """LiteLLM no longer starts without a master key."""
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "deploy").mkdir()
+    for name in ("gateway_key.sh", "dotenv_value.sh"):
+        shutil.copy2(os.path.join(ROOT, "scripts", name), tmp_path / "scripts" / name)
+    clean = {k: v for k, v in os.environ.items() if k != "LITELLM_MASTER_KEY"}
+
+    def key(**env):
+        script = str(tmp_path / "scripts" / "gateway_key.sh")
+        r = subprocess.run([script], env=clean | env, capture_output=True, text=True, check=True)
+        return r.stdout.strip()
+
+    first = key()
+    assert re.fullmatch(r"sk-[0-9a-f]{64}", first) and key() == first
+    kept = tmp_path / "deploy" / ".secrets" / "litellm-master.key"
+    assert kept.stat().st_mode & 0o077 == 0
+    assert key(LITELLM_MASTER_KEY="mine") == "mine"
+    (tmp_path / "deploy" / ".env").write_text("LITELLM_MASTER_KEY=filed\n")
+    assert key() == "filed"
+
+    exe = tmp_path / "bin" / "strix"
+    exe.parent.mkdir()
+    exe.write_text('#!/bin/sh\necho "key=$LLM_API_KEY"\n')
+    exe.chmod(0o755)
+    (exe.parent / "uv").symlink_to("/bin/true")
+    shutil.copy2(os.path.join(ROOT, "scripts", "strix_quick_scan.sh"), tmp_path / "scripts")
+    names = ("LLM_API_KEY", "OPENAI_API_KEY", "LLM_API_BASE")
+    clean = {k: v for k, v in clean.items() if k not in names}
+    clean |= {"PATH": f"{exe.parent}:{os.environ['PATH']}", "STRIX_ENV": str(tmp_path)}
+    for env, sent in (({}, "filed"), ({"LLM_API_KEY": "own"}, "own"),
+                      ({"LLM_API_BASE": "http://127.0.0.1:4000/v1/"}, "filed"),
+                      ({"LLM_API_BASE": "http://other:1/v1"}, "")):  # fmt: skip
+        r = subprocess.run([str(tmp_path / "scripts" / "strix_quick_scan.sh")], env=clean | env,
+                           capture_output=True, text=True)  # fmt: skip
+        assert r.returncode == 0 and f"key={sent}\n" in r.stdout, r.stdout + r.stderr
+
+
+def test_every_deployment_hands_the_gateway_its_key():
+    def text(*parts):
+        return open(os.path.join(ROOT, *parts)).read()
+
+    recipe = subprocess.run(["make", "-n", "--no-print-directory", "litellm"], cwd=ROOT,
+                            capture_output=True, text=True, check=True).stdout  # fmt: skip
+    assert 'LITELLM_MASTER_KEY="$(./scripts/gateway_key.sh)" && export' in recipe
+    env = yaml.safe_load(text("deploy", "compose.yaml"))["services"]["litellm"]["environment"]
+    assert env["LITELLM_MASTER_KEY"] == "${LITELLM_MASTER_KEY:-}"
+    pod = next(yaml.safe_load_all(text("deploy", "k8s", "litellm.yaml")))["spec"]["template"]
+    [key] = [e for e in pod["spec"]["containers"][0]["env"] if e["name"] == "LITELLM_MASTER_KEY"]
+    ref = key["valueFrom"]["secretKeyRef"]
+    assert f"create secret generic {ref['name']} -n swarm --from-file={ref['key']}=" in text(
+        "deploy", "k8s", "install.sh"
+    )
+
+
+@pytest.mark.parametrize("key, sent", [("sk-x", "Bearer sk-x"), ("none", None), ("", None)])
+def test_reviewers_and_planner_send_the_key_there_is(monkeypatch, key, sent):
+    import requests
+
+    from agent import planner, verifier
+
+    seen = []
+
+    def post(url, **kwargs):
+        seen.append(kwargs.get("headers", {}).get("Authorization"))
+        raise requests.ConnectionError("x")
+
+    monkeypatch.setattr(requests, "post", post)
+    monkeypatch.setenv("OPENAI_API_KEY", key)
+    assert verifier.review_with_lens("qa", "x")["verdict"] == "ERROR"
+    planner.plan_subtasks("x")
+    assert seen == [sent, sent]
+
+
 def test_the_step_runner_records_only_the_steps_it_is_asked_for(tmp_path):
     env = {**os.environ, "STEPS": "^Q8 ", "GIT_CONFIG_GLOBAL": "/dev/null"}
     for name in ("finish_step.sh", "finish_record.sh", "finish_lib.sh"):
@@ -140,12 +214,14 @@ def test_the_lock_step_leaves_no_worktree(tmp_path, stop):
             time.sleep(0.05)
         os.killpg(proc.pid, signal.SIGTERM)
     proc.wait(20)
-    for _ in range(60):
-        if not list(tmp.glob("tmp.*/scripts")):
+    listing = ["git", "worktree", "list"]
+    for _ in range(60):  # git removes the files first, its entry last
+        listed = subprocess.run(listing, cwd=tree, capture_output=True, text=True)
+        if len(listed.stdout.splitlines()) == 1:
             break
         time.sleep(0.1)
-    listed = subprocess.run(["git", "worktree", "list"], cwd=tree, capture_output=True, text=True)
     assert len(listed.stdout.splitlines()) == 1, listed.stdout
+    assert not list(tmp.glob("tmp.*/scripts"))
     assert not (tree / "scripts/new").exists()
     if not stop:
         row = (tree / "docs/loop/verify-integration.tsv").read_text().splitlines()[1].split("\t")

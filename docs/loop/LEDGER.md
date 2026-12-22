@@ -644,3 +644,4 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `OLLAMA_CONTEXT_LENGTH`, `deploy/compose.ollama-context.yaml` | new | F5 — D-096; unset = as before |
 | `scripts/codex_egress_audit.sh` flags | extended | F5 — D-096 |
 | `scripts/observability_smoke.sh` (keeps the spine's `HOSTPORTS` mode) | extended | F5 — D-096 |
+| `scripts/gateway_key.sh`; `make litellm`, `scripts/strix_quick_scan.sh`, `deploy/k8s/litellm.yaml`, `install.sh` (the gateway's key) | new / extended | F5 — D-097 |

@@ -334,7 +334,9 @@ services:
       # proxy reads OPENAI_TARGET_API_URL (not OPENAI_BASE_URL, the client-side
       # variable): without it every request goes to api.openai.com, which this
       # no-egress network answers with a 502. Point it at litellm:4000/v1 when
-      # the litellm profile is also up (agent -> headroom -> litellm -> model).
+      # the litellm profile is also up (agent -> headroom -> litellm -> model):
+      # the agent then needs the gateway's key as OPENAI_API_KEY, which the
+      # agent services are not given (the model's own code runs there).
       OPENAI_TARGET_API_URL: http://ollama:11434/v1
     volumes:
       - ./headroom-assets:/assets:ro # seeded by scripts/seed_headroom_assets.sh
@@ -354,6 +356,7 @@ services:
       FALLBACK_API_BASE: ""
       FALLBACK_API_MODEL: ""
       FALLBACK_API_KEY: "" # OpenBao lease in real deployments (Hard Rule 7)
+      LITELLM_MASTER_KEY: "${LITELLM_MASTER_KEY:-}" # clients send it; `make litellm` makes one
     volumes:
       - ./litellm:/config:ro
     networks: [swarm-internal, egress] # egress used ONLY with the opt-in flag

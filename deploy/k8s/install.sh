@@ -57,6 +57,12 @@ kubectl create configmap litellm-config -n swarm \
   --from-file=config.yaml=../litellm/config.yaml \
   --from-file=entrypoint.sh=../litellm/entrypoint.sh \
   --dry-run=client -o yaml | kubectl apply -f -
+# the gateway's key, which its clients send as their API key
+if ! kubectl get secret litellm-master-key -n swarm > /dev/null 2>&1; then
+  key="$(../../scripts/gateway_key.sh)"
+  printf '%s' "$key" \
+    | kubectl create secret generic litellm-master-key -n swarm --from-file=key=/dev/stdin
+fi
 kubectl apply -f litellm.yaml  # v4.1 T4.3 (local-primary gateway)
 kubectl apply -f headroom.yaml # v4.1 T1.2 (seed the assets PVC first)
 # v4.2 T8.1 — Strix security lane: not a cluster workload (review R10). It

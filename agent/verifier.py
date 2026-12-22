@@ -59,6 +59,12 @@ def _default_api_base() -> str:
     return agent_endpoint()[0]
 
 
+def api_key_header() -> dict:
+    """OPENAI_API_KEY, when there is one: the model gateway asks for its key."""
+    key = os.environ.get("OPENAI_API_KEY", "")
+    return {"headers": {"Authorization": f"Bearer {key}"}} if key not in ("", "none") else {}
+
+
 # Q1: empty is unset; unset follows the agent (it used to be a fixed
 # "Ornith-1.0-9B" on localhost, which no container could reach — D-061)
 OPENAI_BASE = os.environ.get("VERIFIER_API_BASE") or agent_endpoint()[0]
@@ -91,6 +97,7 @@ def review_with_lens(lens: str, bundle: str) -> dict:
     try:
         resp = requests.post(
             f"{OPENAI_BASE.rstrip('/')}/chat/completions",
+            **api_key_header(),
             json={
                 "model": MODEL,
                 "messages": [{"role": "user", "content": prompt}],
@@ -159,6 +166,7 @@ def grade_rubric(bundle: str) -> dict:
     try:
         resp = requests.post(
             f"{OPENAI_BASE.rstrip('/')}/chat/completions",
+            **api_key_header(),
             json={
                 "model": MODEL,
                 "messages": [{"role": "user", "content": prompt}],

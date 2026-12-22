@@ -3670,3 +3670,22 @@ Also: the observability smoke recreated the spine without its host ports when
 A reader confirmed eight defects in the first version (among them: a
 `deploy/.env` without a final newline lost its last value, and any
 `config.toml` switched the review's fix off); all are fixed, with tests.
+
+## D-097 — F5: the model gateway needs a key, and Strix a large window
+
+- *`make litellm` never came up.* The rolling LiteLLM image now refuses to
+  start without a master key. Its way around that (a "dangerously permit"
+  variable) was not taken: `scripts/gateway_key.sh` generates a key once in
+  `deploy/.secrets/`, `make litellm` hands it over, `make strix` sends it, the
+  Kubernetes manifest reads it from a secret `install.sh` creates once.
+  `LITELLM_MASTER_KEY` names your own. Checked live: 200 with it, 401 without.
+  The gateway was open to whoever reached the port before; no switch restores
+  that, since the image no longer allows it by default. The reviewers and the
+  planner send `OPENAI_API_KEY` now (they sent none). The agent containers get
+  no key: they ask Ollama directly, and code the model wrote runs there.
+- *The Strix step* then started its sandbox and asked the model: 61,981 tokens
+  in the first request. Estimated far above `FINISH_STEP_MAX_HOURS` here
+  (HOST.md) and left to the owner, with the shadow evaluation (30 real tasks).
+- *Found, not changed:* a Strix scan of the default target `./` copies the whole
+  checkout into its sandbox, `deploy/.secrets/` included (throwaway keys, a
+  local model; still, point `STRIX_TARGET` at a clean checkout).

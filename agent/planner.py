@@ -72,9 +72,12 @@ def plan_subtasks(title: str, spec: str = "") -> list[dict]:
     try:
         import requests
 
+        from agent.verifier import api_key_header
+
         base = os.environ.get("OPENAI_API_BASE", "http://localhost:11434/v1")
         resp = requests.post(
             f"{base.rstrip('/')}/chat/completions",
+            **api_key_header(),
             json={
                 "model": os.environ.get("PLANNER_MODEL", "Ornith-1.0-9B"),
                 "messages": [{"role": "user", "content": prompt}],

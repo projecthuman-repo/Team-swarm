@@ -26,17 +26,26 @@ share `ollama ps` shows is its name for a repacked buffer.
 The model thinks before it answers: "What is 2 + 2?" took 298 output tokens
 and 130 seconds. The estimate for one engine run (aider: an architect and an
 editor call) is 5,000 prompt tokens each and 4,000 output tokens together:
-about 25 minutes, to be corrected by the first real task (F5). From it:
+about 25 minutes. **Measured since (F5):** 19 minutes for one engine run, 25
+minutes for a whole small task with one repair. From it:
 
 | step that calls the model | engine runs | estimate here |
 |---|---|---|
-| L1.5 lite smoke | 1 (3 with two repairs) | 0.5-1.5 h |
-| R13 triage (`verify_cmd false`) | 3 | 1.5 h |
-| L3.2 observability | 1 | 0.5 h |
-| R7 Codex audit | 1 | 0.5 h |
-| Q13 smoke baseline, ten tasks | 10-30 | 4-12 h |
-| L2.3/L3.3/R4 shadow-eval, ten tasks for three embedders | 30-90 | 12-38 h |
-| R7 Strix quick scan | an agent loop, many calls | to be measured |
+| L1.5 lite smoke | 1 (3 with two repairs) | 0.5 h (measured) |
+| R13 triage (`verify_cmd false`) | 3 | 1 h |
+| L3.2 observability | none | 20 s (measured) |
+| R7 Codex audit | 1 | 1-5 min (measured) |
+| Q13 smoke baseline, ten tasks | 10-30 | 3-5 h |
+| L2.3/L3.3/R4 shadow-eval, ten tasks for three embedders | 30 or more | at least 11 h: 30 tasks of 22 min |
+| R7 Strix quick scan | an agent loop, many calls | 24 h or more (below) |
+
+**The Strix scan**, tried on 2026-12-22: its first request has 61,981 tokens.
+That needs a window of about 128,000 tokens (`OLLAMA_CONTEXT_LENGTH=131072`)
+and, at 40 tokens a second, 26 minutes before the first answer — for the
+first agent and for each one it starts, and again whenever two of them take
+turns on the one model slot. Twenty such readings are already 8.7 hours; the
+scan may take up to 500 turns, each a few minutes of output besides. The
+gateway also gives up on a request after 600 seconds.
 
 ## Hosts
 

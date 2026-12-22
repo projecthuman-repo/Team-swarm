@@ -127,7 +127,8 @@ headroom: ## token-compression proxy sidecar (v4.1; seed assets first)
 	$(COMPOSE) --profile headroom up -d --build
 
 litellm: ## model gateway: local primary, opt-in API fallback (v4.1)
-	$(COMPOSE) --profile litellm up -d
+	@LITELLM_MASTER_KEY="$$(./scripts/gateway_key.sh)" && export LITELLM_MASTER_KEY && \
+	  $(COMPOSE) --profile litellm up -d
 
 strix: ## Strix security lane (v4.2; augments bandit, opt-in): the Strix CLI from the locked `security` group — STRIX_SCAN_MODE, STRIX_TARGET
 	./scripts/strix_quick_scan.sh

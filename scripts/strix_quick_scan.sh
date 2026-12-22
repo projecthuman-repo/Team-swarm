@@ -14,6 +14,8 @@
 #                    the locked strix-agent declares
 #   STRIX_LLM        default openai/swarm-local
 #   LLM_API_BASE     default http://localhost:4000/v1 (the LiteLLM gateway, `make litellm`)
+#   LLM_API_KEY      default the key of this machine's gateway
+#                    (scripts/gateway_key.sh); set it for any other server
 #   STRIX_TELEMETRY  false (default) — no usage callout
 #   STRIX_ROUTE      1 (default): turn validated findings into lessons (tag
 #                    'strix', no issues opened; needs the swarm's Postgres);
@@ -23,6 +25,9 @@
 #                    low|info to pass `--fail-on` and exit 2 when a finding
 #                    is at or above it (how the workflow becomes blocking).
 # Extra arguments go to strix (e.g. --scope-mode diff --diff-base origin/integration).
+#
+# Its first request has about 62,000 tokens: with Ollama behind the gateway, set
+# OLLAMA_CONTEXT_LENGTH=131072 (deploy/.env) and use a GPU.
 #
 # Needs a Docker-compatible runtime on this host: the CLI runs the target in
 # its sandbox container.
@@ -41,6 +46,15 @@ MODE="${STRIX_SCAN_MODE:-quick}"
 TARGET="${STRIX_TARGET:-./}"
 export STRIX_IMAGE="${STRIX_IMAGE:-ghcr.io/usestrix/strix-sandbox:1.3.0}"
 export LLM_API_BASE="${LLM_API_BASE:-http://localhost:4000/v1}"
+# this machine's gateway asks for its key; another server's is yours to set
+case "$LLM_API_BASE" in
+  http://localhost:4000/* | http://127.0.0.1:4000/* | http://litellm:4000/*)
+    if [ -z "${LLM_API_KEY:-}${OPENAI_API_KEY:-}" ] && [ -x scripts/gateway_key.sh ]; then
+      LLM_API_KEY="$(./scripts/gateway_key.sh)"
+      export LLM_API_KEY
+    fi
+    ;;
+esac
 export STRIX_LLM="${STRIX_LLM:-openai/swarm-local}"
 export STRIX_TELEMETRY="${STRIX_TELEMETRY:-false}"
 

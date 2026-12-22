@@ -32,6 +32,7 @@ jobs:
         continue-on-error: true # ADVISORY: to block, remove this and set STRIX_FAIL_ON below
         env:
           LLM_API_BASE: ${{ env.LLM_API_BASE }} # self-hosted Ornith gateway
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }} # that gateway's key (scripts/gateway_key.sh)
           STRIX_LLM: ${{ env.STRIX_LLM }} # model id at that gateway
           STRIX_ENV: /tmp/strix-env # isolated: the `security` group conflicts with `agent`
           # The runner has no route to the swarm's Postgres, so findings are
