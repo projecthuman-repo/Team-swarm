@@ -35,9 +35,16 @@ minutes for a whole small task with one repair. From it:
 | R13 triage (`verify_cmd false`) | 3 | 1 h |
 | L3.2 observability | none | 20 s (measured) |
 | R7 Codex audit | 1 | 1-5 min (measured) |
-| Q13 smoke baseline, ten tasks | 10-30 | 3-5 h |
+| Q13 smoke baseline, ten tasks | 10-30 | 5 h (measured; below) |
 | L2.3/L3.3/R4 shadow-eval, ten tasks for three embedders | 30 or more | at least 11 h: 30 tasks of 22 min |
 | R7 Strix quick scan | an agent loop, many calls | 24 h or more (below) |
+
+**The smoke baseline**, measured on 2026-12-22 (17,730 s, code `6f06a25`, every
+setting at its default): **2 of 10 tasks green at the first try**, one more
+after a repair. Three were cut off at the default limit of 30 minutes for one engine
+run (`TASK_TIMEOUT_S`), which this processor is too slow for; three stayed red after two
+repairs; one the swarm itself declined as too vague (`SWARM_BLOCKED.md`). On a
+GPU the time limit will not decide; the rest is the model's.
 
 **The baseline** (F8). The pack has 84 tasks and each is run three times: 252
 runs. A run takes about 22 minutes of the model and one or two passes of the
