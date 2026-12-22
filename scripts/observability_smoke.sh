@@ -58,7 +58,9 @@ for gauge in $(uv run --no-sync python -c \
   wait_for "/metrics serves $gauge (scraped)" has_series "$gauge" || fail=1
 done
 
-out="$(uv run --no-sync python scripts/inject_task.py --role backend --title "observability smoke")" || exit 1
+# a small real task: the worker still does it when this smoke is over (D-101)
+TASK="Add doubles.py with a function double(n: int) -> int, and tests/test_doubles.py testing it for 0, 3 and -2. Change nothing else."
+out="$(uv run --no-sync python scripts/inject_task.py --role backend --title "$TASK")" || exit 1
 task_id="$(printf '%s\n' "$out" | sed -n 's/^injected backend task \([0-9a-f-]*\):.*/\1/p' | head -1)"
 trace_id="$(printf '%s' "$task_id" | tr -d '-')"
 has_trace() { curl -sf "$JAEGER/api/traces/$trace_id" | jq -e '.data | length > 0'; }

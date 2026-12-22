@@ -3756,3 +3756,12 @@ not pushed. Two causes, both in how the model and aider work together:
 The edit format is a default that depends on the model; it changes only on an
 `ADOPT` (conventions/evaluation.md), and comparison 4 of `make compare-all`
 measures exactly this one. So nothing is changed here; OWNER_STOP.md says it.
+
+## D-101 — F5: two more smokes whose task asked for nothing
+
+"observability smoke" and "R13 smoke: a task whose verify command is false" are
+titles, not tasks. The first kept the worker busy for an hour and three quarters
+after its step was over, the second was still in one answer when the engine's
+90 minutes ended, and was tried again. Both ask for one small function now; what
+the steps assert is unchanged. The abandoned task was marked failed by hand, with
+that as its reason, so that the queue does not offer it again.

@@ -374,6 +374,17 @@ async def test_a_shutdown_between_the_claim_and_the_work_gives_the_task_back(mon
     assert given_back == ["t1"]
 
 
+def test_the_other_smokes_ask_for_something_too():
+    """D-101: their bare titles kept the model busy for an hour and three quarters."""
+    for name in ("r13_triage_smoke.py", "observability_smoke.sh"):
+        text = open(os.path.join(ROOT, "scripts", name)).read()
+        assert re.search(r"Add \w+\.py with a function \w+\(n: int\) -> int, and tests/test_", text)
+    assert (
+        '"backend", title, 1, verify_cmd="false")'
+        in open(os.path.join(ROOT, "scripts", "r13_triage_smoke.py")).read()
+    )
+
+
 def test_the_lite_smoke_asks_for_something():
     """A bare "lite smoke" asks for nothing, and a run without a change is red (Q3)."""
     text = open(os.path.join(ROOT, "scripts", "lite_smoke.sh")).read()

@@ -51,8 +51,10 @@ async def main() -> int:
 
     await nc.subscribe("$JS.EVENT.ADVISORY.CONSUMER.MSG_TERMINATED.>", cb=seen)
 
-    (task_id,) = await inject("backend", "R13 smoke: a task whose verify command is false", 1,
-                              verify_cmd="false")  # fmt: skip
+    # a task that asks for nothing sends the model wandering for an hour (D-101)
+    title = ("Add squares.py with a function square(n: int) -> int, and tests/test_squares.py "
+             "testing it for 0, 3 and -2. Change nothing else.")  # fmt: skip
+    (task_id,) = await inject("backend", title, 1, verify_cmd="false")
     pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=2)
     deadline = time.monotonic() + TIMEOUT_S
     row = None
