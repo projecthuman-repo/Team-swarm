@@ -268,8 +268,9 @@ exit 0.
   `CNRI-Python` (regex) in the agent image, `MIT-0` (cffi 2.1.1) and `Zlib`
   (numpy 2.5.4) in the headroom image (DECISIONS D-036).
 
-**Still deferred** (needs syft; `make verify-integration`): the syft scan of
+**With syft** (1.58.0, first run 2026-12-22; both pass; again in
+`make verify-integration`): the syft scan of
 `agent/ ingest/ relay/ skills/ scripts/`, `relay/package-lock.json` and
-`deploy/codex/package-lock.json` for Zone C, and of the whole repository for Zone B. syft has not run against
-this tree. The relay's npm lock carries a `license` field per package, so a
+`deploy/codex/package-lock.json` for Zone C, and of the whole repository for Zone B. The
+relay's npm lock carries a `license` field per package, so a
 package there that syft reports without an SPDX id will need a row above.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # `make finish-up` (finish loop F1; docs/loop/FINISH.md §5): bring the runtime
-# up from nothing; safe to repeat. So far it starts the container daemon; F2,
-# F3 and F4 add the tools, the images, the spine, the models and Forgejo.
+# up from nothing; safe to repeat. So far: the container daemon, and syft and
+# percli; F3 and F4 add the images, the spine, the models and Forgejo.
 # The daemon inherits this shell's environment (a proxy, a certificate).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -26,3 +26,5 @@ else
   }
   echo "finish-up: started dockerd ($LOGS/dockerd.log)"
 fi
+
+./scripts/finish_tools.sh || exit 1

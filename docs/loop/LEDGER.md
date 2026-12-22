@@ -613,3 +613,5 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `tests/test_f1_finish.py` | generated (new) | F1 |
 | `docs/loop/FINISH.md`, `JOURNAL.md`, `HANDOFF.md`, `HOST.md`; `STATE.md` "Finish round" | generated (new) / extended | F0, F1 |
 | `.gitignore`: `docs/loop/logs/`, `deploy/.secrets/` | extended | F1 |
+| `scripts/finish_tools.sh` (syft 1.58.0, percli 0.55.1, pinned by SHA-256); `scripts/finish_up.sh` runs it | generated (new) / extended | F2 |
+| `tests/test_f2_tools.py` | generated (new) | F2 |

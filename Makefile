@@ -306,7 +306,7 @@ torch-cpu-lock: ## enable CPU torch wheels for the torch extras and re-lock (nee
 finish-check: ## finish loop: decide every row of docs/loop/FINISH.md from artifacts; last line FINISH-CHECK: COMPLETE | OWNER <n> | OPEN <n>
 	@./scripts/finish_check.sh
 
-finish-up: ## finish loop: bring the runtime up from nothing (so far: the container daemon); safe to repeat
+finish-up: ## finish loop: bring the runtime up from nothing (so far: the container daemon, syft and percli); safe to repeat
 	@./scripts/finish_up.sh
 
 # Every check that needs a runtime host (Podman, GPU, the running spine).

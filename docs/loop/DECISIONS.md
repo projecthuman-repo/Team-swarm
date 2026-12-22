@@ -3483,3 +3483,15 @@ never close.
   addresses without the proxy. Nothing in this loop builds on that: a
   container that must fetch is given the proxy.
 - This VM shows 59 GB free, not 30.
+
+## D-087 — F2: syft and percli
+
+- Each comes from its project's GitHub release with the SHA-256 of the
+  release's own checksums file, pinned in `scripts/finish_tools.sh`. syft
+  also publishes a sigstore bundle for that file; it is not verified here (it
+  needs cosign), and none was found for Perses. syft had no pinned
+  version anywhere (CI installs the newest); here 1.58.0, the newest on
+  2026-12-22. percli follows the pinned Perses. This supersedes D-004: the
+  owner approved running both.
+- First runs on this tree: `percli lint` passes; the license gate with syft
+  passes zone C (28 packages) and zone B (1230 packages).
