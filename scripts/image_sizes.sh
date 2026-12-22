@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build the swarm images and check their size targets (Lean & Precise L1.4):
 #   agent <= 850 MB · ingest <= 450 MB · relay <= 160 MB · headroom <= 760 MB
-#   (1 MB = 10^6 bytes of the files in the image's layers, which is what
-#   `image inspect .Size` says outside Docker's containerd image store;
+#   (1 MB = 10^6 bytes of the files in the image's layers, which
+#   `image inspect .Size` says closely outside Docker's containerd image store;
 #   scripts/image_bytes.py). Builds all four, reports
 #   all, then fails if any build failed or any image is over its target.
 #   Targets follow the evidence (review R6, DECISIONS D-040): the agent's

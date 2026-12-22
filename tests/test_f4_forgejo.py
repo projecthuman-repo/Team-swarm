@@ -4,6 +4,7 @@ The real one is scripts/finish_proofs.sh forgejo-again and forgejo-push."""
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -118,3 +119,13 @@ def test_the_seed_has_the_bug_golden_task_002_describes():
         [sys.executable, "-B", "-c", code], cwd=SEED, capture_output=True, text=True
     )
     assert out.stdout.strip() == "11"
+
+
+def test_a_test_at_the_seeds_root_is_collected(tmp_path):
+    """The sealed gate's own check (R15) puts one there; not run, it looks green."""
+    copy = tmp_path / "seed"
+    shutil.copytree(SEED, copy, ignore=shutil.ignore_patterns("__pycache__"))
+    (copy / "test_at_the_root.py").write_text("def test_red():\n    assert False\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("COV_", "PYTEST_"))}
+    cmd = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+    assert subprocess.run(cmd, cwd=copy, env=env, capture_output=True).returncode == 1

@@ -4,8 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12"
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = ["."] # and no testpaths: a test anywhere in the repository counts
 
 [tool.ruff]
 line-length = 100

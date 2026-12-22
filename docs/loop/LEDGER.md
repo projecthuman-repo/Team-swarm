@@ -629,3 +629,7 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `deploy/compose.yaml` `apicurio` (3.3.1, its own database, a restart policy); `scripts/bootstrap.sh` creates the database and waits for the registry | extended | F3 — D-091 |
 | `scripts/dotenv_value.sh` (a trailing comment is not part of the value, as compose reads it) | extended | F3 |
 | `scripts/embeddings_shadow.sh`, the R4 step: `OLLAMA_API_BASE` when set | extended | F3 |
+| `scripts/image_bytes.py`; `scripts/image_sizes.sh`, `scripts/footprint_report.sh` measure with it | generated (new) / extended | F5 — D-094 |
+| `deploy/litellm/config.yaml` `swarm-local` names the Ollama tag | extended | F5 — D-094 |
+| `scripts/finish_step.sh`, `scripts/finish_as_user.sh` | generated (new) | F5 — D-093 |
+| `tests/test_f5_integration.py` | generated (new) | F5 |

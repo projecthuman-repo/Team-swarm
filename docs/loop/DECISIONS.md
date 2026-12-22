@@ -3575,3 +3575,26 @@ could read nothing.
 `MODEL_SERVER=host` was run here against a real Ollama on this VM's own
 network: from an agent container through the forwarder, with no way out. The
 Mac case and `container-nvidia` could not be.
+
+## D-093 — F5: running the steps one by one
+
+- `STEPS=<regex> make verify-integration VI=./scripts/finish_step.sh` runs the
+  target's own commands for the named steps and records each in
+  `docs/loop/verify-integration.tsv`. The target itself is unchanged.
+- L1.1 rewrites `pyproject.toml` and the lock files, so its result would
+  belong to no commit; it runs in a throwaway worktree of the commit.
+- R15's gate refuses to run as root, and this VM has only root:
+  `scripts/finish_as_user.sh` runs that step as an ordinary user. The refusal
+  stays as it is.
+
+## D-094 — F5: found by the steps that call no model
+
+- *Image sizes.* Docker 29's containerd store reports compressed layers plus
+  their unpacked copy: 1112 MB for an agent image whose files are 832 MB. The
+  targets are set in installed-file bytes (D-035, D-040), so
+  `scripts/image_bytes.py` reads the layers there. The targets are unchanged.
+- *The gateway's local route* asked Ollama for `Ornith-1.0-9B`, vLLM's served
+  name; Ollama answers 404. Now the tag `make models` pulls.
+- *R15 said "the gate is not sealed".* It was sealed: this loop's seed
+  repository had `testpaths = ["tests"]`, so the check's test, at the
+  repository's root, was never collected. The seed has no `testpaths` now.

@@ -4,8 +4,9 @@ size targets of scripts/image_sizes.sh are set in.
 
     image_bytes.py <runtime> <image>
 
-Podman and Docker's classic store report exactly that as `image inspect`
-.Size. Docker's containerd image store (the default for new installations
+Docker's classic store reports that as `image inspect` .Size; Podman adds the
+tar headers, about two per cent.
+Docker's containerd image store (the default for new installations
 since Docker 29) reports the compressed layers plus their unpacked copy
 instead, about a third more for the same image; there the layers are read.
 """
@@ -30,7 +31,9 @@ def layer_files(blob: bytes) -> int:
         with tarfile.open(fileobj=io.BytesIO(blob), mode="r:*") as layer:
             return sum(m.size for m in layer if m.isreg())
     except tarfile.ReadError:
-        return 0  # a manifest or a configuration
+        if blob.lstrip()[:1] in (b"{", b"["):
+            return 0  # a manifest or a configuration
+        raise SystemExit("image_bytes: a layer that is no tar archive") from None
 
 
 def size(runtime: str, image: str) -> int:
