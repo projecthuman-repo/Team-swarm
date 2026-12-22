@@ -50,10 +50,25 @@ make quickstart     # start nats/postgres/apicurio/valkey/seaweedfs/openbao/olla
                     # apply the DB schema, create JetStream streams + consumers,
                     # seed dev secrets, register Protobuf schemas
 make models         # pull Ornith-1.0-9B (Q4, fits a 12GB GPU)
+make forgejo-provision # local Forgejo: installed, bot account, swarm/sandbox-repo
 make swarm          # build + start the outbox relay and one backend agent
 make inject         # inject a synthetic task through the outbox
 make logs           # watch it flow: outbox -> relay -> JetStream -> agent
 ```
+
+**Where the model runs.** By default Ollama is a container that computes on the
+processor, whatever the machine has (about 3 tokens a second on 4 cores: a small
+task takes the better part of an hour). Set `MODEL_SERVER` in `deploy/.env`:
+
+| `MODEL_SERVER` | the model server | needs |
+|---|---|---|
+| `container` (default) | the `ollama` service, on the processor | nothing |
+| `container-nvidia` | the same service with the machine's NVIDIA GPUs | the NVIDIA Container Toolkit |
+| `host` | Ollama on the machine itself, as on a Mac (no container can use its GPU); the service only forwards that one port to it | Ollama installed; on Linux see `deploy/compose.ollama-host.yaml` |
+
+**Behind a proxy**, set `FETCH_PROXY`, `FETCH_CA` and `FETCH_NETWORK`
+(`scripts/runtime_inputs.sh` explains them): image builds and model pulls use
+them; no image, service or agent keeps them.
 
 ### Lite path (smallest footprint)
 
@@ -197,7 +212,7 @@ docs ships runnable:
 | Kata/Firecracker sandbox (dedicated kernel) | gVisor | `runtimeClassName: kata` (`deploy/k8s/runtimeclass-gvisor.yaml` ships both) |
 | Slack / Discord ingress | Telegram | `make chat` with `CHAT_SOURCES=telegram,slack,discord` + channel ids |
 | More agent roles | 4 roles | all four run under `make swarm` / `deploy/k8s/agent-roles.yaml`; add a fifth per Appendix B |
-| Forgejo self-hosted git | external git | `make forgejo`, then `scripts/forgejo_setup.sh` + `scripts/forgejo_automerge.sh <pr>` |
+| Forgejo self-hosted git | external git | `make forgejo-provision` (local), or `make forgejo`, then `scripts/forgejo_setup.sh` + `scripts/forgejo_automerge.sh <pr>` |
 | iOS build container | Linux CI only | `deploy/ios-build/` (macOS runner workflow) |
 | Confluent ccompat SerDes | direct Protobuf | `agent/ccompat.py` (`requirements-ccompat.txt`) |
 | DLQ → human triage (Stage 4) | — | `make dlq` (opens `needs-human` Forgejo issues) |
@@ -285,6 +300,9 @@ Developer and operator targets added in v4.1.1:
 | `make perses-migrate` | convert the Grafana dashboard with `percli` |
 | `make tools` / `make ingest-container` | the isolated `headroom` CLI (pinned by `requirements-headroom-proxy.txt`) / one issue sync inside the ingest image |
 | `make torch-cpu-lock` | re-lock the torch extras to CPU-only wheels (needs download.pytorch.org) |
+| `make forgejo-provision` | the local Forgejo ready for the swarm, idempotent: installed without its web installer, an admin, `swarm/sandbox-repo`, the bot and its token in OpenBao, branch protection |
+| `make finish-up` | a whole machine from nothing, safe to repeat: container daemon, syft and percli, images, spine, Forgejo, models |
+| `make finish-check` | what of the finish loop (`docs/loop/FINISH.md`) is done, decided from recorded results and live probes |
 | `make verify-integration` | every check that needs a container runtime, GPU or the running spine — run it on the runtime host |
 
 Upgrading from v4.1: `make migrate` (applies 002–009, all idempotent; new

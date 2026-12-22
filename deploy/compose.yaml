@@ -144,6 +144,7 @@ x-agent-base: &agent-base
     LOG_LEVEL: "${LOG_LEVEL:-INFO}"
     METRICS_REFRESH_S: "${METRICS_REFRESH_S:-60}"
     # END agent-settings
+  init: true # reaps what the engine's commands leave behind (the worker is not an init)
   read_only: true
   # L1.6: size-capped tmpfs; task workdirs live in /tmp (SANDBOX_WORKDIR)
   tmpfs: ["/tmp:size=${SANDBOX_TMPFS_SIZE:-4g}", "/home/swarm:size=1g"] # writable HOME for git/aider state only
@@ -462,6 +463,7 @@ services:
         ENGINE: mini
         AGENT_IMAGE: ${AGENT_IMAGE:-swarm-agent:dev}
     profiles: [engines]
+    init: true # as the agents
     environment:
       <<: *agent-env
       AGENT_ROLE: backend
@@ -482,6 +484,7 @@ services:
       context: ..
       dockerfile: deploy/Containerfile.codex
     profiles: [codex]
+    init: true # as the agents
     environment:
       <<: *agent-env
       AGENT_ROLE: backend

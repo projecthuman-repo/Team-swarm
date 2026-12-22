@@ -20,6 +20,30 @@ ends with its **Verify** step. Tier A (Podman) is the dev path; Tier B
 | Jaeger / Prometheus / Perses | 2.22.0 / v3.15.1 / v0.55.1 |
 | fastembed / prometheus-client | 0.9.x / 0.26.x |
 
+## Bringing a machine up
+
+`make finish-up` does all of it and may be repeated at any time; the parts:
+
+1. **The runtime.** Docker or Podman with `compose`. Docker (rootful) does not
+   forward ports of internal networks: use `HOSTPORTS=1` with `make up`;
+   `make finish-up` and `make verify-integration` find that out themselves.
+2. **`MODEL_SERVER`**, in `deploy/.env`: `container` (default, on the
+   processor), `container-nvidia` (install the NVIDIA Container Toolkit first)
+   or `host` (Ollama on the machine itself; the service `ollama` becomes a
+   forwarder of that one port, `deploy/model_forward.py`). Agents reach
+   `http://ollama:11434` in every mode and have no way out in any.
+3. **Behind a proxy**, also in `deploy/.env`: `FETCH_PROXY` (its URL, no
+   credentials), `FETCH_CA` (absolute path of a PEM bundle to trust besides
+   the public roots) and `FETCH_NETWORK=host` when the proxy listens on this
+   machine's loopback. They are build inputs and pull inputs, nothing else.
+4. **`make up`, `make bootstrap`, `make models`.** Bootstrap also creates the
+   databases Apicurio and Langfuse keep to themselves.
+5. **`make forgejo-provision`**: the local Forgejo, its accounts and
+   `swarm/sandbox-repo`. The generated secrets are in `deploy/.secrets/`
+   (git-ignored) and the bot's token in OpenBao — whose development server
+   forgets it on restart: run the target again.
+6. **`make finish-check`** says what is proven on this machine.
+
 ## 1. Contracts
 
 `proto/swarm/v1/*.proto` are the wire contracts. Regenerate code with

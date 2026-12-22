@@ -10,7 +10,9 @@ One helper for the worker and the escalation lane. After the push of
      `{"Do": "merge", "merge_when_checks_succeed": true}`, the call of RUNBOOK
      §8) only when the base is `integration` AND that branch's protection
      requires at least one status check (`GET …/branch_protections/{base}`:
-     `enable_status_check` with a non-empty `status_check_contexts`) —
+     `enable_status_check` with a non-empty `status_check_contexts`; where
+     the bot may not read the rule, 403, the same fields of
+     `GET …/branches/{base}`) —
      otherwise the pull request stays open and its body says why.
 
 Field names as in Forgejo 11's API description (read from the client
@@ -95,6 +97,15 @@ def merge_eligibility(token: str, base: str) -> tuple[bool, str]:
         )
     try:
         resp = _call("GET", f"/branch_protections/{base}", token)
+        if resp.status_code == 403:
+            # Forgejo shows the rule itself to the repository's admins only; the
+            # branch carries the two fields read here, and `protected`
+            resp = _call("GET", f"/branches/{base}", token)
+            if resp.status_code == 200 and not resp.json().get("protected"):
+                return False, (
+                    f"Not armed for auto-merge: `{base}` has no branch protection, so nothing "
+                    "would wait for checks."
+                )
     except PullRequestNotOpened as err:
         return False, f"Not armed for auto-merge: the branch protection could not be read ({err})."
     if resp.status_code != 200:

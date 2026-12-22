@@ -278,12 +278,15 @@ class Heartbeat:
     async def stop(self) -> None:
         if self._task is None:
             return
-        self._task.cancel()
+        beating, self._task = self._task, None
+        me = asyncio.current_task()
+        before = me.cancelling() if me else 0
+        beating.cancel()
         try:
-            await self._task
+            await beating
         except asyncio.CancelledError:
-            pass
-        self._task = None
+            if me and me.cancelling() > before:  # not the beat's: the worker's own, a shutdown
+                raise
 
     async def __aenter__(self) -> Heartbeat:
         return await self.start()

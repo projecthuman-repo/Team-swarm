@@ -87,7 +87,10 @@ COPY skills/ skills/
 COPY AGENTS.md identity.md user.md guardrails.md karpathy-guidelines.md .aider.conf.yml ./
 COPY conventions/ conventions/
 
-RUN useradd --create-home --uid 10001 swarm
+# The home is a tmpfs at run time (deploy/compose.yaml). Docker gives that mount
+# this directory's mode but root as its owner: with useradd's 0700 the user is
+# shut out of its own home, and the worker cannot start.
+RUN useradd --create-home --uid 10001 swarm && chmod 1777 /home/swarm
 USER swarm
 
 CMD ["python", "-m", "agent.agent_worker"]

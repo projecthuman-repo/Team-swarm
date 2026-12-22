@@ -72,7 +72,9 @@ async function relayOnce(nc: NatsConnection): Promise<number> {
 }
 
 async function main() {
-  const nc = await connect({ servers: NATS_URL });
+  // The client's default gives up for good after 10 attempts, 20 s: the process
+  // would live on, failing every tick, and no restart policy would see it.
+  const nc = await connect({ servers: NATS_URL, maxReconnectAttempts: -1 });
   console.log(`relay: connected to ${NATS_URL}, polling every ${POLL_MS}ms`);
 
   let stopping = false;

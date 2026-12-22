@@ -1,11 +1,14 @@
 """Finish loop F5: defects `make verify-integration` found on a real runtime."""
 
+import asyncio
 import importlib.util
 import io
 import os
+import re
 import shutil
 import signal
 import subprocess
+import sys
 import tarfile
 import time
 
@@ -147,3 +150,221 @@ def test_the_lock_step_leaves_no_worktree(tmp_path, stop):
     if not stop:
         row = (tree / "docs/loop/verify-integration.tsv").read_text().splitlines()[1].split("\t")
         assert row[1] == "PASS" and not row[2].endswith("-dirty")
+
+
+def test_the_agents_home_is_usable_as_a_tmpfs():
+    """Docker mounts it with the image directory's mode, owned by root (D-095)."""
+    with open(os.path.join(ROOT, "deploy", "compose.yaml")) as f:
+        services = yaml.safe_load(f)["services"]
+    for name, service in services.items():
+        if not any(t.startswith("/home/swarm") for t in service.get("tmpfs", [])):
+            continue
+        path = os.path.join(ROOT, "deploy", service["build"]["dockerfile"].removeprefix("deploy/"))
+        text = open(path).read()
+        if "FROM ${AGENT_IMAGE}" in text:  # built on the agent image
+            text = open(os.path.join(ROOT, "deploy", "Containerfile.agent")).read()
+        assert "chmod 1777 /home/swarm" in text, name
+
+
+def test_the_relay_never_gives_up_on_nats():
+    """The client's default stops after 20 s; the process lived on, publishing nothing."""
+    for name in ("relay.ts", "relay_cdc.ts"):
+        text = open(os.path.join(ROOT, "relay", name)).read()
+        assert "connect({ servers: NATS_URL, maxReconnectAttempts: -1 })" in text, name
+    # the CDC relay: whatever could not be published is swept until nothing is left
+    assert "let behind = (await sweepBacklog(nc)) > 0;" in text
+    assert "if ((await sweepBacklog(nc)) > 0) behind = true;" in text
+    handler = text.split('service.on("data"')[1].split("});")[0]
+    assert re.search(r"catch \(err\) \{\s+behind = true;", handler)
+
+
+def test_the_agents_run_under_an_init():
+    with open(os.path.join(ROOT, "deploy", "compose.yaml")) as f:
+        services = yaml.safe_load(f)["services"]
+    for name in ("agent-backend", "agent-frontend", "agent-review", "agent-triage", "mini-engine",
+                 "codex-engine"):  # fmt: skip
+        assert services[name]["init"] is True, name
+
+
+def test_sigterm_cancels_the_worker_so_that_it_gives_its_task_back():
+    code = (
+        "import asyncio, sys\n"
+        "from agent.agent_worker import stop_on_sigterm\n"
+        "async def main():\n"
+        "    stop_on_sigterm()\n"
+        "    print('ready', flush=True)\n"
+        "    try:\n"
+        "        await asyncio.sleep(30)\n"
+        "    except asyncio.CancelledError:\n"
+        "        print('given back', flush=True)\n"
+        "asyncio.run(main())\n"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", code], cwd=ROOT, stdout=subprocess.PIPE, text=True
+    )
+    assert proc.stdout.readline() == "ready\n"
+    proc.terminate()
+    assert proc.communicate(timeout=10)[0] == "given back\n"
+    assert proc.returncode == 0
+    text = open(os.path.join(ROOT, "agent", "agent_worker.py")).read()
+    assert "async def main() -> None:\n    stop_on_sigterm()\n" in text
+
+
+@pytest.mark.parametrize("mode, text, why", [
+    (0o644, "#!/bin/sh\nexit 0\n", "noexec mount"), (0o755, "exit 0\n", "no #! line"),
+])  # fmt: skip
+async def test_a_check_that_cannot_be_executed_is_red_with_the_reason(
+    tmp_path, monkeypatch, mode, text, why
+):
+    """Docker's /tmp is noexec. It was an unexpected error: the task was retried,
+    a whole engine run each time, up to MAX_TASK_ATTEMPTS."""
+    from agent import checks_profile, sandbox
+
+    (tmp_path / "check.sh").write_text(text)
+    (tmp_path / "check.sh").chmod(mode)
+    check = checks_profile.Check(run=["./check.sh"])
+    green, out = await sandbox._stage([check], str(tmp_path), dict(os.environ), 10)
+    assert green is False and "cannot be executed here" in out[0] and why in out[0]
+    monkeypatch.setattr(sandbox, "QUALITY_FAST_CHECK", "")
+    monkeypatch.setattr(sandbox, "QUALITY_CHECKS", "true")
+    green, text_out = await sandbox.check_workspace(str(tmp_path), dict(os.environ), "./check.sh")
+    assert green is False and why in text_out  # the task's own verify command as well
+    with pytest.raises(FileNotFoundError):  # what every other caller already handles
+        await sandbox._run(["./check.sh"], str(tmp_path), dict(os.environ), 10, check=False)
+    assert "is not installed" in sandbox._not_run("nope", FileNotFoundError())
+
+
+async def test_a_shutdown_that_lands_in_the_heartbeats_stop_is_not_lost():
+    from agent import delivery
+
+    beat = delivery.Heartbeat(None, None, "t", "w")
+
+    async def slow_to_stop():
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            await asyncio.sleep(0.2)
+            raise
+
+    async def worker():
+        beat._task = asyncio.create_task(slow_to_stop())
+        await asyncio.sleep(0)
+        await beat.stop()
+
+    running = asyncio.create_task(worker())
+    await asyncio.sleep(0.05)
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+    beat._task = asyncio.create_task(slow_to_stop())
+    await asyncio.sleep(0)
+    await beat.stop()  # the beat's own cancellation stays inside
+
+
+async def test_a_shutdown_between_the_claim_and_the_work_gives_the_task_back(monkeypatch):
+    from types import SimpleNamespace
+
+    from agent import agent_worker as w
+
+    given_back = []
+
+    class Beat:
+        async def start(self):
+            return self
+
+        async def stop(self):
+            pass
+
+    async def claim(*args):
+        return SimpleNamespace(won=True, took_over=False)
+
+    async def hanging_trace(*args, **kwargs):
+        await asyncio.sleep(30)
+
+    async def release(pool, task_id):
+        given_back.append(task_id)
+
+    monkeypatch.setattr(w, "claim_task", claim)
+    monkeypatch.setattr(w.delivery, "info", lambda m: (1, 1))
+    monkeypatch.setattr(w.delivery, "Heartbeat", lambda *args: Beat())
+    monkeypatch.setattr(w, "trace", hanging_trace)
+    monkeypatch.setattr(w, "release", release)
+    message = SimpleNamespace(data=w.task_pb2.Task(task_id="t1", title="x").SerializeToString())
+    running = asyncio.create_task(w.process(None, message))
+    await asyncio.sleep(0.05)
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+    assert given_back == ["t1"]
+
+
+def test_the_lite_smoke_asks_for_something():
+    """A bare "lite smoke" asks for nothing, and a run without a change is red (Q3)."""
+    text = open(os.path.join(ROOT, "scripts", "lite_smoke.sh")).read()
+    assert '--title "$TASK"' in text and "add smoke_check.py" in text
+    # what the step asserts is unchanged
+    assert "reached done" in text and "no pull request for feature/" in text
+
+
+@pytest.mark.parametrize("branch, armed, why", [
+    ({"protected": True, "enable_status_check": True, "status_check_contexts": ["gates"]}, True,
+     ""),
+    ({"protected": True, "enable_status_check": False, "status_check_contexts": []}, False,
+     "requires no status check"),
+    ({"protected": False}, False, "has no branch protection, so"),
+])  # fmt: skip
+def test_the_bot_reads_the_required_checks_without_being_an_admin(monkeypatch, branch, armed, why):
+    """A real Forgejo answers 403 to the bot for /branch_protections (its write
+    access is no admin access), so no pull request was ever armed."""
+    from types import SimpleNamespace
+
+    from agent import pull_requests
+
+    def call(method, path, token, *args, **kwargs):
+        if path == "/branch_protections/integration":
+            return SimpleNamespace(status_code=403, json=dict)
+        assert path == "/branches/integration"
+        return SimpleNamespace(status_code=200, json=lambda: branch)
+
+    monkeypatch.setattr(pull_requests, "_call", call)
+    result = pull_requests.merge_eligibility("token", "integration")
+    assert result[0] is armed and why in result[1]
+
+
+async def test_a_shutdown_while_the_outcome_is_written_gives_the_task_back(monkeypatch):
+    from types import SimpleNamespace
+
+    from agent import agent_worker as w
+
+    order = []
+
+    class Beat:
+        lost = False
+        on_lost = None
+
+        async def stop(self):
+            order.append("stop")
+
+    async def fail(*args, **kwargs):
+        raise w.PoisonError("x")
+
+    async def slow_settle(*args):
+        order.append("settle")
+        await asyncio.sleep(30)
+
+    async def release(pool, task_id):
+        order.append("release")
+
+    monkeypatch.setattr(w, "task_created_at", fail)
+    monkeypatch.setattr(w, "settle", slow_settle)
+    monkeypatch.setattr(w, "release", release)
+    monkeypatch.setattr(w, "ValkeyBudget", lambda *a, **k: None)
+    pool = SimpleNamespace(fetchval=fail, fetchrow=fail, execute=fail, fetch=fail)
+    task = w.task_pb2.Task(task_id="t1", title="x", budget_tokens=1)
+    running = asyncio.create_task(w.run_claimed(pool, None, task, 1, Beat()))
+    await asyncio.sleep(0.1)
+    assert order == ["settle"], order
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+    assert "release" in order

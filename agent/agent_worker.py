@@ -32,6 +32,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import signal
 import sys
 import time
 import uuid
@@ -522,6 +523,9 @@ async def process(pool: asyncpg.Pool, m) -> str:
     seq, delivered = delivery.info(m)
     try:
         claim = await claim_task(pool, task.task_id, seq)
+    except asyncio.CancelledError:  # perhaps claimed already: give it back
+        await release(pool, task.task_id)
+        raise
     except Exception as err:  # noqa: BLE001 - the database is away: retry the message
         log.error("task %s: claim failed: %s", task.task_id, err)
         await m.nak(delay=delivery.retry_delay(delivered))
@@ -533,11 +537,18 @@ async def process(pool: asyncpg.Pool, m) -> str:
 
     # R17: beating starts at the claim — before the traces, which are HTTP
     heartbeat = await delivery.Heartbeat(pool, m, task.task_id, WORKER_ID).start()
-    if claim.took_over:
-        log.warning("took over task %s from %s", task.task_id, claim.previous_owner)
-        await trace("takeover", task.task_id, ROLE, detail=f"took over from {claim.previous_owner}")
-    log.info("claimed task %s (%s)", task.task_id, task.title)
-    await trace("claimed", task.task_id, ROLE, detail=task.title)
+    try:
+        if claim.took_over:
+            log.warning("took over task %s from %s", task.task_id, claim.previous_owner)
+            await trace(
+                "takeover", task.task_id, ROLE, detail=f"took over from {claim.previous_owner}"
+            )
+        log.info("claimed task %s (%s)", task.task_id, task.title)
+        await trace("claimed", task.task_id, ROLE, detail=task.title)
+    except asyncio.CancelledError:  # stopped between the claim and the work
+        await heartbeat.stop()
+        await release(pool, task.task_id)
+        raise
     return await run_claimed(pool, m, task, delivered, heartbeat)
 
 
@@ -593,6 +604,9 @@ async def run_claimed(pool: asyncpg.Pool, m, task: task_pb2.Task, delivered: int
         return await claim_lost(pool, task, heartbeat)  # the step failed because it was cut short
     try:
         return await settle(pool, m, task, budget, err, delivered, heartbeat)
+    except asyncio.CancelledError:  # a no-op once the outcome is recorded
+        await release(pool, task.task_id)
+        raise
     finally:
         await heartbeat.stop()
 
@@ -642,7 +656,21 @@ def refuse_unsealed_engine() -> None:
         raise SystemExit(f"refusing to start: {err}") from err
 
 
+def stop_on_sigterm() -> None:
+    """SIGTERM (`docker stop`, `make down`, a rollout) cancels the worker as
+    Ctrl-C does, so that a task it holds is given back; Python's default ends
+    the process at once and leaves the claim to go stale."""
+    task = asyncio.current_task()
+
+    def stop() -> None:  # once: a second signal must not cut the giving back short
+        if task is not None and not task.cancelling():
+            task.cancel()
+
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop)
+
+
 async def main() -> None:
+    stop_on_sigterm()
     logging.basicConfig(
         level=os.environ.get("LOG_LEVEL", "INFO"),
         format="%(asctime)s %(name)s %(levelname)s %(message)s",
@@ -697,4 +725,7 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except asyncio.CancelledError:
+        log.info("worker %s stopped", WORKER_ID)

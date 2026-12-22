@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
+import errno
 import json
 import logging
 import os
@@ -287,6 +288,13 @@ def _heartbeat(workdir: str) -> None:
         os.utime(workdir)
     except FileNotFoundError:
         pass
+
+
+class CannotExecute(FileNotFoundError):
+    """A command that is there but may not be started: a repository's script
+    that is not executable, has no `#!` line, or lies on a noexec mount. To every
+    caller it is a missing tool — the same answer on every try — never an
+    unexpected error that runs the engine again."""
 
 
 class PoisonError(Exception):
@@ -861,8 +869,8 @@ async def _run_on_base(repo: str, env: dict, base: str, files: list[str],
         try:
             code, out = await _run([*run, *runnable], scratch, env, QUALITY_CHECK_TIMEOUT_S,
                                    check=False)  # fmt: skip
-        except FileNotFoundError:
-            return None, f"gate tool {run[0]} is not installed", pytest_run
+        except FileNotFoundError as err:
+            return None, _not_run(run[0], err), pytest_run
         return code, f"$ {' '.join(run + runnable)}\n{out}", pytest_run
 
 
@@ -1368,16 +1376,24 @@ async def _run(
     own_group = own_group or _OWN_GROUPS.get()
     if cmd[:1] == ["git"] and _GIT.get() != ("git",):
         cmd = [*_GIT.get(), *cmd[1:]]
-    proc = await asyncio.create_subprocess_exec(
-        *cmd,
-        cwd=cwd,
-        env=env,
-        # never the worker's stdin: `codex exec` appends piped stdin to its prompt
-        stdin=asyncio.subprocess.PIPE if stdin_data is not None else asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.STDOUT,
-        start_new_session=own_group,
-    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            cwd=cwd,
+            env=env,
+            # never the worker's stdin: `codex exec` appends piped stdin to its prompt
+            stdin=asyncio.subprocess.PIPE if stdin_data is not None else asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            start_new_session=own_group,
+        )
+    except OSError as err:
+        if err.errno not in (errno.EACCES, errno.ENOEXEC):
+            raise
+        why = ("it has no #! line" if err.errno == errno.ENOEXEC else
+               "not executable, or on a noexec mount: Docker's default for the agents' /tmp "
+               "(SANDBOX_TMPFS_SIZE=4g,exec allows it)")  # fmt: skip
+        raise CannotExecute(err.errno, f"{cmd[0]} cannot be executed here: {why}") from err
     try:
         out_bytes, _ = await asyncio.wait_for(proc.communicate(stdin_data), timeout=timeout)
     except TimeoutError as err:
@@ -1438,6 +1454,11 @@ def _failed(name: str) -> None:
         found.append(name)
 
 
+def _not_run(tool: str, err: FileNotFoundError) -> str:
+    """Why a check could not start."""
+    return err.strerror if isinstance(err, CannotExecute) else f"gate tool {tool} is not installed"
+
+
 async def check_workspace(
     repo: str,
     env: dict,
@@ -1487,9 +1508,9 @@ async def check_workspace(
         shown = f"{QUALITY_FAST_CHECK} {' '.join(shlex.quote(f) for f in files)}"
         try:
             code, out = await _run(argv, repo, env, QUALITY_CHECK_TIMEOUT_S, check=False)
-        except FileNotFoundError:
+        except FileNotFoundError as err:
             _failed(QUALITY_FAST_CHECK)
-            return False, f"$ {shown}\ngate tool {argv[0]} is not installed"
+            return False, f"$ {shown}\n{_not_run(argv[0], err)}"
         timings["stage1_ms"] = _ms_since(start)
         if code:
             _failed(QUALITY_FAST_CHECK)
@@ -1502,8 +1523,8 @@ async def check_workspace(
         argv = shlex.split(check_cmd)
         try:
             code, out = await _run(argv, repo, env, QUALITY_CHECK_TIMEOUT_S, check=False)
-        except FileNotFoundError:
-            outputs.append(f"$ {check_cmd}\ngate tool {argv[0]} is not installed")
+        except FileNotFoundError as err:
+            outputs.append(f"$ {check_cmd}\n{_not_run(argv[0], err)}")
             green = False
             _failed(check_cmd)
             continue
@@ -1514,9 +1535,11 @@ async def check_workspace(
             green = False
             _failed(check_cmd)
     if verify_cmd:  # per-subtask verification (T3.1)
-        code, vout = await _run(
-            shlex.split(verify_cmd), repo, env, QUALITY_CHECK_TIMEOUT_S, check=False
-        )
+        argv = shlex.split(verify_cmd)
+        try:
+            code, vout = await _run(argv, repo, env, QUALITY_CHECK_TIMEOUT_S, check=False)
+        except CannotExecute as err:  # there, but not startable: red, so it can be repaired
+            code, vout = 126, _not_run(argv[0], err)
         green = green and code == 0
         if code != 0:
             _failed(verify_cmd)
@@ -1567,8 +1590,8 @@ async def _stage(checks: list, repo: str, env: dict, timeout: int,
         shown = " ".join(shlex.quote(a) for a in argv)
         try:
             code, out = await _run(argv, repo, env, timeout, check=False)
-        except FileNotFoundError:
-            outputs.append(f"$ {shown}\ngate tool {argv[0]} is not installed")
+        except FileNotFoundError as err:
+            outputs.append(f"$ {shown}\n{_not_run(argv[0], err)}")
             green = False
             _failed(shown)
             continue
@@ -1608,8 +1631,8 @@ async def profile_gate(profile, repo: str, env: dict, verify_cmd: str, timings: 
         argv = shlex.split(verify_cmd)
         try:
             code, vout = await _run(argv, repo, env, QUALITY_CHECK_TIMEOUT_S, check=False)
-        except FileNotFoundError:
-            code, vout = 127, f"gate tool {argv[0]} is not installed"
+        except FileNotFoundError as err:
+            code, vout = 127, _not_run(argv[0], err)
         green = green and code == 0
         if code != 0:
             _failed(verify_cmd)
@@ -2132,8 +2155,8 @@ async def run_after_gate(plan: AfterGate, workdir: str) -> tuple[str | None, boo
         try:
             code, out = await _run([*plan.run, *runnable], scratch, scratch_env,
                                    QUALITY_CHECK_TIMEOUT_S, check=False)  # fmt: skip
-        except FileNotFoundError:
-            code, out = None, f"gate tool {plan.run[0]} is not installed"
+        except FileNotFoundError as err:
+            code, out = None, _not_run(plan.run[0], err)
         failed = _fails(code, plan.pytest_run)
         if plan.mode == "enforce" and not failed:
             out = f"$ {' '.join(plan.run + runnable)}\n{out}"

@@ -278,7 +278,11 @@ async def process(pool, m, escalate_fn=escalate, lease=lease_secret) -> bool | N
     except Exception as err:  # noqa: BLE001 - handle() records task failures; this is
         # the lane's own trouble (the database while recording): give the task
         # back to the lane and retry the message on the ladder (R12).
-        await heartbeat.stop()
+        try:
+            await heartbeat.stop()
+        except asyncio.CancelledError:  # stopped just now: give it back all the same
+            await escalation.release(pool, task.task_id, WORKER_ID)
+            raise
         if not await escalation.release(pool, task.task_id, WORKER_ID, attempt=True):
             # R22: not ours to give back — another lane took the task over
             holder = await delivery.holder_instead(pool, task.task_id, WORKER_ID)

@@ -63,6 +63,11 @@ unchanged() { # F3: with no input set, the configuration and the images are what
     -e 's#jdbc:postgresql://postgres/swarm$#jdbc:postgresql://postgres/apicurio#' \
     -e '/^  apicurio:$/,/^  valkey:$/ s#^    networks: \[swarm-internal\]$#&\n    restart: unless-stopped#' \
     "$old/deploy/compose.yaml"
+  # D-095: an init for the agents and the two engine lanes
+  sed -i -e '/^x-agent-base:/,/^  read_only: true/ s#^  read_only: true#  init: true\n&#' \
+    -e 's#^    profiles: \[\(engines\|codex\)\]$#&\n    init: true#' "$old/deploy/compose.yaml"
+  sed -i 's#^RUN useradd --create-home --uid 10001 swarm$#& \&\& chmod 1777 /home/swarm#' \
+    "$old/deploy/Containerfile.agent" "$old/deploy/Containerfile.codex" # D-095
   rendered "$PWD" | sed "s#$PWD#TREE#g" > "$work/new.json"
   rendered "$old" | sed "s#$old#TREE#g" > "$work/old.json"
   cmp "$work/old.json" "$work/new.json" || fail "the rendered compose configuration changed"

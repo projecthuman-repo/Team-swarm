@@ -107,14 +107,16 @@ async def run(task_id: str) -> int:
             print(f"claim lost to {heartbeat.lost_to}; nothing pushed")
             return 2
     finally:
-        await heartbeat.stop()
-        await pool.execute(
-            "UPDATE tasks SET status=$3, claimed_by=NULL, heartbeat_at=NULL, updated_at=now() "
-            "WHERE task_id=$1 AND status='claimed' AND claimed_by=$2",
-            uuid.UUID(task_id),
-            holder,
-            CLAIMABLE,
-        )
+        try:
+            await heartbeat.stop()
+        finally:  # a Ctrl-C landing in stop() still clears the claim
+            await pool.execute(
+                "UPDATE tasks SET status=$3, claimed_by=NULL, heartbeat_at=NULL, updated_at=now() "
+                "WHERE task_id=$1 AND status='claimed' AND claimed_by=$2",
+                uuid.UUID(task_id),
+                holder,
+                CLAIMABLE,
+            )
     for line in result.extra.get("pr_sections", {}).get("Candidates", []):
         print(line)
     print(f"pushed {result.branch}")

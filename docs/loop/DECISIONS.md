@@ -3598,3 +3598,42 @@ Mac case and `container-nvidia` could not be.
 - *R15 said "the gate is not sealed".* It was sealed: this loop's seed
   repository had `testpaths = ["tests"]`, so the check's test, at the
   repository's root, was never collected. The seed has no `testpaths` now.
+
+## D-095 — F5: found by the first agent container that ever ran
+
+- *The agent could not start.* Docker mounts a tmpfs with the mode of the
+  image's directory below it, owned by root; `useradd` leaves the home at
+  0700, so the user was shut out of its own home and the worker died on its
+  first connection. The home is 1777 in the agent and Codex images. A target
+  image (`AGENT_IMAGE`) built before this must be built again.
+- *The worker was process 1.* It reaped nothing (zombies count against
+  `AGENT_PIDS_LIMIT`) and a SIGTERM did nothing for ten seconds, then the
+  kernel killed it and the task's claim went stale. `init: true` on the agents
+  and both engine lanes, and `stop_on_sigterm()`: `docker stop` takes 0.25 s
+  and the task is `pending` again, as the code's comments already said.
+- *The relay gave up on NATS* after 20 s, for good, while its process lived
+  on. It now keeps trying; the CDC relay also sweeps what it could not publish
+  (its log promised that, nothing did it).
+- *A check that may not be executed* (a repository's script on Docker's noexec
+  `/tmp`, or without a `#!` line) was an unexpected error, so the engine ran
+  again, up to `MAX_TASK_ATTEMPTS` times. `sandbox.CannotExecute` is a missing
+  tool to every caller: a red check with its reason. The mount stays noexec;
+  `SANDBOX_TMPFS_SIZE=4g,exec` allows it where a repository needs it.
+- *The lite smoke asked for nothing.* Given the bare title "lite smoke" the
+  model answered, rightly, that it had no task; since Q3 a run without a change
+  is red. The step injects a small real task now. What it asserts is unchanged.
+
+Checked live: agent stopped in the middle of a task, NATS away for 40 s. The
+defaults that changed have no switch: the values before could not work.
+- *Auto-merge was never armed.* Forgejo shows `branch_protections` only to a
+  repository's admins; the bot got a 403 and every pull request said
+  "`integration` has no branch protection". `agent/pull_requests.py` then reads
+  the same fields from the branch itself. Verified: armed, 201.
+- Two readings confirmed 11 further edge cases (a shutdown in a narrow window,
+  one row holding back the CDC sweep, a script as the task's verify command);
+  all are fixed, most with a test.
+
+Seen, and not a defect of the flow: in the first real task the model, repairing
+an unused import, overwrote its own new test with a copy of the source file.
+The gate stayed green: the file lints, and no test fails. A new test that
+tests nothing is recorded for a bug fix only (Q7).

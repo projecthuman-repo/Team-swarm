@@ -633,3 +633,9 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `deploy/litellm/config.yaml` `swarm-local` names the Ollama tag | extended | F5 — D-094 |
 | `scripts/finish_step.sh`, `scripts/finish_as_user.sh` | generated (new) | F5 — D-093 |
 | `tests/test_f5_integration.py` | generated (new) | F5 |
+| `deploy/Containerfile.agent`, `Containerfile.codex` (the home's mode); `deploy/compose.yaml` `init: true` on the agents, `mini-engine`, `codex-engine` | extended | F5 — D-095 |
+| `agent/agent_worker.py` `stop_on_sigterm`, `process`; `agent/delivery.py` `Heartbeat.stop` | extended | F5 — D-095 |
+| `agent/sandbox.py` `CannotExecute`, `_not_run`, `_run` | extended | F5 — D-095 |
+| `relay/relay.ts`, `relay/relay_cdc.ts` (reconnect without end; the sweep after a failure) | extended | F5 — D-095 |
+| `scripts/lite_smoke.sh` (a real task) | extended | F5 — D-095 |
+| `README.md`, `docs/RUNBOOK.md` "Bringing a machine up" | extended | F3, F10 |
