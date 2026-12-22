@@ -160,6 +160,9 @@ dependency groups names it under `[toolchain]` (`uv_groups`, `uv_extras`, `apt`)
   model's new test became a copy of the source file while it repaired something
   else, and the gate stayed green: that is caught for bug fixes only
   (`REPRO_ENFORCE`).
+- **Found, not changed:** what the engine itself commits is authored "Your Name",
+  aider's placeholder where git has no identity; what the swarm commits is the
+  bot's. Cosmetic, and the pull request is the bot's in either case.
 - A Strix scan of the default target copies the whole checkout into its
   sandbox, `deploy/.secrets/` included. Point `STRIX_TARGET` at a clean clone.
 - A checkout in which `relay/node_modules` was installed by hand fails the
