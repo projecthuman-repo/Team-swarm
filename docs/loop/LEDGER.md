@@ -652,3 +652,4 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `scripts/finish_proofs.sh target-gate`, `tests/test_f6_target.py` | new | F6 |
 | `eval/packs/team-swarm/` | generated (new) | F7 — D-099 |
 | `.pre-commit-config.yaml` (rewriting hooks skip `held_out/`) | extended | F7 — D-099 |
+| `scripts/register_schemas.sh` (waits for the registry) | extended | F5 |

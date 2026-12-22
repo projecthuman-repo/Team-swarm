@@ -557,3 +557,35 @@ def test_finish_up_sets_the_context_window(tmp_path, before, server, after):
     subprocess.run(["bash", "-c", part], cwd=tmp_path, check=True,
                    env=os.environ | {"MODEL_SERVER": server})  # fmt: skip
     assert env.read_text() == after
+
+
+@pytest.mark.parametrize("not_ready, refused, code", [(1, False, 0), (0, True, 22)])
+def test_schemas_wait_for_the_registry_and_a_refusal_fails_at_once(not_ready, refused, code):
+    """Its database was being created again; the first POST failed the bring-up."""
+    import http.server
+    import threading
+
+    seen = []
+
+    class Registry(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def answer(self):
+            self.rfile.read(int(self.headers.get("content-length") or 0))
+            seen.append(self.command)
+            starting = self.command == "GET" and seen.count("GET") <= not_ready
+            self.send_response(500 if starting else 409 if refused and seen[-1] == "POST" else 200)
+            self.send_header("content-length", "0")
+            self.end_headers()
+
+        do_GET = do_POST = answer
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Registry)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    env = os.environ | {"APICURIO_URL": f"http://127.0.0.1:{server.server_port}", "NO_PROXY": "*"}
+    r = subprocess.run([os.path.join(ROOT, "scripts", "register_schemas.sh")], env=env,
+                       capture_output=True, text=True, timeout=60)  # fmt: skip
+    server.shutdown()
+    assert r.returncode == code, r.stderr
+    assert seen == ["GET"] * (not_ready + 1) + ["POST"] * (1 if refused else 3)
