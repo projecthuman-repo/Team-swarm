@@ -471,12 +471,12 @@ paste Post 2; it continues from the first open row.
 |---|---|---|---|
 | F0 | Preflight | DONE | `docs/loop/HOST.md`: the daemon runs, a container ran, an internal network isolates, the push is accepted; five hosts to allow |
 | F1 | The finish check | DONE | `make finish-check`, `make finish-up`, `scripts/finish_job.sh`, `scripts/finish_record.sh`; `tests/test_f1_finish.py`; D-085 |
-| F2 | Tools | OPEN |  |
-| F3 | Images, the model server and the model | OPEN |  |
-| F4 | Forgejo, provisioned by one script | OPEN |  |
+| F2 | Tools | DONE | syft 1.58.0 and percli 0.55.1, checksums verified; `make ci-local` green with both licence gates over the real tree; `tests/test_f2_tools.py`; D-086 |
+| F3 | Images, the model server and the model | ONE PROOF OPEN | seven images build through optional inputs and are byte for byte what they were without them; `MODEL_SERVER` in three modes; Ornith 9B answers, 40 prompt and 3.2 output tokens a second here; agents reach the model and nothing public. `F3 finish-up from empty` needs the owner's word: it deletes every container, image and volume of this machine first |
+| F4 | Forgejo, provisioned by one script | DONE | `make forgejo-provision`: a second run changes nothing; the bot's push to `main` is refused, to `feature/x` accepted; D-092 |
 | F5 | `make verify-integration`, step by step | OPEN |  |
-| F6 | The first target is this repository | OPEN |  |
-| F7 | A task pack from this repository's history | OPEN |  |
+| F6 | The first target is this repository | DONE | `swarm-target-team-swarm:dev`; fast, types and full green inside it with no network; D-098 |
+| F7 | A task pack from this repository's history | DONE | `eval/packs/team-swarm`: 84 validated, 8 rejected with their reasons; D-099 |
 | F8 | The baseline | OPEN | needs a GPU |
 | F9 | The eleven comparisons | OPEN | need the baseline |
 | F10 | Close | OPEN |  |

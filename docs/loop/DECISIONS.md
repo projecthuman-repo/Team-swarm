@@ -3734,3 +3734,25 @@ The pre-commit hooks rewrote four held-out files (formatting). They are copies
 of tests as their commits had them, so the four hooks that rewrite skip
 `eval/packs/*/*/held_out/`; the ones that only look (keys, merge conflicts,
 size) and `ruff check .` still cover them. All 171 files equal their commits'.
+
+## D-100 — F5: a real task that failed, and why
+
+On the final code the lite smoke's task ended red after two repairs. Nothing of
+the swarm failed: claimed, run, checked, repaired twice, failed with its reason,
+not pushed. Two causes, both in how the model and aider work together:
+
+1. *The task's wording.* "Lite smoke: add smoke_check.py …" read as a request
+   for a smoke test; the model checked the project's modules and wrote no
+   `is_even`. The wording is this loop's own (D-095) and is plain now. What the
+   step asserts is unchanged. This loop's test that the smoke asks for something
+   named the old file; it names the function now.
+2. *A repair that changes nothing.* Asked to remove one unused import, the model
+   as aider's editor showed the file twice, first as it was, then as it should
+   be. With the edit format `whole`, aider 0.86.2 applies the first of two
+   listings that both carry the file's name (`wholefile_coder.py`, `seen`).
+   Reproduced alone, with the same message: the engine ends well, the import
+   stays, the next cycle is red again.
+
+The edit format is a default that depends on the model; it changes only on an
+`ADOPT` (conventions/evaluation.md), and comparison 4 of `make compare-all`
+measures exactly this one. So nothing is changed here; OWNER_STOP.md says it.

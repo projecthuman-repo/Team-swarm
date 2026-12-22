@@ -653,3 +653,4 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `eval/packs/team-swarm/` | generated (new) | F7 — D-099 |
 | `.pre-commit-config.yaml` (rewriting hooks skip `held_out/`) | extended | F7 — D-099 |
 | `scripts/register_schemas.sh` (waits for the registry) | extended | F5 |
+| `scripts/lite_smoke.sh` (a plain task text) | extended | F5 — D-100 |

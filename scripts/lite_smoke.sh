@@ -92,9 +92,10 @@ make --no-print-directory forgejo || exit 1
 "$RUNTIME" compose "${FULL[@]}" --profile swarm up -d --build relay agent-backend || exit 1
 
 # A real task, small enough for any model: a bare "lite smoke" asks for nothing,
-# and a run that changes nothing is red (Q3).
-TASK="Lite smoke: add smoke_check.py with a function is_even(n: int) -> bool, true for even integers, \
-and tests/test_smoke_check.py testing it for 0, 1, 2 and -3. Change nothing else."
+# and a run that changes nothing is red (Q3). It does not say "smoke": asked for
+# a smoke_check.py, the model wrote a check of the whole project (D-100).
+TASK="Add evenness.py with a function is_even(n: int) -> bool, true for even integers, \
+and tests/test_evenness.py testing it for 0, 1, 2 and -3. Change nothing else."
 out="$(uv run --no-sync python scripts/inject_task.py --role backend --title "$TASK")" || exit 1
 echo "$out"
 task_id="$(printf '%s\n' "$out" | sed -n 's/^injected backend task \([0-9a-f-]*\):.*/\1/p' | head -1)"

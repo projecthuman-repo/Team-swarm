@@ -377,7 +377,7 @@ async def test_a_shutdown_between_the_claim_and_the_work_gives_the_task_back(mon
 def test_the_lite_smoke_asks_for_something():
     """A bare "lite smoke" asks for nothing, and a run without a change is red (Q3)."""
     text = open(os.path.join(ROOT, "scripts", "lite_smoke.sh")).read()
-    assert '--title "$TASK"' in text and "add smoke_check.py" in text
+    assert '--title "$TASK"' in text and "a function is_even(n: int) -> bool" in text
     # what the step asserts is unchanged
     assert "reached done" in text and "no pull request for feature/" in text
 

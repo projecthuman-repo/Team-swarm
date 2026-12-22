@@ -1,253 +1,172 @@
 # OWNER_STOP — what only the owner can do
 
-The code-quality round (Q0–Q16) stops here: v4.2.0 → v4.3.0, on
-`feature/code-quality`, which contains PR #3 (`feature/lean-precise`).
-Everything a dev session can prove is proven and recorded in
-[STATE.md](STATE.md). The six steps below need your credentials, your
-runtime host or your target repositories. They are one batch, **in this
-order**; none asks for a decision. What you may want to look at afterwards
-is in "For your information". The earlier rounds' notes are in this file's
-history (`git show fb32d6a:docs/loop/OWNER_STOP.md`).
+The finish round (F0–F10) stops here. It brought the whole system up on a
+machine without a GPU, ran it on real tasks, and fixed what only a real
+runtime shows. What is proven, and how, is in [STATE.md](STATE.md); `make
+finish-check` decides it again at any time and ends with
+`FINISH-CHECK: OWNER <n>`: the rows below that carry a row's name (F5, F8,
+F9) are those `<n>`. None asks for a decision. Do them **in this order**.
 
-## 1. Confirm the Forgejo bot token — and that it may open and merge pull requests
+The code-quality round's notes (the switches that restore each earlier
+behaviour, engines not evaluable, what was found and not changed) are in this
+file's history: `git show c738766:docs/loop/OWNER_STOP.md`.
 
-The token at OpenBao `secret/data/swarm/forgejo` must be valid for the bot
-account, which pushes `feature/*` only, and — new in this round — opens one
-pull request per green task and arms it to merge into `integration` when
-its checks pass:
+## 1. Merge the two pull requests
 
-```bash
-TOKEN_HEADER() { curl -s -H "X-Vault-Token: $OPENBAO_TOKEN" \
-  "$OPENBAO_ADDR/v1/secret/data/swarm/forgejo" | jq -r '"Authorization: token " + .data.data.token'; }
-TOKEN_HEADER | curl -s -o /dev/null -w '%{http_code}\n' -H @- "$FORGEJO_URL/api/v1/user"
-# expect 200 (the token travels on stdin, never on a command line)
-TOKEN_HEADER | curl -s -H @- "$FORGEJO_URL/api/v1/repos/$FORGEJO_OWNER/$FORGEJO_REPO" | jq .permissions
-# expect "push": true — Forgejo lets a user with write access open pull
-# requests and use "merge when checks succeed" on a branch that requires checks
-```
+First #3 (`feature/lean-precise` → `main`), then #4 (`feature/code-quality`
+→ `main`), **each with a merge commit** — not squash, not rebase: the history
+is one commit per task, the tags point into it, and the task pack names its
+commits. GitHub shows no checks on either: CI is Forgejo Actions only, by
+canon; the same gates ran here with `make ci-local`.
 
-If the bot cannot merge into `integration`, the pull requests are opened
-and not armed, and each says why in its body (`SWARM_AUTO_MERGE=0` turns
-the arming off on purpose). Nothing in the pull request contains a secret.
-
-## 2. Only if a v4.1 database exists: upgrade it
+Then the tags, which this session's git proxy may refuse:
 
 ```bash
-psql "$DATABASE_URL" -c '\d lessons' | grep embedding   # vector(384) unless you run bge-m3
+git fetch origin
+git tag lean-phase-0 af5dcd3;  git tag lean-phase-1 6ab3dfd;  git tag lean-phase-2 22bd2ef
+git tag lean-phase-3 056a89c;  git tag lean-review-round dd3a611
+git tag lean-closing-round a357273;  git tag lean-last-fixes 52516a6
+git tag quality-phase-a f6d6c09;  git tag quality-phase-b a3a25cc
+git tag quality-phase-c f0ade37;  git tag quality-phase-d d1f86a1
+git tag quality-fixes 047b6e7;  git tag quality-close c738766
+git tag finish-close @FINISH_CLOSE@
+git push origin --tags
 ```
 
-If it shows `vector(1024)` and you do not run bge-m3 (`EMBEDDING_DIM=1024`),
-switch back first:
+## 2. The measurement, on a machine with a GPU (F8, F9)
 
-```sql
-DROP INDEX IF EXISTS lessons_embedding_idx;
-ALTER TABLE lessons ALTER COLUMN embedding TYPE vector(384) USING NULL;
-CREATE INDEX lessons_embedding_idx ON lessons USING hnsw (embedding vector_cosine_ops);
-```
+Everything is prepared: the pack (`eval/packs/team-swarm`, 84 tasks mined from
+this repository's history) and the plan ([compare-all-plan.md](compare-all-plan.md)).
+On this machine's processor it would take weeks — baseline estimate: 210 h.
 
-Then, in this order:
+**Bring the machine up** (a checkout of `main` once merged, else of
+`feature/code-quality`; Docker or Podman with compose, `uv`, `jq`, `git`):
 
 ```bash
-make migrate         # 002–014; 014_code_quality.sql is this round's one migration (the
-                     # change's size, the pull request number, the types-stage timing,
-                     # restored protected files, fail-to-pass, blocked); stops on the first error
-make bootstrap       # idempotent; keeps stored secrets; brings the SWARM_TASKS consumers
-                     # to the 90 s ack wait with no backoff, in place — before the workers
-make models          # the Ornith model and the embedding model (all-minilm)
-python scripts/seed_knowledge.py --reembed   # stored vectors only match with the current embedder
+uv sync --frozen --group agent --group dev --extra orchestration
+cat >> deploy/.env <<'EOF'
+MODEL_SERVER=container-nvidia
+OLLAMA_CONTEXT_LENGTH=131072
+EOF
+scripts/finish_record.sh docs/loop/finish-evidence.tsv "F3 finish-up from empty" -- make finish-up
+make finish-check     # says what is proven on this machine
 ```
 
-A database already at v4.2 (PR #3) needs only `make migrate` (014).
+`make finish-up` brings up the daemon, the tools, the images, the spine, Forgejo
+and the models, and may be repeated. Recorded like this on a machine that had
+none of it, it is also the one proof of F3 that the building session did not
+make: there it needed every container, image and volume deleted first.
 
-## 3. On the runtime host: `make verify-integration`
+`MODEL_SERVER=container-nvidia` needs the NVIDIA Container Toolkit; on a Mac,
+or where Ollama already runs on the machine itself, use `MODEL_SERVER=host` and
+set `OLLAMA_CONTEXT_LENGTH` where that Ollama is started. 131072 is what the
+security scan in step 3 needs; 16384 is enough for everything else, on a
+smaller GPU.
 
-On the Podman / GPU / spine host, in a checkout of **`feature/code-quality`**:
+**F8, the baseline** — overnight, resumable (the same command again):
 
 ```bash
-# once — the two tools the dev session could not install or run:
-#   syft    https://github.com/anchore/syft     (license gate: code directories, npm locks, repository)
-#   percli  https://github.com/perses/perses    (dashboard lint; v0.55.1, the pinned Perses)
-uv sync --frozen --group agent --group dev --extra orchestration   # as `make ci-local`
-export LITE_SMOKE_FORGEJO_TOKEN=<the Forgejo bot token of step 1>
-make verify-integration
+make baseline PACK=team-swarm            # three runs per task
+git add eval/reports/team-swarm && git commit -m "finish(F8): the baseline"
 ```
 
-It runs every deferred check, never stops at the first failure, prints a
-PASS / FAIL / SKIP table and the network mode this host needs, and exits
-non-zero if any step failed. **If any step prints FAIL, paste the table
-(and the failing step's output) into the session that built this branch.**
-It fixes the step on `feature/code-quality`; run `make verify-integration`
-again on the updated branch before going on.
-
-This round's steps (the earlier rounds' steps are unchanged and listed by
-the target itself):
-
-| step | proves | needs |
-|---|---|---|
-| Q4 lite smoke asserts the pull request | the smoke task's branch becomes one pull request into `integration`, armed | the lite spine, Forgejo 11, the token |
-| Q8 target image for the TypeScript fixture | `make target-image` builds for `tests/fixtures/ts-target`; inside it, with `--network none`, a scripted task passes fast, types (`tsc --noEmit`) and full (`node --test`) | container runtime, registry.npmjs.org (build only) |
-| Q12 engine image | `make engine-image ENGINE=mini` builds; inside it (`--network none`, read-only) the swarm's mini-swe-agent invocation completes a task against a scripted model; `ENGINE=openhands` refuses to build | container runtime, pypi.org (build only) |
-| Q13 smoke-pack baseline | `make baseline PACK=smoke RUNS=1`: the environment record and the smoke pack under today's defaults | the spine and the models |
-
-When every step is PASS or an expected SKIP, commit what it produced
-(`docs/footprint-baseline.md`, `eval/reports/smoke/`, `git add -f
-eval/last_report.md`), on the branch.
-
-## 4. For each repository the swarm will write code for
+**F9, the eleven comparisons** — after the baseline, in the plan's order, also
+resumable. Two of them need a second model:
 
 ```bash
-make profile-init TARGET=<checkout>          # review the proposed .swarm/checks.toml
-# commit .swarm/checks.toml to that repository's integration branch
-make target-image TARGET=<checkout>          # prints the tag
-# set, for the agents (deploy/.env; Kubernetes: the ConfigMap and install.sh):
-#   FORGEJO_OWNER=<owner>  FORGEJO_REPO=<repo>  AGENT_IMAGE=<the printed tag>
+make models REVIEW_MODEL=<a model of another family, by its Ollama tag>
+export EVAL_REVIEW_MODEL=<the same tag>
+export EVAL_MAKER_MODEL=<the maker's own GGUF tag, where it exists>
+make compare-all PACK=team-swarm DRY_RUN=1    # the plan again, now with a time estimate
+make compare-all PACK=team-swarm
 ```
 
-Then require status checks on that repository's `integration` branch
-(branch protection, "Enable status check", the profile's CI job names): the
-swarm arms auto-merge only where checks are required. Rebuild the target
-image whenever a lockfile changes.
+It runs all of them in order: 1 sampling, 2 guidance, 3 protection,
+4 edit-format, 5 architect, 6 context-pack, 7a codex, 7b mini-swe-agent
+(7c OpenHands is not evaluable: its licences), 8 the models and precisions the
+machine can serve, 9 candidates, 10 lessons, 11a–c the reviewers. One alone:
+`make compare PACK=team-swarm B="K=V,…"` with the settings the plan shows.
 
-## 5. Mine a pack, take the baseline, run the comparisons
+**The rule:** in `eval/reports/DECISIONS.md` each `ADOPT` becomes one commit
+that changes that one default (`finish(F9): adopt <setting>`), with its row as
+the evidence; `REJECT` and `NO DIFFERENCE DETECTED` change nothing. Paste the
+file into a session of this repository and it does that.
 
-Overnight runs on the runtime host, each resumable (rerun the same command):
+## 3. What was built here and could not be run here
+
+- **The two GPU modes of the model server.** `MODEL_SERVER=container-nvidia` was
+  rendered and compared, never started; `MODEL_SERVER=host` ran against a real
+  Ollama on this processor, not on a Mac's GPU. Step 2 is their first run.
+- **F5, two steps of `make verify-integration`** that would take more than eight
+  hours on this processor. On the machine of step 2:
+
+  *L2.3/L3.3/R4 shadow-eval, full ten-task golden pack per embedder: api default and fastembed first-pass green rate >= the v4.1 baseline*
+  — thirty real tasks, estimated at 11 h here:
+
+  ```bash
+  STEPS='^L2.3/L3.3/R4 shadow-eval' make verify-integration VI=./scripts/finish_step.sh
+  git add -f eval/last_report.md docs/loop/verify-integration.tsv
+  ```
+
+  *R7 v4.2 Strix quick scan from the locked security group (needs Docker + the model gateway)*
+  — its first request alone has 61,981 tokens, 26 minutes of reading per
+  agent here; estimated at 24 h or more. It needs the window of step 2:
+
+  ```bash
+  make litellm        # the gateway; it generates its key in deploy/.secrets/
+  STEPS='^R7 v4.2 Strix' make verify-integration VI=./scripts/finish_step.sh
+  ```
+
+  Commit the table afterwards. `make verify-integration` runs all steps.
+- **The hosted fallback** stays off (INV-027): the real escalation run is the
+  one step that reports SKIP.
+
+## 4. The Forgejo Actions runner, and branch protection
+
+- **Egress allow-list for the runner** (jobs `gates`, `proto-compat`, `strix`,
+  the image builds): `ghcr.io`, `pkg-containers.githubusercontent.com`,
+  `gcr.io`, `registry.npmjs.org`, `pypi.org`, `files.pythonhosted.org`,
+  `download.pytorch.org`, `deb.debian.org`, `github.com`,
+  `raw.githubusercontent.com`, and your registry mirror for `python:3.12-*`
+  and `node:22-slim`. The advisory `strix` job also needs the secret
+  `LLM_API_KEY`: the model gateway's key (`scripts/gateway_key.sh` prints it).
+- **Branch protection** on `integration` and `main`: required checks `gates`
+  and `proto-compat` (`security` stays advisory). The local Forgejo of `make
+  finish-up` has this for `swarm/sandbox-repo` already.
+
+## 5. For each further repository
 
 ```bash
-make mine-pack TARGET=<checkout> PACK=<name> MAX=100   # aim for 50+ valid tasks (eval/packs/<name>)
-make baseline PACK=<name>                              # 3 runs per task
-make compare-all PACK=<name> DRY_RUN=1                 # the eleven comparisons and the estimate
-EVAL_REVIEW_MODEL=<tag> make compare-all PACK=<name>   # make models REVIEW_MODEL=<tag> first
+make profile-init TARGET=<checkout>      # review .swarm/checks.toml, commit it there
+make target-image TARGET=<checkout>      # prints the tag for AGENT_IMAGE in deploy/.env
+make mine-pack TARGET=<checkout> PACK=<name> MAX=100
+make baseline PACK=<name>                # then: make compare-all PACK=<name>
 ```
 
-**Paste `eval/reports/DECISIONS.md` into this session.** It applies each
-`ADOPT` as one commit changing that default, with the report row as the
-evidence; `REJECT` and `NO DIFFERENCE DETECTED` change nothing
-(`conventions/evaluation.md`).
-
-## 6. Merge, tag, protect
-
-1. Merge PR #3 (`feature/lean-precise` → `main`), then this pull request
-   (`feature/code-quality` → `main`), **each with a merge commit** (not
-   squash, not rebase): the history is one commit per task, and the tags
-   point into it.
-2. Recreate and push the tags — the session's git proxy refuses tag pushes:
-
-   ```bash
-   git fetch origin
-   git tag lean-phase-0 af5dcd3;  git tag lean-phase-1 6ab3dfd;  git tag lean-phase-2 22bd2ef
-   git tag lean-phase-3 056a89c;  git tag lean-review-round dd3a611
-   git tag lean-closing-round a357273;  git tag lean-last-fixes 52516a6
-   git tag quality-phase-a f6d6c09;  git tag quality-phase-b a3a25cc
-   git tag quality-phase-c f0ade37;  git tag quality-phase-d d1f86a1
-   git tag quality-fixes 047b6e7
-   git tag quality-close origin/feature/code-quality   # the branch's head as merged
-   git push origin --tags
-   ```
-
-3. **Egress allow-list for the Forgejo Actions runner** (jobs `gates`,
-   `proto-compat`, `strix`, and the image builds): `ghcr.io`, `gcr.io`,
-   `registry.npmjs.org`, `pypi.org`, `files.pythonhosted.org`,
-   `download.pytorch.org`, `github.com`, `raw.githubusercontent.com`, and
-   your registry mirror for `python:3.12-*` / `node:22-slim`.
-4. **Branch protection** on `integration` and `main`: required checks
-   `gates` and `proto-compat` (`security` stays advisory). GitHub shows no
-   check runs on the pull requests: CI is Forgejo Actions only, by canon;
-   the same gates ran in the session with `make ci-local`.
+Set `FORGEJO_OWNER`, `FORGEJO_REPO` and `AGENT_IMAGE` for the agents, and require
+status checks on that repository's `integration`: the swarm arms auto-merge only
+where checks are required. A repository whose tests need more than its default
+dependency groups names it under `[toolchain]` (`uv_groups`, `uv_extras`, `apt`).
 
 ---
 
 ## For your information
 
-Nothing here blocks the six steps.
-
-### Decided here — and reversible
-
-Every behaviour this round changed has a switch that restores the one
-before; with all of them at the restoring value, the scripted-engine flow is
-exactly `feature/lean-precise`'s (`tests/test_q16_equivalence.py` runs both
-trees and compares the outcome, the prompts and the pushed branch).
-
-| what | default now | restores the flow before |
-|---|---|---|
-| guidance files and the target's `AGENTS.md` given to every engine (Q2) | on | `SWARM_GUIDANCE_FILES=` (empty) |
-| the model maker's sampling for Ornith (Q2) | on | `SWARM_MODEL_SETTINGS=0` |
-| the engine's uncommitted work is committed (Q3) | on | `SWARM_COMMIT_WORK=0` |
-| an unchanged tree is red, never pushed (Q3) | on | `ALLOW_EMPTY_CHANGE=1` |
-| a green task opens one pull request (Q4) | on | `SWARM_OPEN_PR=0` |
-| it is armed to merge into `integration` when checks are required (Q4) | on | `SWARM_AUTO_MERGE=0` |
-| the base the clone starts from and the pull request targets (Q4) | `integration` | `FORGEJO_BASE_BRANCH` |
-| the repository's checks profile (Q5) | only where `.swarm/checks.toml` exists | remove the file |
-| existing tests and the gate's configuration are read-only (Q6) | on | `PROTECT_TESTS=0`; per task, the `swarm-tests-change` label |
-| a bug fix's new test must fail on the base (Q7) | on | `REPRO_ENFORCE=0` |
-| `SWARM_BLOCKED.md` ends a task for a human (Q7) | on | `BLOCKED_EXIT=0` |
-| the agents run a target image (Q8) | off | `AGENT_IMAGE` unset |
-| aider's architect mode (Q13, a comparison's dimension) | on, as before | `SWARM_ARCHITECT=0` turns it off |
-| mini-swe-agent / OpenHands refuse to run outside the sealed image (Q12) | on | `ENGINE_ON_HOST=1` |
-| candidates for swarm-hard tasks (Q14) | off (1) | — |
-| lessons from outcomes (Q15) | off | — |
-| the branch of a task is pushed with `--force`, replacing a redelivered task's own branch (Q4) | on | `SWARM_PUSH_FORCE=0` |
-| a failed run's metrics and the round's columns are written (Q3) | on | `SWARM_ROUND_METRICS=0` |
-| `.swarm/checks.toml` drives the gate where it exists (Q5) | on | `SWARM_CHECKS_PROFILE=0` |
-| a target image's dependency rules: only a dependency change fails a task, the root venv first (Q8, Q16) | on | `SWARM_DEPS_Q16=0` |
-| the node version of a profile is a range's first major (Q8, Q16) | on | `TARGET_NODE_Q16=0` |
-| the miner's Q16 corrections (test modules only, the target's dependencies, `origin/integration`, a rerun replaces the pack) | on | `MINE_PACK_Q16=0` |
-| pack runs' Q16 corrections (context pack and lessons applied, base-only remote, a timeout recorded) | on | `EVAL_Q16=0` |
-| mini-swe-agent / OpenHands stop themselves before the sandbox's kill (Q12, Q16) | 120 s margin | `ENGINE_TIME_MARGIN_S=0` |
-| `AGENTS.md` rule 7 names `SWARM_BLOCKED.md`, rule 8 protects tests (Q6, Q7) | new wording | with `BLOCKED_EXIT=0` / `PROTECT_TESTS=0` the engine is given a copy with R21's rule 7 / without rule 8 (D-077) |
-| when the engine itself commits the swarm's `AGENTS.override.md`, the run's commits are squashed into one bot commit with the task's title (Codex's own messages are lost then) | with guidance on | `SWARM_GUIDANCE_FILES=` |
-
-**The target image's licence.** A target image (`make target-image`)
-carries the target repository's own dependencies under their own licences,
-next to the agent image (Zone C) and the `node` binary (MIT; never npm). It
-is built on your host for that repository's checks, is not distributed, and
-is in no image map of the license gate; whoever builds one takes on that
-repository's dependency licences, as by running its tests
-(`conventions/licensing.md`, "Target images").
-
-**Engines not evaluable.**
-
-| engine | why | what stays |
-|---|---|---|
-| OpenHands — `openhands-sdk` and `openhands-tools` 1.65.0 | the Zone C license gate refuses its closure: `func-timeout` 4.3.5 (LGPL, required by openhands-tools; no override row can clear it), `lmnr-claude-code-proxy` 0.2.0 (`LicenseRef-Proprietary`, via lmnr, required by openhands-sdk), and no license metadata for openhands-sdk, openhands-tools, agent-client-protocol, lupa, uritemplate. (Its `openhands` CLI has no headless mode, so the adapter drives the SDK.) | the `engine-openhands` group and its adapter (`agent/engines/openhands_run.py`), which ran here against a scripted model server; no image, no compose service. To evaluate it you would decide the licence question (rows in `conventions/licensing.md`), then add an `openhands` case to `deploy/Containerfile.engine` |
-
-### Found, and not changed
-
-- `uv export` lists h2, hpack and hyperframe (MIT) in the generated pip
-  add-on `requirements-orchestration.txt` since the engine groups were
-  locked — an artefact of the conflict markers; `uv sync` of the same
-  selection installs none of them, and no image or CI environment changed
-  (D-072 (e)). The plain developer `uv sync` moves filelock 3.32.7 → 4.3.2.
-- A pack side killed after a run wrote its outcome lesson but before the run
-  was recorded reads that lesson when the rerun repeats the task (D-081).
-- The guidance bound's warning still names the 32 KiB bound when the room
-  left after the target's `AGENTS.md` is the real limit (a log line only).
-- Four switches of the fix round carry the round's name (`SWARM_DEPS_Q16`,
-  `TARGET_NODE_Q16`, `MINE_PACK_Q16`, `EVAL_Q16`); each is documented in
-  `.env.example`.
-- Carried from R13: the triage pass can open a second issue for one failure
-  if the process dies between Forgejo creating the issue and the database
-  commit (no idempotency key in Forgejo's API; a duplicate beats a lost
-  failure).
-
-### Not verified here — no way to check from the session
-
-- **No container was built or run**: the target image, the engine image,
-  their smokes, the smoke-pack baseline (step 3). `docker compose config`
-  rendered every compose file and profile, including `engines`
-  (`mini-engine` on `swarm-internal` only).
-- **No real model was called.** Every flow ran with the scripted engine;
-  mini-swe-agent 2.4.6 and the OpenHands SDK 1.65.0 ran their real code
-  against a scripted chat-completions server. Whether Ornith follows the
-  guidance, the sampling and each engine's tool format is what step 5
-  measures.
-- **Forgejo 11's pull-request API** ran against the fake server in
-  `tests/swarm_fixtures.py`, checked against the pyforgejo 2.0.7 client
-  generated from Forgejo's swagger; the lite smoke (step 3) checks it on the
-  pinned Forgejo.
-- **Ollama's `/api/show`** (the baseline's model record) was read from
-  Ollama's API documentation; an unreachable or changed endpoint is
-  recorded as an error in `environment.json`, never fatal.
-- The maker's own GGUF tag for Ornith could not be confirmed from here;
-  comparison 8 runs it only with `EVAL_MAKER_MODEL` set.
-- syft has never run against this tree; the Python verdict of the license
-  gate (every image's closure, the engine image's included) ran here.
+- **Found, not changed: repairs are often lost.** Asked to repair, Ornith tends
+  to show the file twice, before and after, and aider's edit format `whole`
+  applies the first, so the repair changes nothing (D-100). Comparison 4 of
+  step 2 (`editor-diff`) measures the alternative: read it first.
+- **Found, not changed: a test that tests nothing.** In the first real task the
+  model's new test became a copy of the source file while it repaired something
+  else, and the gate stayed green: that is caught for bug fixes only
+  (`REPRO_ENFORCE`).
+- A Strix scan of the default target copies the whole checkout into its
+  sandbox, `deploy/.secrets/` included. Point `STRIX_TARGET` at a clean clone.
+- A checkout in which `relay/node_modules` was installed by hand fails the
+  licence gate (zone C); remove the folder, the image build does not need it.
+- Codeberg blocks this cloud machine's address. Forgejo's image came from its
+  own mirror, `data.forgejo.org`, as Forgejo's documentation says.
+- The Ollama server asks `ollama.com` for model recommendations and its cloud
+  catalogue now and then; nothing depends on the answer, and agents cannot reach
+  it. `OLLAMA_NO_CLOUD=1` in that service's environment switches it off.
+- Changed defaults of this round and their switches: `LEDGER.md`, rows F1–F7.
