@@ -472,7 +472,7 @@ paste Post 2; it continues from the first open row.
 | F0 | Preflight | DONE | `docs/loop/HOST.md`: the daemon runs, a container ran, an internal network isolates, the push is accepted; five hosts to allow |
 | F1 | The finish check | DONE | `make finish-check`, `make finish-up`, `scripts/finish_job.sh`, `scripts/finish_record.sh`; `tests/test_f1_finish.py`; D-085 |
 | F2 | Tools | DONE | syft 1.58.0 and percli 0.55.1, checksums verified; `make ci-local` green with both licence gates over the real tree; `tests/test_f2_tools.py`; D-086 |
-| F3 | Images, the model server and the model | ONE PROOF OPEN | seven images build through optional inputs and are byte for byte what they were without them; `MODEL_SERVER` in three modes; Ornith 9B answers, 40 prompt and 3.2 output tokens a second here; agents reach the model and nothing public. `F3 finish-up from empty` needs the owner's word: it deletes every container, image and volume of this machine first |
+| F3 | Images, the model server and the model | DONE | seven images build through optional inputs and are byte for byte what they were without them; `MODEL_SERVER` in three modes; Ornith 9B answers, 40 prompt and 3.2 output tokens a second here; agents reach the model and nothing public. on the owner's word every container, image and volume was deleted and `make finish-up` brought all of it back in 380 seconds |
 | F4 | Forgejo, provisioned by one script | DONE | `make forgejo-provision`: a second run changes nothing; the bot's push to `main` is refused, to `feature/x` accepted; D-092 |
 | F5 | `make verify-integration`, step by step | DONE HERE, 2 STEPS WITH THE OWNER | 20 of 23 steps PASS on the final code, the real escalation run SKIP by design; the shadow evaluation (30 tasks) and the Strix scan are above eight hours on this processor. Real tasks end in pull requests armed for `integration`; the ten-task baseline: 2 green at the first try, 1 after a repair (HOST.md); D-093 to D-102 |
 | F6 | The first target is this repository | DONE | `swarm-target-team-swarm:dev`; fast, types and full green inside it with no network; D-098 |
@@ -482,4 +482,4 @@ paste Post 2; it continues from the first open row.
 | F10 | Close | DONE | on the final code: `make ci-local` 1163 passed, 19 skipped, every gate; the suite with Postgres 1159 passed, 23 skipped; every step of `verify-integration.tsv` fresh; `OWNER_STOP.md` rewritten; pull request #4's text brought up to date |
 
 **The finish round is closed** (2026-12-22). Left: what needs the owner or a GPU
-(F5's two long steps, F8, F9) and one proof of F3, all in [OWNER_STOP.md](OWNER_STOP.md).
+(F5's two long steps, F8, F9), all in [OWNER_STOP.md](OWNER_STOP.md).

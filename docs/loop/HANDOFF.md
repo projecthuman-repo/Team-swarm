@@ -2,11 +2,9 @@
 
 Rewritten every turn, under 40 lines. The charter is `FINISH.md`.
 
-**Now:** F0 to F9 are done as far as this machine goes. What waits for the owner is
-`OWNER_STOP.md`: F5's two long steps, F8, F9. One proof of F3 was not made here,
-`F3 finish-up from empty`: it deletes every container, image and volume first, and
-the session's permission check refused that without the owner's word. Recorded on
-a new machine it needs no deleting (OWNER_STOP.md, step 2).
+**Now:** F0 to F10 are done as far as this machine goes. What waits for the owner is
+`OWNER_STOP.md`: F5's two long steps, F8, F9. The last proof, `F3 finish-up from
+empty`, was made on 2026-12-23 after the owner allowed the deletion.
 
 **The code is frozen** at the commit named in `verify-integration.tsv`. Any change
 outside `docs/`, `eval/reports/` and `eval/packs/team-swarm` makes every recorded step

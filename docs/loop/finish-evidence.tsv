@@ -11,3 +11,4 @@ F3 compose unchanged	PASS	5825bc9b172abe7d53696553157c03c50b7aef40	396	2026-12-2
 F6 fast, types and full in the target image without network	PASS	6da35a8acc30b6cdf37091f2c5ac19bbd85ea948	995	2026-12-22T19:56:51Z
 F10 ci-local	PASS	6da35a8acc30b6cdf37091f2c5ac19bbd85ea948	968	2026-12-22T20:29:08Z
 F10 postgres suite	PASS	6da35a8acc30b6cdf37091f2c5ac19bbd85ea948	770	2026-12-22T20:41:58Z
+F3 finish-up from empty	PASS	d46212df88f023545df94a924d921496d0c5c866	380	2026-12-23T05:18:00Z

@@ -48,14 +48,11 @@ cat >> deploy/.env <<'EOF'
 MODEL_SERVER=container-nvidia
 OLLAMA_CONTEXT_LENGTH=131072
 EOF
-scripts/finish_record.sh docs/loop/finish-evidence.tsv "F3 finish-up from empty" -- make finish-up
+make finish-up        # daemon, tools, images, spine, Forgejo, models; may be repeated
 make finish-check     # says what is proven on this machine
 ```
 
-`make finish-up` brings up the daemon, the tools, the images, the spine, Forgejo
-and the models, and may be repeated. Recorded like this on a machine that had
-none of it, it is also the one proof of F3 that the building session did not
-make: there it needed every container, image and volume deleted first.
+From an empty Docker it took 6 minutes here, downloads included.
 
 `MODEL_SERVER=container-nvidia` needs the NVIDIA Container Toolkit; on a Mac,
 or where Ollama already runs on the machine itself, use `MODEL_SERVER=host` and
