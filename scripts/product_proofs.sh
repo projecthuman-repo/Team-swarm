@@ -315,11 +315,13 @@ main() {
 }
 
 cloud() {
-  local server ip rule out id state calls
+  local server ip out id state log calls answers
   server="$(service ollama)"
-  ip="$("$RUNTIME" inspect --format '{{.NetworkSettings.Networks.deploy_egress.IPAddress}}' "$server")"
-  "$RUNTIME" restart "$server" > /dev/null # what it asks when it starts counts too
-  # every new connection from the server to anywhere outside, counted by the kernel
+  address() { "$RUNTIME" inspect --format '{{.NetworkSettings.Networks.deploy_egress.IPAddress}}' "$server"; }
+  ip="$(address)"
+  # every new connection from the server to anywhere outside, counted by the kernel; not
+  # its name lookups, which the runtime forwards itself: a lookup that fails is in its log.
+  # `rule` is no local: the trap reads it after this function
   rule=(DOCKER-USER -s "$ip" ! -d 172.16.0.0/12 -m conntrack --ctstate NEW -m comment --comment product-proofs)
   iptables -I "${rule[@]}" || fail "cannot count connections here"
   trap 'iptables -D "${rule[@]}"; rm -rf "${work:?}"' EXIT
@@ -328,12 +330,15 @@ cloud() {
   "$RUNTIME" exec "$server" timeout 3 bash -c 'echo > /dev/tcp/1.1.1.1/443' 2> /dev/null
   [ "$(count)" -ge 1 ] || fail "a connection made on purpose was not counted"
   iptables -Z DOCKER-USER
-  out="$(make --no-print-directory task TITLE="Add tenfold.py with a function tenfold and its tests" BODY=/dev/stdin << 'E'
+  "$RUNTIME" restart "$server" > /dev/null # it asks for its catalogue when it starts
+  [ "$(address)" = "$ip" ] || fail "the model server came back with another address: run this again"
+  cat > "$work/task.md" << 'E'
 Add the file tenfold.py with a function `tenfold(n: int) -> int` that returns ten times n.
 Add tests/test_tenfold.py, which imports it with `from tenfold import tenfold` and tests it
 for 0, 2 and -1. Change nothing else.
 E
-  )" || fail "no task: $out"
+  out="$(make --no-print-directory task TITLE="Add tenfold.py with a function tenfold and its tests" BODY="$work/task.md")" \
+    || fail "no task: $out"
   id="$(sed -n 's/^task //p' <<< "$out")"
   for _ in $(seq 1440); do
     state="$("$RUNTIME" exec "$(service postgres)" psql -U postgres -d swarm -tAc "SELECT status FROM tasks WHERE task_id = '$id'")"
@@ -342,10 +347,12 @@ E
   done
   case "$state" in done | failed) ;; *) fail "task $id has not ended in 4 hours" ;; esac
   # the server's own words since its start: it logs a request that fails
-  calls="$("$RUNTIME" logs --since "$("$RUNTIME" inspect --format '{{.State.StartedAt}}' "$server")" "$server" 2>&1 \
-    | grep -cE 'https://[a-z.]*ollama\.com/(api|v2)|refresh failed|hydration failed')"
-  "$RUNTIME" logs "$server" 2>&1 | grep -i 'cloud disabled' | tail -1 | grep -o 'Ollama cloud disabled: [a-z]*'
-  echo "task $id ended '$state'; new connections of the model server to the outside: $(count); requests to ollama.com in its log: $calls"
+  log="$("$RUNTIME" logs --since "$("$RUNTIME" inspect --format '{{.State.StartedAt}}' "$server")" "$server" 2>&1)"
+  calls="$(grep -cE 'https://[a-z.]*ollama\.com/(api|v2)|refresh failed|hydration failed' <<< "$log")"
+  answers="$(grep -cE '\| 200 \|.*POST +"/(api/(chat|generate)|v1/(chat/completions|responses|messages))"' <<< "$log")"
+  echo "task $id ended '$state'; answers of the model: $answers; new connections of its server to the outside: $(count); requests to ollama.com in its log: $calls"
+  grep -q 'Ollama cloud disabled: true' <<< "$log" || fail "the model server does not say that its cloud is off"
+  [ "$answers" -ge 1 ] || fail "the task ended without an answer of the model"
   [ "$(count)" = 0 ] && [ "$calls" = 0 ] || fail "the model server asked for something outside"
 }
 

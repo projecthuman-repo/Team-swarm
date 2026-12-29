@@ -3935,3 +3935,19 @@ as not proven. Ollama cannot pull a model by digest: it is compared after the pu
 difference is said loudly. Still floating, and said so: the Helm charts of Istio, NATS and
 OpenSearch (their repositories are not reachable from here), k3s, and any Node major other
 than 22 in a target image, which `add-repo` says.
+
+## D-110 · What "without a cloud call" is measured by (P3, 2026-12-29)
+
+The first run of `scripts/product_proofs.sh cloud` never gave its task: `make task` wants a
+regular file as `BODY`, the proof handed it standard input. Read again with fresh eyes, the
+proof was also too kind: it set its counter after the restart and zeroed it, so the request
+the Ollama server makes when it starts — the one the switch exists for — was not counted; a
+task that failed before it reached the model would have passed; and its rule stayed behind.
+
+Now: the kernel rule first, a connection of our own to show that it counts, zero, then the
+restart, the whole task, and three more conditions: the server says `Ollama cloud disabled:
+true`, it answered at least one generation, and its log names no request to `ollama.com`.
+
+Limit: Docker forwards the containers' name lookups itself, so the counter does not see
+them. On a machine where `ollama.com` has no address (this one) an attempt shows only in
+the server's log, as a failed refresh; where it has one, the counter shows it.

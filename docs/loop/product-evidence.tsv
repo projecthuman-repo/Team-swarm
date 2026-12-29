@@ -1,1 +1,9 @@
 # name	result	commit	seconds	utc
+P1 doctor and start with only the named tools	PASS	cf0123134b6eeee94f5ccc9acbe077897d32f826	32	2026-12-29T17:14:37Z
+P3 a whole task without a cloud call	FAIL	cf0123134b6eeee94f5ccc9acbe077897d32f826	2	2026-12-29T17:15:12Z
+P2 a green pull request is merged by Forgejo	PASS	cf0123134b6eeee94f5ccc9acbe077897d32f826	8	2026-12-29T17:15:20Z
+P2 a failing test stays open and status names the stage	PASS	cf0123134b6eeee94f5ccc9acbe077897d32f826	18	2026-12-29T17:15:38Z
+P2 a weakened workflow or profile is not merged	PASS	cf0123134b6eeee94f5ccc9acbe077897d32f826	108	2026-12-29T17:17:26Z
+P2 the bot's push to main is refused	PASS	cf0123134b6eeee94f5ccc9acbe077897d32f826	0	2026-12-29T17:17:26Z
+P2 no public address answers from inside a job	PASS	cf0123134b6eeee94f5ccc9acbe077897d32f826	34	2026-12-29T17:18:00Z
+P2 a job reads no token and leaves nothing to the next	PASS	cf0123134b6eeee94f5ccc9acbe077897d32f826	32	2026-12-29T17:18:32Z
