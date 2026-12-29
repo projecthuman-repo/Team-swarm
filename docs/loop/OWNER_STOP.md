@@ -1,25 +1,31 @@
 # OWNER_STOP — what only the owner can do
 
-The finish round (F0–F10) stops here. It brought the whole system up on a
-machine without a GPU, ran it on real tasks, and fixed what only a real
-runtime shows. What is proven, and how, is in [STATE.md](STATE.md); `make
-finish-check` decides it again at any time and ends with
-`FINISH-CHECK: OWNER <n>`: the rows below that carry a row's name (F5, F8,
-F9) are those `<n>`. None asks for a decision. Do them **in this order**.
+The product round (P0–P8) stops here: version 4.4.0 is on `feature/code-quality`. What is
+proven, and how, is in [product-evidence.tsv](product-evidence.tsv) and in the table of the
+[release notes](../RELEASE_NOTES-4.4.0.md); `make product-check` decides it again at any time.
 
-The code-quality round's notes (the switches that restore each earlier
-behaviour, engines not evaluable, what was found and not changed) are in this
-file's history: `git show c738766:docs/loop/OWNER_STOP.md`.
+## 1. Three taps on GitHub, in this order
 
-## 1. Merge the two pull requests
+They work on a tablet, in the browser, signed in as the owner of the repository.
 
-First #3 (`feature/lean-precise` → `main`), then #4 (`feature/code-quality`
-→ `main`), **each with a merge commit** — not squash, not rebase: the history
-is one commit per task, the tags point into it, and the task pack names its
-commits. GitHub shows no checks on either: CI is Forgejo Actions only, by
-canon; the same gates ran here with `make ci-local`.
+1. **Pull request #3.** Open it, scroll down to the merge button. If the button does not say
+   "Create a merge commit", tap the arrow beside it and choose **Create a merge commit**.
+   Tap it, then **Confirm merge**. Not "Squash", not "Rebase": the history names its commits.
+2. **Pull request #4.** The same way: **Create a merge commit**, **Confirm merge**.
+3. **The release.** On the repository's front page tap **Releases**, then **Draft a new release**.
+   - *Choose a tag*: type `v4.4.0`, tap **Create new tag: v4.4.0 on publish**.
+   - *Target*: `main`.
+   - *Title*: `4.4.0`.
+   - *Description*: the text of
+     [`docs/RELEASE_NOTES-4.4.0.md`](https://github.com/projecthuman-repo/Team-swarm/blob/feature/code-quality/docs/RELEASE_NOTES-4.4.0.md)
+     (open it, tap the copy sign above the text, paste).
+   - Tap **Publish release**.
 
-Then the tags, which this session's git proxy may refuse:
+GitHub shows no checks on either pull request: the project's checks are Forgejo Actions only,
+and the same gates ran here with `make ci-local`. Nothing else is needed for the release.
+
+*Later, from a computer, if you want them:* the tags of the earlier rounds, which this session
+could not push:
 
 ```bash
 git fetch origin
@@ -49,7 +55,7 @@ MODEL_SERVER=container-nvidia
 OLLAMA_CONTEXT_LENGTH=131072
 EOF
 make finish-up        # daemon, tools, images, spine, Forgejo, models; may be repeated
-make finish-check     # says what is proven on this machine
+make finish-check     # says what is proven on this machine (rows F5, F8 and F9 wait for this step)
 ```
 
 From an empty Docker it took 6 minutes here, downloads included.
@@ -115,62 +121,48 @@ file into a session of this repository and it does that.
   ```
 
   Commit the table afterwards. `make verify-integration` runs all steps.
+- **Everything the release notes call not proven**: macOS, Windows under WSL 2, Podman,
+  Kubernetes, the model gateway at its new fixed version.
 - **The hosted fallback** stays off (INV-027): the real escalation run is the
   one step that reports SKIP.
 
-## 4. The Forgejo Actions runner, and branch protection
+## 4. A Forgejo other people use
 
-- **Egress allow-list for the runner** (jobs `gates`, `proto-compat`, `strix`,
-  the image builds): `ghcr.io`, `pkg-containers.githubusercontent.com`,
+On this machine `make start` brings a runner, the branch rules and the checks. A shared
+Forgejo needs its own:
+
+- **A runner** for this repository's own workflow (`.forgejo/workflows/ci.yaml`, label
+  `docker`), and its egress allow-list: `ghcr.io`, `pkg-containers.githubusercontent.com`,
   `gcr.io`, `registry.npmjs.org`, `pypi.org`, `files.pythonhosted.org`,
-  `download.pytorch.org`, `deb.debian.org`, `github.com`,
-  `raw.githubusercontent.com`, and your registry mirror for `python:3.12-*`
-  and `node:22-slim`. The advisory `strix` job also needs the secret
+  `download.pytorch.org`, `deb.debian.org`, `github.com`, `raw.githubusercontent.com`, and your
+  mirror for the images of `deploy/images.lock`. The advisory `strix` job also needs the secret
   `LLM_API_KEY`: the model gateway's key (`scripts/gateway_key.sh` prints it).
-- **Branch protection** on `integration` and `main`: required checks `gates`
-  and `proto-compat` (`security` stays advisory). The local Forgejo of `make
-  finish-up` has this for `swarm/sandbox-repo` already.
+- **Branch protection** on `integration` and `main`. A job reports as
+  `<workflow> / <job> (<event>)`: require `* / gates (*)`, not `gates` (D-107). Forgejo 11's
+  support ended in July 2026; the next long-term version is 15, not tried here.
+- **A token for each service.** In this development setup every agent can read OpenBao with one
+  token, and code it runs could disturb the database or the queue. It cannot merge anything
+  (D-107); on a machine others use, give each service its own.
 
 ## 5. For each further repository
 
+`make add-repo SRC=…` does what working on it needs. To measure on it:
+
 ```bash
-make profile-init TARGET=<checkout>      # review .swarm/checks.toml, commit it there
-make target-image TARGET=<checkout>      # prints the tag for AGENT_IMAGE in deploy/.env
 make mine-pack TARGET=<checkout> PACK=<name> MAX=100
 make baseline PACK=<name>                # then: make compare-all PACK=<name>
 ```
-
-Set `FORGEJO_OWNER`, `FORGEJO_REPO` and `AGENT_IMAGE` for the agents, and require
-status checks on that repository's `integration`: the swarm arms auto-merge only
-where checks are required. A repository whose tests need more than its default
-dependency groups names it under `[toolchain]` (`uv_groups`, `uv_extras`, `apt`).
 
 ---
 
 ## For your information
 
-- **Found, not changed: repairs are often lost.** Asked to repair, Ornith tends
-  to show the file twice, before and after, and aider's edit format `whole`
-  applies the first, so the repair changes nothing (D-100). Comparison 4 of
-  step 2 (`editor-diff`) measures the alternative: read it first.
-- **Found, not changed: a test that tests nothing.** In the first real task the
-  model's new test became a copy of the source file while it repaired something
-  else, and the gate stayed green: that is caught for bug fixes only
-  (`REPRO_ENFORCE`).
-- **The first numbers of the model.** Ten small tasks under today's defaults: 2 green
-  at the first try, 1 after a repair, 3 cut off by the 30-minute limit this
-  processor is too slow for, 3 red after two repairs, 1 declined as too vague
-  (HOST.md). The flow around the model held in every one.
-- **Found, not changed:** what the engine itself commits is authored "Your Name",
-  aider's placeholder where git has no identity; what the swarm commits is the
-  bot's. Cosmetic, and the pull request is the bot's in either case.
-- A Strix scan of the default target copies the whole checkout into its
-  sandbox, `deploy/.secrets/` included. Point `STRIX_TARGET` at a clean clone.
-- A checkout in which `relay/node_modules` was installed by hand fails the
-  licence gate (zone C); remove the folder, the image build does not need it.
-- Codeberg blocks this cloud machine's address. Forgejo's image came from its
-  own mirror, `data.forgejo.org`, as Forgejo's documentation says.
-- The Ollama server asks `ollama.com` for model recommendations and its cloud
-  catalogue now and then; nothing depends on the answer, and agents cannot reach
-  it. `OLLAMA_NO_CLOUD=1` in that service's environment switches it off.
-- Changed defaults of this round and their switches: `LEDGER.md`, rows F1–F7.
+- **What the finish round found and did not change is done** (P3, D-108): repairs that changed
+  nothing, tests that test nothing, the engine's placeholder name, the model server's calls to
+  `ollama.com`, a Strix scan that saw `deploy/.secrets/`, `relay/node_modules` and the licence
+  gate.
+- **The runner's licence** is GPL-3.0-or-later, not MIT as the round's text said. It runs as an
+  isolated service and is copied into nothing.
+- Comparison 4 of step 2 (`editor-diff`) was thought to cure the lost repairs; on the recorded
+  case it does not (D-108).
+- Changed defaults and their switches: `LEDGER.md`, rows F1–F7 and P0–P5.
