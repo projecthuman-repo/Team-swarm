@@ -483,3 +483,21 @@ paste Post 2; it continues from the first open row.
 
 **The finish round is closed** (2026-12-22). Left: what needs the owner or a GPU
 (F5's two long steps, F8, F9), all in [OWNER_STOP.md](OWNER_STOP.md).
+
+## Product round (P0–P8)
+
+Opened 2026-12-29 on `feature/code-quality` at `e9552c1`, in the same cloud VM. The
+charter is [PRODUCT.md](PRODUCT.md). This table is for reading: `make
+product-check` decides each row from artifacts and never reads it.
+
+| id | row | status | evidence |
+|---|---|---|---|
+| P0 | Orient, restore, the check | DONE | charter saved; `make finish-up` restored the runtime in 5 min 16 s; `make finish-check` on `e9552c1` ends `FINISH-CHECK: OWNER 3`; `make product-check`; `tests/test_p0_product_check.py`; D-103, D-104 |
+| P1 | The user's commands | OPEN | |
+| P2 | Pull requests are checked and merged here | OPEN | |
+| P3 | What the real tasks showed | OPEN | |
+| P4 | What is pulled is what was proven | OPEN | |
+| P5 | Documents and the release | OPEN | |
+| P6 | The recording pass | OPEN | the first baseline's per-task results are kept in `eval/reports/smoke/2026-12-22/` |
+| P7 | The walkthrough | OPEN | |
+| P8 | Close | OPEN | |

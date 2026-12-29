@@ -3802,3 +3802,31 @@ Its second reading found the timeouts, the lost token counts and the reviewers.
 Left as it is: a reviewer model that dies in the middle of comparison 11b or 11c
 makes the remaining runs red.
 The false PASS was never committed.
+
+## D-103 — P0: the outside hosts of the product round
+
+Tried once each from this VM on 2026-12-29. `forgejo.org` and `code.forgejo.org`
+(the runner's documentation and source) were refused; the owner allowed both with
+one environment card the same day. `quay.io` is refused and nothing needs it.
+Reachable without a change: `data.forgejo.org`, `mirror.gcr.io`, `ghcr.io`,
+`gcr.io`, `public.ecr.aws`, `deb.debian.org`, `huggingface.co`,
+`registry.ollama.ai`, PyPI and npm. Nothing of this is in the product.
+
+## D-104 — P0: what the product check asks
+
+(a) The two checks share their probes, rows and block rules in
+`scripts/finish_lib.sh`; the finish check's rows did not change and its tests
+pass unedited. (b) The product check's idea of "code" is the charter's: anything
+outside `docs/` and `eval/reports/`. The finish check also leaves out
+`eval/last_report.md` and `eval/packs/team-swarm` (D-085). (c) Every result is
+asked to be fresh, also of the rows closed long before: a row that was `ok` goes
+back to `open` when later code is committed, and P6 and P7 close it for good. (d)
+P6 runs the finish check and wants the ending of 2026-12-23: `OWNER 3`, rows F5,
+F8 and F9. That ending is this row's pass, not an owner row of this round.
+(e) The first baseline's per-task numbers lived only in the git-ignored
+`eval/baseline.json`; they are committed now, for P6 to stand beside.
+(f) A reader with fresh context refuted the first version: READY with no runner
+behind a block, blocks covering failed and stale results, a blocked walkthrough
+that could never end, a second baseline tied to nothing, results of uncommitted
+code. All eight points are fixed, each with a test; `finish_record.sh` now judges
+dirt for `product-evidence.tsv` by this round's idea of code.

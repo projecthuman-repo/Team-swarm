@@ -1,0 +1,107 @@
+{
+  "label": "baseline",
+  "tasks": 10,
+  "green_rate": 0.2,
+  "avg_tokens": 3910.8,
+  "avg_latency_s": 1772.8866294201005,
+  "by_role": {
+    "backend": {
+      "tasks": 4,
+      "green_rate": 0.0
+    },
+    "frontend": {
+      "tasks": 2,
+      "green_rate": 0.5
+    },
+    "review": {
+      "tasks": 2,
+      "green_rate": 0.0
+    },
+    "triage": {
+      "tasks": 2,
+      "green_rate": 0.5
+    }
+  },
+  "results": [
+    {
+      "name": "001_healthz_endpoint.json",
+      "role": "backend",
+      "green": false,
+      "tokens": 0,
+      "latency_s": 2280.909540389999,
+      "error": "aider exceeded 1800s",
+      "timed_out": true
+    },
+    {
+      "name": "002_fix_off_by_one.json",
+      "role": "backend",
+      "green": false,
+      "tokens": 0,
+      "latency_s": 1800.1936815349982,
+      "error": "aider exceeded 1800s",
+      "timed_out": true
+    },
+    {
+      "name": "003_lint_cleanup.json",
+      "role": "backend",
+      "green": false,
+      "tokens": 0,
+      "latency_s": 1800.1703315549967,
+      "error": "aider exceeded 1800s",
+      "timed_out": true
+    },
+    {
+      "name": "004_frontend_status_page.json",
+      "role": "frontend",
+      "green": false,
+      "tokens": 23496,
+      "latency_s": 1504.8657853350014
+    },
+    {
+      "name": "005_frontend_no_inline_styles.json",
+      "role": "frontend",
+      "green": true,
+      "tokens": 6820,
+      "latency_s": 466.0646173260029
+    },
+    {
+      "name": "006_review_sql_injection.json",
+      "role": "review",
+      "green": false,
+      "tokens": 0,
+      "latency_s": 1007.8894844890019,
+      "error": "red after 2 repair cycle(s); not pushing. Last check output:\n$ ruff check .\nAll checks passed!\n\n\n$ pytest -q\n/home/user/Team-swarm/.venv/lib/python3.12/site-packages/pytest_asyncio/plugin.py:300: Pyte"
+    },
+    {
+      "name": "007_review_swallowed_error.json",
+      "role": "review",
+      "green": false,
+      "tokens": 0,
+      "latency_s": 1981.5522588219974,
+      "error": "red after 2 repair cycle(s); not pushing. Last check output:\n passed!\n\n\n$ pytest -q\n/home/user/Team-swarm/.venv/lib/python3.12/site-packages/pytest_asyncio/plugin.py:300: PytestDeprecationWarning: The"
+    },
+    {
+      "name": "008_triage_vague_slowness.json",
+      "role": "triage",
+      "green": false,
+      "tokens": 0,
+      "latency_s": 1552.0878697030057,
+      "error": "blocked: role: triage\n\ntitle: Request too vague \u2014 routed to morning triage\n\n## Reason\n\nThe inbound request \"the app is slow sometimes, pls fix\" is underspecified:\n- No concrete symptom (which page, wh"
+    },
+    {
+      "name": "009_triage_split_epic.json",
+      "role": "triage",
+      "green": true,
+      "tokens": 8792,
+      "latency_s": 1470.3213217660013
+    },
+    {
+      "name": "010_backend_rate_limiter.json",
+      "role": "backend",
+      "green": false,
+      "tokens": 0,
+      "latency_s": 3864.8114032800004,
+      "error": "red after 2 repair cycle(s); not pushing. Last check output:\n$ ruff check --force-exclude ratelimit.py tests/test_ratelimit.py\nI001 [*] Import block is un-sorted or un-formatted\n --> tests/test_rateli"
+    }
+  ]
+}

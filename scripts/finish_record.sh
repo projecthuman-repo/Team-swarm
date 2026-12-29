@@ -15,6 +15,9 @@ if [ $# -lt 4 ] || [ "$3" != "--" ]; then
   exit 2
 fi
 table="$1" name="$2"
+case "$table" in # the product round calls more things code (scripts/product_check.sh)
+  */product-evidence.tsv) CODE=("${PRODUCT_CODE[@]}") ;;
+esac
 shift 3
 
 dirty() { [ -n "$(git status --porcelain -- "${CODE[@]}")" ]; }

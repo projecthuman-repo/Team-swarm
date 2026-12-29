@@ -64,7 +64,7 @@ endif
         ci-local hooks up-lite down-lite ollama clean disk-usage perses-migrate \
         profile-init target-image mine-pack review-eval engine-image engines \
         baseline compare compare-all finish-check finish-up \
-        forgejo-provision
+        forgejo-provision product-check
 
 quickstart: up bootstrap ## start infra and bootstrap everything
 
@@ -324,6 +324,9 @@ torch-cpu-lock: ## enable CPU torch wheels for the torch extras and re-lock (nee
 
 finish-check: ## finish loop: decide every row of docs/loop/FINISH.md from artifacts; last line FINISH-CHECK: COMPLETE | OWNER <n> | OPEN <n>
 	@./scripts/finish_check.sh
+
+product-check: ## product round: decide every row of docs/loop/PRODUCT.md from artifacts; last line PRODUCT-CHECK: READY | OWNER <n> | OPEN <n>
+	@./scripts/product_check.sh
 
 finish-up: ## finish loop: bring the runtime up from nothing (so far: the container daemon, syft and percli); safe to repeat
 	@./scripts/finish_up.sh

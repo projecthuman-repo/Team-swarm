@@ -1,35 +1,29 @@
-# Handoff — where the finish loop stands
+# Handoff — where the product round stands
 
-Rewritten every turn, under 40 lines. The charter is `FINISH.md`.
+Rewritten every turn, under 40 lines. The charter is `PRODUCT.md` (P0–P8); the
+finish round before it is closed (`FINISH.md`), and `make finish-check` must still
+end `FINISH-CHECK: OWNER 3`, rows F5, F8, F9, when P6 is recorded.
 
-**Now:** F0 to F10 are done as far as this machine goes. What waits for the owner is
-`OWNER_STOP.md`: F5's two long steps, F8, F9. The last proof, `F3 finish-up from
-empty`, was made on 2026-12-23 after the owner allowed the deletion.
+**Now:** P0 done. P1 to P4 are being written side by side; code first, then the
+recording pass (P6, P7). Results on uncommitted code never count.
 
-**The code is frozen** at the commit named in `verify-integration.tsv`. Any change
-outside `docs/`, `eval/reports/` and `eval/packs/team-swarm` makes every recorded step
-stale, the five-hour baseline (Q13) included. Known and left for that reason: the
-help line of `make finish-up` in the Makefile still says "so far".
+**The verdict:** `make product-check 2>/dev/null`, last line.
 
-**How to run a step:** `docs/loop/logs/vi.sh '<regex>'` is this machine's wrapper
-(git-ignored; rebuild it from D-093): `UV_PYTHON=3.12`, the venv first on PATH,
-`LITE_SMOKE_FORGEJO_TOKEN` from `deploy/.secrets/swarm-bot.token`, the lengthened
-limits, then `make verify-integration VI=./scripts/finish_step.sh` with `STEPS`.
-Start it with `scripts/finish_job.sh start vi -- …`; the job outlives a restart of
-the session. Commit first: a result on uncommitted code is never accepted.
+**How to run a step of verify-integration:** `docs/loop/logs/vi.sh '<regex>'` is this
+machine's wrapper (git-ignored; rebuild it from D-093), started with
+`scripts/finish_job.sh start vi -- …`; the job outlives a restart of the session.
 
-**The verdict** is the last line on standard output:
-`make finish-check 2>/dev/null`.
-
-**Traps found:**
+**Traps:**
 - After a restart of the session the proxy's port changes and the Docker daemon
   keeps the old one: stop `dockerd`, then `make finish-up`.
 - Disk: about 70 GB in all. `docker builder prune -f` gives back the most.
 - The lite smoke takes the full spine down on the way: `make finish-up` after it.
+- `make swarm` without `HOSTPORTS=1` recreates the spine here (Docker does not
+  forward ports of internal networks), and OpenBao forgets everything.
 - The suites want pgvector: container `finish-test-pg` on port 55432, one
   database per shard (`swarm_a` to `swarm_d`), four pytest processes: 4 min.
 - L2.3 adds the embeddings extra to `.venv`: `uv sync --frozen --group agent --group
   dev --extra orchestration` afterwards.
 - A step that passes in seconds: read what it did (D-102).
-- `make ci-local` wants the pinned `uv` 0.11.32 first on PATH; the one in `.venv`
-  (0.13.7, from an extra) exports the lock differently.
+- `make ci-local` wants the pinned `uv` 0.11.32 first on PATH.
+- A required status alone is no gate: the bot's token can post any status (P2).

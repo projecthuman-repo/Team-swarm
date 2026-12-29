@@ -16,3 +16,4 @@ relay/dist/
 .cache
 # the finish loop's own tooling (docs/loop/FINISH.md)
 scripts/finish_*
+scripts/product_check.sh
