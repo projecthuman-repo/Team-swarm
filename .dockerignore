@@ -18,3 +18,4 @@ relay/dist/
 scripts/finish_*
 scripts/product_check.sh
 scripts/product_proofs.sh
+scripts/lane_b_check.sh

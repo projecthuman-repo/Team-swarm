@@ -1,0 +1,15 @@
+# Lane B — state
+
+Branch `feature/packs`, from `origin/feature/code-quality` (`1a99134`, 4.4.0). This table is for
+reading: `make lane-b-check` decides every row from artifacts.
+
+| id | row | status | evidence |
+|---|---|---|---|
+| B0 | Orient, and the lane's check | IN PROGRESS | `scripts/lane_b_check.sh`, `tests/test_lane_b_check.py`; its result is recorded on the commit |
+| B1 | Packs are read exactly | OPEN | |
+| B2 | Packs are run | OPEN | |
+| B3 | Acceptance is checked | OPEN | |
+| B4 | Packs are written | OPEN | |
+| B5 | Engine lanes | OPEN | |
+| B6 | The model gateway | OPEN | |
+| B7 | Close | OPEN | |

@@ -1,0 +1,10 @@
+# What lane B built that others can add more of: prompt packs, hosted engines and
+# routes. One table per piece. `entry` is where it lives (<file> or <file>:<symbol>),
+# `check` the test that holds it (the same form). tests/test_lane_b_check.py reads
+# this file: a piece without its file or its check fails.
+
+[[extension]]
+kind = "lane-check-row"
+name = "lane-b"
+entry = "scripts/lane_b_check.sh:row B0"
+check = "tests/test_lane_b_check.py:EVIDENCE"
