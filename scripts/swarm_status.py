@@ -196,7 +196,8 @@ async def overview(conn, forgejo: Forgejo) -> None:
         numbers = ", ".join(f"#{n}" for n in red[:10]) + (" …" if len(red) > 10 else "")
         waits.insert(0, f"{len(red)} pull request(s) Forgejo does not merge by itself: {numbers}")
     ahead = forgejo.get("/compare/main...integration") or {}
-    if ahead.get("total_commits"):
+    # before the first merge there is only the swarm's own setup on it, nothing to look at
+    if ahead.get("total_commits") and merged_pulls(forgejo):
         waits.insert(0, f"integration is {ahead['total_commits']} commit(s) ahead of main: "
                      "make results brings it home")  # fmt: skip
     print("waits for a human" if waits else "waits for a human: nothing")
@@ -256,9 +257,13 @@ async def one(conn, forgejo: Forgejo, wanted: str) -> None:
             print(f"  | {line[:WIDTH]}")
 
 
+def merged_pulls(forgejo: Forgejo) -> list[dict]:
+    return [p for p in forgejo.pages("/pulls", state="closed")
+            if p["merged"] and p["base"]["ref"] == "integration"]  # fmt: skip
+
+
 async def results(conn, forgejo: Forgejo) -> None:
-    merged = [p for p in forgejo.pages("/pulls", state="closed")
-              if p["merged"] and p["base"]["ref"] == "integration"]  # fmt: skip
+    merged = merged_pulls(forgejo)
     if not merged:
         print("nothing was merged into integration yet")
         return

@@ -532,3 +532,23 @@ async def test_status_fits_one_screen(pool, monkeypatch, capsys):  # noqa: F811
     waits = out[out.index("waits for a human") :]
     assert "20 pull request(s)" in waits[1] and "is red: make status TASK=" in waits[2]
     assert waits[-1] == "  … and 10 more"
+
+
+@pytest.mark.parametrize("merged", [False, True])
+async def test_integration_waits_only_after_a_merge(pool, monkeypatch, capsys, merged):  # noqa: F811
+    """Right after add-repo integration is ahead by the swarm's own setup alone."""
+    from scripts import swarm_status
+
+    class Forgejo:
+        def get(self, path, **kw):
+            return {"total_commits": 2} if path.startswith("/compare/") else None
+
+        def pages(self, path, *, state):
+            closed = {"number": 1, "merged": merged, "base": {"ref": "integration"}}
+            return [closed] if state == "closed" else []
+
+    monkeypatch.setattr(swarm_status, "turns", lambda: asyncio.sleep(0, []))
+    await swarm_status.overview(pool, Forgejo())
+    out = capsys.readouterr().out
+    assert ("integration is 2 commit(s) ahead" in out) is merged
+    assert ("waits for a human: nothing" in out) is not merged
