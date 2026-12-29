@@ -3830,3 +3830,69 @@ behind a block, blocks covering failed and stale results, a blocked walkthrough
 that could never end, a second baseline tied to nothing, results of uncommitted
 code. All eight points are fixed, each with a test; `finish_record.sh` now judges
 dirt for `product-evidence.tsv` by this round's idea of code.
+
+## D-105 — P1: how the user's commands are built
+
+(a) Shell on the host, Python in the product's images: `make task` runs in the
+ingest image (it compresses long texts), `status`, `results`, the administrator's
+calls and the target image's context in the agent image, on the swarm's network.
+`jq` is in the agent image and used from there where the host has none. (b)
+"Only §1's tools" is read as those plus POSIX and coreutils, sed, awk, grep, find
+and tar, which every Linux and macOS has; `scripts/bare_path.sh` is that PATH. (c)
+Tasks were keyed `forgejo#<number>`: issue 1 of a second repository would have
+been taken for issue 1 of the first and dropped without a word. The key now names the
+repository. (d) `add-repo` refuses to switch while tasks are under way: a queued
+task runs on whatever repository is active when an agent takes it. (e) What was
+given in the shell is remembered in `deploy/.env`; without that a later command would
+have rebuilt the stack in another mode. (f) A repository with no test and no linter is
+refused until it has a profile: a gate without checks is green for anything.
+
+A reader refuted the first version in twelve points, all fixed with a test each; the
+worst: no make target at all worked with GNU Make 3.81, the one a Mac has.
+
+## D-106 — P1: four roles, one model server
+
+Ollama answers one request at a time on a processor. Four agents asking at once
+wait inside the server, where `TASK_TIMEOUT_S` (1800 s) and aider's own 600 s run
+against a task that is only queueing; after five deliveries its row stayed `pending`
+for ever. With `MODEL_TURNS=1` (written by `make start`; 0, as before, by default) an
+engine starts when its turn comes, in the order the tasks came; waiting does not
+count towards `MAX_TASK_WALL_S`; the last failed delivery ends the task with its reason;
+a task stopped on its last delivery gets a new message. Limits: one engine run is given
+the time for 40,000 tokens read and 8,000 written at the measured speed, between the
+default and two hours; two runs that hit it end the task.
+
+## D-107 — P2: a pull request is checked and merged on this machine
+
+**Corrections to the charter.** The runner is GPL-3.0-or-later, not MIT (its LICENSE and
+image label): Zone A, unmodified, never copied into an image. Forgejo 11.0.16 has no
+`--ephemeral`; the runner takes one job and is replaced (`one-job --wait` and a restart
+policy). An Actions job reports as `<workflow> / <job> (<event>)`, never as `gates`: the
+rule of `scripts/forgejo_setup.sh` could not have been met by any Actions runner.
+Forgejo 11's support ended in July 2026; 11.0.16 stays, because it is what was proven.
+
+**The design.** Three containers. The *runner* holds its registration and runs one trusted
+line: ask the checker about pull request N, repeat its verdict. The *checker* reads the pull
+request from Forgejo, makes the merge result with git's plumbing, has it checked, and
+merges. The *sandbox* runs the profile's stages in order on the target image, without
+network or secrets, as process 1 of a container that serves one check and is replaced.
+"Jobs run on the target image" is so read: the job's checks do, the job's shell does
+not, because on a host label the runner's registration lies beside it.
+
+**Who decides.** The profile and the workflow come from `integration`. A server-side hook
+refuses pushes of the bot that change `.swarm`, `.forgejo`, `.github` or `.gitea`, on any
+ref; Forgejo merges no such change without a human. The bot can make no repository and
+no fork. The status alone is no gate: whoever may push can post one. The first version
+trusted status plus approval, and a reader broke it: Forgejo 11 kept the approval after a
+force-push, and with a forged status a failing commit was merged. Now only the checker and
+a human may merge, and the checker asks for the one commit it had checked
+(`head_commit_id`). "Merged by Forgejo itself" is so read: no human, by a service of this
+machine, when the local check is green.
+
+**Where a secret is.** The runner's secret and the checker's token are in
+`deploy/.secrets/` and in one volume each — not in OpenBao, because every agent can read
+OpenBao with its development token. This departs from the standing rule, on purpose.
+
+**What it does not do.** Code under test can fake its own result inside its own process
+(`os._exit(0)` in a module); the agents' gate has the same limit. An agent can keep the
+checker busy or fill the queue: that delays, it merges nothing.

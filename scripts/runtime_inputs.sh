@@ -40,6 +40,9 @@ case "$FETCH_PROXY$FETCH_CA$FETCH_NETWORK" in
   *[[:space:]]*) echo "FETCH_PROXY, FETCH_CA, FETCH_NETWORK: no value may hold a space" >&2; exit 1 ;;
 esac
 case "$FETCH_CA" in "" | /*) ;; *) echo "FETCH_CA=$FETCH_CA: an absolute path is needed" >&2; exit 1 ;; esac
+case "$FETCH_PROXY" in # it would show in process lists; not repeated here
+  *@*) echo "FETCH_PROXY has a user or a password in it: none is taken" >&2; exit 1 ;;
+esac
 if [ -n "$FETCH_CA" ] && ! [ -s "$FETCH_CA" ]; then
   echo "FETCH_CA=$FETCH_CA: no such file" >&2
   exit 1

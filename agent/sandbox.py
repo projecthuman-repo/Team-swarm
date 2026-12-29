@@ -36,7 +36,7 @@ import time
 import tomllib
 from dataclasses import dataclass, field
 
-from agent import checks_profile, engines, sealed_gate
+from agent import checks_profile, engines, model_turns, sealed_gate
 from agent.budget import ValkeyBudget
 
 log = logging.getLogger("sandbox")
@@ -1763,7 +1763,9 @@ async def run_sandboxed_aider(
                 # time) is charged what it spent before it fails the task as before
                 sealed = ENGINE in engines.SEALED and not ENGINE_CMD
                 try:
-                    code, out = await _run(cmd, repo, env, TASK_TIMEOUT_S, check=not sealed)
+                    async with model_turns.turn(task.task_id, lambda: _heartbeat(workdir)):  # P1
+                        _heartbeat(workdir)
+                        code, out = await _run(cmd, repo, env, TASK_TIMEOUT_S, check=not sealed)
                 except RuntimeError as err:  # D-102: what it spent before it failed counts
                     result.tokens_spent += parse_tokens(getattr(err, "output", ""))
                     raise

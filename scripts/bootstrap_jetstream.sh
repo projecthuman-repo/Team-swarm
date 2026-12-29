@@ -7,6 +7,9 @@
 #   NATS_URL=nats://localhost:4222
 #   TIERS="9b-q4 35b-q4"   model tiers to pre-create consumers for
 #   TASK_ACK_WAIT_S=90     the SWARM_TASKS consumers' ack wait, in seconds
+#   TASKS_MAX_AGE=24h      how long a task may wait in its queue; set, it is
+#                          applied to an existing stream too (P1: `make start` sets
+#                          720h — an unclaimed task older than this loses its message)
 #
 # Subjects: swarm.tasks.<role> is the v4.0/default tier (backward
 # compatible); swarm.tasks.<role>.<tier> routes capacity-labelled tasks
@@ -80,8 +83,10 @@ add_consumer() { # $1=durable $2=filter
 if ! stream_exists SWARM_TASKS; then
   "${NATS[@]}" stream add SWARM_TASKS \
     --subjects='swarm.tasks.>' --storage=file --replicas="$REPLICAS" \
-    --retention=work --discard=old --max-age=24h --dupe-window=2m \
+    --retention=work --discard=old --max-age="${TASKS_MAX_AGE:-24h}" --dupe-window=2m \
     --defaults
+elif [ -n "${TASKS_MAX_AGE:-}" ]; then
+  "${NATS[@]}" stream edit SWARM_TASKS --max-age="$TASKS_MAX_AGE" --force >/dev/null
 fi
 
 for role in "${ROLES[@]}"; do

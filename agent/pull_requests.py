@@ -42,6 +42,7 @@ log = logging.getLogger("pull-requests")
 AUTO_MERGE_BASE = "integration"  # Hard Rule 5: auto-merge targets integration only
 RETRIES = 3
 BACKOFF_S = 1.0
+ARM_WAITS_S = (1, 2, 4, 8, 15, 30)
 
 
 class PullRequestNotOpened(Exception):
@@ -148,8 +149,9 @@ def body_text(task, result, *, issue: str | None, why_not_armed: str, sections=N
 
 
 def source_issue(ext_id: str | None) -> str | None:
-    """`forgejo#123` (ingest/forgejo_issue_sync.py) -> `#123`."""
-    if ext_id and ext_id.startswith("forgejo#"):
+    """`forgejo:<owner>/<repo>#123` (ingest/forgejo_issue_sync.py), or `forgejo#123`
+    as it was before P1 -> `#123`."""
+    if ext_id and ext_id.startswith(("forgejo#", "forgejo:")):
         return "#" + ext_id.split("#", 1)[1]
     return None
 
@@ -193,9 +195,20 @@ def open_pull_request(token: str, task, result, *, ext_id: str | None = None,
     number = int(pr["number"])
     armed = False
     if arm:
-        resp = _call("POST", f"/pulls/{number}/merge", token,
-                     json={"Do": "merge", "merge_when_checks_succeed": True})  # fmt: skip
-        armed = resp.status_code in (200, 201)
-        if not armed:
+        for wait in ARM_WAITS_S:
+            resp = _call("POST", f"/pulls/{number}/merge", token,
+                         json={"Do": "merge", "merge_when_checks_succeed": True})  # fmt: skip
+            # P2: a pull request a moment old answers 405 "Please try again later"
+            # while Forgejo works out whether it merges
+            if resp.status_code != 405 or "try again later" not in resp.text:
+                break
+            time.sleep(wait)
+        # 409: armed already, by an earlier delivery of this task that reused it
+        armed = resp.status_code in (200, 201) or (
+            resp.status_code == 409 and "already scheduled" in resp.text
+        )
+        if not armed and "not allowed to merge" in resp.text.lower():
+            log.info("pull request #%s: the local check merges it (P2)", number)
+        elif not armed:
             log.warning("pull request #%s not armed: HTTP %s", number, resp.status_code)
     return {"number": number, "url": pr.get("html_url", ""), "reused": reused, "armed": armed}

@@ -4,7 +4,8 @@ Runs on a schedule (Forgejo Actions cron or host cron). Lists open issues
 labeled `swarm-ready`; for each new one, inserts a tasks row PLUS an outbox
 row in ONE transaction — nothing reaches JetStream except via the relay
 (Hard Rule 2). Role comes from a `role:<name>` label (default `triage`);
-dedupe is on ext_id (the Forgejo issue number), so re-runs are idempotent.
+dedupe is on ext_id (the repository and the issue number: P1), so re-runs are
+idempotent. `make task` (ingest/new_task.py) opens the issue and runs one pass.
 
 Usage:  python -m ingest.forgejo_issue_sync
 """
@@ -31,18 +32,43 @@ OWNER = os.environ.get("FORGEJO_OWNER", "swarm")
 REPO = os.environ.get("FORGEJO_REPO", "sandbox-repo")
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgres://postgres:dev@localhost:5432/swarm")
 DEFAULT_BUDGET = int(os.environ.get("DEFAULT_BUDGET_TOKENS", "200000"))
+PAGE = 50
 ROLES = {"backend", "frontend", "review", "triage"}
 
 
 def fetch_swarm_ready_issues(token: str) -> list[dict]:
-    resp = requests.get(
-        f"{FORGEJO}/api/v1/repos/{OWNER}/{REPO}/issues",
-        params={"labels": "swarm-ready", "state": "open"},
-        headers={"Authorization": f"token {token}"},
-        timeout=30,
-    )
-    resp.raise_for_status()
-    return resp.json()
+    """Every open issue labelled `swarm-ready`, page by page. The label is looked
+    at here too: Forgejo ignores a label name the repository does not have, and
+    then answers with every open issue and pull request (P1)."""
+    issues, page = [], 1
+    while True:
+        resp = requests.get(
+            f"{FORGEJO}/api/v1/repos/{OWNER}/{REPO}/issues",
+            params={"labels": "swarm-ready", "state": "open", "type": "issues",
+                    "limit": PAGE, "page": page},
+            headers={"Authorization": f"token {token}"},
+            timeout=30,
+        )  # fmt: skip
+        resp.raise_for_status()
+        found = resp.json()
+        issues += [it for it in found
+                   if "swarm-ready" in labels_of(it) and not it.get("pull_request")]  # fmt: skip
+        if len(found) < PAGE:
+            return issues
+        page += 1
+
+
+def ext_id_of(issue: dict) -> str:
+    """The dedupe key: issue 1 of a second repository is another issue (P1)."""
+    return f"forgejo:{OWNER}/{REPO}#{issue['number']}"
+
+
+async def known(conn, issue: dict) -> bool:
+    """Ingested before — or before P1, whose key was the bare `forgejo#<number>`
+    and named no repository: then the title tells whether it is this issue."""
+    return bool(await conn.fetchval(
+        "SELECT 1 FROM tasks WHERE ext_id=$1 OR (ext_id=$2 AND repo IS NULL AND title=$3)",
+        ext_id_of(issue), f"forgejo#{issue['number']}", issue["title"]))  # fmt: skip
 
 
 def role_of(issue: dict) -> str:
@@ -86,7 +112,7 @@ async def ingest(issues: list[dict]) -> int:
     from ingest.compress_util import prepare_spec
 
     for it in issues:
-        ext_id = f"forgejo#{it['number']}"
+        ext_id = ext_id_of(it)
         role = role_of(it)
         tier = tier_of(it)
         if not tier:  # optional RouteLLM proposal (T4.4; off by default)
@@ -95,7 +121,7 @@ async def ingest(issues: list[dict]) -> int:
             tier = propose_tier(it["title"])
         async with pool.acquire() as conn:
             async with conn.transaction():
-                if await conn.fetchval("SELECT 1 FROM tasks WHERE ext_id=$1", ext_id):
+                if await known(conn, it):
                     continue  # already ingested (idempotent re-run)
                 tid = str(uuid.uuid4())
                 # v4.1 T1.8: oversized bodies are compressed; the original
@@ -114,10 +140,11 @@ async def ingest(issues: list[dict]) -> int:
                     tier=tier,
                 )
                 # R13: the message as published, for `make dlq-replay TASK=`
-                await conn.execute(
+                inserted = await conn.execute(
                     "INSERT INTO tasks(task_id, role, status, ext_id, title, "
                     "spec_ref, branch, payload, budget_tokens, labels) "
-                    "VALUES($1, $2, 'pending', $3, $4, $5, $6, $7, $8, $9)",
+                    "VALUES($1, $2, 'pending', $3, $4, $5, $6, $7, $8, $9) "
+                    "ON CONFLICT (ext_id) DO NOTHING",
                     uuid.UUID(tid),
                     role,
                     ext_id,
@@ -128,6 +155,10 @@ async def ingest(issues: list[dict]) -> int:
                     DEFAULT_BUDGET,
                     labels_of(it),
                 )
+                if inserted == "INSERT 0 0":
+                    continue  # another pass, at this moment, was first
+                await conn.execute("UPDATE tasks SET repo=$2 WHERE task_id=$1",
+                                   uuid.UUID(tid), f"{OWNER}/{REPO}")  # fmt: skip
                 await conn.execute(
                     "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
                     subject_for(role, tier),

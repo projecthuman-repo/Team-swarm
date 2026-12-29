@@ -18,8 +18,16 @@ OPENBAO_TOKEN="${OPENBAO_TOKEN:-dev-root}"
 APICURIO_URL="${APICURIO_URL:-http://localhost:8081}"
 RUNTIME="$(command -v podman || command -v docker || true)"
 
+container() { # $1 = compose service name: its running container — by compose's label, as
+  # a name may match a stranger's (P1); by name where the runtime gives no label
+  local id
+  id="$("$RUNTIME" ps -q --filter label=com.docker.compose.project=deploy \
+    --filter "label=com.docker.compose.service=$1" 2>/dev/null | head -1)"
+  [ -n "$id" ] || id="$("$RUNTIME" ps -qf "name=$1" 2>/dev/null | head -1)"
+  echo "$id"
+}
 running() { # $1 = compose service name; true when a container for it runs
-  [ -n "$RUNTIME" ] && [ -n "$("$RUNTIME" ps -qf "name=$1" 2>/dev/null)" ]
+  [ -n "$RUNTIME" ] && [ -n "$(container "$1")" ]
 }
 
 LITE=0
@@ -49,19 +57,19 @@ fi
 
 echo "==> waiting for postgres"
 for _ in $(seq 1 60); do
-  if "$RUNTIME" exec "$("$RUNTIME" ps -qf name=postgres | head -1)" \
+  if "$RUNTIME" exec "$(container postgres)" \
       pg_isready -U postgres -d swarm >/dev/null 2>&1; then break; fi
   sleep 2
 done
 
 echo "==> ensuring the databases of apicurio and langfuse exist"
-pg="$("$RUNTIME" ps -qf name=postgres | head -1)"
+pg="$(container postgres)"
 for db in apicurio langfuse; do
   "$RUNTIME" exec "$pg" psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$db'" \
     | grep -q 1 && continue
   "$RUNTIME" exec "$pg" psql -U postgres -c "CREATE DATABASE $db"
   if [ "$db" = apicurio ] && running apicurio; then # it could not start without it
-    "$RUNTIME" restart "$("$RUNTIME" ps -qf name=apicurio | head -1)" >/dev/null
+    "$RUNTIME" restart "$(container apicurio)" >/dev/null
   fi
 done
 
@@ -69,7 +77,7 @@ echo "==> applying db/schema.sql (idempotent)"
 if command -v psql >/dev/null 2>&1; then
   psql "$DATABASE_URL" -f db/schema.sql
 else
-  "$RUNTIME" exec -i "$("$RUNTIME" ps -qf name=postgres | head -1)" \
+  "$RUNTIME" exec -i "$(container postgres)" \
     psql -U postgres -d swarm < db/schema.sql
 fi
 
@@ -85,7 +93,7 @@ seed_placeholder() { # $1 = secret name; never overwrites a stored secret
   fi
   curl -sf -X POST "$OPENBAO_ADDR/v1/secret/data/swarm/$1" \
     -H "X-Vault-Token: $OPENBAO_TOKEN" \
-    -d "{\"data\":{\"token\":\"REPLACE_WITH_${1^^}_BOT_TOKEN\"}}" >/dev/null
+    -d "{\"data\":{\"token\":\"REPLACE_WITH_$(tr a-z A-Z <<< "$1")_BOT_TOKEN\"}}" >/dev/null
   echo "    swarm/$1: placeholder seeded"
 }
 for name in forgejo telegram slack discord; do

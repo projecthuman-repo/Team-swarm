@@ -49,6 +49,7 @@ from agent import (  # noqa: E402
     candidates,
     delivery,
     escalation,
+    model_turns,
     outcome_lessons,
     pull_requests,
     review_gate,
@@ -349,6 +350,8 @@ async def record_metrics(pool, task_id: str, result, holder: str | None = None) 
         )
         if not round_metrics_on():  # Q16 (C47)
             return
+        if result.check_output:  # P1
+            await note(conn, task_id, "gate_output", result.check_output)
         # the code-quality round's columns (migration 014), in their own statement
         round_fields = (result.changed_files, result.gate_types_ms, result.new_tests_fail_on_base)
         if any(v is not None for v in round_fields) or result.blocked or result.protected_restored:
@@ -419,6 +422,24 @@ async def claim_lost(pool, task: task_pb2.Task, heartbeat, holder: str | None = 
     return "claim-lost"
 
 
+def _told(err: BaseException) -> str:
+    """A transient failure in one line of words."""
+    if isinstance(err, (BudgetExceeded, TimeoutError)):
+        return str(err)
+    return f"{type(err).__name__}: {err}"
+
+
+async def note(pool, task_id: str, column: str, text: str) -> None:
+    """P1: what `make status` shows of a task (migration 015), written only by the
+    worker the row names (R20). Never changes an outcome."""
+    assert column in ("last_error", "gate_output")
+    try:
+        await pool.execute(f"UPDATE tasks SET {column}=$2 WHERE task_id=$1 AND claimed_by=$3",
+                           uuid.UUID(task_id), text, WORKER_ID)  # fmt: skip
+    except Exception as err:  # noqa: BLE001 - a database without the migration
+        log.warning("task %s: %s not noted: %s", task_id, column, err)
+
+
 async def retry(pool: asyncpg.Pool, m, task: task_pb2.Task, err: BaseException, delivered: int,
                 heartbeat: delivery.Heartbeat | None = None):  # fmt: skip
     """A transient failure: the row back to `pending` (only while this worker
@@ -426,12 +447,9 @@ async def retry(pool: asyncpg.Pool, m, task: task_pb2.Task, err: BaseException, 
     The heartbeat (if any) stops once the row is recorded, before the nak.
     Review R20: when the reset finds the claim held by another worker,
     nothing else happens (claim_lost)."""
-    detail = (
-        str(err)
-        if isinstance(err, (BudgetExceeded, TimeoutError))
-        else (f"{type(err).__name__}: {err}")
-    )
+    detail = _told(err)
     log.warning("task %s transient failure: %s", task.task_id, detail)
+    await note(pool, task.task_id, "last_error", detail[-1500:])
     try:
         reset = await pool.execute(
             "UPDATE tasks SET status='pending', attempt=attempt+1, claimed_by=NULL, "
@@ -493,6 +511,13 @@ async def _settle(pool, m, task, budget, err, delivered, heartbeat) -> str:
         await m.term()  # removed from the work queue; MSG_TERMINATED advisory
         await trace("failed", task.task_id, ROLE, detail=f"reason=snowball {err}")
         return "failed"
+    if (
+        model_turns.turns()
+        and delivered >= delivery.MAX_DELIVER
+        and not isinstance(err, PoisonError)
+    ):
+        # P1: nothing delivers it again; the row would stay `pending` until `make dlq`
+        err = PoisonError(f"gave up after {delivered} deliveries, the last: {_told(err)}")
     if isinstance(err, PoisonError):
         if await try_hand_off(pool, task, err):
             await _stop(heartbeat)
@@ -524,7 +549,7 @@ async def process(pool: asyncpg.Pool, m) -> str:
     try:
         claim = await claim_task(pool, task.task_id, seq)
     except asyncio.CancelledError:  # perhaps claimed already: give it back
-        await release(pool, task.task_id)
+        await give_back(pool, m, task, delivered)
         raise
     except Exception as err:  # noqa: BLE001 - the database is away: retry the message
         log.error("task %s: claim failed: %s", task.task_id, err)
@@ -547,7 +572,7 @@ async def process(pool: asyncpg.Pool, m) -> str:
         await trace("claimed", task.task_id, ROLE, detail=task.title)
     except asyncio.CancelledError:  # stopped between the claim and the work
         await heartbeat.stop()
-        await release(pool, task.task_id)
+        await give_back(pool, m, task, delivered)
         raise
     return await run_claimed(pool, m, task, delivered, heartbeat)
 
@@ -574,9 +599,20 @@ async def run_claimed(pool: asyncpg.Pool, m, task: task_pb2.Task, delivered: int
         labels = await pool.fetchval("SELECT labels FROM tasks WHERE task_id=$1",
                                      uuid.UUID(task.task_id))  # fmt: skip
         TASK_LABELS.set(tuple(labels or ()))  # Q6: for the sandbox (swarm-tests-change)
-        breaker = CircuitBreaker(task.task_id, await task_created_at(pool, task.task_id))
-        await breaker.check(time.time())  # T5.3: trip before spending
-        await handle_task(pool, task, budget, heartbeat, holder=WORKER_ID)
+        since = await task_created_at(pool, task.task_id)
+        if not model_turns.turns():
+            breaker = CircuitBreaker(task.task_id, since)
+            await breaker.check(time.time())  # T5.3: trip before spending
+            await handle_task(pool, task, budget, heartbeat, holder=WORKER_ID)
+            return
+        # P1: the wall clock counts the work on the task, not its wait for the model
+        breaker = CircuitBreaker(task.task_id, time.time() - await model_turns.worked(task.task_id))
+        await breaker.check(time.time())
+        started = time.monotonic()
+        try:
+            await handle_task(pool, task, budget, heartbeat, holder=WORKER_ID)
+        finally:
+            await model_turns.add_worked(task.task_id, time.monotonic() - started)
 
     with own_process_groups():  # the step task inherits the setting
         running = asyncio.create_task(step())
@@ -587,7 +623,7 @@ async def run_claimed(pool: asyncpg.Pool, m, task: task_pb2.Task, delivered: int
         if heartbeat.lost and not _cancelling():
             return await claim_lost(pool, task, heartbeat)
         await heartbeat.stop()
-        await release(pool, task.task_id)
+        await give_back(pool, m, task, delivered)
         raise
     except Exception as caught:  # noqa: BLE001 - settle() maps every outcome
         err = caught
@@ -596,7 +632,7 @@ async def run_claimed(pool: asyncpg.Pool, m, task: task_pb2.Task, delivered: int
         # message is redelivered after the ack wait and claimed again.
         running.cancel()
         await heartbeat.stop()
-        await release(pool, task.task_id)
+        await give_back(pool, m, task, delivered)
         raise
     finally:
         heartbeat.on_lost = None
@@ -605,7 +641,7 @@ async def run_claimed(pool: asyncpg.Pool, m, task: task_pb2.Task, delivered: int
     try:
         return await settle(pool, m, task, budget, err, delivered, heartbeat)
     except asyncio.CancelledError:  # a no-op once the outcome is recorded
-        await release(pool, task.task_id)
+        await give_back(pool, m, task, delivered)
         raise
     finally:
         await heartbeat.stop()
@@ -616,6 +652,31 @@ def _cancelling() -> bool:
     the step it awaited."""
     current = asyncio.current_task()
     return bool(current and current.cancelling())
+
+
+async def give_back(pool: asyncpg.Pool, m, task: task_pb2.Task, delivered: int) -> None:
+    """release(), and P1 with MODEL_TURNS: a message on its last delivery comes to no
+    worker again, so a task stopped while it held one gets a new message — an
+    outbox row, as `make dlq-replay` writes — instead of staying `pending` for ever."""
+    await release(pool, task.task_id)
+    if not model_turns.turns() or delivered < delivery.MAX_DELIVER:
+        return
+    subject = f"swarm.tasks.{task.role or ROLE}" + (f".{task.tier}" if task.tier else "")
+    try:
+        async with pool.acquire() as conn, conn.transaction():
+            waits = await conn.fetchval(
+                "SELECT 1 FROM tasks WHERE task_id=$1 AND status='pending' FOR UPDATE",
+                uuid.UUID(task.task_id),
+            )
+            if waits:
+                await conn.execute(
+                    "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
+                    subject, f"again-{task.task_id}-{uuid.uuid4().hex[:8]}",
+                    task.SerializeToString())  # fmt: skip
+        if waits:
+            await m.ack()  # the old one: no MAX_DELIVERIES advisory for a task that goes on
+    except Exception as err:  # noqa: BLE001 - shutting down
+        log.error("task %s: could not be queued again: %s", task.task_id, err)
 
 
 async def release(pool: asyncpg.Pool, task_id: str) -> None:

@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   attempt       int  NOT NULL DEFAULT 0,
   budget_tokens bigint NOT NULL,
   claimed_by    text,
-  ext_id        text UNIQUE,                      -- source dedupe key (e.g. forgejo#123)
+  ext_id        text UNIQUE,                      -- source dedupe key (e.g. forgejo:swarm/app#123)
   title         text,
   spec_ref      text,
   branch        text,
@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS tasks (
   protected_restored int NOT NULL DEFAULT 0,      -- Q6: protected files restored from the base
   new_tests_fail_on_base boolean,                 -- Q7: the change's new tests fail on the base
   blocked       boolean NOT NULL DEFAULT false,   -- Q7: the engine wrote SWARM_BLOCKED.md
+  repo          text,                             -- P1: the Forgejo repository its issue is in (owner/name)
+  last_error    text,                             -- P1: why the last attempt was given back
+  gate_output   text,                             -- P1: the end of the gate's output, last attempt
   created_at    timestamptz NOT NULL DEFAULT now(), -- SLA tracking (runbook §17)
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
@@ -59,6 +62,10 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS changed_files int,
   ADD COLUMN IF NOT EXISTS protected_restored int NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS new_tests_fail_on_base boolean,
   ADD COLUMN IF NOT EXISTS blocked boolean NOT NULL DEFAULT false;
+-- Product round (mirrors 015_product.sql).
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS repo text,
+  ADD COLUMN IF NOT EXISTS last_error text,
+  ADD COLUMN IF NOT EXISTS gate_output text;
 
 CREATE TABLE IF NOT EXISTS outbox (
   id           bigserial PRIMARY KEY,

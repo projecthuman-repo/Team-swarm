@@ -40,6 +40,7 @@ def _seconds(name: str, default: float) -> float:
 TASK_HEARTBEAT_S = _seconds("TASK_HEARTBEAT_S", 20)
 TASK_ACK_WAIT_S = _seconds("TASK_ACK_WAIT_S", 90)
 TASK_CLAIM_STALE_S = _seconds("TASK_CLAIM_STALE_S", TASK_ACK_WAIT_S)
+MAX_DELIVER = 5  # the consumers' max_deliver (scripts/bootstrap_jetstream.sh)
 TASK_RETRY_LADDER_S = [
     float(step) for step in os.environ.get("TASK_RETRY_LADDER_S", "1,5,60,300,600").split(",")
 ]

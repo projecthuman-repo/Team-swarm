@@ -1,0 +1,239 @@
+# User guide
+
+From nothing to merged work, command by command. Everything runs on your own machine:
+the model, the git server, the agents. Nothing of your code leaves it.
+
+You need a container runtime with compose (Docker, or Podman), `git`, `make`, `bash`
+and `curl`; about 35 GB of free disk the first time; 12 GB of memory for containers when
+the model runs on the processor, 8 GB when it runs on a GPU or in an Ollama of your
+own. What has been run where is in the [release notes](RELEASE_NOTES-4.4.0.md).
+
+## The whole path
+
+<!-- walkthrough -->
+```bash
+make doctor
+make start
+make add-repo SRC=../numbers
+make task TITLE="Add evenness.py with a function is_even and its tests" BODY=../task.md
+make status
+make results
+make stop
+make start
+make status
+```
+<!-- /walkthrough -->
+
+`scripts/walkthrough.sh` runs exactly these lines and checks what they did.
+
+## Command by command
+
+### `make doctor`
+
+Looks at the machine and changes nothing. One line per check: `ok`, `warn` or `missing`,
+and under the last two the command that repairs it:
+
+```
+ok       compose 5.7.1
+missing  disk: 12 GB free, about 34 needed
+         -> free some: make disk-usage shows what containers take, make clean removes what nothing uses
+```
+
+At the end it says where the model can run, which model sizes fit, and the settings it
+would choose. It ends with an error only when something needed is missing.
+
+### `make start`
+
+Runs `doctor`, then brings everything up: images, database, queue, secret store, the
+local git server (Forgejo), the model, the runner that checks pull requests, the four
+agents. The first time it downloads about 15 GB. It then measures how fast the model
+is here and, on a slow machine, sets time limits that fit. It ends by showing `status`.
+
+It is safe to repeat: a second run changes nothing. What it decides goes into
+`deploy/.env` in lines that end in `# make start`; a value you wrote there stays and wins.
+
+Forgejo is at <http://localhost:3000>, user `swarm-admin`, password in
+`deploy/.secrets/swarm-admin.password`.
+
+### `make add-repo SRC=<a checkout, or a public URL> [NAME=]`
+
+Copies the repository into the local Forgejo and makes it the one the swarm works on.
+Your checkout is only read. It takes the last commit of what you have checked out;
+uncommitted changes stay with you, and it says so. No password is asked for: clone a
+private repository yourself and give its path.
+
+Two files appear on the copy's branch `integration`, not in your checkout:
+
+- **`.swarm/checks.toml`** — what must pass before work is accepted: linters, type
+  checks, tests. If your repository has one, yours is used; if not, one is proposed from
+  `pyproject.toml` or `package.json` and printed. Read it. The format is in
+  [conventions/checks-profile.md](../conventions/checks-profile.md). With no test and no
+  linter to be found, `add-repo` stops and asks you to write it.
+- **`.forgejo/workflows/swarm-gates.yaml`** — the check of a pull request, made from the
+  first file. A repository that has a `gates` job of its own keeps that one, and
+  `add-repo` says which runner it needs.
+
+It then builds an image with your repository's toolchain and dependencies (from
+`uv.lock`, `requirements.txt` or the Node lock files; Python 3.12 and Node are supported),
+runs your checks once and says plainly **GREEN** or **RED**, and where. From red every
+task will be red: repair it first, commit, and add the repository again under another
+`NAME=`.
+
+One repository is active at a time. Running the command again switches; the earlier copy
+stays. It refuses to switch while tasks are under way.
+
+### `make task TITLE="…" [BODY=<file>] [ROLE=backend] [LABELS="…"]`
+
+Opens an issue in the local Forgejo and hands it to the swarm. It prints the task's id,
+the issue's address and how to watch. You can also write issues in Forgejo yourself: the
+labels `swarm-ready` and `role:backend` make one a task at the next `make task` or
+`make ingest-container`.
+
+`ROLE` is `backend` or `frontend`. `review` and `triage` exist, but their agents get the
+same work as the others: a task that changes no file ends red.
+
+In `LABELS`, `bug` asks that a new test fails before the change and passes after it, and
+`swarm-tests-change` allows existing tests to be changed.
+
+### `make status [TASK=<id>]`
+
+One screen: what runs, the model and its speed, the active repository, the tasks, the
+open pull requests with the state of their check, and what waits for you. With `TASK=`
+(the first characters of the id will do) one task with the last words of its checks.
+
+| a task is | meaning |
+|---|---|
+| queued | waits for an agent |
+| waits for the model | an agent has it; another task is at the model. Waiting costs none of its time |
+| at work | being written or checked |
+| to be retried | an attempt was given back (a time limit, a stop); it goes on by itself |
+| in review | done; its pull request is being checked |
+| merged | in `integration` |
+| red | ended without a pull request; the reason is on the next line |
+| declined | the model said why it cannot do it as written |
+
+### `make results`
+
+Lists what was merged into `integration` and brings that branch into your checkout as
+`swarm-integration`: the one thing the swarm ever writes there. No other branch is made or
+moved, nothing is checked out, nothing is pushed. If you have committed to
+`swarm-integration` or have it checked out, it stops and says so.
+
+```bash
+git diff HEAD...swarm-integration     # look
+git merge swarm-integration           # take
+```
+
+The two files of `add-repo` are on that branch too. For a repository given as a URL it
+prints the two git commands instead.
+
+The swarm never touches `main`, in Forgejo either: bringing work there is your decision.
+
+### `make stop`
+
+Stops everything and keeps the data: tasks, repositories, models. A task at work starts
+again after `make start`.
+
+## Writing a task the model can do
+
+The default is a small model (9 billion parameters). What it does well is small and
+clear; what it is not told, it makes up. From the runs recorded so far:
+
+- **Name the files and the function**, with the signature: "Add `evenness.py` with
+  `is_even(n: int) -> bool`".
+- **Say what the tests must check**, with values: "test it for 0, 1, 2 and -3".
+- **End with "Change nothing else."**
+- **One thing at a time.** Two small tasks end better than one middling one.
+- A title alone ("improve the page", "smoke test") sends it wandering until its time is up.
+- Text above 8,000 characters is shortened before the model sees it.
+
+On a processor a small task takes 10 to 25 minutes; tasks take turns, so three take
+three times as long.
+
+## What happens to a task
+
+1. An agent takes it, in a container without internet, on a fresh copy of `integration`.
+2. The model writes. Its work is committed as the bot.
+3. The gate: your checks, plus the swarm's own rules — existing tests may not be changed,
+   those that passed must still pass, new tests must test something. Red is given back to
+   the model with the output, twice at most. Red work is never pushed.
+4. Green becomes a pull request into `integration`.
+5. Forgejo's runner has it checked again, on the result of the merge, in another
+   container without network or secrets. The check is the one on `integration`: a pull
+   request cannot bring its own.
+6. Green and approved by the checker, Forgejo merges it.
+
+A pull request that changes `.swarm/`, `.forgejo/`, `.github/` or `.gitea/` is never merged
+by itself: it changes what defines the checks. Merge it in Forgejo as `swarm-admin`.
+
+`SWARM_LOCAL_CI=0` in `deploy/.env` switches the local check off (`make start` afterwards):
+pull requests then wait for the status `gates` from a runner you provide.
+
+## When a task is red
+
+`make status TASK=<id>` shows the reason and the last output of the checks.
+
+| the reason begins with | what to do |
+|---|---|
+| `red after 2 repair cycle(s)` | the model did not get it right. Read the output, write the task more precisely, give it again |
+| `no change produced` | the task asked for nothing it could find; name files and behaviour |
+| `blocked:` | the model's own explanation; answer it in a new task |
+| `… wall clock exceeded` | too slow or too big: make it smaller |
+| `pr-not-opened` | Forgejo did not answer: `make start`, then `make dlq-replay TASK=<id>` (developer tools) or give it again |
+
+A red pull request stays open in Forgejo with the output of its check as a review.
+
+## Where the model runs
+
+`make doctor` finds it by test; `MODEL_SERVER` in `deploy/.env` decides it for good.
+
+| `MODEL_SERVER` | the model runs | for |
+|---|---|---|
+| `container` | on the processor, in a container | any machine; slow |
+| `container-nvidia` | on an NVIDIA GPU, in a container | Linux, or Windows with WSL 2, with the NVIDIA Container Toolkit |
+| `host` | in the Ollama installed on the machine | a Mac, whose GPU no container can use; start Ollama before `make start` |
+
+After changing it, `make start` measures again. Limits it wrote for the old mode (the
+lines `TASK_TIMEOUT_S`, `MAX_TASK_WALL_S`, `AIDER_TIMEOUT`, `QUALITY_CHECK_TIMEOUT_S` in
+`deploy/.env`) can be deleted first; it writes new ones where they are needed.
+
+By default the model server asks nobody for anything; `OLLAMA_NO_CLOUD=0` allows Ollama
+its own requests to `ollama.com`.
+
+## Behind a proxy
+
+Give the proxy to `make start` once; it is remembered in `deploy/.env`:
+
+```bash
+make start FETCH_PROXY=http://proxy.example:3128
+```
+
+`FETCH_CA=/absolute/path.pem` names a certificate bundle, for a proxy that opens TLS;
+`FETCH_NETWORK=host` is for one that listens on this machine only. They serve the
+building of images and the pulling of models. The container runtime pulls images itself
+and has its own proxy setting. No service and no agent is given the proxy.
+
+Asked for from outside: Docker Hub, `ghcr.io`, `gcr.io`, `data.forgejo.org` (images),
+`deb.debian.org`, `pypi.org` and `files.pythonhosted.org`, `registry.npmjs.org` (packages),
+`registry.ollama.ai` (models).
+
+## A hosted model as a last resort
+
+Off, and never run by the project so far. For tasks labelled `swarm-hard` that stay red, a
+separate worker on the host can ask a hosted model. It needs a key of yours in the
+secret store and `ROUTE_API_FALLBACK=1`; your code then leaves the machine. See
+"Escalation" in the [runbook](RUNBOOK.md).
+
+## Removing everything
+
+```bash
+make stop
+docker compose -f deploy/compose.yaml --profile '*' down --volumes   # tasks, repositories, models
+docker image prune --all                                             # every unused image
+```
+
+Then delete this directory. In your own checkouts only the branch `swarm-integration` is
+left: `git branch -D swarm-integration`.
+
+More: [troubleshooting](TROUBLESHOOTING.md) · [what is proven](RELEASE_NOTES-4.4.0.md) ·
+[for operators](RUNBOOK.md).

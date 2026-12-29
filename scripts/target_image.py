@@ -133,14 +133,17 @@ def fetch_flags() -> list[str]:
     return out.stdout.splitlines()
 
 
-def build_command(runtime: str, context: str, chain: dict, tag: str, agent_image: str) -> list[str]:
-    return [runtime, "build", "-f", os.path.join(ROOT, "deploy", "Containerfile.target"),
-            "--build-arg", f"AGENT_IMAGE={agent_image}",
+def build_args(chain: dict, agent_image: str) -> list[str]:
+    return ["--build-arg", f"AGENT_IMAGE={agent_image}",
             "--build-arg", f"NODE_VERSION={chain.get('node', '22')}",
             "--build-arg", f"WITH_NODE={1 if 'node' in chain else 0}",
             *([] if not chain.get("apt") else
-              ["--build-arg", "APT_PACKAGES=" + " ".join(chain["apt"])]),
-            "-t", tag, context, *fetch_flags()]  # fmt: skip
+              ["--build-arg", "APT_PACKAGES=" + " ".join(chain["apt"])])]  # fmt: skip
+
+
+def build_command(runtime: str, context: str, chain: dict, tag: str, agent_image: str) -> list[str]:
+    return [runtime, "build", "-f", os.path.join(ROOT, "deploy", "Containerfile.target"),
+            *build_args(chain, agent_image), "-t", tag, context, *fetch_flags()]  # fmt: skip
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -149,6 +152,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tag", default=os.environ.get("TARGET_IMAGE") or "")
     p.add_argument("--agent-image", default=os.environ.get("AGENT_BASE_IMAGE") or "swarm-agent:dev")
     p.add_argument("--context-only", metavar="DIR", help="write the context; print, do not build")
+    p.add_argument("--args-file", metavar="FILE",
+                   help="with --context-only: the build arguments, one a line")  # fmt: skip
     args = p.parse_args(argv)
     target = os.path.abspath(args.target)
     # an image name is lower case, its parts joined by single separators
@@ -164,6 +169,9 @@ def main(argv: list[str] | None = None) -> int:
                or "docker")  # fmt: skip
     cmd = build_command(runtime, context, chain, tag, args.agent_image)
     print("target-image: " + " ".join(cmd))
+    if args.args_file:
+        with open(args.args_file, "w") as f:
+            f.writelines(a + "\n" for a in build_args(chain, args.agent_image))
     if args.context_only:
         return 0
     try:

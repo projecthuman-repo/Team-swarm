@@ -434,7 +434,12 @@ def test_job_start_second_start_status_wait(tree, job):
     assert code == 1 and "job two: finished, exit 3" in text
 
 
-def test_job_without_work_loses_its_heartbeat(job):
+def test_job_without_work_loses_its_heartbeat(tree, job):
+    # no container works either: this machine's own may, the swarm's do all the time (P1)
+    (tree.stub / "ps").write_text(
+        '#!/bin/bash\n[ "$1" = -eo ] || exec /usr/bin/ps "$@"\n'
+        'echo "7 5:cpuacct:/docker/abc"\n')  # fmt: skip
+    (tree.stub / "ps").chmod(0o755)
     job("start", "hung", "--", "sleep", "60")
     code, text = job("wait", FINISH_STALE_S="3")
     assert code == 4 and "NO HEARTBEAT" in text

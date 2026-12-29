@@ -657,3 +657,21 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `scripts/observability_smoke.sh`, `scripts/r13_triage_smoke.py` (a real task) | extended | F5 — D-101 |
 | `scripts/pack_eval.py` `asked_a_model`, `scripts/shadow_eval.py` (the same rule; a process for each side; the host's `FORGEJO_URL`) | extended | F5 — D-102 |
 | `agent/sandbox.py` (a failed engine's tokens), `scripts/evaluate.py` `check_named_models`, `refuse_unanswered` | extended | F5 — D-102 |
+| `make product-check`, `scripts/product_check.sh`, `docs/loop/PRODUCT.md`, `docs/loop/product-evidence.tsv` | generated (new) | P0 — D-104 |
+| `scripts/finish_lib.sh` (the two checks' shared part), `scripts/finish_record.sh` (this round's idea of code for its table) | extended | P0 — the finish check's rows unchanged |
+| `make help`, `doctor`, `start`, `add-repo`, `task`, `status`, `results`, `stop` and their scripts; `scripts/product_lib.sh`, `scripts/target_build.sh`, `scripts/swarm_status.py`, `ingest/new_task.py`, `scripts/bare_path.sh` | generated (new) | P1 — D-105 |
+| `MODEL_TURNS`, `agent/model_turns.py`; `agent/agent_worker.py` `give_back`, the last delivery | generated (new) / extended | P1 — D-106; default 0 = as before, `make start` writes 1 |
+| `AIDER_TIMEOUT` (default 600, aider's own) | new | P1 — D-106 |
+| `HOSTPORTS` read from `deploy/.env` too | extended | P1 — not set there = 0, as before |
+| `TASKS_MAX_AGE` (`scripts/bootstrap_jetstream.sh`; default 24h) | new | P1 — `make start` passes 720h |
+| `ingest/forgejo_issue_sync.py`: the task key names the repository; pages; only issues that carry the label | extended | P1 — D-105; tasks from before are recognised |
+| `db/migrations/015_product.sql` (`tasks.repo`, `last_error`, `gate_output`) | generated (new) | P1 |
+| `scripts/jq.sh`; `jq` in the agent image | generated (new) / extended | P1 — a host's own jq is used where there is one |
+| `scripts/runtime_inputs.sh` refuses a password in `FETCH_PROXY` | extended | P1 — it documented so and did not check |
+| `scripts/bootstrap.sh` finds containers by compose's label first | extended | P1 |
+| `agent/pull_requests.py`: arming is tried again while Forgejo asks for it | extended | P1 — D-107 |
+| compose profile `gates` (`actions-runner`, `gate-checker`, `gate-sandbox`), `agent/ci_checker.py`, `agent/ci_sandbox.py`, `scripts/forgejo_gates.sh`, `scripts/forgejo_admin.py`, `scripts/render_gates.py`, `deploy/forgejo/pre-receive-swarm-protect.sh`, `make forgejo-gates` | generated (new) | P2 — D-107; `SWARM_LOCAL_CI=0` = pull requests wait for a runner elsewhere, as before. Only `make start`, `add-repo` and `forgejo-gates` bring it up |
+| compose service `forgejo`: an account that may make no repository may not fork | extended | P2 — D-107; nobody else is limited |
+| `scripts/product_proofs.sh` | generated (new) | P2 — the live proofs |
+| `tests/test_p0_product_check.py`, `test_p1_commands.py`, `test_p1_tasks.py`, `test_p2_gates.py` | generated (new) | P0–P2 |
+| `tests/test_f1_finish.py` `test_job_without_work…` (the containers' processor time is given) | extended | P1 — on a machine whose swarm is up they always work |

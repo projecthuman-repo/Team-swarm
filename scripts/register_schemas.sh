@@ -4,6 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# shellcheck source=scripts/jq.sh
+. scripts/jq.sh
 APICURIO_URL="${APICURIO_URL:-http://localhost:8081}"
 
 # up to a minute: the registry starts after its database, or finds it back. A

@@ -12,6 +12,8 @@
 #   (MODEL_SERVER_HOST, MODEL_SERVER_PORT; host.docker.internal is localhost here).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# shellcheck source=scripts/jq.sh
+. scripts/jq.sh
 if [ $# -ne 3 ] || [ "$1 $2" != "ollama pull" ]; then
   echo "usage: model_server.sh ollama pull <model>" >&2
   exit 2

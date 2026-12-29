@@ -239,6 +239,8 @@ docs ships runnable:
 | mini-swe-agent engine, sealed (Q12) | aider | `make engine-image ENGINE=mini` + `make engines` (`AGENT_ENGINE=mini-swe-agent`; on a host only with `ENGINE_ON_HOST=1`) |
 | Candidates for swarm-hard tasks (Q14) | one run | `SPECULATIVE_CANDIDATES=3` (`make speculative TASK=<id>` for one task) |
 | Lessons from outcomes (Q15) | none | `LESSONS_FROM_OUTCOMES=1` (`LESSONS_MAX_PER_TAG`) |
+| Pull requests checked and merged on this machine (P2) | on after `make start` | `SWARM_LOCAL_CI=0`: they wait for the status `gates` of a runner you provide |
+| Tasks take turns at the model (P1) | `make start` writes `MODEL_TURNS=1`; without it 0, no turns | `MODEL_TURNS=0` in `deploy/.env`; more for a server that answers several at once |
 
 ## v4.3 code-quality round — the work committed, judged by the target, measured
 

@@ -493,8 +493,8 @@ product-check` decides each row from artifacts and never reads it.
 | id | row | status | evidence |
 |---|---|---|---|
 | P0 | Orient, restore, the check | DONE | charter saved; `make finish-up` restored the runtime in 5 min 16 s; `make finish-check` on `e9552c1` ends `FINISH-CHECK: OWNER 3`; `make product-check`; `tests/test_p0_product_check.py`; D-103, D-104 |
-| P1 | The user's commands | OPEN | |
-| P2 | Pull requests are checked and merged here | OPEN | |
+| P1 | The user's commands | CODE DONE | seven commands and `make help`; D-105, D-106; live: `doctor` and `start` on the bare PATH, a sample repository added, tasks queue for the model |
+| P2 | Pull requests are checked and merged here | CODE DONE | D-107; live: green merged in 7 s, red open with its stage in `status`, weakened and forged refused, nothing left behind |
 | P3 | What the real tasks showed | OPEN | |
 | P4 | What is pulled is what was proven | OPEN | |
 | P5 | Documents and the release | OPEN | |
