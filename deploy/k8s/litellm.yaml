@@ -25,7 +25,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: litellm
-          image: ghcr.io/berriai/litellm:main-latest # MIT core; enterprise/ unused
+          image: ghcr.io/berriai/litellm:v1.115.1@sha256:77a5829661ef3bcf03ba661ce9e59668ceaab6e1d1dc6dc52b14811209c43110 # MIT core; enterprise/ unused
           command: ["/bin/sh", "/config/entrypoint.sh"]
           env:
             - { name: OLLAMA_OPENAI_BASE, value: http://ollama:11434/v1 }

@@ -66,6 +66,20 @@ unchanged() { # F3: with no input set, the configuration and the images are what
   # D-095: an init for the agents and the two engine lanes
   sed -i -e '/^x-agent-base:/,/^  read_only: true/ s#^  read_only: true#  init: true\n&#' \
     -e 's#^    profiles: \[\(engines\|codex\)\]$#&\n    init: true#' "$old/deploy/compose.yaml"
+  # P3: the model server asks ollama.com for nothing
+  sed -i '/^  ollama:$/,/^    volumes:/ s#^    volumes:#    environment:\n      OLLAMA_NO_CLOUD: "1"\n&#' \
+    "$old/deploy/compose.yaml"
+  # D-097: the gateway's key
+  sed -i 's#^      FALLBACK_API_KEY: .*#&\n      LITELLM_MASTER_KEY: "${LITELLM_MASTER_KEY:-}"#' "$old/deploy/compose.yaml"
+  # P4: the same images, each as the lock fixes it
+  local ref digest python="" node=""
+  sed -i 's#codeberg.org/forgejo/forgejo:#data.forgejo.org/forgejo/forgejo:#' "$old/deploy/compose.yaml"
+  while IFS=$'\t' read -r ref digest; do
+    grep -rqF --include='compose*.yaml' --include='Containerfile.*' "$ref@$digest" deploy || continue
+    case "$ref" in python:*) python="$ref@$digest" ;; node:*) node="$ref@$digest" ;; esac
+    sed -i -E "s#(image: |FROM |--from=)${ref%:*}:[^ ]+#\1$ref@$digest#" \
+      "$old"/deploy/compose*.yaml "$old"/deploy/Containerfile.*
+  done < <(grep -v '^#' deploy/images.lock | grep .)
   sed -i 's#^RUN useradd --create-home --uid 10001 swarm$#& \&\& chmod 1777 /home/swarm#' \
     "$old/deploy/Containerfile.agent" "$old/deploy/Containerfile.codex" # D-095
   rendered "$PWD" | sed "s#$PWD#TREE#g" > "$work/new.json"
@@ -80,12 +94,12 @@ unchanged() { # F3: with no input set, the configuration and the images are what
   if [ -n "$(./scripts/dotenv_value.sh FETCH_CA)" ]; then
     mkdir "$work/ca"
     cp "$(./scripts/dotenv_value.sh FETCH_CA)" "$work/ca/ca.pem"
-    printf 'FROM python:3.12-slim\nCOPY ca.pem /etc/ssl/certs/ca-certificates.crt\nRUN mkdir -p /etc/uv && echo "native-tls = true" > /etc/uv/uv.toml\n' \
+    printf 'FROM %s\nCOPY ca.pem /etc/ssl/certs/ca-certificates.crt\nRUN mkdir -p /etc/uv && echo "native-tls = true" > /etc/uv/uv.toml\n' "$python" \
       | "$RUNTIME" build -q -t finish-python-ca:dev -f - "$work/ca" > /dev/null
-    printf 'FROM node:22-slim\nCOPY ca.pem /etc/fetch_ca.pem\nRUN npm config set -g cafile /etc/fetch_ca.pem\n' \
+    printf 'FROM %s\nCOPY ca.pem /etc/fetch_ca.pem\nRUN npm config set -g cafile /etc/fetch_ca.pem\n' "$node" \
       | "$RUNTIME" build -q -t finish-node-ca:dev -f - "$work/ca" > /dev/null
-    bases=(--build-context python:3.12-slim=docker-image://finish-python-ca:dev
-      --build-context node:22-slim=docker-image://finish-node-ca:dev)
+    bases=(--build-context "$python=docker-image://finish-python-ca:dev"
+      --build-context "$node=docker-image://finish-node-ca:dev")
   fi
   "${PY[@]}" scripts/target_image.py tests/fixtures/ts-target --context-only "$work/target" > /dev/null
   local context args

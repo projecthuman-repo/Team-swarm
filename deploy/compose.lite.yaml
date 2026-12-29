@@ -22,14 +22,14 @@ volumes:
 
 services:
   nats:
-    image: nats:2.12
+    image: nats:2.12.15@sha256:0764f1952d72e92e35ad8b152da0f9652a49cb1186b6445fdd45131d81ad6d7e
     command: ["-js", "-sd", "/data"]
     volumes: ["nats-data:/data"]
     networks: [swarm-internal]
     ports: ["${SWARM_BIND_ADDR:-127.0.0.1}:4222:4222", "${SWARM_BIND_ADDR:-127.0.0.1}:8222:8222"]
 
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:1.0.0-pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
     environment:
       POSTGRES_PASSWORD: dev
       POSTGRES_DB: swarm
@@ -46,12 +46,12 @@ services:
       retries: 20
 
   valkey:
-    image: valkey/valkey:9.0
+    image: valkey/valkey:9.0.9@sha256:81b77c3a752eb99f0f7dcf8a3d02597417746bda602a8ecf07d0f156c956b1fa
     networks: [swarm-internal]
     ports: ["${SWARM_BIND_ADDR:-127.0.0.1}:6379:6379"]
 
   openbao:
-    image: openbao/openbao:2.5.0
+    image: openbao/openbao:2.5.0@sha256:d24890f589bc57658a43c18faab2afc4fbedaadad3806d5a638e1adaed2dff8d
     command: server -dev -dev-root-token-id=dev-root -dev-listen-address=0.0.0.0:8200
     environment:
       BAO_ADDR: http://127.0.0.1:8200

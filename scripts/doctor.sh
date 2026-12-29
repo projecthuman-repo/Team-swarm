@@ -57,7 +57,7 @@ else
   esac
   other="$(other_checkout)"
   [ -z "$other" ] || missing "the swarm of another checkout uses this machine: $other" \
-    "make -C '$(dirname "$other")' stop, then remove its containers there with: make down"
+    "make -C '$(dirname "$other")' stop, then: make -C '$(dirname "$other")' compose ARGS=\"--profile '*' down\" (its data stays)"
 fi
 
 # --- where the model can run ----------------------------------------------------------
@@ -125,19 +125,21 @@ if [ "$up" = 1 ]; then
 
   # what is not here yet, in GB unpacked with the layers it comes in; plus 5 to work in
   need=5
-  while read -r size image; do
-    "$RUNTIME" image inspect "$image" > /dev/null 2>&1 || need=$((need + size))
-  done << 'E'
-3 swarm-agent:dev
-2 swarm-ingest:dev
-1 swarm-relay:dev
-2 pgvector/pgvector:pg16
-2 apicurio/apicurio-registry:3.3.1
-2 chrislusf/seaweedfs:latest
-1 openbao/openbao:2.5.0
-E
+  absent() { # $1 = GB, $2 = an image of deploy/images.lock without its version, or of ours
+    local ref
+    ref="$(awk -F '\t' -v name="$2:" 'index($1, name) == 1 { print $1 "@" $2 }' deploy/images.lock | head -1)"
+    "$RUNTIME" image inspect "${ref:-$2}" > /dev/null 2>&1 || need=$((need + $1))
+  }
+  absent 3 "$AGENT_TAG"
+  absent 2 "$INGEST_TAG"
+  absent 1 swarm-relay:dev
+  absent 2 pgvector/pgvector
+  absent 2 apicurio/apicurio-registry
+  absent 2 chrislusf/seaweedfs
+  absent 1 openbao/openbao
+  absent 1 data.forgejo.org/forgejo/forgejo
   if [ "$mode" != host ]; then
-    "$RUNTIME" image inspect ollama/ollama:latest > /dev/null 2>&1 || need=$((need + 13))
+    absent 13 ollama/ollama
     "$RUNTIME" volume inspect deploy_ollama > /dev/null 2>&1 || need=$((need + 6))
   fi
   where="$("$RUNTIME" info --format '{{.DockerRootDir}}' 2> /dev/null)"

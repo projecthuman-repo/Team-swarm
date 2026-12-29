@@ -13,12 +13,29 @@ ends with its **Verify** step. Tier A (Podman) is the dev path; Tier B
 | PostgreSQL | 16 + pgvector |
 | OpenBao | 2.5.0 |
 | Valkey | 9.0 |
-| SeaweedFS | 4.3x |
+| SeaweedFS | 4.59 |
 | k3s / Istio | 1.36.x / 1.30.x (ambient GA since 1.24) |
 | Node / Python | 22 / 3.12 |
 | uv | 0.11 (lock written by 0.11.32) |
 | Jaeger / Prometheus / Perses | 2.22.0 / v3.15.1 / v0.55.1 |
 | fastembed / prometheus-client | 0.9.x / 0.26.x |
+
+**Images and models are fixed by digest** (product round P4). `deploy/images.lock`
+has the exact version and digest of every image the tree names, and says which of
+them ran here; `deploy/models.lock` has the models as they ran.
+
+- `make images-check` — every reference is the recorded one and none floats
+  (offline; `tests/test_p4_images.py` runs it).
+- `make images-verify` — what this machine has is what is recorded; exit 1 when
+  not. After `make models` a different model is reported and used all the same.
+- `make images-update` — the one command to update: it asks the registries again and
+  rewrites the locks, every reference and the Zone A table;
+  `make images-update IMAGE=nats:2.12.15 TO=2.12.16` moves one image to another
+  version. Then bring the machine up and run the suites: a new digest is not
+  proven by being written down.
+
+Helm charts of `deploy/k8s/install.sh`: Bitnami's and OpenBao's have a version;
+Istio's, NATS's and OpenSearch's do not yet.
 
 ## Bringing a machine up
 
@@ -282,6 +299,19 @@ the sandbox runs no gate and no repair and pushes nothing; the task is
 `SWARM_BLOCKED.md` is the same: not gated, not pushed, `failed` with
 `blocked: <reason>`. `REPRO_ENFORCE=0` and `BLOCKED_EXIT=0` restore the flow
 before.
+
+**What the real tasks showed (P3).** *A repair that changed nothing is not
+repeated the same way.* When a repair ends well and the tree is as it was, the
+next prompt says so, and aider runs through `agent/engines/aider_noop.py`: of
+several listings of one file, one that equals the file no longer wins — with
+the edit format `whole` aider applies the first (D-100). The first attempt and
+every other repair are as before; `python scripts/noop_repair_proof.py
+[--live]` replays the recorded case. *A test file that tests nothing is red*
+(`conventions/checks-profile.md`), in the escalation lane too; an escalation
+image older than this needs `make escalation`. *The engine's own commits carry
+the bot's identity*, set in the clone before the engine runs.
+`REPAIR_NOOP_FALLBACK=0`, `TESTS_MUST_COLLECT=0` and `SWARM_ENGINE_IDENTITY=0`
+restore the flow before.
 
 **A target image (Q8).** For a repository whose checks need more than the
 agent image's Python, `make target-image TARGET=<checkout>
@@ -855,7 +885,9 @@ Additive to everything above; `aider` stays default, `bandit` stays on.
 - **Strix security lane (T8):** `make strix` (and `make strix-scan` — one
   script, `scripts/strix_quick_scan.sh`) runs the Strix CLI from the locked
   `security` dependency group on the security-lane host: `STRIX_SCAN_MODE`
-  (default `quick`), `STRIX_TARGET` (default this repository), the model
+  (default `quick`), `STRIX_TARGET` (default a clean copy of this
+  repository's committed tree, without `deploy/.env` and `deploy/.secrets`;
+  `./` = the directory as it is), the model
   gateway `LLM_API_BASE` / `STRIX_LLM`, telemetry off. Needs Docker: the CLI
   runs the target in its sandbox container, `STRIX_IMAGE`, pinned to the tag
   the locked strix-agent declares (`ghcr.io/usestrix/strix-sandbox:1.3.0`).

@@ -29,4 +29,4 @@ exec "$RUNTIME" run --rm -i \
   --workdir /work \
   -v "$(pwd)/$SKILL:/skill:ro" \
   --memory 512m --cpus 1 --pids-limit 128 \
-  python:3.12-slim /skill/run "$@"
+  python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 /skill/run "$@"

@@ -675,3 +675,27 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `scripts/product_proofs.sh` | generated (new) | P2 — the live proofs |
 | `tests/test_p0_product_check.py`, `test_p1_commands.py`, `test_p1_tasks.py`, `test_p2_gates.py` | generated (new) | P0–P2 |
 | `tests/test_f1_finish.py` `test_job_without_work…` (the containers' processor time is given) | extended | P1 — on a machine whose swarm is up they always work |
+| `OLLAMA_NO_CLOUD` (default 1; `deploy/compose.yaml`, `deploy/k8s/embeddings.yaml`, `scripts/model_server.sh`'s one-shot server) | new | P3 — 0 = the server asks ollama.com, as before |
+| `deploy/compose.ollama-host.yaml` (its environment replaces the service's) | extended | P3 — the forwarder's settings are what they were |
+| `scripts/strix_quick_scan.sh` default target: a clean copy of the committed tree | extended | P3 — `STRIX_TARGET=./` = as before |
+| `.forgejo/scripts/license_gate.py` Zone C leaves out an untracked `node_modules` | extended | P3 — the lock stays its own scan path; Zone B unchanged |
+| `make finish-up` help line | extended | P3 |
+| `tests/test_p3_hosting.py`; `tests/test_f3_runtime_inputs.py` (the model server's environment) | generated (new) / extended | P3 |
+| `deploy/images.lock`, `deploy/models.lock` | generated (new) | P4 — every image by version and index digest; the models as they ran |
+| `scripts/images.sh`; `make images-check`, `images-verify`, `images-update` | generated (new) | P4 |
+| every image reference in `deploy/`, `.forgejo/workflows/ci.yaml`, `scripts/bootstrap_jetstream.sh`, `scripts/r12_queue_scenarios.sh`, `skills/run_skill.sh`; the Zone A table | extended | P4 — the versions that ran, fixed; no switch: the floating tags are what the row takes away |
+| compose service `forgejo`: `data.forgejo.org` (Forgejo's own mirror) instead of `codeberg.org` | extended | P4 — the same digest; `scripts/finish_up.sh` pulls it directly |
+| compose service `litellm`, `deploy/k8s/litellm.yaml`: v1.115.1 instead of `main-latest` | extended | P4 — not proven here since |
+| `deploy/Containerfile.target` `NODE_IMAGE`, `scripts/target_image.py` `node_image` | extended | P4 — Node 22 from the lock; another major floats as before and says so |
+| `make models`, `scripts/finish_up.sh` compare the models after the pull | extended | P4 — reports, never stops |
+| `deploy/k8s/install.sh`: chart versions for Bitnami and OpenBao | extended | P4 — Istio, NATS and OpenSearch still float |
+| `scripts/finish_proofs.sh unchanged` (the gateway's key, the pinned images) | extended | P3, P4 — D-097's key was missing from it |
+| `tests/test_p4_images.py`; `tests/test_f3_runtime_inputs.py` (the model server's image) | generated (new) / extended | P4 |
+| `agent/sandbox.py` `noop_fallback_cmd`, `NOOP_NOTE`, `engine_until_green`; `agent/engines/aider_noop.py` | extended / generated (new) | P3 — D-100; restore: `REPAIR_NOOP_FALLBACK=0` |
+| `scripts/noop_repair_proof.py` | generated (new) | P3 — D-100's recorded replies through real aider and the real gate |
+| `agent/sandbox.py` `changed_test_files`, `tests_collected`, `AfterGate`, `prepare_after_gate`, `run_after_gate`, `run_escalated_patch`; `agent/gate_entry.py`, `agent/sealed_gate.py` `--tests-must-collect` | extended | P3 — restore: `TESTS_MUST_COLLECT=0` |
+| `agent/sandbox.py` `engine_identity_on` (the clone's `user.name`, `user.email`) | extended | P3 — restore: `SWARM_ENGINE_IDENTITY=0` |
+| `deploy/agent-settings.toml` `REPAIR_NOOP_FALLBACK`, `TESTS_MUST_COLLECT`, `SWARM_ENGINE_IDENTITY`; `deploy/compose.yaml`, `deploy/k8s/agent-settings.yaml`, `.env.example` (generated) | extended | P3 |
+| `tests/test_q16_equivalence.py` `RESTORING` (the three switches) | extended | P3 |
+| `conventions/evaluation.md` (a fallback is not a default), `conventions/checks-profile.md`, README options rows, RUNBOOK §5 | extended | P3 |
+| `tests/test_p3_engine.py` | generated (new) | P3 |

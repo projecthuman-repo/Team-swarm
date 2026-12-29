@@ -1,0 +1,48 @@
+# Every image this tree names, one per line: name:tag <tab> sha256 of its index,
+# which serves every architecture. scripts/images.sh compares the references with
+# this file (make images-check), what this machine has with it (make images-verify)
+# and rewrites both (make images-update). Raise a version there, not here.
+
+# The digests that ran here (finish round, 2026-12-22 to 12-29), read from this
+# machine's images and equal to what the registries give for these tags.
+nats:2.12.15	sha256:0764f1952d72e92e35ad8b152da0f9652a49cb1186b6445fdd45131d81ad6d7e
+pgvector/pgvector:1.0.0-pg16	sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+apicurio/apicurio-registry:3.3.1	sha256:8d9e4b255197cb7e31fdf407b333c36490d1e9da4065e0e1b57296b076372096
+valkey/valkey:9.0.9	sha256:81b77c3a752eb99f0f7dcf8a3d02597417746bda602a8ecf07d0f156c956b1fa
+chrislusf/seaweedfs:4.59	sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
+openbao/openbao:2.5.0	sha256:d24890f589bc57658a43c18faab2afc4fbedaadad3806d5a638e1adaed2dff8d
+ollama/ollama:0.40.25	sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
+data.forgejo.org/forgejo/forgejo:11.0.16	sha256:946243edbab116d5bb78b73ea68af6f3d69229ba1b1ed958dd82c3481167f3e0
+natsio/nats-box:0.20.2	sha256:5162fca0f56ebe6f78e612e1ded143ce978e088393476033020e6251358dba6f
+# Bases and build tools: what the images that ran here were built from.
+python:3.12.16-slim	sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
+node:22.24.0-slim	sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
+ghcr.io/astral-sh/uv:0.11.33	sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7
+gcr.io/distroless/nodejs22-debian12:nonroot	sha256:13593b7570658e8477de39e2f4a1dd25db2f836d68a0ba771251572d23bb4f8e
+
+# These versions ran here; the digest is what the registry gave on 2026-12-29. Tests
+# pin the bare name:tag, so the references carry no digest: `verify` compares.
+jaegertracing/jaeger:2.22.0	sha256:836b967b5abcf1f7758066aa6b348619267a2f1459f72d472840570f9bd88a17
+prom/prometheus:v3.15.1	sha256:fa3302279710be2f21a8301ec17a8b4f2301fd829bd113839b3b6b02b6f191a2
+persesdev/perses:v0.55.1	sha256:292605f009770f07aa17217e70f877fabbc74858d0af9054d395064e1c411c06
+ghcr.io/usestrix/strix-sandbox:1.3.0	sha256:f6906c3114e504fd1a218fcf028d7a0e46851118403a438b63956de6ea7c4331
+
+# Their series ran here (the observability smoke) from a tag that floats; the digest
+# of then was not recorded. These are the versions that tag stood for on 2026-12-29.
+opensearchproject/opensearch:2.19.9	sha256:a18d1ba5245830372a50c159074e35caefbd9bf8300a3183815a5b6bae181b43
+langfuse/langfuse:2.95.11	sha256:85c278dcab96c15db94191a5c1664f85aba2d7fb6771a00e99681c902c4b7015
+
+# Not proven here since: the rolling image the gateway ran with (D-097) is no longer on
+# this machine and its digest was not recorded. This is the newest release on 2026-12-29.
+ghcr.io/berriai/litellm:v1.115.1	sha256:77a5829661ef3bcf03ba661ce9e59668ceaab6e1d1dc6dc52b14811209c43110
+
+# Never run here: what the floating tag stood for on 2026-12-29.
+vllm/vllm-openai:v0.36.0	sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2
+qdrant/qdrant:v1.21.0	sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23
+public.ecr.aws/zinclabs/openobserve:v1.3.0	sha256:8a7a4e2ea1b7e5ca8b38291e16921ac6c141c2f7370ce45b00e0eb8225c048b9
+nvidia/cuda:12.4.0-runtime-ubuntu22.04	sha256:af8bd179ed3bf69d4b63b19a763662a6141f0f62ef099283f68d0b14b4bab0e3
+python:3.12.16-bookworm	sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324dc0bf02ff3
+bufbuild/buf:1.76.0	sha256:d81ef436d89faaffda2f5241ebccc9e4a5a9c3aed626a2dab1a54086b01487ed
+
+# Forgejo's own runner (the local check of pull requests, P2); ran here on 2026-12-29.
+data.forgejo.org/forgejo/runner:13.3.0	sha256:99467ac759767c1e47088d766dc452d70a64cd737b077e9a374cf97927c2f015

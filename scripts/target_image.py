@@ -11,7 +11,8 @@ Writes the build context — `deploy/target/deps/<sha256 of the lockfile>/`
 with the lockfile, its manifest and its kind — and runs
 
     <runtime> build -f deploy/Containerfile.target --build-arg AGENT_IMAGE=…
-        --build-arg NODE_VERSION=… --build-arg WITH_NODE=… -t <tag> <context>
+        --build-arg NODE_VERSION=… --build-arg NODE_IMAGE=… --build-arg WITH_NODE=…
+        -t <tag> <context>
 
 `--context-only DIR` writes the context and prints the build command
 without running it. Set AGENT_IMAGE to the printed tag on the agents (and
@@ -133,9 +134,22 @@ def fetch_flags() -> list[str]:
     return out.stdout.splitlines()
 
 
+def node_image(major: str) -> str:
+    """node:<major>-slim as deploy/images.lock fixes it; another major floats, and says so."""
+    with open(os.path.join(ROOT, "deploy", "images.lock")) as f:
+        for ref, _, digest in (line.strip().partition("\t") for line in f):
+            if re.fullmatch(rf"node:{re.escape(major)}\.[\d.]+-slim", ref):
+                return f"{ref}@{digest}"
+    floating = f"node:{major}-slim"
+    print(f"target-image: {floating} is not in deploy/images.lock: whatever that tag is today",
+          file=sys.stderr)  # fmt: skip
+    return floating
+
+
 def build_args(chain: dict, agent_image: str) -> list[str]:
     return ["--build-arg", f"AGENT_IMAGE={agent_image}",
             "--build-arg", f"NODE_VERSION={chain.get('node', '22')}",
+            "--build-arg", f"NODE_IMAGE={node_image(str(chain.get('node', '22')))}",
             "--build-arg", f"WITH_NODE={1 if 'node' in chain else 0}",
             *([] if not chain.get("apt") else
               ["--build-arg", "APT_PACKAGES=" + " ".join(chain["apt"])])]  # fmt: skip

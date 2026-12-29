@@ -17,14 +17,19 @@
 
 ARG AGENT_IMAGE=swarm-agent:dev
 ARG NODE_VERSION=22
+# the image of that major version: scripts/target_image.py takes it from deploy/images.lock
+ARG NODE_IMAGE=node:22.24.0-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
 
 # --- the Node runtime: the binary only, when the profile names node ---------
-FROM node:${NODE_VERSION}-slim AS node-runtime
+FROM ${NODE_IMAGE} AS node-runtime
 ARG WITH_NODE=0
+ARG NODE_VERSION
+RUN case "$(node --version)" in "v$NODE_VERSION".*) ;; \
+      *) echo "NODE_IMAGE is node $(node --version), NODE_VERSION is $NODE_VERSION" >&2; exit 1 ;; esac
 RUN mkdir -p /out/bin && if [ "$WITH_NODE" = 1 ]; then cp /usr/local/bin/node /out/bin/node; fi
 
 # --- Node dependency caches: npm ci (or pnpm / yarn through corepack) -------
-FROM node:${NODE_VERSION}-slim AS node-deps
+FROM ${NODE_IMAGE} AS node-deps
 # FETCH_CA (optional; scripts/runtime_inputs.sh): trusted in this stage only
 ARG FETCH_CA=
 RUN --mount=type=secret,id=fetch_ca if [ -s /run/secrets/fetch_ca ]; then \
@@ -50,7 +55,7 @@ RUN set -eu; [ ! -s /etc/fetch_ca.pem ] || export NODE_EXTRA_CA_CERTS=/etc/fetch
 # --- Python dependency caches: the target's own lock, in its own venv --------
 FROM ${AGENT_IMAGE} AS python-deps
 USER root
-COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.11.33@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7 /uv /bin/uv
 # FETCH_CA (optional; scripts/runtime_inputs.sh): trusted in this stage only
 ARG FETCH_CA=
 RUN --mount=type=secret,id=fetch_ca if [ -s /run/secrets/fetch_ca ]; then \

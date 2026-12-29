@@ -104,7 +104,7 @@ def test_the_containerfiles_change_nothing_without_the_inputs():
 def test_the_three_modes_render():
     ollama = {m: rendered(MODEL_SERVER=m)["services"]["ollama"] for m in MODES}
     plain, nvidia, host = (ollama[m] for m in MODES)
-    assert "deploy" not in plain and plain["image"] == "ollama/ollama:latest"
+    assert "deploy" not in plain and plain["image"].startswith("ollama/ollama:")
 
     [device] = nvidia.pop("deploy")["resources"]["reservations"]["devices"]
     assert device == {"driver": "nvidia", "count": -1, "capabilities": ["gpu"]}
@@ -135,7 +135,10 @@ def test_the_context_window_changes_the_model_server_and_nothing_else():
             rendered(MODEL_SERVER=mode),
             rendered(MODEL_SERVER=mode, OLLAMA_CONTEXT_LENGTH="16384"),
         )
-        assert longer["services"]["ollama"].pop("environment") == {"OLLAMA_CONTEXT_LENGTH": "16384"}
+        assert longer["services"]["ollama"].pop("environment") == {
+            "OLLAMA_CONTEXT_LENGTH": "16384",
+            "OLLAMA_NO_CLOUD": "1",
+        }
         plain["services"]["ollama"].pop("environment", None)
         assert longer == plain
 

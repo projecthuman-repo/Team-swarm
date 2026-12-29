@@ -10,7 +10,7 @@ jobs:
   gates:
     runs-on: docker
     container:
-      image: python:3.12-bookworm
+      image: python:3.12.16-bookworm@sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324dc0bf02ff3
     steps:
       - uses: actions/checkout@v4
         with:
@@ -127,7 +127,7 @@ jobs:
   proto-compat:
     runs-on: docker
     container:
-      image: bufbuild/buf:latest
+      image: bufbuild/buf:1.76.0@sha256:d81ef436d89faaffda2f5241ebccc9e4a5a9c3aed626a2dab1a54086b01487ed
     steps:
       - uses: actions/checkout@v4
       - name: buf lint

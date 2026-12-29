@@ -3896,3 +3896,38 @@ OpenBao with its development token. This departs from the standing rule, on purp
 **What it does not do.** Code under test can fake its own result inside its own process
 (`os._exit(0)` in a module); the agents' gate has the same limit. An agent can keep the
 checker busy or fill the queue: that delays, it merges nothing.
+
+## D-108 — P3: what the real tasks showed
+
+(a) *The no-op repair.* The finish round expected aider's edit format `editor-diff` to
+help. On the recorded reply of D-100 it does not: it too changes nothing. What helps is
+aider's own rule changed at one point: a listing equal to its file gives way when the
+reply names the same file above another listing (`agent/engines/aider_noop.py`), and the
+prompt says that the last run changed nothing. Only after a proven no-op; the first
+attempt and the default format are as they were. Shown on the recorded replies through
+real aider and the real gate: red after two repairs without it, pushed after two with it;
+three runs with the live model ended pushed too, which proves that it works, not that it
+beats an ordinary retry. A reader refuted the first version: it dropped every equal
+listing, and aider then took a shell snippet for the file's new text.
+(b) *The empty test.* A verdict only where the runner can say: pytest and `python -m
+unittest` with plain flags. Everything else is listed in the pull request.
+(c) *Strix.* The first version cloned with `--no-hardlinks`, which copies git's leftovers:
+a stash, a file once staged. `--no-local` takes only what the branches hold.
+(d) *The model server.* `OLLAMA_NO_CLOUD=1` stops both requests at the pinned version (read
+in its source, `model_recommendations.go`, `model_show_cache.go`).
+(e) *`relay/node_modules`* is not what ships: the image installs from the lock, which the gate
+scans by itself. Zone C leaves an untracked one out; Zone B is unchanged.
+
+## D-109 — P4: what is pulled is what was proven
+
+Every reference is `name:tag@sha256:<index digest>`, so the registry cannot answer with
+anything else, whatever the machine; `deploy/images.lock` is the one list, and
+`make images-check` compares the tree with it. Where a test of an earlier round pins the
+bare string (Jaeger, Prometheus, Perses, the Strix sandbox) the reference has its exact
+version, and `make images-verify` compares what was pulled. Forgejo comes from
+`data.forgejo.org`, its own mirror, with the same digest: codeberg.org blocks some
+addresses. LiteLLM's proven image was gone from every place; v1.115.1 is pinned and marked
+as not proven. Ollama cannot pull a model by digest: it is compared after the pull and a
+difference is said loudly. Still floating, and said so: the Helm charts of Istio, NATS and
+OpenSearch (their repositories are not reachable from here), k3s, and any Node major other
+than 22 in a target image, which `add-repo` says.

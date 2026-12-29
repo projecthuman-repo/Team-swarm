@@ -67,7 +67,7 @@ class Tree:
         (self.dir / "agent").mkdir()
         for name in SCRIPTS:
             shutil.copy2(f"{ROOT}/scripts/{name}.sh", self.dir / "scripts")
-        for name in ("Makefile", "agent/capacity.py"):
+        for name in ("Makefile", "agent/capacity.py", "deploy/images.lock"):
             shutil.copy2(f"{ROOT}/{name}", self.dir / name)
         # this machine may run the swarm itself: its ports are what a test says they are
         with open(self.dir / "scripts/product_lib.sh", "a") as f:

@@ -211,8 +211,8 @@ async def test_the_last_delivery_ends_the_task(pool, worker, db, monkeypatch, tu
 
 @pytest.mark.parametrize("turns,delivered,again", [("1", 5, 1), ("1", 4, 0), ("0", 5, 0)])
 async def test_a_task_stopped_on_its_last_delivery_is_queued_again(
-    pool,
-    worker,
+    pool,  # noqa: F811
+    worker,  # noqa: F811
     db,
     monkeypatch,
     turns,

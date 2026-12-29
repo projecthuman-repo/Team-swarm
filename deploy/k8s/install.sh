@@ -32,11 +32,11 @@ helm repo add opensearch https://opensearch-project.github.io/helm-charts
 helm install nats nats/nats -n swarm \
   --set config.jetstream.enabled=true \
   --set config.cluster.enabled=true --set config.cluster.replicas=3
-helm install postgres bitnami/postgresql -n swarm \
-  --set image.repository=pgvector/pgvector --set image.tag=pg16 \
+helm install postgres bitnami/postgresql --version 18.12.34 -n swarm \
+  --set image.repository=pgvector/pgvector --set image.tag=1.0.0-pg16 --set image.digest=sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30 \
   --set auth.database=swarm
-helm install valkey bitnami/valkey -n swarm
-helm install openbao openbao/openbao -n swarm --set injector.enabled=true
+helm install valkey bitnami/valkey --version 7.0.2 -n swarm
+helm install openbao openbao/openbao --version 0.30.9 -n swarm --set injector.enabled=true
 helm install opensearch opensearch/opensearch -n swarm --set singleNode=true
 
 kubectl apply -f runtimeclass-gvisor.yaml

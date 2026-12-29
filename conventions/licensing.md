@@ -47,7 +47,9 @@ closure are judged by the allowlist. Lock entries in no image — the opt-in
 extras and the dev tools — are not distributed and are judged by the
 Zone B denylist. `license_gate.py --zone C --python-only` runs this part
 without syft; `make ci-local` runs it on every change. The code directories
-and the npm lock are scanned by syft.
+and the npm lock are scanned by syft. A `node_modules` that `npm install` made
+there is left out while git tracks none: it is in no image (`.dockerignore`), and
+the lock is a scan path of its own. Zone B leaves out nothing.
 
 **Zone C is fail-closed in both directions.** A license outside the
 allowlist blocks, and so does a package with *no* declared license — unless
@@ -63,31 +65,32 @@ needs pypi.org (or a warm cache) and fails, rather than passes, without it.
 
 ## Services (Zone A)
 
-Every compose service and Kubernetes image the swarm runs but does not build.
+Every compose service and Kubernetes image the swarm runs but does not build. The
+image cells are the references themselves: `make images-update` rewrites them.
 
 | service | image | license | zone | notes |
 |---|---|---|---|---|
-| NATS JetStream | `nats:2.12` | Apache-2.0 | A | message bus |
-| Postgres + pgvector | `pgvector/pgvector:pg16` | PostgreSQL | A | source of truth, vector memory |
-| Apicurio Registry | `apicurio/apicurio-registry:3.3.1` | Apache-2.0 | A | Protobuf schema registry |
-| Valkey | `valkey/valkey:9.0` | BSD-3-Clause | A | locks, budgets, hand-off |
-| SeaweedFS | `chrislusf/seaweedfs:latest` | Apache-2.0 | A | artifact store |
-| OpenBao | `openbao/openbao:2.5.0` | MPL-2.0 | A | leased secrets |
-| Ollama | `ollama/ollama:latest` | MIT | A | Tier A inference |
-| Model forwarder | `python:3.12-slim` | PSF-2.0 (Python), Debian packages' licences | A | `MODEL_SERVER=host` only: runs `deploy/model_forward.py` |
-| vLLM | `vllm/vllm-openai:latest` | Apache-2.0 | A | `--profile vllm`, Tier B |
-| LiteLLM | `ghcr.io/berriai/litellm:main-latest` | MIT | A | `--profile litellm`; core only, `enterprise/` unused |
-| Qdrant | `qdrant/qdrant:latest` | Apache-2.0 | A | `--profile qdrant` |
-| Forgejo | `codeberg.org/forgejo/forgejo:11` | GPL-3.0-or-later | A | `--profile forgejo`; isolated service, API over HTTP only |
-| Forgejo runner | `data.forgejo.org/forgejo/runner:13.3.0` | GPL-3.0-or-later | A | `--profile gates` (P2); the unmodified image, isolated: never copied into an image of the swarm |
+| NATS JetStream | `nats:2.12.15@sha256:0764f1952d72e92e35ad8b152da0f9652a49cb1186b6445fdd45131d81ad6d7e` | Apache-2.0 | A | message bus |
+| Postgres + pgvector | `pgvector/pgvector:1.0.0-pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30` | PostgreSQL | A | source of truth, vector memory |
+| Apicurio Registry | `apicurio/apicurio-registry:3.3.1@sha256:8d9e4b255197cb7e31fdf407b333c36490d1e9da4065e0e1b57296b076372096` | Apache-2.0 | A | Protobuf schema registry |
+| Valkey | `valkey/valkey:9.0.9@sha256:81b77c3a752eb99f0f7dcf8a3d02597417746bda602a8ecf07d0f156c956b1fa` | BSD-3-Clause | A | locks, budgets, hand-off |
+| SeaweedFS | `chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef` | Apache-2.0 | A | artifact store |
+| OpenBao | `openbao/openbao:2.5.0@sha256:d24890f589bc57658a43c18faab2afc4fbedaadad3806d5a638e1adaed2dff8d` | MPL-2.0 | A | leased secrets |
+| Ollama | `ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d` | MIT | A | Tier A inference |
+| Model forwarder | `python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76` | PSF-2.0 (Python), Debian packages' licences | A | `MODEL_SERVER=host` only: runs `deploy/model_forward.py` |
+| vLLM | `vllm/vllm-openai:v0.36.0@sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2` | Apache-2.0 | A | `--profile vllm`, Tier B |
+| LiteLLM | `ghcr.io/berriai/litellm:v1.115.1@sha256:77a5829661ef3bcf03ba661ce9e59668ceaab6e1d1dc6dc52b14811209c43110` | MIT | A | `--profile litellm`; core only, `enterprise/` unused |
+| Qdrant | `qdrant/qdrant:v1.21.0@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23` | Apache-2.0 | A | `--profile qdrant` |
+| Forgejo | `data.forgejo.org/forgejo/forgejo:11.0.16@sha256:946243edbab116d5bb78b73ea68af6f3d69229ba1b1ed958dd82c3481167f3e0` | GPL-3.0-or-later | A | `--profile forgejo`; isolated service, API over HTTP only |
+| Forgejo runner | `data.forgejo.org/forgejo/runner:13.3.0@sha256:99467ac759767c1e47088d766dc452d70a64cd737b077e9a374cf97927c2f015` | GPL-3.0-or-later | A | `--profile gates` (P2); the unmodified image, isolated: never copied into an image of the swarm |
 | Gate checker | `swarm-agent:dev` | the swarm's own image (Zone C) | A | `--profile gates`; listed because compose names it |
 | Gate sandbox | `${AGENT_IMAGE:-swarm-agent:dev}` | the swarm's own image, or the target's | A | `--profile gates`; the same |
-| OpenSearch | `opensearchproject/opensearch:2` | Apache-2.0 | A | `--profile observability` (logs) |
-| Langfuse | `langfuse/langfuse:2` | MIT | A | `--profile observability` (LLM traces); `ee/` unused |
+| OpenSearch | `opensearchproject/opensearch:2.19.9@sha256:a18d1ba5245830372a50c159074e35caefbd9bf8300a3183815a5b6bae181b43` | Apache-2.0 | A | `--profile observability` (logs) |
+| Langfuse | `langfuse/langfuse:2.95.11@sha256:85c278dcab96c15db94191a5c1664f85aba2d7fb6771a00e99681c902c4b7015` | MIT | A | `--profile observability` (LLM traces); `ee/` unused |
 | Jaeger | `jaegertracing/jaeger:2.22.0` | Apache-2.0 | A | `--profile observability` (traces, L3.2) |
 | Prometheus | `prom/prometheus:v3.15.1` | Apache-2.0 | A | `--profile observability` (metrics, L3.2) |
 | Perses | `persesdev/perses:v0.55.1` | Apache-2.0 | A | `--profile observability` (canonical dashboards, L3.2) |
-| OpenObserve | `public.ecr.aws/zinclabs/openobserve:latest` | AGPL-3.0 | A | `--profile openobserve`; optional swap, unmodified, over HTTP |
+| OpenObserve | `public.ecr.aws/zinclabs/openobserve:v1.3.0@sha256:8a7a4e2ea1b7e5ca8b38291e16921ac6c141c2f7370ce45b00e0eb8225c048b9` | AGPL-3.0 | A | `--profile openobserve`; optional swap, unmodified, over HTTP |
 | Grafana | `grafana/grafana` (operator-run) | AGPL-3.0 | A | option: import `deploy/observability/grafana-sla.json`; unmodified, over HTTP |
 | Strix sandbox | `ghcr.io/usestrix/strix-sandbox:1.3.0` | Apache-2.0 (Strix) + the licenses of the security tools inside the image | A | started by the Strix CLI on the security-lane host (`make strix`, `STRIX_IMAGE`; v4.2 T8, review R10) — the tag is the default the locked strix-agent 1.7.0 declares. Pulled and run unmodified, never built or redistributed by the swarm, in no compose file |
 
@@ -98,7 +101,7 @@ Every compose service and Kubernetes image the swarm runs but does not build.
 | swarm-agent | `deploy/Containerfile.agent` | Zone C — `uv.lock` agent + gate group closure + `agent/ ingest/ skills/ scripts/ conventions/` |
 | swarm-ingest | `deploy/Containerfile.ingest` | Zone C — `uv.lock` ingest group closure + `ingest/` |
 | swarm-relay | `deploy/Containerfile.relay` | Zone C — esbuild bundle of `relay/` + `relay/package-lock.json` closure |
-| swarm-codex | `deploy/Containerfile.codex` | Zone C — the agent image's closure (`uv.lock` agent + gate groups) + the npm closure of `deploy/codex/package-lock.json`: the Codex CLI launcher and its platform package with the native binary (`@openai/codex` 0.167.0, Apache-2.0), installed with `npm ci` + the `node` binary it needs (Node.js, MIT), copied from `node:22-slim`. npm (Artistic-2.0) and corepack, which that image carries in its global `node_modules`, are **not** copied. The Codex platform package declares Apache-2.0 but, per upstream's packaging at this tag, also carries a bundled bubblewrap (LGPL-2.0-or-later), a GStreamer/GLib runtime for voice input (LGPL-2.1) and ripgrep (Unlicense OR MIT): the build removes the first two — this lane uses neither — and fails if any of it is left; ripgrep stays (v4.2 T7.3; review of R7). The package's contents could not be listed in the session: the removal is by upstream's documented paths, the build-time check is by file name |
+| swarm-codex | `deploy/Containerfile.codex` | Zone C — the agent image's closure (`uv.lock` agent + gate groups) + the npm closure of `deploy/codex/package-lock.json`: the Codex CLI launcher and its platform package with the native binary (`@openai/codex` 0.167.0, Apache-2.0), installed with `npm ci` + the `node` binary it needs (Node.js, MIT), copied from `node:22.24.0-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e`. npm (Artistic-2.0) and corepack, which that image carries in its global `node_modules`, are **not** copied. The Codex platform package declares Apache-2.0 but, per upstream's packaging at this tag, also carries a bundled bubblewrap (LGPL-2.0-or-later), a GStreamer/GLib runtime for voice input (LGPL-2.1) and ripgrep (Unlicense OR MIT): the build removes the first two — this lane uses neither — and fails if any of it is left; ripgrep stays (v4.2 T7.3; review of R7). The package's contents could not be listed in the session: the removal is by upstream's documented paths, the build-time check is by file name |
 | swarm-headroom | `deploy/Containerfile.headroom` | Zone C — `uv.lock` headroom-proxy group closure (headroom-ai[proxy] 0.31.0, Apache-2.0) |
 | swarm-engine-mini | `deploy/Containerfile.engine` (`make engine-image ENGINE=mini`) | Zone C — the agent image + the `uv.lock` engine-mini group closure (mini-swe-agent 2.4.6, MIT) in its own environment `/opt/engines/mini` (code-quality round Q12) |
 
@@ -182,10 +185,10 @@ metadata unless noted.
 | pre-commit | 4.x | MIT | B | dev group (L1.3) |
 | packaging | 26.0 | Apache-2.0 OR BSD-2-Clause | B | dev group — SPDX parsing in the license gate (R2); also in the agent image through pytest |
 | pre-commit hooks: ruff-pre-commit, uv-pre-commit, pre-commit-hooks | v0.17.3 / 0.11.32 / v6.0.0 | MIT / MIT OR Apache-2.0 / MIT | B | developer machines only |
-| uv | 0.11 (`ghcr.io/astral-sh/uv:0.11`) | MIT OR Apache-2.0 | B | builder stages only — copied out of the runtime images |
-| `gcr.io/distroless/nodejs22-debian12:nonroot` | — | Apache-2.0 (distroless) + Debian package licenses | base layer | relay runtime base (L1.4) |
-| `node:22-slim` | — | MIT (Node.js) + Debian package licenses | base layer | relay builder; source of the Node runtime in the Codex lane image |
-| `nvidia/cuda:12.4.0-runtime-ubuntu22.04` | — | NVIDIA's container license (proprietary; terms not checked in this session) + Ubuntu package licenses | off-swarm base layer | `deploy/antidoom/compose.yaml` only — the offline Antidoom training host (v4.2 T9). Never started by the swarm, not on its networks, not built into or redistributed with any swarm image |
+| uv | 0.11 (`ghcr.io/astral-sh/uv:0.11.33@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7`) | MIT OR Apache-2.0 | B | builder stages only — copied out of the runtime images |
+| `gcr.io/distroless/nodejs22-debian12:nonroot@sha256:13593b7570658e8477de39e2f4a1dd25db2f836d68a0ba771251572d23bb4f8e` | — | Apache-2.0 (distroless) + Debian package licenses | base layer | relay runtime base (L1.4) |
+| `node:22.24.0-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e` | — | MIT (Node.js) + Debian package licenses | base layer | relay builder; source of the Node runtime in the Codex lane image |
+| `nvidia/cuda:12.4.0-runtime-ubuntu22.04@sha256:af8bd179ed3bf69d4b63b19a763662a6141f0f62ef099283f68d0b14b4bab0e3` | — | NVIDIA's container license (proprietary; terms not checked in this session) + Ubuntu package licenses | off-swarm base layer | `deploy/antidoom/compose.yaml` only — the offline Antidoom training host (v4.2 T9). Never started by the swarm, not on its networks, not built into or redistributed with any swarm image |
 
 Adding a service: give it a row above with its SPDX license and zone. A
 service under AGPL/SSPL/BUSL stays Zone A only while it runs unmodified in

@@ -96,6 +96,7 @@ else
   say "pulling the models (about 6 GB, once; $LOGS/models.log)"
   logged models make --no-print-directory models
 fi
+./scripts/images.sh models > /dev/null # says so when a model is not the one that was proven
 number() { sed -n "s/.*\"$1\":\([0-9]*\).*/\1/p" <<< "$answer"; }
 if ! grep -q " $mode\$" "$LOCAL/speed" 2> /dev/null; then
   say "measuring the model (a minute or two on a processor)"

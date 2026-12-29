@@ -95,6 +95,7 @@ x-agent-base: &agent-base
     SWARM_GUIDANCE_FILES: "${SWARM_GUIDANCE_FILES-AGENTS.md,identity.md,user.md,guardrails.md,karpathy-guidelines.md}"
     SWARM_MODEL_SETTINGS: "${SWARM_MODEL_SETTINGS:-1}"
     SWARM_COMMIT_WORK: "${SWARM_COMMIT_WORK:-1}"
+    SWARM_ENGINE_IDENTITY: "${SWARM_ENGINE_IDENTITY:-1}"
     # — gate
     ALLOW_EMPTY_CHANGE: "${ALLOW_EMPTY_CHANGE:-0}"
     SWARM_ROUND_METRICS: "${SWARM_ROUND_METRICS:-1}"
@@ -112,9 +113,11 @@ x-agent-base: &agent-base
     ENGINE_TIME_MARGIN_S: "${ENGINE_TIME_MARGIN_S:-120}"
     # — gate
     MAX_REPAIR_CYCLES: "${MAX_REPAIR_CYCLES:-2}"
+    REPAIR_NOOP_FALLBACK: "${REPAIR_NOOP_FALLBACK:-1}"
     SWARM_CHECKS_PROFILE: "${SWARM_CHECKS_PROFILE:-1}"
     PROTECT_TESTS: "${PROTECT_TESTS:-1}"
     REPRO_ENFORCE: "${REPRO_ENFORCE:-1}"
+    TESTS_MUST_COLLECT: "${TESTS_MUST_COLLECT:-1}"
     BLOCKED_EXIT: "${BLOCKED_EXIT:-1}"
     SWARM_DEPS_Q16: "${SWARM_DEPS_Q16:-1}"
     QUALITY_FAST_CHECK: "${QUALITY_FAST_CHECK-ruff check --force-exclude}"
@@ -165,7 +168,7 @@ x-agent-base: &agent-base
 
 services:
   nats:
-    image: nats:2.12
+    image: nats:2.12.15@sha256:0764f1952d72e92e35ad8b152da0f9652a49cb1186b6445fdd45131d81ad6d7e
     command: ["-js", "-sd", "/data"]
     volumes: ["nats-data:/data"]
     networks: [swarm-internal]
@@ -173,7 +176,7 @@ services:
 
   postgres:
     # pgvector must be present for db/schema.sql (CREATE EXTENSION vector)
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:1.0.0-pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
     environment:
       POSTGRES_PASSWORD: dev
       POSTGRES_DB: swarm
@@ -191,7 +194,7 @@ services:
 
   apicurio:
     # 3.3.0 never activates its PostgreSQL datasource (Apicurio #8205)
-    image: apicurio/apicurio-registry:3.3.1
+    image: apicurio/apicurio-registry:3.3.1@sha256:8d9e4b255197cb7e31fdf407b333c36490d1e9da4065e0e1b57296b076372096
     environment:
       APICURIO_STORAGE_KIND: sql
       APICURIO_STORAGE_SQL_KIND: postgresql
@@ -208,19 +211,19 @@ services:
     ports: ["${SWARM_BIND_ADDR:-127.0.0.1}:8081:8080"]
 
   valkey:
-    image: valkey/valkey:9.0
+    image: valkey/valkey:9.0.9@sha256:81b77c3a752eb99f0f7dcf8a3d02597417746bda602a8ecf07d0f156c956b1fa
     networks: [swarm-internal]
     ports: ["${SWARM_BIND_ADDR:-127.0.0.1}:6379:6379"]
 
   seaweedfs:
-    image: chrislusf/seaweedfs:latest
+    image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
     command: "server -s3"
     volumes: ["seaweed-data:/data"]
     networks: [swarm-internal]
     ports: ["${SWARM_BIND_ADDR:-127.0.0.1}:8333:8333"]
 
   openbao:
-    image: openbao/openbao:2.5.0
+    image: openbao/openbao:2.5.0@sha256:d24890f589bc57658a43c18faab2afc4fbedaadad3806d5a638e1adaed2dff8d
     command: "server -dev -dev-root-token-id=dev-root -dev-listen-address=0.0.0.0:8200"
     environment:
       BAO_ADDR: http://127.0.0.1:8200
@@ -228,7 +231,10 @@ services:
     ports: ["${SWARM_BIND_ADDR:-127.0.0.1}:8200:8200"]
 
   ollama:
-    image: ollama/ollama:latest
+    image: ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
+    environment:
+      # P3: it asks ollama.com for nothing; 0 = its own catalogue, cloud models and web search
+      OLLAMA_NO_CLOUD: "${OLLAMA_NO_CLOUD:-1}"
     volumes: ["ollama:/root/.ollama"]
     networks: [swarm-internal, egress] # egress only for model pulls
     ports: ["${SWARM_BIND_ADDR:-127.0.0.1}:11434:11434"]
@@ -278,7 +284,7 @@ services:
 
   # ---- profile: forgejo (GPLv3 — isolated network service only) -------
   forgejo:
-    image: codeberg.org/forgejo/forgejo:11
+    image: data.forgejo.org/forgejo/forgejo:11.0.16@sha256:946243edbab116d5bb78b73ea68af6f3d69229ba1b1ed958dd82c3481167f3e0
     profiles: [forgejo]
     environment:
       FORGEJO__server__ROOT_URL: http://localhost:3000/
@@ -319,7 +325,7 @@ services:
   #   gate-sandbox    runs the checks, on the agents' image: no network, no
   #                   secret, new for every check
   actions-runner:
-    image: data.forgejo.org/forgejo/runner:13.3.0
+    image: data.forgejo.org/forgejo/runner:13.3.0@sha256:99467ac759767c1e47088d766dc452d70a64cd737b077e9a374cf97927c2f015
     profiles: [gates]
     command: ["forgejo-runner", "-c", "/config/config.yaml", "one-job", "--wait"]
     volumes: ["gates-runner:/config:ro"]
@@ -379,7 +385,7 @@ services:
 
   # ---- profile: vllm (inference upgrade, >5 concurrent agents) ---------
   vllm:
-    image: vllm/vllm-openai:latest
+    image: vllm/vllm-openai:v0.36.0@sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2
     profiles: [vllm]
     command:
       - --model=deepreinforce-ai/Ornith-1.0-9B # 35B on 24GB+ nodes
@@ -422,7 +428,7 @@ services:
 
   # ---- profile: litellm (gateway — local primary, T4.3) ----------------
   litellm:
-    image: ghcr.io/berriai/litellm:main-latest # MIT core; enterprise/ unused
+    image: ghcr.io/berriai/litellm:v1.115.1@sha256:77a5829661ef3bcf03ba661ce9e59668ceaab6e1d1dc6dc52b14811209c43110 # MIT core; enterprise/ unused
     profiles: [litellm]
     entrypoint: ["/bin/sh", "/config/entrypoint.sh"]
     environment:
@@ -441,7 +447,7 @@ services:
 
   # ---- profile: qdrant (vector-store upgrade, >5-10M vectors) ----------
   qdrant:
-    image: qdrant/qdrant:latest
+    image: qdrant/qdrant:v1.21.0@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23
     profiles: [qdrant]
     volumes: ["qdrant-data:/qdrant/storage"]
     networks: [swarm-internal]
@@ -449,7 +455,7 @@ services:
 
   # ---- profile: observability (baseline: OpenSearch + Langfuse) --------
   opensearch:
-    image: opensearchproject/opensearch:2
+    image: opensearchproject/opensearch:2.19.9@sha256:a18d1ba5245830372a50c159074e35caefbd9bf8300a3183815a5b6bae181b43
     profiles: [observability]
     environment:
       discovery.type: single-node
@@ -460,7 +466,7 @@ services:
     ports: ["${SWARM_BIND_ADDR:-127.0.0.1}:9200:9200"]
 
   langfuse:
-    image: langfuse/langfuse:2
+    image: langfuse/langfuse:2.95.11@sha256:85c278dcab96c15db94191a5c1664f85aba2d7fb6771a00e99681c902c4b7015
     profiles: [observability]
     environment:
       DATABASE_URL: postgres://postgres:dev@postgres:5432/langfuse
@@ -505,7 +511,7 @@ services:
 
   # ---- profile: openobserve (single-binary observability swap) ---------
   openobserve:
-    image: public.ecr.aws/zinclabs/openobserve:latest
+    image: public.ecr.aws/zinclabs/openobserve:v1.3.0@sha256:8a7a4e2ea1b7e5ca8b38291e16921ac6c141c2f7370ce45b00e0eb8225c048b9
     profiles: [openobserve]
     environment:
       ZO_ROOT_USER_EMAIL: dev@swarm.local

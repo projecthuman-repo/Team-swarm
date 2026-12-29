@@ -4,7 +4,7 @@
 # self-contained dist/*.js (no node_modules at runtime); stage 2 is
 # distroless Node 22, non-root.
 
-FROM node:22-slim AS builder
+FROM node:22.24.0-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS builder
 # FETCH_CA (optional; scripts/runtime_inputs.sh): trusted in this stage only
 ARG FETCH_CA=
 RUN --mount=type=secret,id=fetch_ca if [ -s /run/secrets/fetch_ca ]; then \
@@ -16,7 +16,7 @@ RUN [ ! -s /etc/fetch_ca.pem ] || export NODE_EXTRA_CA_CERTS=/etc/fetch_ca.pem; 
 COPY relay/relay.ts relay/relay_cdc.ts ./
 RUN npm run typecheck && npm run build
 
-FROM gcr.io/distroless/nodejs22-debian12:nonroot
+FROM gcr.io/distroless/nodejs22-debian12:nonroot@sha256:13593b7570658e8477de39e2f4a1dd25db2f836d68a0ba771251572d23bb4f8e
 WORKDIR /app
 # package.json declares "type": "module" so dist/*.js load as ESM
 # explicitly (Node >=22.7 would also detect it; explicit beats heuristic).

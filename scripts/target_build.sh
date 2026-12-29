@@ -43,6 +43,7 @@ tar -C "$work/repo" -cf - . | "$RUNTIME" run --rm -i --network none "$AGENT_TAG"
   grep -v '^  ' "$work/said" | tail -3 >&2
   exit 1
 }
+grep 'is not in deploy/images.lock' "$work/said" || true # a Node nobody proved here
 tar -C "$work/context" -xf "$work/context.tar"
 args=()
 while IFS= read -r line; do [ -z "$line" ] || args+=("$line"); done < "$work/context/args"

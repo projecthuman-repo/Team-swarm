@@ -39,7 +39,7 @@ else
   # host network so the container can reach the compose-published port;
   # mount the config dir so --config files are visible inside.
   NATS=("$RUNTIME" run --rm --network=host -v "$CFG_DIR:$CFG_DIR:ro" \
-    natsio/nats-box:0.20.2 nats -s "$NATS_URL")  # natscli 0.5.1
+    natsio/nats-box:0.20.2@sha256:5162fca0f56ebe6f78e612e1ded143ce978e088393476033020e6251358dba6f nats -s "$NATS_URL")  # natscli 0.5.1
 fi
 
 stream_exists() { "${NATS[@]}" stream info "$1" >/dev/null 2>&1; }

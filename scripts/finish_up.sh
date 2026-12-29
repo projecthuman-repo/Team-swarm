@@ -121,15 +121,8 @@ logged schemas ./scripts/register_schemas.sh
 say "spine up and bootstrapped (HOSTPORTS=$hostports)"
 
 # --- Forgejo ----------------------------------------------------------------------------------------
-image="$(sed -n 's/^    image: \(codeberg.org.*\)/\1/p' deploy/compose.yaml)"
-if ! "$RUNTIME" image inspect "$image" > /dev/null 2>&1 && ! "$RUNTIME" pull -q "$image" > "$LOGS/pull-forgejo.log" 2>&1; then
-  # Forgejo's documentation: where codeberg.org cannot be accessed, its own
-  # mirror data.forgejo.org has every image under the same path
-  mirror="data.forgejo.org/${image#codeberg.org/}"
-  logged pull-forgejo "$RUNTIME" pull -q "$mirror"
-  "$RUNTIME" tag "$mirror" "$image"
-  say "$image comes from $mirror"
-fi
+image="$(sed -n 's#^    image: \([^ ]*/forgejo/forgejo:[^ ]*\).*#\1#p' deploy/compose.yaml)"
+"$RUNTIME" image inspect "$image" > /dev/null 2>&1 || logged pull-forgejo "$RUNTIME" pull -q "$image"
 logged forgejo-provision ./scripts/forgejo_provision.sh
 say "Forgejo provisioned"
 
@@ -143,3 +136,4 @@ else
   logged models make --no-print-directory models
   say "models pulled"
 fi
+./scripts/images.sh models

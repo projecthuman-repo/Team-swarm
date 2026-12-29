@@ -16,7 +16,7 @@ RUNTIME="${RUNTIME:-$(command -v podman || command -v docker)}"
 PORT="${R12_NATS_PORT:-14222}"
 NAME="swarm-r12-nats-$$"
 
-"$RUNTIME" run -d --rm --name "$NAME" -p "127.0.0.1:$PORT:4222" nats:2.12 -js >/dev/null
+"$RUNTIME" run -d --rm --name "$NAME" -p "127.0.0.1:$PORT:4222" nats:2.12.15@sha256:0764f1952d72e92e35ad8b152da0f9652a49cb1186b6445fdd45131d81ad6d7e -js >/dev/null
 trap '"$RUNTIME" stop "$NAME" >/dev/null 2>&1 || true' EXIT
 for _ in $(seq 1 50); do
   if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then break; fi

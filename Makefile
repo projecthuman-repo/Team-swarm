@@ -66,7 +66,8 @@ endif
         ci-local hooks up-lite down-lite ollama clean disk-usage perses-migrate \
         profile-init target-image mine-pack review-eval engine-image engines \
         baseline compare compare-all finish-check finish-up \
-        forgejo-provision product-check compose forgejo-gates
+        forgejo-provision product-check compose forgejo-gates \
+        images-check images-verify images-update
 
 # --- the user's commands (docs/USER_GUIDE.md) -------------------------------------
 help: ## what there is, the seven commands of a user first
@@ -285,6 +286,16 @@ models: ## pull the default Ornith model, the embedding model (EMBED_MODEL) and,
 	./scripts/model_server.sh ollama pull maxwell1500/ornith-9b:Q4_K_M
 	./scripts/model_server.sh ollama pull $(EMBED_MODEL)
 	$(if $(REVIEW_MODEL),./scripts/model_server.sh ollama pull $(REVIEW_MODEL))
+	@./scripts/images.sh models
+
+images-check: ## every image the tree names is in deploy/images.lock, by digest, and none floats (offline)
+	./scripts/images.sh check
+
+images-verify: ## the images and models on this machine are the recorded ones (deploy/images.lock, deploy/models.lock)
+	./scripts/images.sh verify
+
+images-update: ## ask the registries again and rewrite the locks and every reference; IMAGE=<name:tag in the lock> TO=<tag> moves one image
+	./scripts/images.sh update $(IMAGE) $(TO)
 
 models-35b: ## 35B MoE Q4 for 24GB+ nodes (both architect and editor roles)
 	./scripts/model_server.sh ollama pull maxwell1500/ornith-35b:Q4_K_M
@@ -369,7 +380,7 @@ finish-check: ## finish loop: decide every row of docs/loop/FINISH.md from artif
 product-check: ## product round: decide every row of docs/loop/PRODUCT.md from artifacts; last line PRODUCT-CHECK: READY | OWNER <n> | OPEN <n>
 	@./scripts/product_check.sh
 
-finish-up: ## finish loop: bring the runtime up from nothing (so far: the container daemon, syft and percli); safe to repeat
+finish-up: ## finish loop: a whole machine from nothing: container daemon, syft and percli, images, spine, Forgejo, models; safe to repeat
 	@./scripts/finish_up.sh
 
 # Every check that needs a runtime host (Podman, GPU, the running spine).

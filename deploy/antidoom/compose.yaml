@@ -3,7 +3,7 @@
 #   UV_BIN=$(command -v uv) docker compose -f deploy/antidoom/compose.yaml up
 services:
   antidoom:
-    image: nvidia/cuda:12.4.0-runtime-ubuntu22.04
+    image: nvidia/cuda:12.4.0-runtime-ubuntu22.04@sha256:af8bd179ed3bf69d4b63b19a763662a6141f0f62ef099283f68d0b14b4bab0e3
     # The upstream clone (mounted below): its pyproject.toml provides the
     # `antidoom` script and configs/default.yaml is relative to it. `uv run`
     # finds a project by walking up from the working directory, never down.
