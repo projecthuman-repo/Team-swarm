@@ -1,18 +1,18 @@
 # name	result	commit	seconds	utc
-P3 a whole task without a cloud call	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	999	2026-12-29T17:45:28Z
-P2 a green pull request is merged by Forgejo	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	9	2026-12-29T17:46:09Z
-P2 a failing test stays open and status names the stage	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	21	2026-12-29T17:46:30Z
-P2 a weakened workflow or profile is not merged	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	104	2026-12-29T17:48:14Z
-P2 the bot's push to main is refused	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	1	2026-12-29T17:48:15Z
-P2 no public address answers from inside a job	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	28	2026-12-29T17:48:43Z
-P2 a job reads no token and leaves nothing to the next	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	32	2026-12-29T17:49:15Z
-P3 the recorded no-op repair changes something	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	32	2026-12-29T17:49:47Z
-P0 tests	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	22	2026-12-29T17:50:09Z
-P1 tests	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	15	2026-12-29T17:50:24Z
-P2 tests	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	9	2026-12-29T17:50:33Z
-P3 tests	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	76	2026-12-29T17:51:49Z
-P4 tests	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	10	2026-12-29T17:51:59Z
-P5 tests	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	1	2026-12-29T17:52:00Z
 P7 walkthrough	PASS	4977c9eaca1678861a0f06239dabc53470df90a0	1285	2026-12-29T20:30:25Z
 P4 start from empty pulls the recorded digests	PASS	4977c9eaca1678861a0f06239dabc53470df90a0	1	2026-12-29T20:30:26Z
 P1 doctor and start with only the named tools	PASS	08e16957ca86e5cc31ffc61985b533c837c5ee9e	50	2026-12-29T23:29:22Z
+P3 a whole task without a cloud call	PASS	08e16957ca86e5cc31ffc61985b533c837c5ee9e	617	2026-12-29T23:40:11Z
+P2 a green pull request is merged by Forgejo	PASS	8246a339e6e20e42d4abfa87843196d6b588a39f	8	2026-12-29T23:40:51Z
+P2 a failing test stays open and status names the stage	PASS	8246a339e6e20e42d4abfa87843196d6b588a39f	18	2026-12-29T23:41:09Z
+P2 a weakened workflow or profile is not merged	PASS	8246a339e6e20e42d4abfa87843196d6b588a39f	107	2026-12-29T23:42:56Z
+P2 the bot's push to main is refused	PASS	8246a339e6e20e42d4abfa87843196d6b588a39f	1	2026-12-29T23:42:57Z
+P2 no public address answers from inside a job	PASS	8246a339e6e20e42d4abfa87843196d6b588a39f	33	2026-12-29T23:43:30Z
+P2 a job reads no token and leaves nothing to the next	PASS	8246a339e6e20e42d4abfa87843196d6b588a39f	32	2026-12-29T23:44:02Z
+P3 the recorded no-op repair changes something	PASS	8246a339e6e20e42d4abfa87843196d6b588a39f	35	2026-12-29T23:44:37Z
+P0 tests	PASS	8246a339e6e20e42d4abfa87843196d6b588a39f	25	2026-12-29T23:45:02Z
+P1 tests	PASS	8246a339e6e20e42d4abfa87843196d6b588a39f	18	2026-12-29T23:45:20Z
+P2 tests	PASS	8246a339e6e20e42d4abfa87843196d6b588a39f	31	2026-12-29T23:45:51Z
+P3 tests	PASS	8246a339e6e20e42d4abfa87843196d6b588a39f	91	2026-12-29T23:47:22Z
+P4 tests	PASS	8246a339e6e20e42d4abfa87843196d6b588a39f	11	2026-12-29T23:47:33Z
+P5 tests	PASS	8246a339e6e20e42d4abfa87843196d6b588a39f	2	2026-12-29T23:47:35Z
