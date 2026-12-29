@@ -145,6 +145,18 @@ group = "engine"
 help = "one engine run's time limit, seconds"
 
 [[setting]]
+name = "MODEL_TURNS"
+default = "0"
+group = "engine"
+help = "P1: engine runs of the whole swarm that go on at once; the others wait their turn, outside TASK_TIMEOUT_S and MAX_TASK_WALL_S, and the last failed delivery ends a task as failed; 0 = no turns, as before (make start sets 1)"
+
+[[setting]]
+name = "AIDER_TIMEOUT"
+default = "600"
+group = "engine"
+help = "P1: aider's own limit for one model request without an answer, seconds (600 = aider's default); a slow processor needs more for a long prompt"
+
+[[setting]]
 name = "SWARM_ARCHITECT"
 default = "1"
 group = "engine"
@@ -405,7 +417,7 @@ names = [
   "EMBEDDING_DIM", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS",
   "OPENSEARCH_URL", "QDRANT_URL", "CHROMA_PATH", "APICURIO_URL", "LANGFUSE_HOST",
   "HEALTH_PORT", "SANDBOX_WORKDIR", "CODEX_HOME", "CODEX_EGRESS", "SWARM_DEPS_ROOT",
-  "SWARM_ENGINE_HOME",
+  "SWARM_ENGINE_HOME", "GATE_TIMEOUT_S",
 ]
 
 [host_only]

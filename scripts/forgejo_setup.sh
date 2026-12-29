@@ -15,6 +15,9 @@ REPO="${FORGEJO_REPO:-sandbox-repo}"
 BOT="${FORGEJO_BOT_USER:-swarm-bot}"
 : "${FORGEJO_TOKEN:?set FORGEJO_TOKEN to an admin token}"
 
+# shellcheck source=scripts/jq.sh
+. "$(dirname "$0")/jq.sh"
+
 api() { # the token goes to curl on standard input, never on a command line
   local method="$1" path="$2" body="${3:-}"
   printf 'Authorization: token %s\n' "$FORGEJO_TOKEN" \

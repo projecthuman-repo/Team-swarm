@@ -9,7 +9,9 @@ COMPOSE_LITE := $(RUNTIME) compose -f deploy/compose.lite.yaml
 # ports of internal-only containers (rootful Podman, Docker). Agents and the
 # relay never join it. scripts/lite_smoke_modes.sh tells you whether this
 # host needs it. Published ports bind to SWARM_BIND_ADDR (default 127.0.0.1).
-HOSTPORTS ?= 0
+# `make start` writes the answer into deploy/.env, so that every later command
+# keeps the network the spine is on.
+HOSTPORTS ?= $(shell ./scripts/dotenv_value.sh HOSTPORTS)
 ifeq ($(HOSTPORTS),1)
 COMPOSE += -f deploy/compose.hostports.yaml
 COMPOSE_LITE += -f deploy/compose.hostports.lite.yaml
@@ -53,7 +55,7 @@ ifneq ($(AGENT_IMAGE),)
 COMPOSE += -f deploy/compose.agent-image.yaml
 endif
 
-.PHONY: quickstart up down bootstrap swarm forgejo chat vllm qdrant \
+.PHONY: help doctor start add-repo task status results stop quickstart up down bootstrap swarm forgejo chat vllm qdrant \
         observability openobserve headroom litellm strix codex-engine \
         relay relay-cdc agent graph crew verify-diff codex-review \
         codex-audit agents-md-check escalation ingest inject qualify dlq dlq-replay \
@@ -64,8 +66,41 @@ endif
         ci-local hooks up-lite down-lite ollama clean disk-usage perses-migrate \
         profile-init target-image mine-pack review-eval engine-image engines \
         baseline compare compare-all finish-check finish-up \
-        forgejo-provision product-check
+        forgejo-provision product-check compose forgejo-gates
 
+# --- the user's commands (docs/USER_GUIDE.md) -------------------------------------
+help: ## what there is, the seven commands of a user first
+	@./scripts/help.sh
+
+doctor: ## what this machine has, what is missing, the exact command for each; changes nothing
+	@./scripts/doctor.sh
+
+start: ## everything up from nothing; safe to repeat
+	@./scripts/start.sh
+
+# only NAME=… on the command line: WSL sets it in the environment to the host's name
+ifneq ($(origin NAME),command line)
+unexport NAME
+endif
+add-repo: ## a copy of a repository for the swarm: SRC=<a checkout, or a public URL> [NAME=]; again = switch to it
+	@./scripts/add_repo.sh
+
+# the user's own words: make expands nothing in them
+override TITLE := $(value TITLE)
+export TITLE
+task: ## give the swarm a task: TITLE="…" [BODY=<file>] [ROLE=backend] [LABELS="…"]
+	@./scripts/task.sh
+
+status: ## tasks, pull requests, what needs a human [TASK=<id>]
+	@./scripts/status.sh
+
+results: ## the merged work, as the branch swarm-integration in your own checkout
+	@./scripts/results.sh
+
+stop: ## everything down, the data kept
+	@./scripts/stop.sh
+
+# --- everything else ----------------------------------------------------------------
 quickstart: up bootstrap ## start infra and bootstrap everything
 
 up: ## start the Tier A spine (nats, postgres, apicurio, valkey, seaweedfs, openbao, ollama); HOSTPORTS=1 for host-reachable ports
@@ -99,6 +134,12 @@ swarm: ## start the containerized relay + all four role agents
 
 forgejo-provision: ## make the local Forgejo ready for the swarm (F4): installed, admin, swarm/sandbox-repo, bot and its token in OpenBao, branch protection; idempotent
 	./scripts/forgejo_provision.sh
+
+compose: ## compose with this machine's settings: ARGS="--profile '*' ps"
+	@$(COMPOSE) $(ARGS)
+
+forgejo-gates: ## the local check of pull requests (P2): runner, checker, sandbox and the rule on `integration` for the active repository; SWARM_LOCAL_CI=0 takes them away; idempotent
+	./scripts/forgejo_gates.sh
 
 forgejo: ## self-hosted git + Actions (GPLv3, isolated service)
 	$(COMPOSE) --profile forgejo up -d forgejo

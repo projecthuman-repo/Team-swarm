@@ -40,6 +40,10 @@ volumes:
   qdrant-data: {}
   forgejo-data: {}
   openobserve-data: {}
+  gates-runner: {} # the runner's configuration and registration (P2)
+  gates-checker: {} # the checker's token
+  gates-socket: # in memory: nothing on it outlives its two containers
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=1m,mode=0770,uid=10001,gid=10001" }
 
 x-agent-base: &agent-base
   build:
@@ -96,6 +100,8 @@ x-agent-base: &agent-base
     SWARM_ROUND_METRICS: "${SWARM_ROUND_METRICS:-1}"
     # — engine
     TASK_TIMEOUT_S: "${TASK_TIMEOUT_S:-1800}"
+    MODEL_TURNS: "${MODEL_TURNS:-0}"
+    AIDER_TIMEOUT: "${AIDER_TIMEOUT:-600}"
     SWARM_ARCHITECT: "${SWARM_ARCHITECT:-1}"
     SPECULATIVE_CANDIDATES: "${SPECULATIVE_CANDIDATES:-1}"
     # — opt-in
@@ -277,6 +283,8 @@ services:
     environment:
       FORGEJO__server__ROOT_URL: http://localhost:3000/
       FORGEJO__server__HTTP_PORT: "3000"
+      # an account that may make no repository may not fork one either (P2)
+      FORGEJO__repository__ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT: "false"
     volumes: ["forgejo-data:/data"]
     networks: [swarm-internal, egress]
     ports: ["${SWARM_BIND_ADDR:-127.0.0.1}:3000:3000", "${SWARM_BIND_ADDR:-127.0.0.1}:2222:22"]
@@ -299,6 +307,74 @@ services:
       postgres:
         condition: service_healthy
     networks: [swarm-internal, egress] # needs chat-provider APIs
+    restart: unless-stopped
+
+  # ---- profile: gates (the local check of pull requests, P2) -----------
+  # `make start` and scripts/forgejo_gates.sh bring it up. Three containers, none
+  # privileged, none with a container socket, a writable root or a way out:
+  #   actions-runner  Forgejo's own runner: one job, then a new one. It holds its
+  #                   registration, never a pull request's code
+  #   gate-checker    judges and merges: the commit it had checked, no other. It
+  #                   holds the token of swarm-checker, never runs a pull request's code
+  #   gate-sandbox    runs the checks, on the agents' image: no network, no
+  #                   secret, new for every check
+  actions-runner:
+    image: data.forgejo.org/forgejo/runner:13.3.0
+    profiles: [gates]
+    command: ["forgejo-runner", "-c", "/config/config.yaml", "one-job", "--wait"]
+    volumes: ["gates-runner:/config:ro"]
+    read_only: true
+    tmpfs: ["/data:size=256m,uid=1000,gid=1000", "/tmp:size=256m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges=true"]
+    pids_limit: 256
+    mem_limit: 512m
+    networks: [swarm-internal]
+    restart: unless-stopped
+
+  gate-checker:
+    image: swarm-agent:dev
+    pull_policy: never
+    profiles: [gates]
+    command: ["python", "-P", "-m", "agent.ci_checker"]
+    environment:
+      PYTHONPATH: /app
+      FORGEJO_URL: http://forgejo:3000
+      FORGEJO_OWNER: "${FORGEJO_OWNER:-swarm}"
+      FORGEJO_REPO: "${FORGEJO_REPO:-sandbox-repo}"
+      FORGEJO_BOT_USER: "${FORGEJO_BOT_USER:-swarm-bot}"
+      SWARM_AUTO_MERGE: "${SWARM_AUTO_MERGE:-1}"
+      GATE_TIMEOUT_S: "${GATE_TIMEOUT_S:-7200}"
+    volumes: ["gates-checker:/run/secrets/checker:ro", "gates-socket:/run/gates"]
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:size=2g"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges=true"]
+    pids_limit: 256
+    mem_limit: 2g
+    networks: [swarm-internal]
+    restart: unless-stopped
+
+  gate-sandbox: # no `init`: the server itself is process 1 (agent/ci_sandbox.py)
+    image: ${AGENT_IMAGE:-swarm-agent:dev}
+    pull_policy: never
+    profiles: [gates]
+    command: ["python", "-P", "-m", "agent.ci_sandbox"]
+    environment:
+      PYTHONPATH: /app
+      HOME: /tmp
+      GIT_CONFIG_NOSYSTEM: "1"
+      QUALITY_CHECK_TIMEOUT_S: "${QUALITY_CHECK_TIMEOUT_S:-300}"
+      GATE_TIMEOUT_S: "${GATE_TIMEOUT_S:-7200}"
+    volumes: ["gates-socket:/run/gates"]
+    read_only: true
+    tmpfs: ["/tmp:size=${SANDBOX_TMPFS_SIZE:-4g}"] # as the agents
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges=true"]
+    pids_limit: ${GATE_PIDS_LIMIT:-1024}
+    mem_limit: ${GATE_MEM_LIMIT:-4g}
+    network_mode: none
     restart: unless-stopped
 
   # ---- profile: vllm (inference upgrade, >5 concurrent agents) ---------

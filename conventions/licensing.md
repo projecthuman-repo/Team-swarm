@@ -79,6 +79,9 @@ Every compose service and Kubernetes image the swarm runs but does not build.
 | LiteLLM | `ghcr.io/berriai/litellm:main-latest` | MIT | A | `--profile litellm`; core only, `enterprise/` unused |
 | Qdrant | `qdrant/qdrant:latest` | Apache-2.0 | A | `--profile qdrant` |
 | Forgejo | `codeberg.org/forgejo/forgejo:11` | GPL-3.0-or-later | A | `--profile forgejo`; isolated service, API over HTTP only |
+| Forgejo runner | `data.forgejo.org/forgejo/runner:13.3.0` | GPL-3.0-or-later | A | `--profile gates` (P2); the unmodified image, isolated: never copied into an image of the swarm |
+| Gate checker | `swarm-agent:dev` | the swarm's own image (Zone C) | A | `--profile gates`; listed because compose names it |
+| Gate sandbox | `${AGENT_IMAGE:-swarm-agent:dev}` | the swarm's own image, or the target's | A | `--profile gates`; the same |
 | OpenSearch | `opensearchproject/opensearch:2` | Apache-2.0 | A | `--profile observability` (logs) |
 | Langfuse | `langfuse/langfuse:2` | MIT | A | `--profile observability` (LLM traces); `ee/` unused |
 | Jaeger | `jaegertracing/jaeger:2.22.0` | Apache-2.0 | A | `--profile observability` (traces, L3.2) |

@@ -27,6 +27,8 @@ SEED=deploy/forgejo/sandbox-repo
 RUNTIME="$(command -v podman || command -v docker || true)"
 [ -n "$RUNTIME" ] || { echo "forgejo-provision: neither podman nor docker found" >&2; exit 1; }
 say() { echo "forgejo-provision: $*"; }
+# shellcheck source=scripts/jq.sh
+. scripts/jq.sh
 umask 077
 mkdir -p "$SECRETS"
 trap 'rm -f "$SECRETS"/new.*' EXIT
@@ -106,6 +108,11 @@ password "$ADMIN"
 account "$FORGEJO_BOT_USER"
 password "$FORGEJO_BOT_USER"
 token "$FORGEJO_BOT_USER" write:repository,write:issue,read:user,read:organization
+if [ "${SWARM_LOCAL_CI:-0}" = 1 ]; then # P2: whose approval merges (scripts/forgejo_gates.sh)
+  account swarm-checker
+  password swarm-checker
+  token swarm-checker write:repository,read:user
+fi
 
 # --- 3. the organisation and the repository ---------------------------------------------
 root="$ADMIN.token"
