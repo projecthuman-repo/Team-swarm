@@ -493,11 +493,11 @@ product-check` decides each row from artifacts and never reads it.
 | id | row | status | evidence |
 |---|---|---|---|
 | P0 | Orient, restore, the check | DONE | charter saved; `make finish-up` restored the runtime in 5 min 16 s; `make finish-check` on `e9552c1` ends `FINISH-CHECK: OWNER 3`; `make product-check`; `tests/test_p0_product_check.py`; D-103, D-104 |
-| P1 | The user's commands | CODE DONE | seven commands and `make help`; D-105, D-106; live: `doctor` and `start` on the bare PATH, a sample repository added, tasks queue for the model |
-| P2 | Pull requests are checked and merged here | CODE DONE | D-107; live: green merged in 7 s, red open with its stage in `status`, weakened and forged refused, nothing left behind |
-| P3 | What the real tasks showed | CODE DONE | D-108; `scripts/noop_repair_proof.py`, `tests/test_p3_engine.py`, `tests/test_p3_hosting.py` |
-| P4 | What is pulled is what was proven | CODE DONE | D-109; `make images-check`, 53 references; `tests/test_p4_images.py` |
-| P5 | Documents and the release | CODE DONE | README, guide, troubleshooting, changelog, release notes; version 4.4.0; `tests/test_p5_documents.py` |
-| P6 | The recording pass | OPEN | the first baseline's per-task results are kept in `eval/reports/smoke/2026-12-22/` |
-| P7 | The walkthrough | OPEN | |
+| P1 | The user's commands | DONE | seven commands and `make help`; D-105, D-106; recorded: `doctor` and `start` on the bare PATH; the walkthrough runs all seven commands |
+| P2 | Pull requests are checked and merged here | DONE | D-107; live: green merged in 7 s, red open with its stage in `status`, weakened and forged refused, nothing left behind |
+| P3 | What the real tasks showed | DONE | D-108, D-110; a whole task without a connection of the model server to the outside; `scripts/noop_repair_proof.py`, `tests/test_p3_engine.py`, `tests/test_p3_hosting.py` |
+| P4 | What is pulled is what was proven | DONE | D-109; `make images-check`, 53 references; `tests/test_p4_images.py`; the start from an empty Docker pulled the recorded digests |
+| P5 | Documents and the release | DONE | README, guide, troubleshooting, changelog, release notes; version 4.4.0; `tests/test_p5_documents.py` |
+| P6 | The recording pass | OPEN | both suites and every step that can run here recorded; the ten tasks run again; the first baseline's per-task results are kept in `eval/reports/smoke/2026-12-22/` |
+| P7 | The walkthrough | DONE | [walkthrough.log](walkthrough.log): PASS from an empty Docker in 1,285 s, one task, merged |
 | P8 | Close | OPEN | |

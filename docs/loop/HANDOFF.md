@@ -4,13 +4,14 @@ Rewritten every turn, under 40 lines. The charter is `PRODUCT.md` (P0–P8); the
 finish round before it is closed (`FINISH.md`), and `make finish-check` must still
 end `FINISH-CHECK: OWNER 3`, rows F5, F8, F9, when P6 is recorded.
 
-**Now:** P0 to P5 are written, read and committed; the code is meant to be final. Next: a
-real task merged end to end; one trial of `scripts/walkthrough.sh --wipe` (it deletes every
-container, image and volume here, as the charter allows); what it shows is fixed; then the
-recording pass P6 (about eight hours: ci-local, the Postgres suite, every step of
-verify-integration that can run here, the ten-task baseline), the live proofs of P1 to P4
-(`scripts/product_proofs.sh`), and the walkthrough for good (P7). Any change outside `docs/`
-and `eval/reports/` after a recording makes it stale.
+**Now:** P1 to P5 and P7 are recorded on the last code (`9670a65`; only `docs/` and
+`eval/reports/` changed since: keep it so, any other change makes every recording stale).
+Of P6 the ten-task baseline is left: job `rec6`, started 2026-12-29 20:37 UTC, about five
+hours. When it ends well: `eval/baseline.json` to `eval/reports/smoke/2026-12-29/`, the
+side-by-side report, `make start`, both checks, then P8 (state, release notes, OWNER_STOP,
+pull request #4's description, one notification). When the machine was restored in between:
+start it again (`docs/loop/logs/rec6.sh`: Q13 through `finish_step.sh`, wrapped in
+`finish_record.sh` as "P6 the ten-task baseline again").
 
 **The verdict:** `make product-check 2>/dev/null`, last line.
 
