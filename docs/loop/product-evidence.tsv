@@ -1,5 +1,4 @@
 # name	result	commit	seconds	utc
-P1 doctor and start with only the named tools	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	30	2026-12-29T17:28:16Z
 P3 a whole task without a cloud call	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	999	2026-12-29T17:45:28Z
 P2 a green pull request is merged by Forgejo	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	9	2026-12-29T17:46:09Z
 P2 a failing test stays open and status names the stage	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	21	2026-12-29T17:46:30Z
@@ -16,3 +15,4 @@ P4 tests	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	10	2026-12-29T17:51:59Z
 P5 tests	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	1	2026-12-29T17:52:00Z
 P7 walkthrough	PASS	4977c9eaca1678861a0f06239dabc53470df90a0	1285	2026-12-29T20:30:25Z
 P4 start from empty pulls the recorded digests	PASS	4977c9eaca1678861a0f06239dabc53470df90a0	1	2026-12-29T20:30:26Z
+P1 doctor and start with only the named tools	PASS	08e16957ca86e5cc31ffc61985b533c837c5ee9e	50	2026-12-29T23:29:22Z
