@@ -604,7 +604,7 @@ same numbers from the same queries.
 **Verify:** for any merged diff you can reconstruct the originating
 prompt, token spend, and check results from the trace.
 
-## 12. Optional upgrade triggers (all runnable — see README options matrix)
+## 12. Optional upgrade triggers (all runnable — see the options matrix in REFERENCE.md)
 
 | Layer | Baseline | Swap to | When | How |
 |---|---|---|---|---|

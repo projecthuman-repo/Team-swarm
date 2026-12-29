@@ -173,7 +173,8 @@ put_setting FORGEJO_REPO "$name"
 put_setting AGENT_IMAGE "$AGENT_IMAGE"
 printf '%s\n' "$from" > "$LOCAL/repos/$name"
 logged gates ./scripts/forgejo_gates.sh
-logged swarm make --no-print-directory swarm
+# what reads the settings, and nothing it stands on
+logged swarm compose "--profile swarm up -d --no-deps --build relay agent-backend agent-frontend agent-review agent-triage"
 # the opt-in engines read the same settings
 if running mini-engine; then logged engines make --no-print-directory engines; fi
 if running codex-engine; then logged codex make --no-print-directory codex-engine; fi

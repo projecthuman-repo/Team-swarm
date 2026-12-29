@@ -118,7 +118,7 @@ def serve(conn: socket.socket) -> None:
     read_exactly(conn, size, "/tmp/bundle")  # nosec B108
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     try:
-        for cmd in (["git", "clone", "-q", "--no-checkout", "/tmp/bundle", REPO],
+        for cmd in (["git", "clone", "-q", "--no-checkout", "/tmp/bundle", REPO],  # nosec B108
                     ["git", "-C", REPO, "checkout", "-q", "--detach", request["head"]],
                     ["git", "-C", REPO, "remote", "remove", "origin"]):  # fmt: skip
             subprocess.run(cmd, check=True, env=env, stdin=subprocess.DEVNULL, timeout=600,
@@ -136,7 +136,7 @@ def empty(directory: str) -> None:
     """The socket's directory is the one place that outlives this container (the
     checker has it too), and the checks may write to it: nothing of the last one stays,
     whatever modes it left."""
-    os.chmod(directory, 0o770)
+    os.chmod(directory, 0o700)  # the checker has the same uid
     for top, dirs, _ in os.walk(directory):
         for name in dirs:
             path = os.path.join(top, name)

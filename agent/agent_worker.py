@@ -429,13 +429,17 @@ def _told(err: BaseException) -> str:
     return f"{type(err).__name__}: {err}"
 
 
+_NOTES = {
+    "last_error": "UPDATE tasks SET last_error=$2 WHERE task_id=$1 AND claimed_by=$3",
+    "gate_output": "UPDATE tasks SET gate_output=$2 WHERE task_id=$1 AND claimed_by=$3",
+}
+
+
 async def note(pool, task_id: str, column: str, text: str) -> None:
     """P1: what `make status` shows of a task (migration 015), written only by the
     worker the row names (R20). Never changes an outcome."""
-    assert column in ("last_error", "gate_output")
     try:
-        await pool.execute(f"UPDATE tasks SET {column}=$2 WHERE task_id=$1 AND claimed_by=$3",
-                           uuid.UUID(task_id), text, WORKER_ID)  # fmt: skip
+        await pool.execute(_NOTES[column], uuid.UUID(task_id), text, WORKER_ID)
     except Exception as err:  # noqa: BLE001 - a database without the migration
         log.warning("task %s: %s not noted: %s", task_id, column, err)
 

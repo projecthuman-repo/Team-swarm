@@ -3850,6 +3850,10 @@ refused until it has a profile: a gate without checks is green for anything.
 A reader refuted the first version in twelve points, all fixed with a test each; the
 worst: no make target at all worked with GNU Make 3.81, the one a Mac has.
 
+On 2026-12-29, after the fixes: `tests/test_p1_commands.py` with bash 3.2.57 as the `bash` on
+its PATH: 35 passed. GNU Make 3.81 (the image `buildpack-deps:trusty`): `make help` prints,
+`up`, `swarm`, `doctor`, `status` and `task` parse. That is no run on a Mac.
+
 ## D-106 — P1: four roles, one model server
 
 Ollama answers one request at a time on a processor. Four agents asking at once

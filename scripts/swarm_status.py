@@ -35,7 +35,11 @@ class Forgejo:
         from agent.openbao import lease_secret
 
         self.session = requests.Session()
-        self.session.headers["Authorization"] = f"token {lease_secret('forgejo')}"
+        try:
+            token = lease_secret("forgejo")
+        except requests.RequestException as err:  # its development server forgets on a restart
+            sys.exit(f"status: no token of the bot in OpenBao ({err}): make start puts it back")
+        self.session.headers["Authorization"] = f"token {token}"
 
     def get(self, path: str, **params):
         resp = self.session.get(f"{URL}/api/v1/repos/{REPO}{path}", params=params, timeout=30)
@@ -213,15 +217,20 @@ async def one(conn, forgejo: Forgejo, wanted: str) -> None:
     row, now = rows[0], time.time()
     print(f"task      {row['task_id']}  ({row['role']}, {row['repo'] or 'no repository noted'})")
     print(f"title     {cut(row['title'])}")
-    print(f"state     {state(row, await turns())}, {ago(now - row['updated'])} ago; "
+    pull = None
+    if row["pr_number"] and row["repo"] in (None, REPO):
+        pull = forgejo.get(f"/pulls/{row['pr_number']}")
+    said = state(row, await turns())
+    if said == "done" and pull:
+        said = "merged" if pull["merged"] else "in review" if pull["state"] == "open" else "closed"
+    print(f"state     {said}, {ago(now - row['updated'])} ago; "
           f"given {ago(now - row['created'])} ago")  # fmt: skip
     if row["attempt"]:
         print(f"          {row['attempt']} attempt(s) given back")
     if row["last_error"]:
         print(f"          the last one: {cut(row['last_error'])}")
     if row["pr_number"]:
-        pull = forgejo.get(f"/pulls/{row['pr_number']}") if row["repo"] in (None, REPO) else None
-        said = "" if pull is None else "merged" if pull["merged"] else pull_state(forgejo, pull)
+        said = "" if pull is None or pull["state"] != "open" else pull_state(forgejo, pull)
         print(f"pull      #{row['pr_number']} {said}")
         if pull:
             print(f"          {pull['html_url']}")

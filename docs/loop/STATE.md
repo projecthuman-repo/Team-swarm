@@ -497,7 +497,7 @@ product-check` decides each row from artifacts and never reads it.
 | P2 | Pull requests are checked and merged here | CODE DONE | D-107; live: green merged in 7 s, red open with its stage in `status`, weakened and forged refused, nothing left behind |
 | P3 | What the real tasks showed | CODE DONE | D-108; `scripts/noop_repair_proof.py`, `tests/test_p3_engine.py`, `tests/test_p3_hosting.py` |
 | P4 | What is pulled is what was proven | CODE DONE | D-109; `make images-check`, 53 references; `tests/test_p4_images.py` |
-| P5 | Documents and the release | OPEN | |
+| P5 | Documents and the release | CODE DONE | README, guide, troubleshooting, changelog, release notes; version 4.4.0; `tests/test_p5_documents.py` |
 | P6 | The recording pass | OPEN | the first baseline's per-task results are kept in `eval/reports/smoke/2026-12-22/` |
 | P7 | The walkthrough | OPEN | |
 | P8 | Close | OPEN | |

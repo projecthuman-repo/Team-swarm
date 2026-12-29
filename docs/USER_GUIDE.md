@@ -4,9 +4,10 @@ From nothing to merged work, command by command. Everything runs on your own mac
 the model, the git server, the agents. Nothing of your code leaves it.
 
 You need a container runtime with compose (Docker, or Podman), `git`, `make`, `bash`
-and `curl`; about 35 GB of free disk the first time; 12 GB of memory for containers when
-the model runs on the processor, 8 GB when it runs on a GPU or in an Ollama of your
-own. What has been run where is in the [release notes](RELEASE_NOTES-4.4.0.md).
+and `curl`; about 38 GB of free disk the first time (19 GB with an Ollama of your own);
+12 GB of memory for containers when the model runs on the processor, 8 GB when it runs
+on a GPU or in an Ollama of your own. What has been run where is in the
+[release notes](RELEASE_NOTES-4.4.0.md).
 
 ## The whole path
 
@@ -24,7 +25,10 @@ make status
 ```
 <!-- /walkthrough -->
 
-`scripts/walkthrough.sh` runs exactly these lines and checks what they did.
+`../numbers` stands for your repository and `../task.md` for a text file you write (see
+"Writing a task the model can do"). A task takes 10 to 25 minutes or more: repeat `make
+status` until it is `merged`, then `make results`. `scripts/walkthrough.sh` runs exactly
+these lines with a sample repository and checks what they did.
 
 ## Command by command
 
@@ -35,7 +39,7 @@ and under the last two the command that repairs it:
 
 ```
 ok       compose 5.7.1
-missing  disk: 12 GB free, about 34 needed
+missing  disk: 12 GB free, about 38 needed
          -> free some: make disk-usage shows what containers take, make clean removes what nothing uses
 ```
 
@@ -46,14 +50,14 @@ would choose. It ends with an error only when something needed is missing.
 
 Runs `doctor`, then brings everything up: images, database, queue, secret store, the
 local git server (Forgejo), the model, the runner that checks pull requests, the four
-agents. The first time it downloads about 15 GB. It then measures how fast the model
+agents. The first time it downloads about 11 GB. It then measures how fast the model
 is here and, on a slow machine, sets time limits that fit. It ends by showing `status`.
 
 It is safe to repeat: a second run changes nothing. What it decides goes into
 `deploy/.env` in lines that end in `# make start`; a value you wrote there stays and wins.
 
 Forgejo is at <http://localhost:3000>, user `swarm-admin`, password in
-`deploy/.secrets/swarm-admin.password`.
+`deploy/.secrets/swarm-admin.password`. What each step printed is in `deploy/.local/logs/`.
 
 ### `make add-repo SRC=<a checkout, or a public URL> [NAME=]`
 
@@ -80,7 +84,8 @@ task will be red: repair it first, commit, and add the repository again under an
 `NAME=`.
 
 One repository is active at a time. Running the command again switches; the earlier copy
-stays. It refuses to switch while tasks are under way.
+stays. It refuses to switch while tasks are under way. A copy stays as it was made: what
+you commit in your checkout later is not in it, a new `NAME=` takes today's commit.
 
 ### `make task TITLE="…" [BODY=<file>] [ROLE=backend] [LABELS="…"]`
 
@@ -93,7 +98,8 @@ labels `swarm-ready` and `role:backend` make one a task at the next `make task` 
 same work as the others: a task that changes no file ends red.
 
 In `LABELS`, `bug` asks that a new test fails before the change and passes after it, and
-`swarm-tests-change` allows existing tests to be changed.
+`swarm-tests-change` allows existing tests to be changed. A title that begins with `Bug:`
+does what the first label does. Any other label must exist in Forgejo already.
 
 ### `make status [TASK=<id>]`
 
@@ -107,8 +113,11 @@ open pull requests with the state of their check, and what waits for you. With `
 | waits for the model | an agent has it; another task is at the model. Waiting costs none of its time |
 | at work | being written or checked |
 | to be retried | an attempt was given back (a time limit, a stop); it goes on by itself |
-| in review | done; its pull request is being checked |
+| in review | its pull request is open: being checked, red, or waiting for you; see `pull requests open` |
 | merged | in `integration` |
+| closed | its pull request was closed in Forgejo without a merge |
+| done | finished on another repository than the active one, or without a pull request |
+| escalated | handed to the hosted fallback, which is off by default |
 | red | ended without a pull request; the reason is on the next line |
 | declined | the model said why it cannot do it as written |
 
@@ -161,10 +170,11 @@ three times as long.
 5. Forgejo's runner has it checked again, on the result of the merge, in another
    container without network or secrets. The check is the one on `integration`: a pull
    request cannot bring its own.
-6. Green and approved by the checker, Forgejo merges it.
+6. Green, the checker approves it and has Forgejo merge it.
 
-A pull request that changes `.swarm/`, `.forgejo/`, `.github/` or `.gitea/` is never merged
-by itself: it changes what defines the checks. Merge it in Forgejo as `swarm-admin`.
+A change to `.swarm/`, `.forgejo/`, `.github/` or `.gitea/` is never merged by itself: it
+changes what defines the checks. Forgejo refuses it from the agents. Open that pull request
+yourself and merge it in Forgejo as `swarm-admin`.
 
 `SWARM_LOCAL_CI=0` in `deploy/.env` switches the local check off (`make start` afterwards):
 pull requests then wait for the status `gates` from a runner you provide.
@@ -178,8 +188,9 @@ pull requests then wait for the status `gates` from a runner you provide.
 | `red after 2 repair cycle(s)` | the model did not get it right. Read the output, write the task more precisely, give it again |
 | `no change produced` | the task asked for nothing it could find; name files and behaviour |
 | `blocked:` | the model's own explanation; answer it in a new task |
-| `… wall clock exceeded` | too slow or too big: make it smaller |
-| `pr-not-opened` | Forgejo did not answer: `make start`, then `make dlq-replay TASK=<id>` (developer tools) or give it again |
+| `reason=snowball … wall clock exceeded`, `gave up after 5 deliveries` | too slow or too big: make it smaller. The words after `the last:` say what stopped it |
+| `dependency change needs a rebuilt target image` | an agent cannot install packages. Change the lock file yourself, and add the repository again under another `NAME=` |
+| `pr-not-opened` | Forgejo did not answer: `make start`, then give it again, or `make dlq-replay TASK=<the whole id>` (developer tools) |
 
 A red pull request stays open in Forgejo with the output of its check as a review.
 
@@ -208,6 +219,8 @@ Give the proxy to `make start` once; it is remembered in `deploy/.env`:
 make start FETCH_PROXY=http://proxy.example:3128
 ```
 
+`make doctor` takes it the same way.
+
 `FETCH_CA=/absolute/path.pem` names a certificate bundle, for a proxy that opens TLS;
 `FETCH_NETWORK=host` is for one that listens on this machine only. They serve the
 building of images and the pulling of models. The container runtime pulls images itself
@@ -215,21 +228,26 @@ and has its own proxy setting. No service and no agent is given the proxy.
 
 Asked for from outside: Docker Hub, `ghcr.io`, `gcr.io`, `data.forgejo.org` (images),
 `deb.debian.org`, `pypi.org` and `files.pythonhosted.org`, `registry.npmjs.org` (packages),
-`registry.ollama.ai` (models).
+`registry.ollama.ai` (models). A firewall must also allow where some of these send on to, which
+`make doctor` does not test: `pkg-containers.githubusercontent.com` (ghcr.io),
+`production.cloudfront.docker.com` (Docker Hub), and hosts under `r2.cloudflarestorage.com`
+(models).
 
 ## A hosted model as a last resort
 
-Off, and never run by the project so far. For tasks labelled `swarm-hard` that stay red, a
-separate worker on the host can ask a hosted model. It needs a key of yours in the
-secret store and `ROUTE_API_FALLBACK=1`; your code then leaves the machine. See
-"Escalation" in the [runbook](RUNBOOK.md).
+Off, and never run by the project so far. For tasks with `[swarm-hard]` in the title that
+stay red, a separate worker on the host can ask a hosted model. It needs a key of yours
+in the secret store and `ROUTE_API_FALLBACK=1`; your code then leaves the machine. See
+"Claude escalation" in the [runbook](RUNBOOK.md).
 
 ## Removing everything
 
 ```bash
 make stop
 docker compose -f deploy/compose.yaml --profile '*' down --volumes   # tasks, repositories, models
+docker network rm swarm-host                                         # if there is one
 docker image prune --all                                             # every unused image
+docker builder prune --all                                           # the build cache, of other projects too
 ```
 
 Then delete this directory. In your own checkouts only the branch `swarm-integration` is

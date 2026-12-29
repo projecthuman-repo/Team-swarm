@@ -434,6 +434,23 @@ def test_task_opens_nothing_it_could_not_finish(asked, kw, why):
 # --- `make status` -----------------------------------------------------------------------
 
 
+def test_a_forgotten_token_is_said_with_its_repair(monkeypatch):
+    import requests
+
+    from scripts import swarm_status
+
+    def forgotten(name):
+        raise requests.HTTPError("404")
+
+    monkeypatch.setattr("agent.openbao.lease_secret", forgotten)
+    monkeypatch.setenv("TASK_TITLE", "t")
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    for ask in (command.main, swarm_status.Forgejo):
+        with pytest.raises(SystemExit) as said:
+            ask()
+        assert "make start" in str(said.value)
+
+
 def test_the_reason_in_a_line():
     from scripts.swarm_status import cut, reason
 

@@ -1,0 +1,1 @@
+/tmp/claude-0/s/981124320206/scratchpad/bp32/bash

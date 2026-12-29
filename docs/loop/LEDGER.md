@@ -699,3 +699,7 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `tests/test_q16_equivalence.py` `RESTORING` (the three switches) | extended | P3 |
 | `conventions/evaluation.md` (a fallback is not a default), `conventions/checks-profile.md`, README options rows, RUNBOOK §5 | extended | P3 |
 | `tests/test_p3_engine.py` | generated (new) | P3 |
+| `README.md` opens with the product; its earlier content is in `docs/REFERENCE.md` | extended / generated (new) | P5 — word for word but three facts that had become wrong |
+| `docs/USER_GUIDE.md`, `docs/TROUBLESHOOTING.md`, `CHANGELOG.md`, `docs/RELEASE_NOTES-4.4.0.md`, `tests/test_p5_documents.py` | generated (new) | P5 |
+| version 4.4.0 (`pyproject.toml`, `uv.lock`, `relay/package.json` and lock, the Perses dashboard, the README's title); `tests/test_docs_consistency.py`, `tests/test_review_round_fixes.py` (the version string) | extended | P5 — as in earlier releases |
+| `scripts/walkthrough.sh` | generated (new) | P7 — it runs the guide's own lines |

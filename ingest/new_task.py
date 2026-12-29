@@ -93,7 +93,10 @@ def main() -> None:
     from agent.openbao import lease_secret
 
     title, body, labels = request()
-    token = lease_secret("forgejo")
+    try:
+        token = lease_secret("forgejo")
+    except requests.RequestException as err:  # its development server forgets on a restart
+        raise Refused(f"no token of the bot in OpenBao ({err}): make start puts it back") from err
     ids = label_ids(token, labels)
     issue = _call("POST", "/issues", token, json={"title": title, "body": body, "labels": ids})
     asyncio.run(sync.ingest(sync.fetch_swarm_ready_issues(token)))
