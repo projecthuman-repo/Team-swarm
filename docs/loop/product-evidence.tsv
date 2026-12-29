@@ -1,9 +1,16 @@
 # name	result	commit	seconds	utc
-P1 doctor and start with only the named tools	PASS	cf0123134b6eeee94f5ccc9acbe077897d32f826	32	2026-12-29T17:14:37Z
-P3 a whole task without a cloud call	FAIL	cf0123134b6eeee94f5ccc9acbe077897d32f826	2	2026-12-29T17:15:12Z
-P2 a green pull request is merged by Forgejo	PASS	cf0123134b6eeee94f5ccc9acbe077897d32f826	8	2026-12-29T17:15:20Z
-P2 a failing test stays open and status names the stage	PASS	cf0123134b6eeee94f5ccc9acbe077897d32f826	18	2026-12-29T17:15:38Z
-P2 a weakened workflow or profile is not merged	PASS	cf0123134b6eeee94f5ccc9acbe077897d32f826	108	2026-12-29T17:17:26Z
-P2 the bot's push to main is refused	PASS	cf0123134b6eeee94f5ccc9acbe077897d32f826	0	2026-12-29T17:17:26Z
-P2 no public address answers from inside a job	PASS	cf0123134b6eeee94f5ccc9acbe077897d32f826	34	2026-12-29T17:18:00Z
-P2 a job reads no token and leaves nothing to the next	PASS	cf0123134b6eeee94f5ccc9acbe077897d32f826	32	2026-12-29T17:18:32Z
+P1 doctor and start with only the named tools	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	30	2026-12-29T17:28:16Z
+P3 a whole task without a cloud call	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	999	2026-12-29T17:45:28Z
+P2 a green pull request is merged by Forgejo	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	9	2026-12-29T17:46:09Z
+P2 a failing test stays open and status names the stage	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	21	2026-12-29T17:46:30Z
+P2 a weakened workflow or profile is not merged	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	104	2026-12-29T17:48:14Z
+P2 the bot's push to main is refused	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	1	2026-12-29T17:48:15Z
+P2 no public address answers from inside a job	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	28	2026-12-29T17:48:43Z
+P2 a job reads no token and leaves nothing to the next	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	32	2026-12-29T17:49:15Z
+P3 the recorded no-op repair changes something	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	32	2026-12-29T17:49:47Z
+P0 tests	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	22	2026-12-29T17:50:09Z
+P1 tests	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	15	2026-12-29T17:50:24Z
+P2 tests	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	9	2026-12-29T17:50:33Z
+P3 tests	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	76	2026-12-29T17:51:49Z
+P4 tests	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	10	2026-12-29T17:51:59Z
+P5 tests	PASS	9670a651c5f592214fa50201d7660e0be838bbd1	1	2026-12-29T17:52:00Z
