@@ -3936,7 +3936,7 @@ difference is said loudly. Still floating, and said so: the Helm charts of Istio
 OpenSearch (their repositories are not reachable from here), k3s, and any Node major other
 than 22 in a target image, which `add-repo` says.
 
-## D-110 · What "without a cloud call" is measured by (P3, 2026-12-29)
+## D-110 — What "without a cloud call" is measured by (P3, 2026-12-29)
 
 The first run of `scripts/product_proofs.sh cloud` never gave its task: `make task` wants a
 regular file as `BODY`, the proof handed it standard input. Read again with fresh eyes, the
