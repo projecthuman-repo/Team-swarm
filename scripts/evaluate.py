@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import platform
@@ -110,6 +111,32 @@ def label_for(settings: dict[str, str], hard_only: bool = False) -> str:
 # --- the comparisons ------------------------------------------------------------------
 
 
+def runtime() -> str:
+    return (os.environ.get("RUNTIME") or shutil.which("podman") or shutil.which("docker")
+            or "docker")  # fmt: skip
+
+
+def on_the_target_image(image: str) -> bool:
+    """`image` stands on the target image deploy/.env names (`make eval-images`): it
+    then has the tools the pack's tests need, as this host has them for the other side."""
+    script = os.path.join(ROOT, "scripts", "dotenv_value.sh")
+    layers = []
+    try:
+        base = os.environ.get("AGENT_IMAGE") or subprocess.run(
+            [script, "AGENT_IMAGE"], capture_output=True, text=True).stdout  # fmt: skip
+        if not base or base == "swarm-agent:dev":
+            return False
+        for name in (base, image):
+            ask = [runtime(), "image", "inspect", "--format", "{{json .RootFS.Layers}}", name]
+            proc = subprocess.run(ask, capture_output=True, text=True)
+            if proc.returncode != 0:
+                return False
+            layers.append(json.loads(proc.stdout))
+    except OSError:  # no container runtime here
+        return False
+    return layers[1][: len(layers[0])] == layers[0]
+
+
 def capacity() -> dict:
     from agent import capacity as cap
 
@@ -124,13 +151,18 @@ def capacity() -> dict:
         "can_serve": cap.compute_tiers(free, spill),
         # Q16 (C22): comparisons 6 and 10 run only where the database is reachable
         "database": pack_eval.database_reachable(),
+        # what comparisons 6 and 7 stand on
+        "signatures": pack_eval.indexed_signatures(),
+        "target_images": [e for e, i in SIDE_IMAGES.items() if on_the_target_image(i)],
     }
 
 
 def comparisons(env: dict | None = None, caps: dict | None = None) -> list[dict]:
     """The eleven comparisons of compare-all, in order. A = today's defaults
     unless said; B = the candidate. `skip` names why a row cannot run here
-    (caps["database"] False: 6 and 10, which read and write the database)."""
+    (caps["database"] False: 6 and 10, which read and write the database;
+    "signatures" 0: 6, whose pack would be empty; an engine not in
+    "target_images": 7, whose image has not the tools the pack's tests need)."""
     from agent import engines
 
     env = os.environ if env is None else env
@@ -191,6 +223,11 @@ def comparisons(env: dict | None = None, caps: dict | None = None) -> list[dict]
         }
         if engine in engines.NOT_EVALUABLE:
             row["skip"] = "not evaluable: " + engines.NOT_EVALUABLE[engine]
+        elif engine not in caps.get("target_images", [engine]):
+            row["skip"] = (
+                f"{SIDE_IMAGES[engine]} does not stand on the pack's target image, so its "
+                "tests would fail whatever the engine does: make eval-images"
+            )
         rows.append(row)
     tiers = [t for t in caps.get("can_serve", []) if t in TIER_MODELS and t != "9b-q4"]
     eight = [
@@ -283,6 +320,8 @@ def comparisons(env: dict | None = None, caps: dict | None = None) -> list[dict]
                     "the database at DATABASE_URL is not reachable: the context pack and "
                     "lessons are read from it and written to it"
                 )
+        elif row["name"] == "context-pack" and caps.get("signatures") == 0:
+            row["skip"] = "the context pack is empty, B would run as A: make index-repo first"
     return rows
 
 
@@ -313,18 +352,21 @@ def side_command(
         tail.append("--hard-only")
     image = SIDE_IMAGES.get(settings.get("AGENT_ENGINE", ""))
     if image:
-        runtime = os.environ.get("RUNTIME") or "podman"
         network = os.environ.get("EVAL_NETWORK", "deploy_swarm-internal")
         cmd = [
-            runtime,
+            runtime(),
             "run",
             "--rm",
             "--network",
             network,
+            *as_the_caller(),
+            *as_this_host(pack, args),
             "-v",
             f"{os.path.join(ROOT, 'eval')}:/app/eval",
             "-e",
             "OLLAMA_API_BASE=http://ollama:11434",
+            "-e",  # what Codex reads instead (deploy/compose.yaml, its lane)
+            "CODEX_OSS_BASE_URL=http://ollama:11434/v1",
         ]
         mirror, env = args.mirror, dict(os.environ)
         if pack_eval.q16_on():
@@ -352,6 +394,48 @@ def side_command(
         tail += ["--mirror", args.mirror]
     script = os.path.join(ROOT, "scripts", "shadow_eval.py")
     return [sys.executable, script, *tail], {**os.environ, **settings}
+
+
+def as_the_caller() -> list[str]:
+    """The flags that let a side write its results into eval/ and read its bases:
+    git refuses a repository of another user, and the image's own user is one."""
+    ids = f"{os.getuid()}:{os.getgid()}"
+    keep = ["--userns=keep-id"] if "podman" in runtime() and os.getuid() else []
+    return [*keep, "--user", ids, "-e", "HOME=/home/swarm"]
+
+
+def target_venv(pack: str, args) -> str | None:
+    """Where the target image of the pack's repository keeps its Python environment;
+    None: it has none (another toolchain), or the repository is not here."""
+    try:
+        source = args.mirror or pack_repository(pack, args)
+        with open(os.path.join(source, "uv.lock"), "rb") as f:
+            return f"/opt/swarm-deps/{hashlib.sha256(f.read()).hexdigest()}/venv"
+    except (OSError, SystemExit):
+        return None
+
+
+def as_this_host(pack: str, args) -> list[str]:
+    """The flags that give a side the environment the other one has here: today's of
+    the repository, for every task. By itself a target image looks for the environment
+    of each task's own lockfile, and holds today's only."""
+    venv = target_venv(pack, args)
+    if venv is None:
+        return []
+    path = f"{venv}/bin:/opt/venv/bin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin"
+    return ["-e", "SWARM_DEPS_ROOT=", "-e", f"PATH={path}"]
+
+
+def lacks_the_environment(engine: str, pack: str, args) -> bool:
+    """The engine's image stands on a target image, but on another repository's."""
+    venv = target_venv(pack, args)
+    if venv is None:
+        return False
+    look = [runtime(), "run", "--rm", "--network", "none", SIDE_IMAGES[engine], "test", "-d", venv]
+    try:
+        return subprocess.run(look, capture_output=True).returncode != 0
+    except OSError:
+        return True
 
 
 def side_bases(pack: str, label: str, args) -> str:
@@ -637,6 +721,8 @@ def compare(args, row: dict | None = None) -> int:
     print(f"compare {row['n']} {row['name']}: A {show(a_s)} | B {show(b_s)}", flush=True)
     a = run_side(args.pack, a_s, args.runs, args, kind, hard)
     b = run_side(args.pack, b_s, args.runs, args, kind, hard)
+    if not (a and b) and pack_eval.q16_on():
+        raise NoResult("a side has no run: nothing was compared")
     verdict = None
     if kind == "review":
         text = review_eval.report("A", a, "B", b)
@@ -681,6 +767,15 @@ def compare(args, row: dict | None = None) -> int:
     return 0
 
 
+def pack_instances(args) -> list[dict]:
+    from mine_pack import load_pack
+
+    try:
+        return load_pack(os.path.join(args.packs_dir, args.pack))
+    except OSError:  # `smoke`, or no such pack: the plan is printed all the same
+        return []
+
+
 def check_named_models() -> None:
     """D-102: a second model that was never pulled makes its side red (a reviewer
     that does not answer blocks), and the comparison would call that a result."""
@@ -701,6 +796,17 @@ def check_named_models() -> None:
 
 def compare_all(args) -> int:
     rows = comparisons()
+    for row in rows if pack_eval.q16_on() else []:
+        engine, model = row["b"].get("AGENT_ENGINE"), row["b"].get("AIDER_MODEL")
+        if row.get("skip"):
+            continue
+        if row.get("hard_only") and not any(pack_eval.is_hard(i) for i in pack_instances(args)):
+            row["skip"] = "the pack has no swarm-hard task"
+        elif engine in SIDE_IMAGES and lacks_the_environment(engine, args.pack, args):
+            row["skip"] = (f"{SIDE_IMAGES[engine]} stands on another repository's target image: "
+                           "make eval-images AGENT_IMAGE=<this one's>")  # fmt: skip
+        elif model in TIER_MODELS.values() and "404" in ollama_show(model).get("error", ""):
+            row["skip"] = f"{model} is not pulled: make models-bf16, make models-35b"
     runnable = [r for r in rows if not r.get("skip")]
     sides: dict = {}  # every pack side still to run, once (a side shared by two rows runs once)
     for r in runnable:
@@ -714,6 +820,7 @@ def compare_all(args) -> int:
         line = f"{row['n']:>4}  {row['name']:18} {row['title']}"
         if row.get("skip") and pack_eval.q16_on() and row["b"]:  # what would run, and why not
             print(f"{line}\n        A: {show(row['a'])}\n        B: {show(row['b'])}"
+                  f"{'  (swarm-hard tasks only)' if row.get('hard_only') else ''}"
                   f"\n        skipped: {row['skip']}")  # fmt: skip
             continue
         if row.get("skip"):
@@ -744,7 +851,7 @@ def compare_all(args) -> int:
             print(f"{row['n']} {row['name']}: estimate {_minutes(left)}", flush=True)
         try:
             compare(args, row)
-        except NoResult as err:  # the others go on; a rerun comes back to this one
+        except SystemExit as err:  # NoResult, or a side that failed: the others go on
             print(f"{row['n']} {row['name']}: NO RESULT: {err}", file=sys.stderr)
             without.append(row["n"])
     if without:

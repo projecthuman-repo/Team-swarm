@@ -4,7 +4,8 @@
 #   1. start the compose service and install it (its own app.ini, in its volume)
 #   2. an admin account, FORGEJO_ADMIN_USER (default swarm-admin)
 #   3. the organisation and repository (FORGEJO_OWNER/FORGEJO_REPO, default
-#      swarm/sandbox-repo), seeded from deploy/forgejo/sandbox-repo when new
+#      swarm/sandbox-repo), seeded from deploy/forgejo/sandbox-repo when new;
+#      with FORGEJO_SEED=0 a repository that is not there stays away: exit 4
 #   4. the bot account (FORGEJO_BOT_USER, default swarm-bot), write access to
 #      that repository only, its token in OpenBao at secret/data/swarm/forgejo
 #   5. scripts/forgejo_setup.sh: labels, `integration`, branch protection
@@ -116,13 +117,26 @@ fi
 
 # --- 3. the organisation and the repository ---------------------------------------------
 root="$ADMIN.token"
-has "$root" "/orgs/$FORGEJO_OWNER" || {
-  api "$root" POST /orgs "$(jq -nc --arg n "$FORGEJO_OWNER" '{username: $n, visibility: "private"}')" > /dev/null
-  say "created the organisation $FORGEJO_OWNER"
-}
+owns="/orgs/$FORGEJO_OWNER"
+if ! has "$root" "$owns"; then
+  if has "$root" "/users/$FORGEJO_OWNER"; then # a Forgejo set up by hand: an ordinary account
+    owns="/admin/users/$FORGEJO_OWNER"
+  else
+    api "$root" POST /orgs "$(jq -nc --arg n "$FORGEJO_OWNER" '{username: $n, visibility: "private"}')" > /dev/null
+    say "created the organisation $FORGEJO_OWNER"
+  fi
+fi
 repo="/repos/$FORGEJO_OWNER/$FORGEJO_REPO"
+if [ "${FORGEJO_SEED:-1}" = 0 ]; then # an error is no answer: only 404, or an empty one
+  there="$(header "$root" | curl -sS -o "$SECRETS/new.repo" -w '%{http_code}' -H @- "$FORGEJO_URL/api/v1$repo")"
+  case "$there:$(jq .empty < "$SECRETS/new.repo" 2> /dev/null || true)" in
+    200:false) ;;
+    404:* | 200:true) echo "forgejo-provision: $FORGEJO_OWNER/$FORGEJO_REPO is not there" >&2; exit 4 ;;
+    *) echo "forgejo-provision: Forgejo answers $there for $FORGEJO_OWNER/$FORGEJO_REPO" >&2; exit 1 ;;
+  esac
+fi
 has "$root" "$repo" || {
-  api "$root" POST "/orgs/$FORGEJO_OWNER/repos" \
+  api "$root" POST "$owns/repos" \
     "$(jq -nc --arg n "$FORGEJO_REPO" '{name: $n, private: true, default_branch: "main"}')" > /dev/null
   say "created the repository $FORGEJO_OWNER/$FORGEJO_REPO"
 }

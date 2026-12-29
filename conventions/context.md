@@ -12,9 +12,11 @@ working context small and grounded.
 | Hand off large artifacts | SeaweedFS + `spec_ref` (store the blob, pass the reference) |
 | Repo knowledge | bounded retrieval pack (`agent/context_pack.py`): files + signatures under a hard cap (`CONTEXT_PACK_TOKENS`); similar-snippet retrieval is banned (degrades results up to 15%) |
 
-aider-specific caps (set in `.env.example`):
+aider-specific caps:
 
-- `AIDER_MAP_TOKENS=1024` — repo-map budget; the map is a directory, not
+- the repo map: aider chooses its size itself, 1024 to 4096 tokens by the
+  model's window. `AIDER_MAP_TOKENS` (`.env.example`) changes it for an agent
+  run on the host; the containers do not get it. The map is a directory, not
   a copy of the code.
 - `CONTEXT_PACK_TOKENS=2000` — retrieval pack hard cap.
 

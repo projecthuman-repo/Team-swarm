@@ -499,5 +499,5 @@ product-check` decides each row from artifacts and never reads it.
 | P4 | What is pulled is what was proven | DONE | D-109; `make images-check`, 53 references; `tests/test_p4_images.py`; the start from an empty Docker pulled the recorded digests |
 | P5 | Documents and the release | DONE | README, guide, troubleshooting, changelog, release notes; version 4.4.0; `tests/test_p5_documents.py` |
 | P6 | The recording pass | OPEN | both suites and every step that can run here recorded; the ten tasks run again; the first baseline's per-task results are kept in `eval/reports/smoke/2026-12-22/` |
-| P7 | The walkthrough | DONE | [walkthrough.log](walkthrough.log): PASS from an empty Docker in 1,285 s, one task, merged |
+| P7 | The walkthrough | AGAIN | [walkthrough.log](walkthrough.log): PASS from an empty Docker in 1,285 s, one task, merged |
 | P8 | Close | OPEN | |

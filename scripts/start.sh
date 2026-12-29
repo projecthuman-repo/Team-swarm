@@ -80,7 +80,23 @@ say "the spine is up"
 # --- Forgejo ----------------------------------------------------------------------------------
 SWARM_LOCAL_CI="$(chosen SWARM_LOCAL_CI)" FORGEJO_OWNER="$(active_owner)" FORGEJO_REPO="$(active_repo)"
 export SWARM_LOCAL_CI FORGEJO_OWNER FORGEJO_REPO
-logged forgejo ./scripts/forgejo_provision.sh
+if [ -s "$LOCAL/repos/$FORGEJO_REPO" ]; then # a copy add-repo made: never the sample under its name
+  FORGEJO_SEED=0 ./scripts/forgejo_provision.sh > "$LOGS/forgejo.log" 2>&1 < /dev/null
+  rc=$?
+  if [ "$rc" = 4 ]; then # Forgejo's volume was removed, this directory was not
+    say "$FORGEJO_REPO is no longer in Forgejo: make add-repo SRC='$(cat "$LOCAL/repos/$FORGEJO_REPO")' NAME=$FORGEJO_REPO brings it back"
+    [ "$(chosen AGENT_IMAGE)" != "$(target_tag "$FORGEJO_REPO")" ] || put_setting AGENT_IMAGE "$AGENT_TAG"
+    put_setting FORGEJO_REPO sandbox-repo # first: a start cut off here must not seed the sample there
+    rm -f "$LOCAL/repos/$FORGEJO_REPO"
+    export FORGEJO_REPO=sandbox-repo
+    logged forgejo ./scripts/forgejo_provision.sh
+  elif [ "$rc" != 0 ]; then
+    tail -15 "$LOGS/forgejo.log" >&2
+    die "failed: ./scripts/forgejo_provision.sh — $LOGS/forgejo.log"
+  fi
+else
+  logged forgejo ./scripts/forgejo_provision.sh
+fi
 say "Forgejo is up: http://localhost:3000 (user swarm-admin, password in $SECRETS/swarm-admin.password)"
 case "$(chosen AGENT_IMAGE)" in
   "$AGENT_TAG") ;;

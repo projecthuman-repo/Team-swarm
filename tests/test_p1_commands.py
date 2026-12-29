@@ -26,7 +26,7 @@ is() { grep -qx "$1" "$STUB/state"; }
 case "$*" in
   info) is down && exit 1; echo "Runtimes: runc" ;;
   *MemTotal*) is small && echo 4000000000 || echo 32000000000 ;;
-  *DockerRootDir*) echo / ;;
+  *DockerRootDir*) is desktop && echo /only/in/the/vm || echo / ;;
   --version) echo "Docker version 29.9.3" ;;
   "compose version --short") is old && echo 2.10.0 || echo 5.7.1 ;;
   "buildx version") ;;
@@ -44,6 +44,7 @@ case "$*" in
     cat >> "$STUB/calls"
     echo "task 0a1b2c3d-0000-0000-0000-000000000000"; echo "issue http://localhost:3000/x" ;;
   run*forgejo_admin.py\ repo*) is there && echo "exists $(cat "$STUB/sha")" || echo missing ;;
+  run*swarm_status.py\ checking*) if is "in review"; then echo -n "#3"; fi ;;
   run*profile_init*) cat > /dev/null; printf '# nothing\n\n[protected]\npaths = []\n' ;;
   run*) cat > /dev/null 2>&1; echo "(from the image)" ;;
 esac
@@ -298,6 +299,38 @@ def test_time_limits_fit_what_was_measured(tree, prompt, output, limit):
         assert f"MAX_TASK_WALL_S={2 * limit} " in env.read_text()
 
 
+def test_start_never_makes_a_users_repository_out_of_the_sample(tree):
+    """Forgejo's volume is gone, deploy/ is not: back to the sample, and it says so."""
+    text = (tree.dir / "scripts/start.sh").read_text()
+    part = text[text.index("# --- Forgejo -") : text.index('case "$(chosen AGENT_IMAGE)" in')]
+    env = tree.dir / "deploy/.env"
+    calls = tree.stub / "provision"
+    (tree.dir / "scripts/forgejo_provision.sh").write_text(
+        f'#!/bin/bash\necho "$FORGEJO_REPO ${{FORGEJO_SEED:-1}}" >> {calls}\n'
+        '[ "${FORGEJO_SEED:-1}" = 1 ] || exit $(cat "$STUB/rc")\n'
+    )
+    (tree.dir / "deploy/.local/repos").mkdir(parents=True)
+
+    def run(rc):
+        env.write_text("FORGEJO_REPO=app # make start\nAGENT_IMAGE=swarm-target-app:dev\n")
+        (tree.dir / "deploy/.local/repos/app").write_text("/home/u/app\n")
+        (tree.stub / "rc").write_text(rc)
+        calls.write_text("")
+        code = f"set -u; ME=start; . scripts/product_lib.sh; mkdir -p $LOGS; {part}"
+        return subprocess.run(["bash", "-c", code], cwd=tree.dir, env=tree.env, text=True,
+                              capture_output=True)  # fmt: skip
+
+    r = run("4")
+    assert r.returncode == 0 and calls.read_text() == "app 0\nsandbox-repo 1\n", r.stderr
+    assert "make add-repo SRC='/home/u/app' NAME=app brings it back" in r.stdout
+    assert "FORGEJO_REPO=sandbox-repo" in env.read_text()
+    assert "AGENT_IMAGE=swarm-agent:dev" in env.read_text()
+    assert not (tree.dir / "deploy/.local/repos/app").exists()
+    r = run("0")
+    assert r.returncode == 0 and calls.read_text() == "app 0\n" and "app" in env.read_text()
+    assert run("1").returncode == 1 and "FORGEJO_REPO=app" in env.read_text()
+
+
 def test_the_name_of_a_target_image(tree):
     tags = tree.bash(
         "target_tag app; target_tag my-app; target_tag My.App; target_tag my_app"
@@ -378,6 +411,41 @@ def test_add_repo_does_not_mix_two_repositories_of_one_name(tree):
     (tree.stub / "sha").write_text("1" * 40)
     tree.state(SPINE + "there\n")
     assert "copy of something else" in tree.refused("add-repo", f"SRC={repo}")
+
+
+def test_add_repo_waits_for_the_check_of_a_pull_request(tree):
+    """Its task is `done` by then; the checker and the runner would go with the switch."""
+    repo = tree.repo()
+    (tree.stub / "sha").write_text("1" * 40)
+    tree.state(SPINE + "there\nin review\n")
+    assert "the check of #3 has not ended" in tree.refused("add-repo", f"SRC={repo}")
+    assert "swarm-target" not in tree.calls()
+    (tree.dir / "deploy/.env").write_text("FORGEJO_REPO=app\n")  # no switch: nothing to wait for
+    assert "copy of something else" in tree.refused("add-repo", f"SRC={repo}")
+
+
+def test_the_target_image_is_built_where_the_runtime_is_a_virtual_machine(tree):
+    """Docker Desktop's root directory is no directory here: `df` on it fails."""
+    (tree.dir / "deploy/.env").write_text("AGENT_IMAGE=swarm-target-app:dev\nFORGEJO_REPO=app\n")
+    said = {}
+    for state in ("", "desktop\n"):
+        tree.state(SPINE + state)
+        r = subprocess.run(["./scripts/target_build.sh"], cwd=tree.dir, env=tree.env, text=True,
+                           capture_output=True)  # fmt: skip
+        said[state] = r.stderr
+    assert said["desktop\n"].strip() == said[""].strip() != ""  # both come to the clone
+
+
+@pytest.mark.parametrize("env,wanted", [
+    ({}, "localhost,127.0.0.1"),
+    ({"no_proxy": "corp.example"}, "localhost,127.0.0.1,corp.example"),
+    ({"NO_PROXY": "corp.example"}, "localhost,127.0.0.1,corp.example"),
+    ({"no_proxy": "localhost,127.0.0.1,.x"}, "localhost,127.0.0.1,.x"),
+    ({"no_proxy": "*"}, "*"),
+])  # fmt: skip
+def test_a_proxy_in_the_shell_is_not_asked_for_this_machine(tree, env, wanted):
+    tree.env |= {"http_proxy": "http://proxy.invalid:3128"} | env
+    assert tree.bash('echo "$no_proxy $NO_PROXY"') == f"{wanted} {wanted}\n"
 
 
 # --- task --------------------------------------------------------------------------------
@@ -482,6 +550,49 @@ def test_results_never_overwrites_the_users_work(home):
     home.git(home.home, "commit", "-q", "--allow-empty", "-m", "mine")
     mine = home.git(home.home, "rev-parse", "HEAD")
     home.git(home.home, "checkout", "-q", "main")
+    assert "commits of its own" in home.refused("results")
+    assert home.git(home.home, "rev-parse", "swarm-integration") == mine
+
+
+def test_results_follows_another_copy_of_the_same_checkout(home):
+    """add-repo with a new NAME=: its integration does not descend from the first one's."""
+    first = home.merge("one.txt")
+    home.make("results")
+    work = home.tmp / "work"
+    home.git(work, "checkout", "-q", "--orphan", "again")
+    home.git(work, "commit", "-qm", "the second copy")
+    home.git(work, "push", "-qf", "origin", "again:integration")
+    r = home.make("results")
+    assert r.returncode == 0, r.stderr
+    assert f"was an earlier copy's, at {first[:9]}" in r.stdout
+    assert home.git(home.home, "rev-parse", "swarm-integration") == home.git(
+        work, "rev-parse", "again"
+    )
+    # a branch the user has moved is theirs, whatever it descends from
+    home.git(home.home, "branch", "-f", "swarm-integration", "main")
+    home.git(work, "commit", "-q", "--amend", "-m", "a third")
+    home.git(work, "push", "-qf", "origin", "again:integration")
+    assert "another copy's" in home.refused("results")
+    assert home.git(home.home, "rev-parse", "swarm-integration") == home.git(
+        home.home, "rev-parse", "main"
+    )
+
+
+def test_results_never_forgets_that_a_commit_is_the_users(home):
+    """Their commit came back through a second copy: up to date, and still theirs."""
+    home.merge("one.txt")
+    home.make("results")
+    home.git(home.home, "checkout", "-q", "swarm-integration")
+    home.git(home.home, "commit", "-q", "--allow-empty", "-m", "mine")
+    mine = home.git(home.home, "rev-parse", "HEAD")
+    home.git(home.home, "checkout", "-q", "main")
+    home.git(
+        home.home, "push", "-qf", str(home.tmp / "served.git"), f"{mine}:refs/heads/integration"
+    )
+    assert "up to date" in home.make("results").stdout
+    work = home.tmp / "work"
+    home.git(work, "commit", "-q", "--amend", "-m", "a third copy")
+    home.git(work, "push", "-qf", "origin", "HEAD:integration")
     assert "commits of its own" in home.refused("results")
     assert home.git(home.home, "rev-parse", "swarm-integration") == mine
 

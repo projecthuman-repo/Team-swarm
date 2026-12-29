@@ -50,6 +50,7 @@ On this machine's processor it would take weeks — baseline estimate: 210 h.
 
 ```bash
 uv sync --frozen --group agent --group dev --extra orchestration
+source .venv/bin/activate   # in every new shell: the measurement uses this python and this aider
 cat >> deploy/.env <<'EOF'
 MODEL_SERVER=container-nvidia
 OLLAMA_CONTEXT_LENGTH=131072
@@ -58,13 +59,14 @@ make finish-up        # daemon, tools, images, spine, Forgejo, models; may be re
 make finish-check     # says what is proven on this machine (rows F5, F8 and F9 wait for this step)
 ```
 
-From an empty Docker it took 6 minutes here, downloads included.
+From an empty Docker it took 6 minutes here, downloads included. Row F6 is open on a new
+machine as well, until `make target-image TARGET=.` built an image there and `AGENT_IMAGE` in
+`deploy/.env` names it; the measurement does not need it.
 
-`MODEL_SERVER=container-nvidia` needs the NVIDIA Container Toolkit; on a Mac,
-or where Ollama already runs on the machine itself, use `MODEL_SERVER=host` and
-set `OLLAMA_CONTEXT_LENGTH` where that Ollama is started. 131072 is what the
+`MODEL_SERVER=container-nvidia` needs the NVIDIA Container Toolkit; where Ollama
+already runs on the machine itself, use `MODEL_SERVER=host` and set `OLLAMA_CONTEXT_LENGTH` where that Ollama is started. 131072 is what the
 security scan in step 3 needs; 16384 is enough for everything else, on a
-smaller GPU.
+smaller GPU. `make finish-up` runs on Linux only: on a Mac it stops at syft and percli.
 
 **F8, the baseline** — overnight, resumable (the same command again):
 
@@ -74,17 +76,27 @@ git add eval/reports/team-swarm && git commit -m "finish(F8): the baseline"
 ```
 
 **F9, the eleven comparisons** — after the baseline, in the plan's order, also
-resumable. Two of them need a second model:
+resumable. Three of them need further models; leave out the lines your GPU or the models'
+makers do not allow:
 
 ```bash
 make models REVIEW_MODEL=<a model of another family, by its Ollama tag>
 export EVAL_REVIEW_MODEL=<the same tag>
-export EVAL_MAKER_MODEL=<the maker's own GGUF tag, where it exists>
+./scripts/model_server.sh ollama pull <the maker's own GGUF tag, where it exists>
+export EVAL_MAKER_MODEL=ollama/<that tag>     # here with the prefix ollama/
+make models-bf16      # with 22 GB of free GPU memory or more: comparison 8 runs this model then
+make models-35b       # with 24 GB or more: and this one
+make target-image TARGET=. TARGET_IMAGE=swarm-target-team-swarm:dev
+make eval-images AGENT_IMAGE=swarm-target-team-swarm:dev     # what comparisons 7a and 7b run in
+export AGENT_IMAGE=swarm-target-team-swarm:dev
+git worktree add --detach /tmp/pack-base 4beff86    # before the pack's tasks: no fix is in it
+make index-repo REPO=/tmp/pack-base                    # what comparison 6 draws on
 make compare-all PACK=team-swarm DRY_RUN=1    # the plan again, now with a time estimate
 make compare-all PACK=team-swarm
 ```
 
-It runs all of them in order: 1 sampling, 2 guidance, 3 protection,
+A comparison that cannot run says why in the plan and is left out; one that fails is named at
+the end, and the same command comes back to it. It runs all of them in order: 1 sampling, 2 guidance, 3 protection,
 4 edit-format, 5 architect, 6 context-pack, 7a codex, 7b mini-swe-agent
 (7c OpenHands is not evaluable: its licences), 8 the models and precisions the
 machine can serve, 9 candidates, 10 lessons, 11a–c the reviewers. One alone:
@@ -146,10 +158,14 @@ Forgejo needs its own:
 
 ## 5. For each further repository
 
-`make add-repo SRC=…` does what working on it needs. To measure on it:
+`make add-repo SRC=…` does what working on it needs. To measure on it, in the shell of step 2 (the images and the index of comparisons 6 and 7
+are a repository's own):
 
 ```bash
 make mine-pack TARGET=<checkout> PACK=<name> MAX=100
+make target-image TARGET=<checkout> TARGET_IMAGE=swarm-target-<name>:dev
+export AGENT_IMAGE=swarm-target-<name>:dev && make eval-images
+make index-repo REPO=<a worktree of a commit before the pack's tasks>
 make baseline PACK=<name>                # then: make compare-all PACK=<name>
 ```
 

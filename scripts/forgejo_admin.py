@@ -73,7 +73,10 @@ def repo(api: Api) -> None:
 
 
 def create(api: Api) -> None:
-    api("POST", f"/orgs/{OWNER}/repos",
+    # an organisation, or the ordinary account of a Forgejo set up by hand
+    organisation = api("GET", f"/orgs/{OWNER}", missing_ok=True) is not None
+    owns = f"/orgs/{OWNER}" if organisation else f"/admin/users/{OWNER}"
+    api("POST", f"{owns}/repos",
         json={"name": NAME, "private": True, "default_branch": "main"})  # fmt: skip
 
 

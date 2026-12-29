@@ -43,6 +43,14 @@ CREATE TABLE IF NOT EXISTS tasks (
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
 
+-- A database of 4.1 has `tasks` already: `make start` re-applies this file and runs
+-- no migration (mirrors 006_gate_timing, 009_task_tokens, 011_escalation).
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS gate_stage1_ms int,
+  ADD COLUMN IF NOT EXISTS gate_stage2_ms int,
+  ADD COLUMN IF NOT EXISTS tokens_spent bigint,
+  ADD COLUMN IF NOT EXISTS labels text[] NOT NULL DEFAULT '{}',
+  ADD COLUMN IF NOT EXISTS rubric_misses int NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS escalated_at timestamptz;
 -- Review R12 (mirrors 012_task_heartbeat.sql): keeps a re-applied schema.sql
 -- safe on a database created before R12.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS heartbeat_at timestamptz,

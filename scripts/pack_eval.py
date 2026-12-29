@@ -88,6 +88,26 @@ def database_reachable() -> bool:
     return True
 
 
+def indexed_signatures() -> int | None:
+    """How many of a repository's signatures the context pack can draw on; None:
+    the database does not say."""
+    import asyncio
+
+    async def count() -> int:
+        import asyncpg
+
+        conn = await asyncpg.connect(database_url(), timeout=5)
+        try:
+            return await conn.fetchval("SELECT count(*) FROM lessons WHERE tag = 'codex-index'")
+        finally:
+            await conn.close()
+
+    try:
+        return asyncio.run(count())
+    except Exception:  # noqa: BLE001 - as database_reachable
+        return None
+
+
 async def open_database():
     import asyncpg
 

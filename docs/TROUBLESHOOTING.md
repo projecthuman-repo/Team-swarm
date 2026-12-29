@@ -60,7 +60,7 @@ What each command did is in `deploy/.local/logs/`. A command that fails names it
 | a pull request `red in …` | on the merge result the check failed, often because `integration` has moved on | read the review in Forgejo, give the task again |
 | `green; a human merges it` | it is not the swarm's, or changes what defines the checks | merge it in Forgejo as `swarm-admin` |
 | `waits for the check` and nothing moves | the local check is off or down | `make start`; with `SWARM_LOCAL_CI=0` a runner of yours must answer |
-| `swarm-integration in … has commits of its own` | the branch in your checkout is no longer what the swarm left | `git branch -m swarm-integration mine`, then `make results` |
+| `swarm-integration in … has commits of its own` | you committed to the branch, or it came from another copy before this version | `git branch -m swarm-integration mine`, then `make results` |
 | `swarm-integration is checked out` | git does not move a branch you stand on | switch to another branch, then `make results` |
 
 ## After a stop, a restart or a crash

@@ -8,8 +8,8 @@ What passes becomes a pull request in a git server on the same machine, is check
 there on the result of the merge, and is merged into the branch `integration`. You fetch
 that branch and take what you want. `main` is never touched.
 
-Seven commands do all of it, and the machine needs only a container runtime with compose,
-`git`, `make`, `bash` and `curl`:
+Seven commands do all of it, and the machine needs only a container runtime with compose
+(with Docker also buildx), `git`, `make`, `bash` and `curl`:
 
 ```bash
 make doctor
@@ -28,7 +28,8 @@ The whole path, step by step: `docs/USER_GUIDE.md`. What is new since 4.3, item 
 
 | What | State |
 |---|---|
-| Linux on x86-64, the model on the processor | proven here. Each check with its result, commit and time is in `docs/loop/product-evidence.tsv` |
+| Linux on x86-64, the model on the processor | proven here, but for the two steps in the next row. Each check with its result, commit and time is in `docs/loop/product-evidence.tsv` and, beside it, `finish-evidence.tsv` (the suites) and `verify-integration.tsv` |
+| The security scan of the running stack (`make strix`) and ten tasks for each embedder | not run: about 24 and 11 hours on this processor |
 | `MODEL_SERVER=container-nvidia`, an NVIDIA GPU | not proven: the configuration was rendered and compared, never started |
 | `MODEL_SERVER=host`, the Ollama of the machine itself | run against an Ollama on a processor, never on a Mac's GPU: not proven there |
 | macOS | not run. The command scripts' tests also ran under bash 3.2, the version a Mac has, and GNU Make 3.81 parsed the Makefile |
@@ -73,17 +74,23 @@ tools). The changelog has the rest.
 
 What happens then:
 
-- **The database** gets migration 015 (three columns on `tasks`). `make start` applies it;
-  if you bring the parts up yourself, run `make migrate`.
+- **The database** gets the columns that are new: from 4.3 migration 015, from 4.1 006 to 015.
+  `make start` adds them and keeps the rows; if you bring the parts up yourself, run
+  `make migrate`.
 - **Services are created again**, because their images are now fixed by digest. Their data
   stays: tasks, repositories, models.
 - **The secret store forgets its content** whenever its container is created again or
   restarted. `make start` puts the git server's token back. Other keys you stored (chat
   bots, a hosted model) you must enter again; the runbook, section 7, has the command.
+- **A task of the old version that can no longer end**, because a stop lost its message, is
+  closed as red by a `make start` that finds the queue empty.
+- **A git server you set up by hand** stays: `make start` works in the account or
+  organisation it finds, and gives `swarm-bot` a new password and token.
 - **`deploy/.env`** keeps your lines. `make start` adds its own, marked `# make start`.
-- **An `AGENT_IMAGE` you built yourself** carries the old agent code. Build it again with
-  `make target-image TARGET=<checkout>`; `make start` renews only the images `add-repo`
-  made.
+- **An `AGENT_IMAGE` you built yourself** carries the old agent code. After `make start`,
+  which builds the new base, build it again under the same tag with
+  `make target-image TARGET=<checkout>`, then run `make start` once more: the containers
+  take it. By itself `make start` renews only the images `add-repo` made.
 - **The model gateway** (`make litellm`) needs a key now. One is generated in
   `deploy/.secrets/`; `LITELLM_MASTER_KEY` names your own.
 

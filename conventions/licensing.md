@@ -105,6 +105,10 @@ image cells are the references themselves: `make images-update` rewrites them.
 | swarm-headroom | `deploy/Containerfile.headroom` | Zone C — `uv.lock` headroom-proxy group closure (headroom-ai[proxy] 0.31.0, Apache-2.0) |
 | swarm-engine-mini | `deploy/Containerfile.engine` (`make engine-image ENGINE=mini`) | Zone C — the agent image + the `uv.lock` engine-mini group closure (mini-swe-agent 2.4.6, MIT) in its own environment `/opt/engines/mini` (code-quality round Q12) |
 
+`deploy/Containerfile.codex-target` (`make eval-images`) copies the Codex CLI and its node
+binary from swarm-codex onto a repository's target image, for the comparison of the engines
+on the owner's machine: nothing that is not in one of the two, and never shipped.
+
 ## Engine images (code-quality round Q12)
 
 Two engines were added to compare (`AGENT_ENGINE`), each locked alone in its

@@ -703,3 +703,11 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `docs/USER_GUIDE.md`, `docs/TROUBLESHOOTING.md`, `CHANGELOG.md`, `docs/RELEASE_NOTES-4.4.0.md`, `tests/test_p5_documents.py` | generated (new) | P5 |
 | version 4.4.0 (`pyproject.toml`, `uv.lock`, `relay/package.json` and lock, the Perses dashboard, the README's title); `tests/test_docs_consistency.py`, `tests/test_review_round_fixes.py` (the version string) | extended | P5 — as in earlier releases |
 | `scripts/walkthrough.sh` | generated (new) | P7 — it runs the guide's own lines |
+| `db/schema.sql` (the columns of 006, 009, 011 for an existing table), `scripts/bootstrap.sh` (collation versions, tasks whose message is gone), `scripts/bootstrap_jetstream.sh` (says how many messages the queue holds) | extended | D-111 — a 4.1 database could not take a task: no switch |
+| `agent/ci_checker.py` `take_up`, `known`, `write_status` | extended | D-111 — a check cut off by a stop stayed red for good: no switch |
+| `scripts/swarm_status.py checking`; `scripts/add_repo.sh` waits for running checks | extended | D-111 |
+| `scripts/target_build.sh` (disk of Docker Desktop), `scripts/product_lib.sh` (`no_proxy`), `scripts/forgejo_provision.sh` (`FORGEJO_SEED`, an account as owner), `scripts/forgejo_admin.py create`, `scripts/start.sh` (a repository that is gone), `scripts/results.sh` (a second copy; `deploy/.local/results/`) | extended | D-111 — each could not run before |
+| compose service `chat-ingress`: `FORGEJO_OWNER`, `FORGEJO_REPO`, `CHAT_SOURCES`, `TELEGRAM_ALLOWED_CHATS`, the channel ids from `deploy/.env` | extended | D-111 — same defaults |
+| `scripts/evaluate.py` (`runtime`, `as_the_caller`, `as_this_host`, `on_the_target_image`, the skips, `compare_all`), `scripts/pack_eval.py indexed_signatures`, `make eval-images`, `scripts/eval_images.sh`, `deploy/Containerfile.codex-target` | extended / generated (new) | D-111 — F9's comparisons |
+| `.env.example`, `conventions/context.md`, `conventions/evaluation.md`, `conventions/security-scope.md`, `conventions/licensing.md`, `docs/REFERENCE.md` | extended | D-111 — statements that were not so |
+| `tests/test_upgrade_from_4_1.py`, `tests/fixtures/schema-4.1.sql` | generated (new) | D-111 |

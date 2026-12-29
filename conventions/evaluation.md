@@ -47,7 +47,8 @@ changed something, and the edit format they use change only on `ADOPT`.
   in an engine's image gets this shell's agent settings, `DATABASE_URL` as
   the internal network reaches it, and each task's base alone, written from
   the pack's repository (or `MIRROR=`) — never the mirror itself, which
-  holds the reference fixes.
+  holds the reference fixes. Build these images on the pack's target image
+  first (`make eval-images`): the pack's tests need its tools on both sides.
 - **`compare-all`** runs the comparisons below in order, printing a time
   estimate from the baseline's wall time first and before each one. It is
   resumable twice over: a side's runs are appended as they finish and a
@@ -111,7 +112,7 @@ interval are the catch rate's; its verdict cell names the three parts.
 
 ## Applying an ADOPT
 
-Paste `eval/reports/DECISIONS.md` into the session (OWNER_STOP step 5).
+Paste `eval/reports/DECISIONS.md` into the session (`docs/loop/OWNER_STOP.md`, section 2).
 Each `ADOPT` row becomes one commit that changes that default and its
 documentation, citing the row and its report; the previous value stays a
 named switch.

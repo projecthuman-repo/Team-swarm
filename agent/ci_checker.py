@@ -24,6 +24,11 @@ answered line by line, the last one `verdict: green` or `verdict: red`:
   6. when the job has reported green, a pull request of the bot is merged
      (SWARM_AUTO_MERGE=0: not; anybody else's waits for them)
 One check, and its merge, at a time: the next one sees the new `integration`.
+
+A check cut off by a stop or a restart is taken up again when this service starts
+(`take_up`): the job that asked for it is gone, so its status is written here. Forgejo
+finds out ten minutes later that the job is gone and calls it a failure; for half an hour
+the status of each commit is kept at what the last check of it, whoever asked, has found.
 """
 
 from __future__ import annotations
@@ -40,8 +45,11 @@ import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import NamedTuple
 
 import requests
+
+from scripts.render_gates import CONTEXT
 
 log = logging.getLogger("ci-checker")
 
@@ -55,9 +63,26 @@ TOKEN_FILE = "/run/secrets/checker/token"  # nosec B105 - a path
 GATE_TIMEOUT_S = int(os.environ.get("GATE_TIMEOUT_S") or 7200)
 ALIVE_S = 30  # a line for the waiting job at least this often
 BOT = os.environ.get("FORGEJO_BOT_USER") or "swarm-bot"
+CHECKER = "swarm-checker"
 MERGE_WAIT_S = 120  # for the job to end and its status to arrive
 ROUNDS = 5  # a head or base that keeps moving
+NO_RESULT = "the sandbox ended without a result"
+ZOMBIE_ROUNDS = 30  # minutes: by then Forgejo has ended a stopped runner's jobs
 _one_at_a_time = threading.Lock()
+WORDS = {True: "success", False: "failure"}
+
+
+class Found(NamedTuple):
+    """What a check found: about this head, on this tip of the base."""
+
+    head: str
+    tip: str
+    green: bool
+    merge: bool  # green, and ours to merge
+
+
+_found: dict[str, Found | None] = {}  # commit: its last check; None: that gave no verdict
+_waiting: dict[int, Found] = {}  # number: for the job that waited while `take_up` judged
 
 
 class NotChecked(Exception):
@@ -160,8 +185,8 @@ def in_the_sandbox(bundle: dict, say) -> dict:
             raise TypeError("green")
         return result
     except (ValueError, KeyError, TypeError):
-        return {"green": False, "stage": "setup", "failed": [], "stages": {},
-                "output": "the sandbox ended without a result"}  # fmt: skip
+        return {"green": False, "stage": "setup", "failed": [NO_RESULT], "stages": {},
+                "output": ""}  # fmt: skip
 
 
 def summary(result: dict, seconds: float) -> str:
@@ -199,6 +224,14 @@ def merge(number: int, head: str) -> bool:
 
 def check(number: int, say) -> str | None:
     """The commit to merge — "" when it is green and not ours to merge —, or None: red."""
+    return answer(judge(number, say))
+
+
+def answer(found: Found) -> str | None:
+    return None if not found.green else found.head if found.merge else ""
+
+
+def judge(number: int, say) -> Found:
     for _ in range(ROUNDS):
         started = time.monotonic()
         pull = api("GET", f"/pulls/{number}")
@@ -207,6 +240,7 @@ def check(number: int, say) -> str | None:
                 f"pull request {number} is {pull['state']}, into {pull['base']['ref']}"
             )
         head = pull["head"]["sha"]
+        _found[head] = None
         say(f"pull request {number}: {head} into {BASE}")
         with tempfile.TemporaryDirectory(prefix="check-") as work:
             tip, bundle = merged_bundle(work, number, head)
@@ -233,11 +267,117 @@ def check(number: int, say) -> str | None:
         api("POST", f"/pulls/{number}/reviews", json={
             "event": "APPROVED" if result["green"] else "REQUEST_CHANGES",
             "commit_id": head, "body": body})  # fmt: skip
-        if not result["green"]:
-            return None
-        ours = pull["user"]["login"] == BOT and os.environ.get("SWARM_AUTO_MERGE") != "0"
-        return head if ours else ""
+        found = Found(head, tip, result["green"], result["green"] and is_ours(pull))
+        _found[head] = found
+        return found
     raise NotChecked(f"the pull request or {BASE} moved {ROUNDS} times")
+
+
+def verdict_of(pull: dict) -> bool | None:
+    """What this account said about the head of a pull request; None: nothing that holds."""
+    said = [r for r in api("GET", f"/pulls/{pull['number']}/reviews?limit=50")
+            if (r.get("user") or {}).get("login") == CHECKER
+            and r["commit_id"] == pull["head"]["sha"] and not r.get("dismissed")
+            and r["state"] in ("APPROVED", "REQUEST_CHANGES")]  # fmt: skip
+    # the first line is ours; the rest may hold anything the tested code prints
+    if not said or said[-1]["body"].splitlines()[:1] == [f"gates red in setup: {NO_RESULT}"]:
+        return None
+    return said[-1]["state"] == "APPROVED"
+
+
+def status_of(sha: str) -> str:
+    """The newest status of the job at a commit, "" without one."""
+    found = [s for s in api("GET", f"/commits/{sha}/statuses?limit=50") if s["context"] == CONTEXT]
+    return max(found, key=lambda s: s["id"])["status"] if found else ""
+
+
+def is_ours(pull: dict) -> bool:
+    return pull["user"]["login"] == BOT and os.environ.get("SWARM_AUTO_MERGE") != "0"
+
+
+def take_up_one(number: int) -> None:
+    """Check an open pull request into BASE again, unless its verdict and its status are
+    there and agree and nothing is left to merge."""
+    pull = api("GET", f"/pulls/{number}")
+    if pull["state"] != "open" or pull["base"]["ref"] != BASE:
+        return
+    head, green = pull["head"]["sha"], verdict_of(pull)
+    if green is not None and status_of(head) == WORDS[green]:
+        if not (green and is_ours(pull)):  # green and the bot's: stopped before the merge
+            _found.setdefault(head, Found(head, "", green, False))
+            return
+    log.info("pull request %s was cut off: checked again", number)
+    found = judge(number, lambda line: log.info("%s", line))
+    _waiting[number] = found
+    write_status(found.head, found.green)
+    if found.merge:
+        merge(number, found.head)
+
+
+def write_status(sha: str, green: bool) -> None:
+    api("POST", f"/statuses/{sha}", json={"context": CONTEXT, "state": WORDS[green],
+                                          "description": "checked again after a stop"})  # fmt: skip
+
+
+def take_up() -> None:
+    for _ in range(60):  # Forgejo may start after this service
+        try:
+            numbers, page = [], 1
+            while more := api("GET", f"/pulls?state=open&sort=oldest&limit=50&page={page}"):
+                numbers += [p["number"] for p in more]
+                page += 1
+            break
+        except (NotChecked, OSError) as err:  # requests' errors are OSErrors
+            log.info("Forgejo does not answer yet: %s", err)
+            time.sleep(5)
+    else:
+        return
+    missed = [n for n in numbers if not taken_up(n)]
+    for _ in range(ZOMBIE_ROUNDS):
+        time.sleep(60)
+        missed = [n for n in missed if not taken_up(n)]
+        with _one_at_a_time:
+            keep_statuses()
+    with _one_at_a_time:
+        _waiting.clear()
+
+
+def taken_up(number: int) -> bool:
+    try:
+        with _one_at_a_time:  # a job that waited may have been first
+            take_up_one(number)
+        return True
+    except (NotChecked, OSError, subprocess.TimeoutExpired) as err:
+        log.warning("pull request %s not checked: %s", number, err)
+        return False
+
+
+def keep_statuses() -> None:
+    """Forgejo ends a lost job late and calls it a failure, on a commit that has its verdict."""
+    for sha, found in _found.items():
+        if found is None:
+            continue  # its last check gave none: whatever stands there, it is not ours to change
+        try:
+            if status_of(sha) not in (WORDS[found.green], "pending"):
+                write_status(sha, found.green)
+        except (NotChecked, OSError) as err:
+            log.info("the status of %s was not read: %s", sha, err)
+
+
+def known(number: int, say) -> tuple[bool, str | None]:
+    """(True, what `check` would return) for the job that waited while `take_up` judged
+    the same head on the same base, if that still stands; (False, None): check it."""
+    found = _waiting.pop(number, None)
+    if not found or _found.get(found.head) != found:  # another pull request has this commit too
+        return False, None
+    pull = api("GET", f"/pulls/{number}")
+    merged = pull["state"] != "open" and pull.get("merged") and found.green
+    if pull["head"]["sha"] != found.head or verdict_of(pull) is not found.green or not (
+        merged or api("GET", f"/branches/{BASE}")["commit"]["id"] == found.tip
+    ):  # fmt: skip
+        return False, None
+    say(f"pull request {number}: {found.head} was checked a moment ago, after a stop")
+    return True, "" if merged else answer(found)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -261,9 +401,12 @@ class Handler(BaseHTTPRequestHandler):
             say("another check runs")
         try:
             try:
-                head = check(number, say)
+                there, head = known(number, say)
+                if not there:
+                    head = check(number, say)
             except (NotChecked, requests.RequestException, subprocess.TimeoutExpired) as err:
                 log.warning("pull request %s: %s", number, err)
+                _found.clear()  # this job is red, for a commit we may not even know
                 say(f"not checked: {err}")
             self.wfile.write(f"verdict: {'red' if head is None else 'green'}\n".encode())
             self.wfile.flush()
@@ -283,6 +426,7 @@ def main() -> int:
         sys.exit("ci-checker: no git here")
     token()  # fails now, not at the first pull request
     log.info("judging %s", REPO)
+    threading.Thread(target=take_up, daemon=True).start()
     ThreadingHTTPServer(("", 8300), Handler).serve_forever()  # nosec B104 - swarm-internal only
     return 0
 

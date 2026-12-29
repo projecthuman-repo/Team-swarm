@@ -3951,3 +3951,58 @@ true`, it answered at least one generation, and its log names no request to `oll
 Limit: Docker forwards the containers' name lookups itself, so the counter does not see
 them. On a machine where `ollama.com` has no address (this one) an attempt shows only in
 the server's log, as a failed refresh; where it has one, the counter shows it.
+
+## D-111 — A last reading before the recording, and what it cost (2026-12-29)
+
+With P1 to P5 and P7 recorded, three readers compared the release documents with the
+evidence. One statement was false in a way no text could mend: "the steps are the same from
+4.1 and 4.3". `make start` applies `db/schema.sql` and runs no migration, and that file did
+not add the columns of 006, 009 and 011 to a table that exists. `main` is 4.1: every
+installation there is would have come up without being able to take a task. So the code was
+changed, the recordings of that day were given up, and four more readers looked at what the
+walkthrough on this machine cannot show. Eighteen of their findings were confirmed by a
+second reader and fixed; the fixes were read twice more. What was decided on the way:
+
+- *The database.* `db/schema.sql` brings a 4.1 database to a fresh one's shape
+  (`tests/fixtures/schema-4.1.sql` is 4.1's file; the test compares columns and indexes).
+  The Postgres image moved from Debian 12 to 13 under the same tag: `make bootstrap`
+  rebuilds the indexes and refreshes the collation version rather than pin the older base,
+  because volumes of both kinds exist.
+- *Tasks nothing can end.* 4.1 acknowledged a task whose worker had died. An age is no proof
+  that a message is gone (the queue keeps them 24 h or 720 h, a relay may send them late);
+  an empty queue and an empty outbox are. Only rows from before migration 013 are ended.
+- *A check cut off by a stop.* Forgejo 11 cannot run a job again by its API, and closing and
+  reopening a pull request loses it when that is cut off too. The checker looks for open
+  pull requests whose verdict and status are not there or do not agree when it starts, checks
+  them itself, writes the status the job could not, and merges as always the one commit it
+  judged. Forgejo calls the lost job a failure ten minutes later; for half an hour the
+  status of a commit is kept at what the last check of it found, whoever asked for it, and
+  never at more: a check that gave no verdict leaves what stands there alone. The sandbox
+  ends with its checker, or a new checker would wait for an orphan. Three readings showed
+  seven ways in which earlier versions made red look green, green look red, or left a pull
+  request behind; each is a test now. Live: stopped, killed, the checker killed alone, and a
+  human's pull request over the ten minutes.
+- *The comparisons of engines (7a, 7b).* An engine in its own image was measured with that
+  image: 57 and 59 of the pack's 84 tasks failed there even with the reference fix. They now
+  run on the pack's target image, as their caller, with today's environment for every task,
+  which is what the other side has on the host. Control, with the reference fix applied
+  instead of an engine: 12 of 12 sampled tasks resolved in both images. The engines
+  themselves were not run on the pack here.
+- *Not changed.* `make migrate` leaves a second unique index on `outbox.msg_id` beside the
+  constraint's, as since 4.1; it costs nothing worth a migration.
+
+## D-112 — The ten-task baseline is recorded by a second session (2026-12-29, from the owner)
+
+The owner changed the running round: lane Q records step Q13 of `make verify-integration` on
+the same code and pushes it as `lane/q13` (or `claude/lane-q13`): the report under
+`eval/reports/`, its row in `docs/loop/lane-q13.tsv`. It is merged here when
+`git diff --name-only <its commit> HEAD -- . ':!docs' ':!eval/reports' ':!eval/last_report.md'`
+prints nothing. If P7 is recorded and the branch is not there, Q13 is started here as well,
+and the first of the two to finish counts. Q13 is not started here before.
+
+When the post arrived, Q13 had been started here twice and stopped twice (D-111), and the
+code of D-111 was not pushed yet. A Q13 recorded on `1a99134` or earlier is therefore stale
+by the rule above: lane Q has to begin again on the commit that holds D-111.
+
+What follows 4.4.0 is in `docs/loop/lane-a/CHARTER.md`: this session leads release 4.5.0 from
+the commit that closes this round.

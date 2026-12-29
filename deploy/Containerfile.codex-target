@@ -1,0 +1,21 @@
+# The Codex engine on a repository's target image: what comparison 7a runs in
+# (`make eval-images`, scripts/evaluate.py), so that the pack's tests find the tools they
+# find for the other side. From the lane image (deploy/Containerfile.codex), unchanged:
+# the CLI, the node binary it needs and its offline profile. Never the lane itself.
+ARG AGENT_IMAGE=swarm-agent:dev
+ARG CODEX_IMAGE=swarm-codex:dev
+
+FROM ${CODEX_IMAGE} AS codex
+
+FROM ${AGENT_IMAGE}
+USER root
+COPY --from=codex /opt/codex/node_modules /opt/codex/node_modules
+COPY --from=codex /usr/local/bin/node /opt/codex/node
+COPY --from=codex /etc/codex/config.toml /etc/codex/config.toml
+# its own node: the target's may be another major version, or none
+RUN printf '#!/bin/sh\nexec /opt/codex/node /opt/codex/node_modules/@openai/codex/bin/codex.js "$@"\n' \
+      > /usr/local/bin/codex \
+ && chmod 755 /usr/local/bin/codex \
+ && codex --version
+ENV AGENT_ENGINE=codex
+USER swarm

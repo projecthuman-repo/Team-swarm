@@ -108,6 +108,7 @@ Run components on the host instead of in containers (nicer for hacking):
 
 ```bash
 cp .env.example .env
+#   nothing reads .env by itself: ( set -a; . ./.env; set +a; make relay )
 uv sync --frozen --group agent --group dev   # pyproject.toml + uv.lock are the source of truth
 #   fallback without uv: pip install -r requirements.txt -r requirements-dev.txt
 #   (the requirements*.txt files are generated from uv.lock by `make lock`)
@@ -325,8 +326,9 @@ Developer and operator targets added in v4.1.1:
 | `make images-check` / `make images-verify` / `make images-update` | every image is fixed by digest in `deploy/images.lock`, the models in `deploy/models.lock`: the tree agrees with them / this machine has them / update them and every reference (`IMAGE=<name:tag> TO=<tag>` for one) |
 | `make verify-integration` | every check that needs a container runtime, GPU or the running spine — run it on the runtime host |
 
-Upgrading from v4.1: `make migrate` (applies 002–009, all idempotent; new
-in v4.1.1 are 006–009; it never applies the optional bge-m3 switch), re-run
+Upgrading from v4.1: `make start` does it (the release notes of 4.4.0). By hand:
+`make migrate` (applies 002–015, all idempotent; new since v4.1 are 006–015; it
+never applies the optional bge-m3 switch), re-run
 `make bootstrap`, `make models` (it now also pulls the embedding model),
 then `python scripts/seed_knowledge.py --reembed` (the default embedder
 changed, and stored vectors only match once they carry the current

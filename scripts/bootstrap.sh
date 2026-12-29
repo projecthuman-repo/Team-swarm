@@ -62,8 +62,22 @@ for _ in $(seq 1 60); do
   sleep 2
 done
 
-echo "==> ensuring the databases of apicurio and langfuse exist"
 pg="$(container postgres)"
+# A newer image can bring a newer C library, which may sort text in another way than the
+# one a volume's indexes were built with. PostgreSQL then warns, and refuses to make a
+# database out of template1. Tried again: a relay at work can deadlock with the REINDEX.
+for db in $("$RUNTIME" exec "$pg" psql -U postgres -tAc "SELECT datname FROM pg_database WHERE datallowconn
+    AND datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid)" 2>/dev/null); do
+  echo "==> the database $db is from another C library: building its indexes again"
+  for try in 1 2 3 4 5; do
+    "$RUNTIME" exec "$pg" psql -q -v ON_ERROR_STOP=1 -U postgres -d "$db" \
+      -c "REINDEX DATABASE \"$db\"" -c "ALTER DATABASE \"$db\" REFRESH COLLATION VERSION" && break
+    [ "$try" -lt 5 ] || exit 1
+    sleep 1
+  done
+done
+
+echo "==> ensuring the databases of apicurio and langfuse exist"
 for db in apicurio langfuse; do
   "$RUNTIME" exec "$pg" psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$db'" \
     | grep -q 1 && continue
@@ -82,7 +96,22 @@ else
 fi
 
 echo "==> creating JetStream streams + consumers"
-./scripts/bootstrap_jetstream.sh
+streams="$(./scripts/bootstrap_jetstream.sh)" || { printf '%s\n' "$streams"; exit 1; }
+printf '%s\n' "$streams"
+# 4.1 took the message of a task whose worker had died out of the queue and left its row:
+# nothing would ever end it, and `make add-repo` waits for tasks under way. With no
+# message in the queue and none to be sent, such a row cannot run any more. Tasks with
+# their message in the row (since migration 013) can be replayed and are left alone.
+if grep -qx 'SWARM_TASKS holds 0 message(s)' <<< "$streams"; then
+  "$RUNTIME" exec -i "$(container postgres)" psql -v ON_ERROR_STOP=1 -U postgres -d swarm <<'E'
+UPDATE tasks SET status = 'failed', updated_at = now(),
+    failure_reason = 'left over from an earlier version, its message is gone: give it again'
+  WHERE payload IS NULL AND status IN ('pending', 'claimed')
+    AND COALESCE(heartbeat_at, updated_at) < now() - interval '10 minutes'
+    AND NOT EXISTS (SELECT FROM outbox
+                    WHERE published_at IS NULL OR published_at > now() - interval '10 minutes');
+E
+fi
 
 echo "==> seeding OpenBao dev secrets (placeholders only where none is stored yet)"
 seed_placeholder() { # $1 = secret name; never overwrites a stored secret

@@ -8,8 +8,10 @@ test what you own" rule, and to keep the swarm ethical and legal:
 - The swarm's **own repositories** in this Forgejo org (`$FORGEJO_OWNER`).
 - The swarm's **own services** on `swarm-internal` when a running target
   is required (Strix needs a live target for DAST).
-- Scans run against the **`integration` branch** diff by default
-  (`--scope-mode diff --diff-base origin/integration`).
+- The CI workflow scans the diff against the **`integration` branch**
+  (`--scope-mode diff --diff-base origin/integration`); `make strix` scans the
+  whole target. The diff alone:
+  `./scripts/strix_quick_scan.sh --scope-mode diff --diff-base origin/integration`.
 
 ## Forbidden
 

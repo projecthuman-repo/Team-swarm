@@ -122,5 +122,8 @@ if ! stream_exists SWARM_DLQ; then
     --storage=file --retention=work --discard=new --defaults
 fi
 
+# how many tasks wait or are being worked on (work-queue retention: gone when they ended)
+waiting="$("${NATS[@]}" stream info SWARM_TASKS --json | sed -n 's/^ *"messages": *\([0-9]*\).*/\1/p' | head -1)"
+echo "SWARM_TASKS holds ${waiting:-?} message(s)"
 echo "JetStream bootstrap complete:"
 "${NATS[@]}" stream ls

@@ -64,12 +64,17 @@ commit="$(git -C "$work/repo" rev-parse HEAD)" || die "$SRC has no commit"
   || say "warning: it uses git-lfs; the swarm sees those files as small pointers"
 
 # a task runs on the repository that is active when an agent takes it
+active="$(env_value FORGEJO_REPO)"
 export FORGEJO_REPO="$name" FORGEJO_OWNER
 FORGEJO_OWNER="$(active_owner)"
-active="$(env_value FORGEJO_REPO)"
 inflight="$("$RUNTIME" exec "$(service postgres)" psql -U postgres -d swarm -tAc \
   "SELECT count(*) FROM tasks WHERE status IN ('pending', 'claimed', 'escalated')")"
 [ "${inflight:-0}" = 0 ] || die "$inflight task(s) on ${active:-sandbox-repo} have not ended: make status, and run this again when they have"
+if [ "${active:-sandbox-repo}" != "$name" ]; then # the check of its pull requests goes with it
+  checking="$(FORGEJO_REPO="${active:-sandbox-repo}" in_image "$AGENT_TAG" python scripts/swarm_status.py checking < /dev/null)" \
+    || die "the pull requests of ${active:-sandbox-repo} cannot be read: make start"
+  [ -z "$checking" ] || die "on ${active:-sandbox-repo} the check of $checking has not ended: make status, and run this again when it has"
+fi
 
 # --- 2. the copy -------------------------------------------------------------------------
 root="$SECRETS/swarm-admin.token"

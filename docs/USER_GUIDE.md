@@ -84,7 +84,7 @@ task will be red: repair it first, commit, and add the repository again under an
 `NAME=`.
 
 One repository is active at a time. Running the command again switches; the earlier copy
-stays. It refuses to switch while tasks are under way. A copy stays as it was made: what
+stays. It refuses to switch while tasks are under way or a pull request is being checked. A copy stays as it was made: what
 you commit in your checkout later is not in it, a new `NAME=` takes today's commit.
 
 ### `make task TITLE="…" [BODY=<file>] [ROLE=backend] [LABELS="…"]`
@@ -126,7 +126,8 @@ open pull requests with the state of their check, and what waits for you. With `
 Lists what was merged into `integration` and brings that branch into your checkout as
 `swarm-integration`: the one thing the swarm ever writes there. No other branch is made or
 moved, nothing is checked out, nothing is pushed. If you have committed to
-`swarm-integration` or have it checked out, it stops and says so.
+`swarm-integration` or have it checked out, it stops and says so. After `add-repo` under a
+new `NAME=` the branch follows the new copy.
 
 ```bash
 git diff HEAD...swarm-integration     # look
@@ -141,7 +142,7 @@ The swarm never touches `main`, in Forgejo either: bringing work there is your d
 ### `make stop`
 
 Stops everything and keeps the data: tasks, repositories, models. A task at work starts
-again after `make start`.
+again after `make start`, and so does a check that was cut off.
 
 ## Writing a task the model can do
 

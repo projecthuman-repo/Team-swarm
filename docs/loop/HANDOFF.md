@@ -4,14 +4,15 @@ Rewritten every turn, under 40 lines. The charter is `PRODUCT.md` (P0–P8); the
 finish round before it is closed (`FINISH.md`), and `make finish-check` must still
 end `FINISH-CHECK: OWNER 3`, rows F5, F8, F9, when P6 is recorded.
 
-**Now:** P1 to P5 and P7 are recorded on the last code (`9670a65`; only `docs/` and
-`eval/reports/` changed since: keep it so, any other change makes every recording stale).
-Of P6 the ten-task baseline is left: job `rec6`, started 2026-12-29 20:37 UTC, about five
-hours. When it ends well: `eval/baseline.json` to `eval/reports/smoke/2026-12-29/`, the
-side-by-side report, `make start`, both checks, then P8 (state, release notes, OWNER_STOP,
-pull request #4's description, one notification). When the machine was restored in between:
-start it again (`docs/loop/logs/rec6.sh`: Q13 through `finish_step.sh`, wrapped in
-`finish_record.sh` as "P6 the ten-task baseline again").
+**Now:** a last reading found faults in recorded code; they are fixed (D-111), so every
+recording is done again on the new code: rec1 to rec4 (`docs/loop/logs/`, git-ignored), that
+is P1 to P5, both suites, the short steps, the walkthrough. **Q13 is lane Q's** (D-112): do
+not start it before P7 is recorded; a Q13 of `1a99134` or earlier is stale. Then the
+side-by-side report, `make start`, both checks, P8. After P8: `docs/loop/lane-a/CHARTER.md`,
+branch `feature/phc-fit` from the closing commit.
+
+**To lane Q:** take the newest commit of `feature/code-quality` that holds D-111, not
+`1a99134`: the code changed on 2026-12-29 at about 22:45 UTC.
 
 **The verdict:** `make product-check 2>/dev/null`, last line.
 

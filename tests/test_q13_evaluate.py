@@ -6,6 +6,7 @@ files; `compare-all --dry-run` lists the eleven comparisons with their
 settings and runs nothing.
 """
 
+import hashlib
 import json
 import os
 import subprocess
@@ -157,6 +158,7 @@ def test_settings_labels_and_the_sealed_side():
     cmd, _ = evaluate.side_command("fx", {"AGENT_ENGINE": "mini-swe-agent"}, 3, args)
     assert cmd[1:5] == ["run", "--rm", "--network", "deploy_swarm-internal"]
     assert "swarm-engine-mini:dev" in cmd and "AGENT_ENGINE=mini-swe-agent" in cmd
+    assert "CODEX_OSS_BASE_URL=http://ollama:11434/v1" in cmd  # Codex reads no other
     assert cmd[-6:] == ["--label", "AGENT_ENGINE=mini-swe-agent", "--runs", "3",
                         "--bases", "/bases"]  # fmt: skip
     host, env = evaluate.side_command("fx", {"CONTEXT_PACK": "1"}, 3, args)
@@ -224,3 +226,122 @@ def test_a_reviewer_comparison_is_by_catch_rate(pack, monkeypatch):
     assert "# Reviewer catch rate" in report and "| catch rate (seeded) | 25% | 100% |" in report
     rows = (tmp / "reports" / "DECISIONS.md").read_text()
     assert "| 11a reviewer-catch | (defaults) | VERIFIER_MODEL=other | 4 | +0.750 |" in rows
+
+
+@pytest.mark.parametrize("have, wanted", [(["docker"], "docker"), (["podman", "docker"], "podman")])
+def test_a_side_in_an_image_uses_the_runtime_this_machine_has(monkeypatch, tmp_path, have, wanted):
+    for name in have:
+        (tmp_path / name).write_text("#!/bin/sh\n")
+        (tmp_path / name).chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.delenv("RUNTIME", raising=False)
+    monkeypatch.setenv("EVAL_Q16", "0")  # the command alone: no pack, no database
+    args = type("A", (), {"mirror": None, "packs_dir": "p", "runs_dir": "r"})()
+    cmd, _ = evaluate.side_command("fx", {"AGENT_ENGINE": "mini-swe-agent"}, 3, args)
+    assert os.path.basename(cmd[0]) == wanted
+
+
+def test_compare_all_goes_on_past_a_side_that_fails(pack, monkeypatch, capsys):
+    """D-102; a missing image or model must not cost the comparisons behind it."""
+    dirs, tmp, _ = pack
+    asked = []
+
+    def compare(args, row):
+        asked.append(row["name"])
+        if row["name"] == "guidance":
+            raise SystemExit("the side failed (exit 1)")
+
+    monkeypatch.setattr(evaluate, "compare", compare)
+    monkeypatch.setattr(evaluate, "check_named_models", lambda: None)
+    monkeypatch.setattr(evaluate.pack_eval, "load_results", lambda path: [{"task": "t"}])
+    monkeypatch.setattr(evaluate, "estimate_s", lambda *a: None)
+    monkeypatch.setattr(evaluate, "pack_instances", lambda args: [{"labels": []}])
+    assert evaluate.main(["compare-all", "--pack", "fx", *dirs]) == 1
+    assert asked[:3] == ["sampling", "guidance", "protection"]
+    err = capsys.readouterr().err
+    assert "NO RESULT: the side failed" in err and "no result for 2" in err
+    assert "candidates" not in asked  # for swarm-hard tasks only: this pack has none
+
+
+def test_a_side_without_a_run_is_no_result(monkeypatch):
+    monkeypatch.setattr(evaluate, "run_side", lambda *a: [])
+    args = type("A", (), {"pack": "fx", "runs": 1, "name": "n", "a": "", "b": "X=1"})()
+    with pytest.raises(evaluate.NoResult, match="nothing was compared"):
+        evaluate.compare(args)
+
+
+def test_a_comparison_that_would_measure_nothing_is_skipped():
+    caps = {"can_serve": ["9b-q4"], "signatures": 0, "target_images": ["codex"]}
+    rows = {r["name"]: r for r in evaluate.comparisons({}, caps)}
+    assert "make index-repo" in rows["context-pack"]["skip"]
+    assert "make eval-images" in rows["engine-mini-swe-agent"]["skip"]
+    assert "skip" not in rows["engine-codex"] and "skip" not in rows["lessons"]
+    caps |= {"signatures": 5, "target_images": ["codex", "mini-swe-agent"]}
+    rows = {r["name"]: r for r in evaluate.comparisons({}, caps)}
+    assert not any("skip" in rows[n] for n in ("context-pack", "engine-mini-swe-agent"))
+
+
+def test_the_plan_leaves_out_what_this_machine_is_not_ready_for(pack, monkeypatch, capsys):
+    """A tier nobody pulled, an engine's image on another repository's target image."""
+    dirs, *_ = pack
+    caps = {"can_serve": ["9b-q4", "9b-bf16", "35b-q4"]}
+    monkeypatch.setattr(evaluate, "capacity", lambda: caps)
+    monkeypatch.setattr(evaluate, "ollama_show",
+                        lambda m: {"error": "HTTP 404"} if "35b" in m else {})  # fmt: skip
+    monkeypatch.setattr(evaluate, "lacks_the_environment", lambda engine, *a: engine == "codex")
+    assert evaluate.main(["compare-all", "--pack", "fx", "--dry-run", *dirs]) == 0
+    out = capsys.readouterr().out
+    assert "ornith-35b:Q4_K_M is not pulled" in out and "bf16 is not pulled" not in out
+    assert "swarm-codex:dev stands on another repository's" in out
+    assert "swarm-engine-mini:dev stands" not in out
+    assert evaluate.main(["compare-all", "--pack", "no-such", "--dry-run", *dirs]) == 0
+
+
+@pytest.mark.parametrize("layers,said", [
+    ({"t:dev": ["a", "b"], "e:dev": ["a", "b", "c"]}, True),
+    ({"t:dev": ["a", "b"], "e:dev": ["a", "x", "c"]}, False),
+    ({"t:dev": ["a", "b"]}, False),
+])  # fmt: skip
+def test_an_image_on_the_target_image(monkeypatch, layers, said):
+    def run(cmd, **kw):
+        have = layers.get(cmd[-1])
+        return subprocess.CompletedProcess(cmd, have is None, json.dumps(have))
+
+    monkeypatch.setattr(evaluate.subprocess, "run", run)
+    monkeypatch.setenv("AGENT_IMAGE", "t:dev")
+    assert evaluate.on_the_target_image("e:dev") is said
+    monkeypatch.setenv("AGENT_IMAGE", "swarm-agent:dev")
+    assert evaluate.on_the_target_image("e:dev") is False
+
+
+@pytest.mark.parametrize("runtime,uid,flags", [
+    ("docker", 1000, ["--user", "1000:1000"]), ("docker", 0, ["--user", "0:0"]),
+    ("/usr/bin/podman", 1000, ["--userns=keep-id", "--user", "1000:1000"]),
+])  # fmt: skip
+def test_a_side_in_an_image_writes_as_its_caller(monkeypatch, runtime, uid, flags):
+    monkeypatch.setenv("RUNTIME", runtime)
+    monkeypatch.setattr(evaluate.os, "getuid", lambda: uid)
+    monkeypatch.setattr(evaluate.os, "getgid", lambda: uid)
+    assert evaluate.as_the_caller() == [*flags, "-e", "HOME=/home/swarm"]
+
+
+def test_a_side_in_an_image_has_this_hosts_environment_for_every_task(monkeypatch, tmp_path):
+    """A target image picks the environment of a task's own lockfile, and holds only today's."""
+    monkeypatch.setattr(evaluate, "pack_repository", lambda pack, args: str(tmp_path / "here"))
+    args = type("A", (), {"mirror": None})()
+    assert evaluate.as_this_host("fx", args) == []  # no uv.lock: the image finds its own way
+    (tmp_path / "uv.lock").write_bytes(b"today")
+    args.mirror = str(tmp_path)  # MIRROR=: the pack's repository is not here
+    venv = f"/opt/swarm-deps/{hashlib.sha256(b'today').hexdigest()}/venv"
+    flags = evaluate.as_this_host("fx", args)
+    assert flags[:2] == ["-e", "SWARM_DEPS_ROOT="]
+    assert flags[3].startswith(f"PATH={venv}/bin:/opt/venv/bin:")
+    asked = []
+
+    def run(cmd, **kw):
+        asked.append(cmd[-3:])
+        return subprocess.CompletedProcess(cmd, 1)
+
+    monkeypatch.setattr(evaluate.subprocess, "run", run)
+    assert evaluate.lacks_the_environment("codex", "fx", args) is True
+    assert asked == [["test", "-d", venv]]

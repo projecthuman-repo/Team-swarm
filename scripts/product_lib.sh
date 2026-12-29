@@ -15,6 +15,14 @@ LOGS="$LOCAL/logs"
 MODEL="maxwell1500/ornith-9b:Q4_K_M"
 EMBED="${EMBED_MODEL:-all-minilm}"
 ME="${ME:-swarm}"
+# the commands talk to this machine's own ports; a proxy in the shell is not asked for them
+no_proxy="${no_proxy:-${NO_PROXY:-}}"
+case ",$no_proxy," in
+  ",*," | *,localhost,*127.0.0.1,*) ;; # `*` counts only alone: no proxy at all
+  *) no_proxy="localhost,127.0.0.1${no_proxy:+,$no_proxy}" ;;
+esac
+NO_PROXY="$no_proxy"
+export no_proxy NO_PROXY
 
 say() { echo "$ME: $*"; }
 die() { echo "$ME: $*" >&2; exit 1; }

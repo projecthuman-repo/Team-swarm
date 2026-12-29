@@ -64,7 +64,7 @@ endif
         models models-35b models-bf16 migrate logs footprint \
         verify-integration tools ingest-container lock sync torch-cpu-lock \
         ci-local hooks up-lite down-lite ollama clean disk-usage perses-migrate \
-        profile-init target-image mine-pack review-eval engine-image engines \
+        profile-init target-image mine-pack review-eval engine-image engines eval-images \
         baseline compare compare-all finish-check finish-up \
         forgejo-provision product-check compose forgejo-gates \
         images-check images-verify images-update
@@ -145,7 +145,7 @@ forgejo-gates: ## the local check of pull requests (P2): runner, checker, sandbo
 forgejo: ## self-hosted git + Actions (GPLv3, isolated service)
 	$(COMPOSE) --profile forgejo up -d forgejo
 
-chat: ## Telegram/Slack/Discord ingress (CHAT_SOURCES in compose.yaml)
+chat: ## Telegram/Slack/Discord ingress (CHAT_SOURCES, TELEGRAM_ALLOWED_CHATS in deploy/.env)
 	$(COMPOSE) --profile chat up -d --build
 
 vllm: ## Tier-A vLLM (inference upgrade past ~5 concurrent agents; GPU)
@@ -186,6 +186,9 @@ engine-image: ## build the sealed engine image (Q12): ENGINE=mini on AGENT_IMAGE
 	$(AGENT_BASE_BUILD)
 	$(RUNTIME) build -f deploy/Containerfile.engine --build-arg ENGINE=$(ENGINE) \
 	  --build-arg AGENT_IMAGE=$(or $(AGENT_IMAGE),swarm-agent:dev) -t swarm-engine-$(ENGINE):dev . $(BUILD_INPUTS)
+
+eval-images: ## the images comparisons 7a and 7b run in (Codex's, mini-swe-agent's), on the pack's target image: AGENT_IMAGE=<it>, by default deploy/.env's
+	AGENT_IMAGE="$(AGENT_IMAGE)" ./scripts/eval_images.sh
 
 engines: ## run the sealed mini-swe-agent worker (Q12): the `engines` profile, swarm-internal only (on AGENT_IMAGE, default swarm-agent:dev rebuilt from the tree)
 	$(AGENT_BASE_BUILD)

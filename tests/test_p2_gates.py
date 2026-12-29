@@ -367,6 +367,233 @@ def test_the_merge_names_the_commit_that_was_checked(monkeypatch, tmp_path, answ
     assert asked in (None, len(sent))
 
 
+def review(state, commit, body="gates red in full", login="swarm-checker"):
+    return {"state": state, "commit_id": commit, "body": body, "user": {"login": login}}
+
+
+class Stopped:
+    """A Forgejo with one pull request, after a stop: its reviews and statuses."""
+
+    def __init__(self, judge, monkeypatch, said, status):
+        self.head = judge.change("b.py", "b\n")
+        self.reviews = [review(s, self.head if c == "HEAD" else c, b) for s, c, b in said]
+        self.reviews.append(review("APPROVED", self.head, login="somebody-else"))
+        self.statuses = [status] if status else []
+        self.merged, self.real, self.closed = [], ci_checker.api, False
+        self.minutes = []
+        monkeypatch.setattr(ci_checker, "api", self.api)
+        monkeypatch.setattr(ci_checker, "merge", self.merge)
+        monkeypatch.setattr(ci_checker, "_found", {})
+        monkeypatch.setattr(ci_checker, "_waiting", {})
+        monkeypatch.setattr(ci_checker.time, "sleep", self.minute)
+        self.after = {}  # minute: what happens then
+
+    def merge(self, number, head):
+        self.merged.append(head)
+        self.closed = True
+
+    def minute(self, seconds):
+        if seconds != 60 or threading.current_thread() is not threading.main_thread():
+            return  # `time.sleep` is everybody's: subprocess naps while it waits for git
+        self.minutes.append(seconds)
+        self.after.get(len(self.minutes), lambda: None)()
+
+    def api(self, method, path, **kw):
+        if method == "GET" and path.startswith("/pulls?"):
+            return [{"number": 1}] if path.endswith("page=1") else []
+        if method == "GET" and "/reviews" in path:
+            return self.reviews
+        if "/statuses" in path:
+            assert self.head in path
+            if method == "POST":
+                assert kw["json"]["context"] == render_gates.CONTEXT
+                self.statuses.append(kw["json"]["state"])
+            return [{"id": n, "context": render_gates.CONTEXT, "status": s}
+                    for n, s in enumerate(self.statuses)]  # fmt: skip
+        if method == "POST":
+            said = kw["json"]
+            self.reviews.append(review(said["event"], said["commit_id"], said["body"]))
+        got = self.real(method, path, **kw)
+        if path == "/pulls/1":
+            got |= {"number": 1, "merged": self.closed}
+            got["state"] = "closed" if self.closed else got["state"]
+        return got
+
+
+RED_, GREEN_ = ("REQUEST_CHANGES", "HEAD", "gates red in full"), ("APPROVED", "HEAD", "gates green")
+LOST = f"gates red in setup: {ci_checker.NO_RESULT}"
+
+
+@pytest.mark.parametrize("said,author,status,again", [
+    ([], "swarm-bot", "pending", True),  # cut off before a verdict
+    ([], "a-human", None, True),
+    ([RED_], "swarm-bot", "failure", False),
+    ([RED_], "swarm-bot", "pending", True),  # asked for again, perhaps the base was mended
+    ([("REQUEST_CHANGES", "HEAD", LOST)], "swarm-bot", "failure", True),
+    # the tested code cannot say so itself
+    ([("REQUEST_CHANGES", "HEAD", f"gates red in full\n{LOST}")], "swarm-bot", "failure", False),
+    ([("REQUEST_CHANGES", "older", "gates red in full")], "swarm-bot", "failure", True),
+    ([GREEN_], "swarm-bot", "success", True),  # stopped before the merge
+    ([GREEN_], "a-human", "success", False),  # theirs to merge
+    ([GREEN_], "a-human", "pending", True),  # an old approval is no answer to a new question
+    ([GREEN_], "a-human", "failure", True),
+])  # fmt: skip
+def test_what_a_stop_cut_off_is_checked_again(judge, monkeypatch, said, author, status, again):
+    judge.author = author
+    there = Stopped(judge, monkeypatch, said, status)
+    ci_checker.take_up()
+    assert len(judge.seen) == again
+    assert there.statuses == ([status] if status else []) + ["success"] * again
+    assert there.merged == ([there.head] if again and author == "swarm-bot" else [])
+
+
+def test_a_dismissed_approval_is_none(judge, monkeypatch):
+    judge.author = "a-human"
+    there = Stopped(judge, monkeypatch, [GREEN_], "success")
+    there.reviews[0]["dismissed"] = True
+    ci_checker.take_up()
+    assert len(judge.seen) == 1
+
+
+def test_red_stays_red_and_is_not_judged_again(judge, monkeypatch):
+    there = Stopped(judge, monkeypatch, [], "pending")
+    judge.green = False
+    ci_checker.take_up()
+    ci_checker.take_up()
+    assert there.statuses == ["pending", "failure"] and there.merged == []
+    assert len(judge.seen) == 1
+
+
+def test_forgejo_calls_the_lost_job_a_failure_later(judge, monkeypatch):
+    """Ten minutes after the runner stopped (ZOMBIE_TASK_TIMEOUT); the newest status counts."""
+    judge.author = "a-human"
+    there = Stopped(judge, monkeypatch, [], "pending")
+    there.after[10] = lambda: there.statuses.append("failure")
+    ci_checker.take_up()
+    assert there.statuses == ["pending", "success", "failure", "success"]
+    assert there.minutes == [60] * ci_checker.ZOMBIE_ROUNDS and ci_checker._waiting == {}
+
+
+def test_the_checker_is_started_again_before_that_failure(judge, monkeypatch):
+    """The second start finds verdict and status in order, and still knows of them."""
+    judge.author = "a-human"
+    there = Stopped(judge, monkeypatch, [GREEN_], "success")
+    there.after[5] = lambda: there.statuses.append("failure")
+    ci_checker.take_up()
+    assert there.statuses == ["success", "failure", "success"] and judge.seen == []
+
+
+def test_two_pull_requests_with_one_commit(judge, monkeypatch):
+    """A status is the commit's: what the last check of it found stands."""
+    judge.author = "a-human"
+    there = Stopped(judge, monkeypatch, [], "pending")
+
+    def other_is_red():
+        judge.green = False
+        assert ci_checker.check(1, judge.said.append) is None  # by its own job
+        there.statuses.append("failure")
+
+    there.after[5] = other_is_red
+    ci_checker.take_up()
+    assert there.statuses == ["pending", "success", "failure"]
+
+
+def test_a_later_jobs_failure_is_never_written_over(judge, monkeypatch):
+    """Reopened: the first question gets the answer that is there, the next its own check,
+    which may end without a verdict; the approval of before then says nothing."""
+    judge.author = "a-human"
+    there = Stopped(judge, monkeypatch, [], "pending")
+
+    def no_verdict():
+        assert ci_checker.known(1, judge.said.append) == (True, "")
+        assert ci_checker.known(1, judge.said.append) == (False, None)
+        judge.during = lambda: (_ for _ in ()).throw(ci_checker.NotChecked("no result"))
+        with pytest.raises(ci_checker.NotChecked):
+            ci_checker.check(1, judge.said.append)
+        there.statuses.append("failure")
+
+    there.after[5] = no_verdict
+    ci_checker.take_up()
+    assert there.statuses == ["pending", "success", "failure"]
+
+
+def test_the_verdict_is_defended_although_the_merge_failed(judge, monkeypatch):
+    there = Stopped(judge, monkeypatch, [], "pending")
+
+    def merge(number, head):
+        raise ci_checker.requests.ConnectionError("gone")
+
+    monkeypatch.setattr(ci_checker, "merge", merge)
+    there.after[10] = lambda: there.statuses.append("failure")
+    ci_checker.take_up()
+    assert there.statuses[-1] == "success" and not ci_checker._one_at_a_time.locked()
+
+
+def test_the_job_that_waited_gets_the_answer_once(judge, monkeypatch):
+    there = Stopped(judge, monkeypatch, [], "pending")
+    known = lambda: ci_checker.known(1, judge.said.append)  # noqa: E731
+    ci_checker.take_up_one(1)
+    found = ci_checker._waiting[1]
+
+    def waits(**changes):
+        ci_checker._waiting[1] = ci_checker._found[found.head] = found._replace(**changes)
+
+    assert there.closed and known() == (True, "")  # merged: its job is not red
+    assert "after a stop" in judge.said[-1]
+    assert known() == (False, None)
+    # Forgejo did not take the merge while that job ran: it is asked for again, by the job
+    there.closed = False
+    waits()
+    assert known() == (True, there.head)
+    for last in (found._replace(green=False), None):  # of the same commit, by another job
+        waits()
+        ci_checker._found[found.head] = last
+        assert known() == (False, None)
+    waits(green=False)  # not what the review says
+    assert known() == (False, None)
+    there.reviews[-1]["dismissed"] = True
+    waits()
+    assert known() == (False, None)
+    del there.reviews[-1]["dismissed"]
+    for ref in ("refs/heads/integration", "refs/pull/1/head"):  # what was judged has moved
+        waits(tip=git(judge.bare, "rev-parse", "integration"))
+        there.head = judge.change(f"{ref[-4:]}.py", "c\n", ref=ref)
+        assert known() == (False, None)
+
+
+@pytest.mark.parametrize("closes", [True, False])
+def test_the_sandbox_ends_with_its_checker(closes):
+    code = (
+        "import socket, sys, time; from agent import ci_sandbox as s\n"
+        "mine, theirs = socket.socketpair(); s.leave_with(mine)\n"
+        f"theirs.close() if {closes} else None\n"
+        "time.sleep(3 if len(sys.argv) else 0); print('still there')"
+    )
+    done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True)
+    assert (done.returncode, done.stdout) == ((1, "") if closes else (0, "still there\n"))
+
+
+def test_taking_up_waits_for_forgejo_and_one_failure_stops_no_other(monkeypatch):
+    asked, tried = [], []
+
+    def api(method, path, **kw):
+        asked.append(path)
+        if len(asked) < 3:
+            raise ci_checker.requests.ConnectionError("not yet")
+        return [{"number": n} for n in (1, 2, 3)] if path.endswith("page=1") else []
+
+    def one(number):
+        tried.append(number)
+        raise (ci_checker.NotChecked("no sandbox") if number == 1 else BrokenPipeError("gone"))
+
+    monkeypatch.setattr(ci_checker, "api", api)
+    monkeypatch.setattr(ci_checker, "take_up_one", one)
+    monkeypatch.setattr(ci_checker.time, "sleep", lambda s: None)
+    monkeypatch.setattr(ci_checker, "ZOMBIE_ROUNDS", 2)
+    ci_checker.take_up()  # and each is tried again, minute by minute
+    assert tried == [1, 2, 3] * 3 and not ci_checker._one_at_a_time.locked()
+
+
 @pytest.mark.parametrize("field,value", [("open", "closed"), ("base", "main")])
 def test_only_an_open_pull_request_into_integration_is_judged(judge, field, value):
     judge.change("b.py", "b\n")
@@ -389,6 +616,12 @@ def test_no_output_can_give_the_runner_orders(judge, monkeypatch):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}"
     try:
+        monkeypatch.setattr(ci_checker, "_found", {"a commit": None})
+        broken = lambda *a: (_ for _ in ()).throw(ci_checker.NotChecked("HTTP 502"))  # noqa: E731
+        with monkeypatch.context() as m:  # red for a commit it does not know: forgets them all
+            m.setattr(ci_checker, "known", broken)
+            assert urllib.request.urlopen(f"{url}/check/1", timeout=30).read().endswith(b": red\n")
+        assert ci_checker._found == {}
         lines = urllib.request.urlopen(f"{url}/check/1", timeout=30).read().decode().splitlines()
         assert lines[-1] == "verdict: red" and all(x.startswith("| ") for x in lines[:-1])
         assert "| ##[add-path]y" in lines and "s3cret" not in "".join(lines)
@@ -519,3 +752,55 @@ def test_no_secret_on_a_command_line_and_none_in_openbao():
     provision = open(os.path.join(ROOT, "scripts/forgejo_provision.sh")).read()
     stored = provision[provision.index('bot="$SECRETS') :]
     assert "swarm-checker" not in stored
+
+
+@pytest.mark.parametrize("organisation,path", [
+    (True, "/orgs/swarm/repos"), (False, "/admin/users/swarm/repos"),
+])  # fmt: skip
+def test_a_repository_is_made_where_the_owner_is(organisation, path):
+    """A Forgejo set up by hand has the owner as an ordinary account."""
+    posted = []
+
+    def api(method, where, missing_ok=False, **kw):
+        if method == "POST":
+            posted.append(where)
+            return {}
+        assert where == "/orgs/swarm" and missing_ok
+        return {"username": "swarm"} if organisation else None
+
+    forgejo_admin.create(api)
+    assert posted == [path]
+
+
+@pytest.mark.parametrize("context,said", [
+    (render_gates.CONTEXT, "#2"), ("gates", ""), (None, ""),  # #1 has no job: nothing to wait for
+])  # fmt: skip
+def test_the_pull_requests_this_machine_still_checks(context, said):
+    from scripts import swarm_status
+
+    status = {"a": "pending", "c": "failure", "d": "success"}
+
+    class Fake:
+        def pages(self, path, **params):
+            return [{"number": n, "base": {"ref": base}, "head": {"sha": sha}} for n, base, sha in
+                    ((2, "integration", "a"), (1, "integration", "b"), (3, "integration", "c"),
+                     (4, "integration", "d"), (5, "main", "a"))]  # fmt: skip
+
+        def get(self, path, **params):
+            if path.startswith("/branches/"):
+                return {"status_check_contexts": [context] if context else []}
+            sha = path.split("/")[2]
+            if path.endswith("/statuses") and sha in status:
+                return [{"id": 1, "context": context, "status": status[sha]}]
+            return []
+
+    assert swarm_status.checking(Fake()) == said
+
+
+def test_issues_and_chats_are_read_for_the_active_repository():
+    with open(os.path.join(ROOT, "deploy/compose.yaml")) as f:
+        env = yaml.safe_load(f)["services"]["chat-ingress"]["environment"]
+    for name, default in (("FORGEJO_OWNER", "swarm"), ("FORGEJO_REPO", "sandbox-repo"),
+                          ("CHAT_SOURCES", "telegram"), ("TELEGRAM_ALLOWED_CHATS", ""),
+                          ("SLACK_CHANNEL_ID", ""), ("DISCORD_CHANNEL_ID", "")):  # fmt: skip
+        assert env[name] == f"${{{name}:-{default}}}"

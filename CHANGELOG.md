@@ -61,6 +61,22 @@ Upgrading, limits and what is proven: [release notes](docs/RELEASE_NOTES-4.4.0.m
   a key: one is generated (D-097).
 - An evaluation in which no task reached the model counted as passed (D-102).
 
+**Fixed, found by reading 4.4.0 before its release (D-111)**
+
+- `make start` on a database of 4.1 adds every new column, builds the indexes again when
+  the C library changed, and ends tasks whose message is gone.
+- A check of a pull request that a stop cut off is taken up by the next start, and
+  `make add-repo` does not switch while a pull request is being checked.
+- `make add-repo` ended without a word on Docker Desktop; `make start` failed where the
+  shell has a proxy for `http`; both stood in the way of a git server set up by hand.
+- `make start` never fills a repository of yours with the sample when Forgejo's data is
+  gone; `make results` follows a second copy of the same checkout.
+- `make ingest-container` reads the active repository; `make chat` reads `CHAT_SOURCES`,
+  `TELEGRAM_ALLOWED_CHATS` and the channel ids from `deploy/.env`.
+- `make compare-all` goes on past a side that fails, and leaves out what would measure
+  nothing; Codex and mini-swe-agent are compared on the pack's target image:
+  `make eval-images`.
+
 ## 4.3.0 — 2026-12-01, the code-quality round
 
 - One list of agent settings, `deploy/agent-settings.toml`, generates the others (D-061).

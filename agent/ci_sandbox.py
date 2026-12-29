@@ -29,6 +29,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 
 MAX_OUTPUT = 20_000
 MAX_BUNDLE = 2**31
@@ -110,12 +111,28 @@ async def gate(base: str, env: dict) -> dict:
     }  # fmt: skip
 
 
+def leave_with(conn: socket.socket) -> None:
+    """End when the checker does: nobody waits for this check any more, and the next one
+    needs a new sandbox."""
+
+    def wait() -> None:
+        try:
+            conn.recv(1)  # it sends nothing after the bundle
+        except OSError:
+            pass
+        os._exit(1)
+
+    threading.Thread(target=wait, daemon=True).start()
+
+
 def serve(conn: socket.socket) -> None:
     request = json.loads(read_line(conn))
     size = int(request["size"])
     if not 0 < size <= MAX_BUNDLE:
         raise ValueError(f"a bundle of {size} bytes")
     read_exactly(conn, size, "/tmp/bundle")  # nosec B108
+    if os.getpid() == 1:
+        leave_with(conn)
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     try:
         for cmd in (["git", "clone", "-q", "--no-checkout", "/tmp/bundle", REPO],  # nosec B108

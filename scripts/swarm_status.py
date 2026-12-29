@@ -262,6 +262,20 @@ def merged_pulls(forgejo: Forgejo) -> list[dict]:
             if p["merged"] and p["base"]["ref"] == "integration"]  # fmt: skip
 
 
+def checking(forgejo: Forgejo) -> str:
+    """The open pull requests a job of this machine's check runs or waits for: `#3, #4`.
+    One without a status has no job (`[skip ci]`, another base when it was opened)."""
+    from scripts.render_gates import CONTEXT
+
+    branch = forgejo.get("/branches/integration") or {}
+    if CONTEXT not in (branch.get("status_check_contexts") or []):
+        return ""  # none, or a runner elsewhere: it goes on without us
+    waits = [p["number"] for p in forgejo.pages("/pulls", state="open")
+             if p["base"]["ref"] == "integration"
+             and pull_state(forgejo, p) == "being checked"]  # fmt: skip
+    return ", ".join(f"#{n}" for n in sorted(waits))
+
+
 async def results(conn, forgejo: Forgejo) -> None:
     merged = merged_pulls(forgejo)
     if not merged:
@@ -282,6 +296,8 @@ async def main(argv: list[str]) -> int:
                 await overview(conn, Forgejo())
             case ["task", wanted]:
                 await one(conn, Forgejo(), wanted)
+            case ["checking"]:
+                print(checking(Forgejo()), end="")
             case ["results"]:
                 await results(conn, Forgejo())
             case _:
