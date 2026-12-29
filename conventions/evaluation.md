@@ -7,7 +7,11 @@ evidence**: a paired comparison on a mined task pack whose verdict is
 the comparison's report and its row in `eval/reports/DECISIONS.md`.
 `REJECT` and `NO DIFFERENCE DETECTED` change nothing. Defects, and
 settings the model's maker documents, are not comparisons: they change by
-default and keep a switch that restores the old behaviour.
+default and keep a switch that restores the old behaviour. A fallback after
+a proven no-op is not a default either: when a repair has left the tree as it
+was, repeating it the same way is the defect, so the next attempt differs
+(`REPAIR_NOOP_FALLBACK`); every first attempt, every repair after one that
+changed something, and the edit format they use change only on `ADOPT`.
 
 ## The pieces
 

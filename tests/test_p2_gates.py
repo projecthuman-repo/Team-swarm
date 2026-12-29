@@ -144,6 +144,26 @@ def test_the_branch_is_closed_again_when_the_commit_fails():
     assert api.rule["enable_push"] is False and api.rule["protected_file_patterns"] == "x/**"
 
 
+def test_the_labels_a_task_can_carry_are_made_once(capsys):
+    made, have = [], {"swarm-ready"}
+
+    def api(method, path, missing_ok=False, json=None):
+        if path.split("?")[0].endswith("/labels"):
+            if method == "POST":
+                made.append(json["name"])
+                have.add(json["name"])
+            return [{"name": n} for n in have]
+        if path.endswith("/permission"):
+            return {"permission": "write"}
+        return [{"login": n} for n in ("swarm-bot", "swarm-checker")]
+
+    forgejo_admin.access(api)
+    assert sorted(made) == ["bug", "swarm-tests-change"]
+    capsys.readouterr()
+    forgejo_admin.access(api)
+    assert len(made) == 2 and capsys.readouterr().out == ""
+
+
 def test_switching_it_off_restores_what_forgejo_setup_makes():
     api = Forgejo({".swarm/checks.toml": PROFILE})
     forgejo_admin.on(api)

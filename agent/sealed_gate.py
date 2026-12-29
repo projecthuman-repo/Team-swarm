@@ -116,10 +116,10 @@ def container_env(env: dict) -> dict:
 
 
 def command(rt: str, name: str, workspace: str, base: str, verify_cmd: str, env: dict,
-            after: tuple[bool, str] = (False, "off")) -> list[str]:  # fmt: skip
+            after: tuple[bool, str, bool] = (False, "off", False)) -> list[str]:  # fmt: skip
     """The full `run` command line for one gate. Carries no secret. `after`
-    (Q16 C11): (pass-to-pass on, fail-to-pass mode) for the gate's own checks
-    after green, as the worker runs them."""
+    (Q16 C11): (pass-to-pass on, fail-to-pass mode, P3: the change's test files
+    must hold tests) for the gate's own checks after green, as the worker runs them."""
     pids, memory = limits()
     uid, gid = os.getuid(), os.getgid()
     cmd = [rt, "run", "--rm", "--name", name, "--network", "none", "--read-only",
@@ -139,6 +139,8 @@ def command(rt: str, name: str, workspace: str, base: str, verify_cmd: str, env:
     # themselves run in /workspace (check_workspace's cwd is --repo).
     cmd += ["-i", image(), "python", "-P", "-m", "agent.gate_entry", "--repo", "/workspace",
             "--base", base, "--verify-cmd", verify_cmd]  # fmt: skip
+    if after[2]:
+        cmd += ["--tests-must-collect"]
     if after[0]:
         cmd += ["--pass-to-pass"]
     if after[1] != "off":
@@ -195,6 +197,8 @@ def parse(out: str, nonce: str) -> tuple[bool, str, dict]:
             if not isinstance(result["new_tests_fail_on_base"], bool):
                 raise TypeError("new_tests_fail_on_base must be a boolean")
             timings["new_tests_fail_on_base"] = result["new_tests_fail_on_base"]
+        if result.get("uncounted_tests"):  # P3
+            timings["uncounted_tests"] = [str(p) for p in result["uncounted_tests"]]
     except (ValueError, KeyError, TypeError) as err:
         return (
             False,
@@ -205,7 +209,8 @@ def parse(out: str, nonce: str) -> tuple[bool, str, dict]:
 
 
 async def run_gate(run, repo: str, base: str, verify_cmd: str, env: dict,
-                   after: tuple[bool, str] = (False, "off")) -> tuple[bool, str, dict]:  # fmt: skip
+                   after: tuple[bool, str, bool] = (False, "off", False),
+                   ) -> tuple[bool, str, dict]:  # fmt: skip
     """Run the gate over `repo` in a sealed container. -> (green, output,
     timings; with `after`, new_tests_fail_on_base among them when known)"""
     rt = runtime()

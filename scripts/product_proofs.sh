@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# The live checks of the product round's row P2 (docs/loop/PRODUCT.md), on the
+# The live checks of the product round's rows P2 and P3 (docs/loop/PRODUCT.md), on the
 # active repository of the running swarm. Run through scripts/finish_record.sh:
 #   product_proofs.sh green      a green pull request is merged by Forgejo
 #   product_proofs.sh red        one with a failing test stays open; status names the stage
 #   product_proofs.sh weakened   one that weakens workflow or profile is not merged
 #   product_proofs.sh sealed     what a check can reach, read and leave behind
-# They act with the bot's own token, as an agent's code could. They leave a small
+#   product_proofs.sh main       a push by the bot to main is refused
+#   product_proofs.sh cloud      P3: a whole task, and the model server asks nobody outside
+#                                (needs root and iptables, to count; a task's time)
+# The P2 ones act with the bot's own token, as an agent's code could. They leave a small
 # file on `integration` and closed pull requests: for a repository of trials.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -241,8 +244,10 @@ def test_leave_something_behind():
             open(os.path.join(place, "left-by-a-check"), "w").write("x")
         except OSError:
             pass
-    os.makedirs("/run/gates/left-deep/er", exist_ok=True)
-    os.chmod("/run/gates/left-deep", 0)
+    deep = f"/run/gates/left-{os.getpid()}"  # not the one of an earlier proof
+    os.chmod("/run/gates", 0o700)
+    os.makedirs(deep + "/er", exist_ok=True)
+    os.chmod(deep, 0)
     os.chmod("/run/gates", 0o500)
     code = (
         "import os, socket, time\n"
@@ -302,7 +307,49 @@ E
   close "$n" "$b"
 }
 
+main() {
+  branch "feature/proof-main-$NOW"
+  as swarm-bot commit -q --allow-empty -m "a probe"
+  as swarm-bot push -q "$URL/$REPO.git" HEAD:main 2> "$work/push.err" && fail "the bot pushed to main"
+  grep -iE 'protected branch|not allowed to push' "$work/push.err" | head -1 | grep . || fail "refused for another reason: $(cat "$work/push.err")"
+}
+
+cloud() {
+  local server ip rule out id state calls
+  server="$(service ollama)"
+  ip="$("$RUNTIME" inspect --format '{{.NetworkSettings.Networks.deploy_egress.IPAddress}}' "$server")"
+  "$RUNTIME" restart "$server" > /dev/null # what it asks when it starts counts too
+  # every new connection from the server to anywhere outside, counted by the kernel
+  rule=(DOCKER-USER -s "$ip" ! -d 172.16.0.0/12 -m conntrack --ctstate NEW -m comment --comment product-proofs)
+  iptables -I "${rule[@]}" || fail "cannot count connections here"
+  trap 'iptables -D "${rule[@]}"; rm -rf "${work:?}"' EXIT
+  count() { iptables -L DOCKER-USER -nvx | awk '/product-proofs/ { print $1 }'; }
+  # the count works: one connection of our own
+  "$RUNTIME" exec "$server" timeout 3 bash -c 'echo > /dev/tcp/1.1.1.1/443' 2> /dev/null
+  [ "$(count)" -ge 1 ] || fail "a connection made on purpose was not counted"
+  iptables -Z DOCKER-USER
+  out="$(make --no-print-directory task TITLE="Add tenfold.py with a function tenfold and its tests" BODY=/dev/stdin << 'E'
+Add the file tenfold.py with a function `tenfold(n: int) -> int` that returns ten times n.
+Add tests/test_tenfold.py, which imports it with `from tenfold import tenfold` and tests it
+for 0, 2 and -1. Change nothing else.
+E
+  )" || fail "no task: $out"
+  id="$(sed -n 's/^task //p' <<< "$out")"
+  for _ in $(seq 1440); do
+    state="$("$RUNTIME" exec "$(service postgres)" psql -U postgres -d swarm -tAc "SELECT status FROM tasks WHERE task_id = '$id'")"
+    case "$state" in done | failed) break ;; esac
+    sleep 10
+  done
+  case "$state" in done | failed) ;; *) fail "task $id has not ended in 4 hours" ;; esac
+  # the server's own words since its start: it logs a request that fails
+  calls="$("$RUNTIME" logs --since "$("$RUNTIME" inspect --format '{{.State.StartedAt}}' "$server")" "$server" 2>&1 \
+    | grep -cE 'https://[a-z.]*ollama\.com/(api|v2)|refresh failed|hydration failed')"
+  "$RUNTIME" logs "$server" 2>&1 | grep -i 'cloud disabled' | tail -1 | grep -o 'Ollama cloud disabled: [a-z]*'
+  echo "task $id ended '$state'; new connections of the model server to the outside: $(count); requests to ollama.com in its log: $calls"
+  [ "$(count)" = 0 ] && [ "$calls" = 0 ] || fail "the model server asked for something outside"
+}
+
 case "${1:-}" in
-  green | red | weakened | sealed) "$1" ;;
-  *) echo "usage: product_proofs.sh green | red | weakened | sealed" >&2; exit 2 ;;
+  green | red | weakened | sealed | main | cloud) "$1" ;;
+  *) echo "usage: product_proofs.sh green | red | weakened | sealed | main | cloud" >&2; exit 2 ;;
 esac

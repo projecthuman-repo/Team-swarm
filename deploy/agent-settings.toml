@@ -127,6 +127,12 @@ group = "engine"
 help = "1 = whatever the engine left uncommitted is committed after each run (Q3); 0 = only the engine commits"
 
 [[setting]]
+name = "SWARM_ENGINE_IDENTITY"
+default = "1"
+group = "engine"
+help = "1 = the clone's git identity is the bot's, so an engine's own commits are too (P3); 0 = the engine's placeholder, as before"
+
+[[setting]]
 name = "ALLOW_EMPTY_CHANGE"
 default = "0"
 group = "gate"
@@ -199,6 +205,12 @@ group = "gate"
 help = "repair cycles after a red gate before the task fails"
 
 [[setting]]
+name = "REPAIR_NOOP_FALLBACK"
+default = "1"
+group = "gate"
+help = "1 = after a repair that changed no file the next one differs: the prompt says so, and aider skips a listing equal to its file (P3); 0 = the same command again, as before"
+
+[[setting]]
 name = "SWARM_CHECKS_PROFILE"
 default = "1"
 group = "gate"
@@ -215,6 +227,12 @@ name = "REPRO_ENFORCE"
 default = "1"
 group = "gate"
 help = "1 = a bug fix's new tests must fail on the base; others are recorded (Q7; the escalation lane too); 0 = as before"
+
+[[setting]]
+name = "TESTS_MUST_COLLECT"
+default = "1"
+group = "gate"
+help = "1 = a test file the change added or edited from which pytest (or unittest) collects no test is red (P3; the escalation lane too); 0 = as before"
 
 [[setting]]
 name = "BLOCKED_EXIT"

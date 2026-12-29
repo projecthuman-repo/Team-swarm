@@ -66,13 +66,15 @@ async def _gate(args, env: dict, timings: dict) -> tuple[bool, str]:
         except DependencyError as err:
             return False, str(err)
     p2p, f2p = getattr(args, "pass_to_pass", False), getattr(args, "fail_to_pass", "off")
+    collect = getattr(args, "tests_must_collect", False)  # P3
     with tempfile.TemporaryDirectory(prefix="after-gate-", ignore_cleanup_errors=True) as workdir:
         plan = None
-        if p2p or f2p != "off":
-            plan = await prepare_after_gate(args.repo, env, args.base, workdir, p2p, f2p)
+        if p2p or f2p != "off" or collect:
+            plan = await prepare_after_gate(args.repo, env, args.base, workdir, p2p, f2p, collect)
         green, output = await check_workspace(args.repo, env, args.verify_cmd, timings, args.base)
         if green and plan is not None:
             reason, timings["new_tests_fail_on_base"] = await run_after_gate(plan, workdir)
+            timings["uncounted_tests"] = plan.uncounted
             if reason:
                 return False, reason
     return green, output
@@ -83,6 +85,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--repo", default="/workspace")
     p.add_argument("--base", required=True)
     p.add_argument("--verify-cmd", default="")
+    p.add_argument("--tests-must-collect", action="store_true")  # P3
     p.add_argument("--pass-to-pass", action="store_true")  # Q16 (C11)
     p.add_argument("--fail-to-pass", choices=("off", "record", "enforce"), default="off")
     args = p.parse_args(argv)
@@ -110,6 +113,7 @@ def main(argv: list[str] | None = None) -> int:
         "stage2_ms": timings.get("stage2_ms"),
         "types_ms": timings.get("types_ms"),  # Q5: a profile's types stage
         "new_tests_fail_on_base": timings.get("new_tests_fail_on_base"),  # Q16 (C11)
+        "uncounted_tests": timings.get("uncounted_tests") or [],  # P3
     }
     print(f"{MARKER} {nonce} {json.dumps(result)}", flush=True)
     return 0

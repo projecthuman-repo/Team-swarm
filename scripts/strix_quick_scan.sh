@@ -9,7 +9,10 @@
 # container, and it is in no image the swarm builds.
 #
 #   STRIX_SCAN_MODE  quick (default) | standard | deep          -> strix -m
-#   STRIX_TARGET     ./ (default): URL, repository or directory -> strix -t
+#   STRIX_TARGET     URL, repository or directory -> strix -t. Default: a clean
+#                    copy of the committed tree with its history, so that no
+#                    ignored or uncommitted file (deploy/.env, deploy/.secrets)
+#                    enters the sandbox. ./ = this directory as it is, secrets too
 #   STRIX_IMAGE      the sandbox image the CLI starts; pinned to the default
 #                    the locked strix-agent declares
 #   STRIX_LLM        default openai/swarm-local
@@ -59,9 +62,27 @@ export STRIX_LLM="${STRIX_LLM:-openai/swarm-local}"
 export STRIX_TELEMETRY="${STRIX_TELEMETRY:-false}"
 
 UV_PROJECT_ENVIRONMENT="$ENV_DIR" uv sync -q --frozen --no-install-project --only-group security
-echo "strix: mode $MODE, target $TARGET, sandbox $STRIX_IMAGE, model $STRIX_LLM at $LLM_API_BASE"
 
 mkdir -p strix_runs
+if [ -z "${STRIX_TARGET:-}" ]; then
+  copy="$(mktemp -d)"
+  trap 'rm -rf "${copy:?}"' EXIT
+  TARGET="$copy/$(basename "$PWD")"
+  if [ -e .git ]; then
+    # a clone takes no configuration and no credential of this checkout, and through
+    # git's own transport (--no-local) only what its branches hold: not a stash, not what
+    # was once staged. The remote's branches are what --diff-base names
+    git clone -q --no-local . "$TARGET"
+    git -C "$TARGET" fetch -q "$PWD" '+refs/remotes/origin/*:refs/remotes/origin/*'
+  elif find . \( -name .env -o -name '.env.*' -o -name .secrets \) ! -name .env.example \
+    -print > "$copy/secret" && [ -s "$copy/secret" ]; then # an unpacked archive
+    mkdir "$TARGET"
+    tar -cf - -X "$copy/secret" . | tar -xf - -C "$TARGET"
+  else
+    TARGET=./
+  fi
+fi
+echo "strix: mode $MODE, target $TARGET, sandbox $STRIX_IMAGE, model $STRIX_LLM at $LLM_API_BASE"
 reports() { find strix_runs -mindepth 2 -maxdepth 2 -name vulnerabilities.json | sort; }
 before="$(reports)"
 gate=()

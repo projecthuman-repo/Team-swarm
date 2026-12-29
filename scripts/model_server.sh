@@ -6,7 +6,8 @@
 # container, container-nvidia: `ollama pull` inside the running service. With
 #   FETCH_PROXY or FETCH_CA (scripts/runtime_inputs.sh) a second, one-shot
 #   server pulls into the service's volume with them, because it is the server
-#   that downloads and the service itself is given neither.
+#   that downloads and the service itself is given neither. OLLAMA_NO_CLOUD
+#   (default 1) holds for it too.
 # host: the machine's own Ollama is asked through its API, with whatever proxy
 #   it runs under, at OLLAMA_API_BASE, else where the forwarder finds it
 #   (MODEL_SERVER_HOST, MODEL_SERVER_PORT; host.docker.internal is localhost here).
@@ -20,7 +21,7 @@ if [ $# -ne 3 ] || [ "$1 $2" != "ollama pull" ]; then
 fi
 model="$3"
 RUNTIME="${RUNTIME:-$(command -v podman || command -v docker || true)}"
-for name in MODEL_SERVER FETCH_PROXY FETCH_CA FETCH_NETWORK MODEL_SERVER_HOST MODEL_SERVER_PORT; do
+for name in MODEL_SERVER OLLAMA_NO_CLOUD FETCH_PROXY FETCH_CA FETCH_NETWORK MODEL_SERVER_HOST MODEL_SERVER_PORT; do
   [ -n "${!name+set}" ] || printf -v "$name" '%s' "$(./scripts/dotenv_value.sh "$name")"
 done
 ./scripts/runtime_inputs.sh compose > /dev/null # refuses a value that means nothing
@@ -46,7 +47,7 @@ if [ -z "$FETCH_PROXY$FETCH_CA" ]; then
 fi
 
 opts=(--rm --init --volumes-from "$server" --entrypoint /bin/sh
-  -e OLLAMA_HOST=127.0.0.1:11435 -e OLLAMA_NOPRUNE=1)
+  -e OLLAMA_HOST=127.0.0.1:11435 -e OLLAMA_NOPRUNE=1 -e "OLLAMA_NO_CLOUD=${OLLAMA_NO_CLOUD:-1}")
 [ -z "$FETCH_NETWORK" ] || opts+=(--network "$FETCH_NETWORK")
 [ -z "$FETCH_PROXY" ] || opts+=(-e "HTTPS_PROXY=$FETCH_PROXY")
 [ -z "$FETCH_CA" ] || opts+=(-v "$FETCH_CA:/etc/ssl/certs/fetch_ca.pem:ro")

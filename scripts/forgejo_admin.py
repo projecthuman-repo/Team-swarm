@@ -5,7 +5,8 @@ round P1/P2): run in the agent image, the admin's token on standard input.
     forgejo_admin.py repo             is $FORGEJO_REPO there? prints "missing" or
                                       "exists <sha of main or ->"
     forgejo_admin.py create           makes it, private, without a commit
-    forgejo_admin.py access           the bot and the checker may write
+    forgejo_admin.py access           the bot and the checker may write; the labels that
+                                      change what a task may do exist
     forgejo_admin.py on               only the checker and a human merge into
                                       `integration`, and only with the status of the
                                       local check and an approval; the workflow,
@@ -40,6 +41,8 @@ CHECKER = "swarm-checker"
 REPO = f"/repos/{OWNER}/{NAME}"
 RULE = f"{REPO}/branch_protections/integration"
 # a pull request that changes one of these waits for a human
+LABELS = {"bug": "the change's new test must fail before it", "swarm-tests-change":
+          "existing tests may be changed"}  # fmt: skip
 DEFINES = ".forgejo/**;.github/**;.gitea/**;.swarm/**"
 
 
@@ -85,6 +88,12 @@ def access(api: Api) -> None:
         if user not in listed or there.get("permission") != wanted:
             api("PUT", path, json={"permission": wanted})
             changed(f"{user} may {wanted} {OWNER}/{NAME}")
+    there = {x["name"] for x in api("GET", f"{REPO}/labels?limit=50")}
+    for name, what in LABELS.items():
+        if name not in there:
+            label = {"name": name, "color": "#cccccc", "description": what}
+            api("POST", f"{REPO}/labels", json=label)
+            changed(f"the label {name}")
 
 
 def rule(api: Api, wanted: dict, what: str) -> None:

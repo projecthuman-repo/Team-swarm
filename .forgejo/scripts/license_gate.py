@@ -604,16 +604,30 @@ def source_for(path: str) -> str:
 SYFT_ENV = {"SYFT_PYTHON_SEARCH_REMOTE_LICENSES": "true", **os.environ}
 
 
-def scan(paths: list[str]) -> dict:
+def installed_only() -> list[str]:
+    """`node_modules` that `npm install` made is in no image (.dockerignore) and
+    no commit; the lock beside it is a scan path of its own. Skipped only when
+    git says none is tracked: otherwise everything is scanned."""
+    try:
+        r = subprocess.run(["git", "ls-files", "--", "*node_modules/*"], cwd=ROOT,
+                           capture_output=True, text=True)  # fmt: skip
+    except OSError:
+        return []
+    return [] if r.returncode or r.stdout else ["--exclude", "**/node_modules/**"]
+
+
+def scan(paths: list[str], zone: str = "C") -> dict:
     """One syft scan per path, packages merged and de-duplicated.
 
     `empty` lists the paths syft catalogued nothing from (its own root
     entry aside)."""
     merged, seen, empty = [], set(), []
+    skip = installed_only() if zone == "C" else []  # Zone B judges what is linked, all of it
     for path in paths:
+        source = source_for(path)
         out = subprocess.check_output(
-            ["syft", "packages", "-o", "spdx-json", source_for(path)], cwd=ROOT, env=SYFT_ENV
-        )
+            ["syft", "packages", "-o", "spdx-json", *(skip if source.startswith("dir:") else []),
+             source], cwd=ROOT, env=SYFT_ENV)  # fmt: skip
         packages = json.loads(out).get("packages", [])
         if all(_is_root(p) for p in packages):
             empty.append(path)
@@ -627,7 +641,7 @@ def scan(paths: list[str]) -> dict:
 
 def syft_verdicts(zone: str, paths: list[str]) -> tuple[list[tuple[str, str]], int]:
     try:
-        sbom = scan(paths)
+        sbom = scan(paths, zone)
     except (FileNotFoundError, subprocess.CalledProcessError, OSError) as err:
         raise GateError(f"could not scan {err}") from err
     count = sum(1 for p in sbom["packages"] if not _is_root(p))  # syft's own root entries aside

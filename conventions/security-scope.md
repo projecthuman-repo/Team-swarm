@@ -23,7 +23,8 @@ test what you own" rule, and to keep the swarm ethical and legal:
 - Strix runs as its upstream CLI from the locked `security` dependency
   group (`make strix` / `make strix-scan`, one script) on a dedicated
   security-lane host — never in the sealed coding container, and in no image
-  the swarm builds. The target is `STRIX_TARGET` (default: this repository);
+  the swarm builds. The target is `STRIX_TARGET` (default: this repository,
+  as a clean copy of the committed tree — no ignored file, so no secret);
   point it only at in-org repos.
 - The CLI runs the target in its own sandbox container, `STRIX_IMAGE`,
   pinned to the tag the locked strix-agent declares. No swarm container

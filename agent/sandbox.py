@@ -404,6 +404,31 @@ def engine_cmd(message: str, extra: list[str] | None = None) -> list[str]:
     raise PoisonError(f"unknown AGENT_ENGINE {ENGINE!r}")
 
 
+# P3 (D-100) — a repair that changes nothing is not repeated the same way.
+AIDER_NOOP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "engines", "aider_noop.py")
+NOOP_NOTE = "Your last run left every file as it was. Make the change this time."
+
+
+def noop_fallback_on() -> bool:
+    """REPAIR_NOOP_FALLBACK=0 restores the repair before P3: always the same command."""
+    return os.environ.get("REPAIR_NOOP_FALLBACK", "1") != "0"
+
+
+def noop_fallback_cmd(message: str) -> list[str]:
+    """The engine command after a repair that changed nothing. aider: whole files,
+    through agent/engines/aider_noop.py with the interpreter beside `aider`; any
+    other engine (or no such interpreter): the same command, the prompt differs."""
+    cmd = engine_cmd(message)
+    if ENGINE != "aider" or ENGINE_CMD:
+        return cmd
+    python = os.path.join(os.path.dirname(os.path.realpath(shutil.which("aider") or "")), "python")
+    if not os.path.exists(python):
+        return cmd
+    whole = (["--editor-edit-format", "editor-whole"] if "--architect" in cmd
+             else ["--edit-format", "whole"])  # fmt: skip
+    return [python, "-P", AIDER_NOOP, *whole, *cmd[1:]]
+
+
 async def engine_setup(repo: str, workdir: str, env: dict, base: str, task=None) -> list[str]:
     """What the engine is given beside the task message (code-quality round Q2).
 
@@ -712,6 +737,12 @@ def _bot_env(env: dict) -> dict:
     return {**env, **bot}
 
 
+def engine_identity_on() -> bool:
+    """SWARM_ENGINE_IDENTITY=0 restores the clone before P3: an engine that commits
+    without an identity uses its own placeholder (aider: "Your Name")."""
+    return os.environ.get("SWARM_ENGINE_IDENTITY", "1") != "0"
+
+
 async def _git_paths(args: list[str], repo: str, env: dict) -> list[str]:
     """`git <args>` with `-z`: every path exactly as it is (Q16 C09: by default
     git C-quotes a non-ASCII name, "tests/test_\\303\\251.py", which no glob matches)."""
@@ -938,6 +969,73 @@ def _not_reproduced(files: list[str], out: str, code: int | None = None) -> str:
         "reproduce the bug: " + ", ".join(files) + ". Make them fail without the "
         f"fix.\n\n{out[-2000:]}"
     )
+
+
+# P3 — a test file from which the target's runner collects no test is red.
+_TEST_FILE = re.compile(r"^test_.*\.py$|_test\.py$")  # what pytest and unittest collect
+_NO_TEST_FILE = re.compile(
+    r"^(__init__|conftest)\.py$|^\.|\.(json|ya?ml|toml|txt|md|csv|html?|xml|snap|lock|cfg|ini|sql|"
+    r"png|jpe?g|gif|svg|pdf|bin|gz|zip)$", re.I)  # fmt: skip
+_NO_TESTS = re.compile(r"\bno tests (collected|ran)\b", re.I)
+_NOT_EMPTY = re.compile(r"\b\d+ (deselected|skipped)\b|\bskipped=\d")
+UNCOUNTED = "Test files whose tests the runner could not count"  # a pull request's section
+
+
+def tests_must_collect_on() -> bool:
+    """TESTS_MUST_COLLECT=0 restores the gate before P3."""
+    return os.environ.get("TESTS_MUST_COLLECT", "1") != "0"
+
+
+def _collecting(run: list[str]) -> list[str] | None:
+    """`run` made to say what it collects from a file given after it; None: it cannot.
+    unittest only as it takes files: `discover` reads a path as a pattern, -k leaves
+    tests out without a word."""
+    if _is_pytest(run):
+        return [*run, "--collect-only", "--verbosity=0"]
+    flags = {"-v", "-q", "-b", "-f", "-c", "--verbose", "--quiet", "--buffer", "--failfast"}
+    if "unittest" in run and set(run[run.index("unittest") + 1 :]) <= flags:
+        return run
+    return None
+
+
+async def changed_test_files(repo: str, env: dict, base: str) -> list[str]:
+    """The test files the change added or edited: by path (tests.paths), without what
+    is surely none — package files, conftest.py, data. Which of them a verdict can be
+    given on, tests_collected decides by name."""
+    paths = await _tests_paths(repo, env, base)
+    files = [p for p in await changed_files(repo, env, base) if checks_profile.matches(p, paths)]
+    return [p for p in files if not _NO_TEST_FILE.search(os.path.basename(p))]
+
+
+async def tests_collected(files: list[str], run: list[str], cwd: str,
+                          env: dict) -> tuple[str | None, list[str]]:  # fmt: skip
+    """-> (why the change is red, or None; the files without a verdict). pytest and
+    unittest (Python 3.12) exit 5 when a file holds no test; one whose tests are all
+    skipped or deselected holds some. Another runner cannot say: no verdict."""
+    collect = _collecting(run)
+    empty, uncounted, shown = [], [], ""
+    for path in files:
+        code, out = None, ""
+        named = _TEST_FILE.search(os.path.basename(path))
+        if collect is not None and path.endswith(".py") and not named:
+            continue  # by its name no test file to pytest and unittest: a helper
+        if collect is not None and named:
+            cmd = [*collect, path]
+            with contextlib.suppress(FileNotFoundError, TimeoutError):
+                code, out = await _run(cmd, cwd, env, QUALITY_CHECK_TIMEOUT_S, check=False)
+        # 0 with "no tests collected": a conftest.py that makes a success of it
+        if (code == 5 or (code == 0 and _NO_TESTS.search(out))) and not _NOT_EMPTY.search(out):
+            empty.append(path)
+            shown += f"\n\n$ {' '.join(cmd)}\n{out[-1000:]}"
+        elif code not in (0, 5):
+            uncounted.append(path)
+    if not empty:
+        return None, uncounted
+    return (
+        "The change adds or edits test files that test nothing: the test runner collects no "
+        f"test from {', '.join(empty)}. Put the missing tests in them (pytest: functions named "
+        f"test_*), or give a helper module another name.{shown}"
+    ), uncounted
 
 
 # Q16 (C07): the existing tests that pass on the base must still run and pass.
@@ -1724,6 +1822,9 @@ async def run_sandboxed_aider(
         await _clone(["git", "clone", "--depth", "1"], remote, "repo", workdir, env)
         repo = os.path.join(workdir, "repo")
         await _run(["git", "checkout", "-b", branch], repo, env, 60)
+        if engine_identity_on():  # P3: an engine's own commits are the bot's
+            await _run(["git", "config", "user.name", FORGEJO_BOT_USER], repo, env, 60)
+            await _run(["git", "config", "user.email", f"{FORGEJO_BOT_USER}@swarm"], repo, env, 60)
         _, base = await _run(["git", "rev-parse", "HEAD"], repo, env, 60)
         base = base.strip()  # the gate's stage 1 diffs against this (D-030)
         if commit_work_on():  # Q3: the gate's caches are never part of the change
@@ -1750,15 +1851,18 @@ async def run_sandboxed_aider(
             guard = await protection(repo, env, base, allow_tests)
         restored_all: list[str] = []
         before: dict = {}  # Q16 (C07): the existing tests' outcomes on the base, run once
+        uncounted: list[str] = []  # P3: the last gate's test files without a verdict
 
         async def engine_until_green(original: str, first: bool) -> tuple[bool, str]:
             """The engine run plus the grounded repair loop (T2.1/T2.6)."""
             prompt = original
             green = False
             check_out = ""
+            noop = False  # P3: the last repair changed nothing
             for cycle in range(MAX_REPAIR_CYCLES + 1):
                 _heartbeat(workdir)
-                cmd = engine_cmd(prompt)
+                cmd = noop_fallback_cmd(f"{prompt}\n\n{NOOP_NOTE}") if noop else engine_cmd(prompt)
+                tree = await tree_snapshot(repo, env) if cycle and noop_fallback_on() else None
                 # Q16 (C35): a sealed engine's failed run (OpenHands' 124 at its wall
                 # time) is charged what it spent before it fails the task as before
                 sealed = ENGINE in engines.SEALED and not ENGINE_CMD
@@ -1794,6 +1898,9 @@ async def run_sandboxed_aider(
                     restored = await restore_protected(repo, env, base, *guard)
                     result.protected_restored += len(restored)
                     restored_all.extend(p for p in restored if p not in restored_all)
+                noop = tree is not None and tree == await tree_snapshot(repo, env)
+                if noop:
+                    log.warning("task %s: repair %d changed nothing", task.task_id, cycle)
                 gated = None  # Q16 (C07): what pass-to-pass needs, before the gate runs code
                 if guard is not None and guard[0]:
                     _, head = await _run(["git", "rev-parse", "HEAD"], repo, env, 60)
@@ -1802,10 +1909,13 @@ async def run_sandboxed_aider(
                 _heartbeat(workdir)
                 timings: dict = {"stage1_ms": None, "stage2_ms": None}
                 failed_checks: list[str] = []  # Q15
+                tests: list[str] = []  # P3: listed before the gate runs the change's code
                 empty["last"] = not allow_empty_change() and await unchanged(repo, env, base)
                 if empty["last"]:  # Q3: red without running a check
                     green, check_out = False, NO_CHANGE_OUTPUT
                 else:
+                    if tests_must_collect_on():
+                        tests = await changed_test_files(repo, env, base)
                     failed_token = _FAILED_CHECKS.set([])
                     try:
                         green, check_out = await check_workspace(
@@ -1821,6 +1931,12 @@ async def run_sandboxed_aider(
                     if reason:
                         green, check_out = False, reason
                         failed_checks = ["pass-to-pass: the existing tests with the change"]
+                if green and tests:  # P3
+                    run = await _tests_run(repo, env, base)
+                    reason, uncounted[:] = await tests_collected(tests, run, repo, env)
+                    if reason:
+                        green, check_out = False, reason
+                        failed_checks = ["collection: the change's test files"]
                 if green and repro_enforce_on():  # Q7: fail-to-pass
                     green, check_out = await fail_to_pass_step(green, check_out)
                     if not green:
@@ -1889,6 +2005,8 @@ async def run_sandboxed_aider(
         sections = result.extra.setdefault("pr_sections", {})
         if restored_all:  # Q6: what the pull request says
             sections["Protected files restored"] = restored_all
+        if uncounted:  # P3
+            sections[UNCOUNTED] = uncounted
         if allow_tests and protect_tests_on():
             changed = await touched_paths(repo, env, base)
             at_base = set(await _git_paths(["ls-tree", "-r", "--name-only", base], repo, env))
@@ -2079,6 +2197,9 @@ class AfterGate:
     files: list[str] = field(default_factory=list)
     trees: dict = field(default_factory=dict)  # "base" / "change" / "f2p" -> (worktree, env)
     digests: dict = field(default_factory=dict)  # the same names -> _tree_digest when made
+    tests: list[str] = field(default_factory=list)  # P3: the change's test files, in `repo`
+    repo: tuple = ("", {})  # (the gated clone, its environment)
+    uncounted: list[str] = field(default_factory=list)  # `tests` without a verdict
 
 
 def _tree_digest(root: str) -> str:
@@ -2101,7 +2222,8 @@ def _tree_digest(root: str) -> str:
 
 
 async def prepare_after_gate(repo: str, env: dict, base: str, workdir: str,
-                             pass_to_pass_on: bool, mode: str) -> AfterGate:  # fmt: skip
+                             pass_to_pass_on: bool, mode: str,
+                             collect: bool = False) -> AfterGate:  # fmt: skip
     """Q16 (C11): every git call of the checks after the gate — which files
     changed, the new test files, a scratch worktree of the base and one of
     the change as gated (its index, as a commit) for pass-to-pass, and one
@@ -2113,6 +2235,8 @@ async def prepare_after_gate(repo: str, env: dict, base: str, workdir: str,
     plan = AfterGate(mode, run, timeout, _is_pytest(run))
     plan.p2p = (pass_to_pass_on and plan.pytest_run
                 and can_change_collection(await touched_paths(repo, env, base)))  # fmt: skip
+    if collect:  # P3
+        plan.tests, plan.repo = await changed_test_files(repo, env, base), (repo, env)
     files = await new_test_files(repo, env, base) if mode != "off" else []
     if not plan.pytest_run or any(f.endswith(".py") for f in files):
         plan.files = files  # a data file under tests/ alone is no test (C10)
@@ -2145,7 +2269,8 @@ SCRATCH_CHANGED = (
 
 async def run_after_gate(plan: AfterGate, workdir: str) -> tuple[str | None, bool | None]:
     """Q16 (C11): the worker's checks after a green gate, for the escalation
-    lane's single gate: pass-to-pass (C07), then fail-to-pass (Q7), each in
+    lane's single gate: pass-to-pass (C07), the change's test files hold tests
+    (P3, in the clone), then fail-to-pass (Q7), the first and the last in
     the scratch worktrees prepare_after_gate made — red when one of them
     changed since. No git runs here; they are removed as directories.
     -> (why the change is red, or None; new_tests_fail_on_base)."""
@@ -2161,6 +2286,10 @@ async def run_after_gate(plan: AfterGate, workdir: str) -> tuple[str | None, boo
             change, change_env = plan.trees["change"]
             after = await junit_outcomes(change, change_env, plan.run, plan.timeout, workdir)
             reason = _not_passing([n for n, o in before.items() if o == "passed"], after)
+            if reason:
+                return reason, None
+        if plan.tests:  # P3
+            reason, plan.uncounted = await tests_collected(plan.tests, plan.run, *plan.repo)
             if reason:
                 return reason, None
         if plan.mode == "off":
@@ -2273,7 +2402,8 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
             if restored:
                 tree = await _lane_restore(repo, base, restored, git, git_env)
                 result.protected_restored = len(restored)
-        after = (guard is not None and bool(guard[0]), lane_fail_to_pass(task))
+        after = (guard is not None and bool(guard[0]), lane_fail_to_pass(task),
+                 tests_must_collect_on())  # fmt: skip
         _, base_tree = await _run([*git, "rev-parse", f"{base}^{{tree}}"], repo, git_env, 60)
         if tree == base_tree.strip() and not allow_empty_change():  # Q3
             raise PoisonError(f"{NO_CHANGE}: the escalated patch changes nothing; not pushing.")
@@ -2285,8 +2415,8 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
             result.changed_lines = sum(int(n) for r in rows for n in r[:2] if n.isdigit())
 
         timings: dict = {}
-        plan = None
-        if not sealed and after != (False, "off"):  # Q16 (C11): git before the gate's code
+        plan, uncounted = None, []
+        if not sealed and after != (False, "off", False):  # Q16 (C11): git before the gate's code
             with lane_git_calls(git):
                 plan = await prepare_after_gate(repo, git_env, base, workdir, *after)
         if sealed:  # R15: model-written code runs only inside the container
@@ -2294,6 +2424,7 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
                 _run, repo, base, task.verify_cmd, gate_env, after=after
             )
             result.new_tests_fail_on_base = timings.pop("new_tests_fail_on_base", None)
+            uncounted = timings.pop("uncounted_tests", [])
         else:
             with own_process_groups():
                 green, check_out = await check_workspace(
@@ -2302,8 +2433,11 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
             if green and plan is not None:  # Q16 (C11): no git from here on
                 with own_process_groups():
                     reason, result.new_tests_fail_on_base = await run_after_gate(plan, workdir)
+                uncounted = plan.uncounted
                 if reason:
                     green, check_out = False, reason
+        if uncounted:  # P3: the pull request says so, as in the worker
+            result.extra["pr_sections"] = {UNCOUNTED: uncounted}
         if restored:  # Q6: the gate output says so, as in the worker
             check_out = f"{restored_note(restored)}\n\n{check_out}"
         result.gate_stage1_ms = timings["stage1_ms"]

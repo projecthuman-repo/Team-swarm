@@ -74,5 +74,14 @@ collection, every test that passes on the base must still pass, read from a
 `--junitxml` report (Q6, D-079). Another runner keeps "any exit but 0 and 5
 fails" and has no pass-to-pass check.
 
+After a green gate `tests.run` is also asked what it collects from each test
+file the change added or edited: a file in `tests.paths` that is no data file,
+`__init__.py` or `conftest.py`. One that holds no test is red (P3). pytest
+(`--collect-only`) and Python 3.12's `python -m unittest` can say it of files named
+`test_*.py` and `*_test.py` (to them a `.py` of another name is a helper); tests that are skipped or deselected here count as
+tests. For any other runner (`unittest discover` too) or name there is no verdict,
+and the pull request lists the file as not counted.
+`TESTS_MUST_COLLECT=0`: the gate before.
+
 This repository's own profile is `.swarm/checks.toml`: the gate as it is,
 plus `mypy` over the agent modules that pass it cleanly today.
