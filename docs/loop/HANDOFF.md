@@ -4,8 +4,13 @@ Rewritten every turn, under 40 lines. The charter is `PRODUCT.md` (P0–P8); the
 finish round before it is closed (`FINISH.md`), and `make finish-check` must still
 end `FINISH-CHECK: OWNER 3`, rows F5, F8, F9, when P6 is recorded.
 
-**Now:** P0 done. P1 to P4 are being written side by side; code first, then the
-recording pass (P6, P7). Results on uncommitted code never count.
+**Now:** P0 to P5 are written, read and committed; the code is meant to be final. Next: a
+real task merged end to end; one trial of `scripts/walkthrough.sh --wipe` (it deletes every
+container, image and volume here, as the charter allows); what it shows is fixed; then the
+recording pass P6 (about eight hours: ci-local, the Postgres suite, every step of
+verify-integration that can run here, the ten-task baseline), the live proofs of P1 to P4
+(`scripts/product_proofs.sh`), and the walkthrough for good (P7). Any change outside `docs/`
+and `eval/reports/` after a recording makes it stale.
 
 **The verdict:** `make product-check 2>/dev/null`, last line.
 
@@ -26,4 +31,6 @@ machine's wrapper (git-ignored; rebuild it from D-093), started with
   dev --extra orchestration` afterwards.
 - A step that passes in seconds: read what it did (D-102).
 - `make ci-local` wants the pinned `uv` 0.11.32 first on PATH.
+- Give real tasks to a sample that no proof has touched: the probes of
+  `product_proofs.sh sealed` fail in an agent's container, where the network answers.
 - A required status alone is no gate: the bot's token can post any status (P2).
