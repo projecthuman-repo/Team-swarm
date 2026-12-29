@@ -1,0 +1,9 @@
+# What lane D of the PHC-fit round added that others can add more of. One table per
+# piece: `kind` is what it is an example of, `entry` the file (and, after #, the part of
+# it) where another one goes, `check` the test that holds it to its rules.
+
+[[extension]]
+kind = "round-check"
+name = "lane-d"
+entry = "scripts/lane_d_check.sh"
+check = "tests/test_lane_d_check.py"
