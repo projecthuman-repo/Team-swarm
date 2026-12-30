@@ -68,3 +68,15 @@ kind = "test-runner"
 name = "go test"
 entry = "agent/test_runners/go.py"
 check = "tests/test_lane_b_runners.py:test_what_go_test_says_of_each_name"
+
+[[extension]]
+kind = "hosted-route"
+name = "anthropic"
+entry = "deploy/litellm/routes.toml:name = \"anthropic\""
+check = "tests/test_lane_b_gateway.py:test_the_first_route_is_anthropic"
+
+[[extension]]
+kind = "hosted-route"
+name = "openai"
+entry = "deploy/litellm/routes.toml:name = \"openai\""
+check = "tests/test_lane_b_gateway.py:test_one_more_provider_is_one_more_table"

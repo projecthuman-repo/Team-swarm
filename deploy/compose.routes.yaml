@@ -1,0 +1,15 @@
+# The model gateway with its hosted routes (lane B, row B6): `make litellm-routes` adds this
+# file to deploy/compose.yaml; `make litellm` alone does not, and stays local-only.
+#
+# No key of a provider is passed here: the gateway leases each one from OpenBao into its own
+# memory (deploy/litellm/swarm_gateway). The caps are the owner's, in the shell or in
+# deploy/.env; without one, every hosted route stays off.
+services:
+  litellm:
+    environment:
+      HOSTED_ROUTES: "1"
+      HOSTED_ROUTE_CAPS: "${HOSTED_ROUTE_CAPS:-}" # anthropic=5,openai=2.50: US dollars, in all
+      OPENBAO_ADDR: http://openbao:8200
+      OPENBAO_TOKEN: dev-root
+      # not DATABASE_URL: with that name LiteLLM would make its own tables there
+      ROUTES_LEDGER_URL: postgres://postgres:dev@postgres:5432/swarm

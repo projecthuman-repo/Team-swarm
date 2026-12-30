@@ -37,3 +37,14 @@ switch that restores the old one.
 | `make graph` splits `swarm-hard` tasks, but none that is held to names | kept, extended — `SWARM_ACCEPTANCE=0` | B3 |
 | `agent/test_runners/`: pytest, unittest, vitest, jest, `node --test`, go | generated (new) | B3 |
 | `tests/test_lane_b_acceptance.py`, `_acceptance_graph.py`, `_runners.py` | generated (new) | B3 |
+| `make litellm`: the local route alone, and the drill with `ROUTE_API_FALLBACK` | kept | B6 |
+| LiteLLM fetches no price list and no list of headers | extended, no switch: nothing used them, and it was a way out nobody had turned on | B6 — LB-11 |
+| `make litellm-routes`, `deploy/litellm/routes.toml`, `deploy/litellm/swarm_gateway/`, `deploy/compose.routes.yaml` | generated (new) — off without a key and a cap; `make litellm` turns all routes off | B6 — LB-11 |
+| migration 019 (`hosted_routes`, `hosted_route_calls`), in `db/schema.sql` too | generated (new) — unused without routes | B6 |
+| `make api-tier`, `make api-tier-stop`, `deploy/compose.api-tier.yaml`, `agent/hosted/api_tier.py` | generated (new) | B6 |
+| the verifier's lenses and the rubric can ask a hosted route | extended — `REVIEW_ROUTE` empty, the default | B6 |
+| `make stop`, `make start`, `make add-repo` take the api agents along where they run | extended | B6 |
+| `make task` takes the label `tier:api` | extended — as before without it | B6 |
+| `make litellm-smoke` | generated (new) | B6 |
+| `make status`: routes, what they spent, `tier:api` tasks that wait; nothing where there are none | extended | B6 |
+| `tests/test_lane_b_gateway.py`, `test_lane_b_gateway_real.py`, `tests/hosted_route_standins.py` | generated (new) | B6 |

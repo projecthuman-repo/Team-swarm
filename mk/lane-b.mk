@@ -1,6 +1,7 @@
 # Lane B of the PHC-fit round: prompt packs and hosted engines
 # (docs/PACKS.md, docs/HOSTED_ENGINES.md). Included by the last line of the Makefile.
 .PHONY: lane-b-check pack-check pack pack-continue pack-status
+.PHONY: litellm-routes litellm-smoke api-tier api-tier-stop
 
 # What is typed reaches the script as it is: make expands nothing in it. Not as variables of
 # the target: `override export` there stops GNU Make 3.81, the one a Mac has, in every target.
@@ -46,3 +47,16 @@ down: pack-runner-gone
 .PHONY: pack-runner-gone
 pack-runner-gone:
 	-@./scripts/pack.sh runner-gone
+
+# --- the model gateway's hosted routes (row B6; deploy/litellm/routes.toml) ----------------
+litellm-routes: ## model gateway with the hosted routes you turned on: a key in OpenBao and HOSTED_ROUTE_CAPS=<route>=<US dollars>
+	@./scripts/litellm_routes.sh
+
+litellm-smoke: ## is the running gateway local-only, closed without its key, and does the local model answer?
+	@./scripts/gateway_smoke.sh
+
+api-tier: ## agents for the tasks labelled tier:api, on the gateway's hosted routes
+	@./scripts/api_tier.sh start
+
+api-tier-stop: ## end them; their tasks wait
+	@./scripts/api_tier.sh stop

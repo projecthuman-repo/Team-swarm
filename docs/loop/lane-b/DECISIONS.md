@@ -149,3 +149,42 @@ switches it off; a task without a pack is judged as in 4.4.
 - **`make graph` does not split a task that is held to names:** its parts would not carry them.
 - **The checker waits a run out when its caller has gone.** The sandbox works on regardless; a lock that
   is free too early makes the next check red for no reason of its own.
+
+## LB-11 — hosted routes: declared as data, off, and capped before the request
+
+`make litellm` stays the local route alone. `make litellm-routes` starts the same gateway with the routes
+of `deploy/litellm/routes.toml` that have a key in OpenBao and a cap from the owner.
+
+- **The most a request can cost is held in Postgres before it is sent,** in one compare-and-set, and
+  replaced by the provider's own count at the file's prices. LiteLLM's budgets look afterwards, do not
+  hold when many ask at once, and count a model they do not know as free. Valkey has no volume here.
+- **A cap comes only from the owner:** `HOSTED_ROUTE_CAPS=anthropic=5` in the shell or `deploy/.env`, in
+  US dollars and in all. `routes.toml` refuses a cap, so no change to the repository can spend. The
+  charter lists the cap among the fields of a route; it is given beside them. An entry that cannot be
+  read turns every route off.
+- **Only a sure "no" is free.** The hold goes back when the provider refused (4xx but 408, 503, 529) or no
+  connection was made. A 500, a lost answer or one that cannot be read keeps its hold for good, because
+  it may be billed. A provider's bad day can so use a cap up; the way out is a higher one.
+- **A stream is settled with the provider's count only.** LiteLLM guesses one when it is missing, and
+  thinking that is not shown is not in the guess.
+- **The ladder is ours, behind one deployment of LiteLLM for each name.** LiteLLM's own order cools a
+  failed route down and tells only the last error. Ours goes on after an error, a full cap or a request
+  that is too long, and says what each route said.
+- **What other calls hold is waited for, up to 120 s;** a cap that is reached is refused at once.
+- **The keys are only in the gateway's memory,** leased from OpenBao at its start. The agents have a
+  second key that opens the list of models and a hosted chat and nothing else; the `api` tier's engine
+  has none, a server on its container's loopback adds it.
+- **`REVIEW_ROUTE` never falls back to the local model.** Off, capped, empty or refused is an error of the
+  reviewer, and that blocks as it did in 4.4. Which tasks are reviewed is unchanged.
+- **Hosted routes take text only.** Tools, pictures, `n` above 1 and parameters nobody knows are refused:
+  no hold covers them.
+- **The api agents follow the swarm:** `make add-repo` and `make start` renew them, or stop them and say
+  why, so that none works in the repository before.
+- **LiteLLM fetches nothing itself.** `compose.yaml` says that the gateway's way out is used only with the
+  opt-in flag. It was not so: the pinned LiteLLM fetched its price list at every start and a list of
+  Anthropic's headers at the first such request. `LITELLM_OFFLINE_MODE` and the local price list are set
+  now, for the local gateway too.
+- **`licensing.md` says `enterprise/` is unused;** importing the pinned LiteLLM's proxy loads modules of
+  `litellm_enterprise`. With routes on they are blocked. The local-only gateway loads them as in 4.4:
+  that is lane A's to decide, since it changes what 4.4 starts.
+- **Kubernetes gets no hosted route.**

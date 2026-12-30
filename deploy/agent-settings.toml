@@ -48,6 +48,12 @@ group = "models"
 help = "the reviewers' endpoint; empty = the agent's model endpoint (Headroom when enabled)"
 
 [[setting]]
+name = "REVIEW_ROUTE"
+default = ""
+group = "models"
+help = "the review step (RUBRIC_ENABLED=1, or CODEX_REVIEW=1 for swarm-hard tasks) asks a hosted route of the model gateway instead of the local model (make litellm-routes): swarm-review, or a route's name; switches no review on; VERIFIER_* win (lane B)"
+
+[[setting]]
 name = "FORGEJO_OWNER"
 default = "swarm"
 group = "target"
@@ -441,7 +447,7 @@ names = [
   "EMBEDDING_DIM", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS",
   "OPENSEARCH_URL", "QDRANT_URL", "CHROMA_PATH", "APICURIO_URL", "LANGFUSE_HOST",
   "HEALTH_PORT", "SANDBOX_WORKDIR", "CODEX_HOME", "CODEX_EGRESS", "SWARM_DEPS_ROOT",
-  "SWARM_ENGINE_HOME", "GATE_TIMEOUT_S", "GATE_CHECKER_URL",
+  "SWARM_ENGINE_HOME", "GATE_TIMEOUT_S", "GATE_CHECKER_URL", "GATEWAY_URL",
 ]
 
 [host_only]

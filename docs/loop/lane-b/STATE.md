@@ -11,5 +11,5 @@ reading: `make lane-b-check` decides every row from artifacts.
 | B3 | Acceptance is checked | COMMITTED | `tests/test_lane_b_acceptance.py`, `_acceptance_graph.py`, `_runners.py` |
 | B4 | Packs are written | OPEN | |
 | B5 | Engine lanes | OPEN | |
-| B6 | The model gateway | OPEN | |
+| B6 | The model gateway | COMMITTED, live proof to do | `tests/test_lane_b_gateway.py`, `test_lane_b_gateway_real.py` |
 | B7 | Close | OPEN | |
