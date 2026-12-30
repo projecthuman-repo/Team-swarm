@@ -119,16 +119,11 @@ runner_or_say() {
 base_branch() { local v; v="$(chosen FORGEJO_BASE_BRANCH)"; echo "${v:-integration}"; }
 agents_model() { local v; v="$(chosen AIDER_MODEL)"; echo "${v:-ollama/$MODEL_OF_AGENTS}"; }
 names() { printf '%s\n' "${FILES[@]}"; }
-# The hosted engine that writes a pack here: the one that is asked for, by any of its names
-# (ingest/engine_route.py), else the first one HOSTED_ENGINES names. None: the writer runs in
-# the image, which says so of one that is off
+# The hosted engine that writes a pack here: the one that is asked for, else the first one
+# HOSTED_ENGINES names. None: the writer runs in the image, which says so of one that is off
 hosted_writer() {
   local name typed
   typed="$(tr '[:upper:]' '[:lower:]' <<< "${ENGINE_GIVEN:-}")"
-  case "$typed" in
-    'claude code' | claude-code) typed=claude ;;
-    'openai codex' | 'codex cli' | codex-cli) typed=codex ;;
-  esac
   for name in claude codex; do
     if [ "${typed:-$name}" = "$name" ] && engine_is_on "$name"; then
       echo "$name"
@@ -136,24 +131,11 @@ hosted_writer() {
     fi
   done
 }
-# An hour's work of the model ends with the command. A signal to make or to this script alone
-# does not reach the container, and one that does is not heard by a Python that is the first
-# process there: hence this, and --init
-stop_writer() {
-  local i=0 # one that is being made just now has no name yet
-  while [ ! -s "$TMP/writer" ] && [ $i -lt 60 ] &&
-    { [ $i -lt 3 ] || kill -0 "${WRITER:-none}" 2> /dev/null; }; do
-    sleep 1
-    i=$((i + 1))
-  done
-  [ ! -s "$TMP/writer" ] || "$RUNTIME" rm -f "$(cat "$TMP/writer")" > /dev/null 2>&1
-  exit 143
-}
 # The writer of `make pack-write` -> $1; its status is that of `python -m agent.packs write`.
 # In the image, with what the agents ask their model with; a hosted engine runs on this
 # machine, and reads a copy of the repository's files that is made for it
 writing() {
-  local where=--active engine window=''
+  local where=--active engine
   if [ -n "${REPO:-}" ]; then
     where=''
     PACK_REPO_NAME="$(repo_name "$REPO")"
@@ -176,17 +158,11 @@ writing() {
       "--checkout=$TMP/checkout" < "$TMP/in" > "$1"
     return
   fi
-  # an Ollama of this machine's own is not started with that setting
-  [ "$(chosen MODEL_SERVER)" = host ] || window="$(chosen OLLAMA_CONTEXT_LENGTH)"
-  trap stop_writer INT TERM HUP
-  IN_ENV=(--init --cidfile "$TMP/writer" -e PACK_FILES -e PACK_REPO_NAME -e "AIDER_MODEL=$(agents_model)"
-    -e OLLAMA_API_BASE=http://ollama:11434 -e "OLLAMA_CONTEXT_LENGTH=$window"
-    -e GATEWAY_URL=http://litellm:4000/v1
+  IN_ENV=(-e PACK_FILES -e PACK_REPO_NAME -e "AIDER_MODEL=$(agents_model)"
+    -e OLLAMA_API_BASE=http://ollama:11434 -e GATEWAY_URL=http://litellm:4000/v1
     -e "HEADROOM_ENABLED=$(chosen HEADROOM_ENABLED)" -e "FORGEJO_BASE_BRANCH=$(base_branch)")
   in_image "$AGENT_TAG" python -m agent.packs write ${where:+"$where"} \
-    "--engine=${ENGINE_GIVEN:-}" < "$TMP/in" > "$1" &
-  WRITER=$!
-  wait "$WRITER" # a signal is heard while it waits, not while a command runs
+    "--engine=${ENGINE_GIVEN:-}" < "$TMP/in" > "$1"
 }
 
 case "$command" in
@@ -266,38 +242,22 @@ case "$command" in
     while IFS= read -r name; do
       [ "$name" -ef "$SPEC" ] || [ ! -r "$name" ] || FILES+=("$name")
     done < <(find -L "$BESIDE/" -maxdepth 1 -type f \( -name '*.md' -o -name '*.markdown' \) ! -name '.*' | LC_ALL=C sort)
-    names > "$TMP/names"
-    # Linux gives a program no longer variable than 128 KB
-    [ "$(wc -c < "$TMP/names")" -lt 120000 ] ||
-      die "$BESIDE holds ${#FILES[@]} Markdown files, too many: OUT=<a directory for the packs>"
     PACK_FILES="$(names)"
     export PACK_FILES
     writing "$TMP/pack.md"
     code=$?
     [ $code -le 1 ] && [ -s "$TMP/pack.md" ] || die "no pack was written"
-    name=''
     if [ -d "$OUT" ]; then
       name="$(sed -n '/^pack: */{s///p;q;}' "$TMP/pack.md")"
       OUT="$BESIDE/$name.md"
+      i=2
+      while [ -e "$OUT" ] || [ -L "$OUT" ]; do OUT="$BESIDE/$name-draft-$i.md" i=$((i + 1)); done
     fi
-    # noclobber makes the file only where there is none: one that came meanwhile stays, and in
-    # a directory the next free name is taken. One that cannot be filled does not stay
-    i=1
-    until (set -C && : > "$OUT") 2> /dev/null; do
-      if [ -z "$name" ] || { [ ! -e "$OUT" ] && [ ! -L "$OUT" ]; }; then
-        trap - EXIT
-        die "OUT=$OUT cannot be written, or came meanwhile. The draft is $TMP/pack.md"
-      fi
-      i=$((i + 1))
-      OUT="$BESIDE/$name-draft-$i.md"
-    done
-    if ! cat "$TMP/pack.md" > "$OUT"; then
+    # noclobber: a file that came meanwhile stays
+    if ! (set -C && cat "$TMP/pack.md" > "$OUT") 2> /dev/null; then
       trap - EXIT
-      rm -f -- "$OUT"
-      die "OUT=$OUT cannot be written whole, and is not there. The draft is $TMP/pack.md"
+      die "OUT=$OUT cannot be written, or came meanwhile. The draft is $TMP/pack.md"
     fi
-    [ $i = 1 ] || echo "$ME: $BESIDE/$name.md is there already." \
-      "This one names itself $name too: keep one of them" >&2
     echo "$OUT"
     if [ $code = 0 ]; then echo "read it, then: make pack FILE=$OUT" >&2; fi
     exit $code
