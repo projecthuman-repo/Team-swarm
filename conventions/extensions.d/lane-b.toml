@@ -32,3 +32,39 @@ kind = "pack-form"
 name = "plain"
 entry = "agent/packs/forms.py:_read_plain"
 check = "tests/test_lane_b_packs_read.py:test_plain_markdown"
+
+[[extension]]
+kind = "test-runner"
+name = "pytest"
+entry = "agent/test_runners/swarm_pytest.py"
+check = "tests/test_lane_b_runners.py:test_what_pytest_says_of_each_name"
+
+[[extension]]
+kind = "test-runner"
+name = "unittest"
+entry = "agent/test_runners/swarm_unittest.py"
+check = "tests/test_lane_b_runners.py:test_what_unittest_says_of_each_name"
+
+[[extension]]
+kind = "test-runner"
+name = "vitest"
+entry = "agent/test_runners/swarm_vitest.mjs"
+check = "tests/test_lane_b_runners.py:test_what_vitest_and_jest_say_of_each_name"
+
+[[extension]]
+kind = "test-runner"
+name = "jest"
+entry = "agent/test_runners/swarm_jest.cjs"
+check = "tests/test_lane_b_runners.py:test_what_vitest_and_jest_say_of_each_name"
+
+[[extension]]
+kind = "test-runner"
+name = "node --test"
+entry = "agent/test_runners/swarm_node.mjs"
+check = "tests/test_lane_b_runners.py:test_what_node_test_says_of_each_name"
+
+[[extension]]
+kind = "test-runner"
+name = "go test"
+entry = "agent/test_runners/go.py"
+check = "tests/test_lane_b_runners.py:test_what_go_test_says_of_each_name"

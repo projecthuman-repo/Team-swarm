@@ -83,5 +83,66 @@ tests. For any other runner (`unittest discover` too) or name there is no verdic
 and the pull request lists the file as not counted.
 `TESTS_MUST_COLLECT=0`: the gate before.
 
+## The tests and gates a pack's prompt names
+
+A task made from a prompt of a pack (`conventions/packs.md`) is held to the names in its
+Acceptance as well, after everything above is green: in the agents, in the escalation lane
+and in the local check of its pull request, which reads the names from the database. What is
+missing goes to the repair like any red check; the pull request and the check's review list
+every name with its result. `SWARM_ACCEPTANCE=0`: the gate before.
+
+**A gate** is looked up, whatever its case, in this order:
+
+1. a stage that has a check: `fast`, `types`, `full`
+2. a check by its command as it stands here: `ruff check .`
+3. the checks that run this program, whatever starts it: `pytest` is `uv run pytest -q` and
+   `python -m pytest`, `ruff` is `uvx ruff check .`, `ruff format` is `ruff format --check .`,
+   `lint` is `npm run lint` and `make lint`; `coverage run -m pytest` is `coverage` and `pytest`
+
+What a shell is told to run (`sh -c "…"`) is not looked into: name the command, or its stage.
+Several matches are all meant. The gate is green, so types and full ran; a fast check ran when
+the change has a file it applies to, and the result says so when not. A name that is none of
+these does not exist here: red, unless the pack lists it under `allow_missing_gates`. Without a
+profile the names are looked up in `QUALITY_FAST_CHECK` and `QUALITY_CHECKS`. The profile is the
+base commit's, so a change cannot add the gate it is asked for.
+
+The local check's own gate knows the profile, or the defaults of those two. When `deploy/.env`
+gives the agents others (or `SWARM_CHECKS_PROFILE=0`), a pull request that is held to names goes
+through the checks that only the agents' gate has as well, and its names mean what they meant to
+the agents; `make start` hands the settings over. All other pull requests are checked as before,
+and no check is left out. A lane that runs on this machine (`make escalation`) has these settings,
+and `SWARM_ACCEPTANCE`, from the shell that starts it.
+
+**A test** passes when the runner finds it and it passes. A name can mean several: the cases of
+a parametrised test, the tests of a class, a bare name that stands in two files. Then all must
+pass. Skipped, deselected and marked as an expected failure is not passed. A file passes when at
+least one of its tests does and none fails; the result counts those left out. The file must be
+part of the change or of the base: what the checks themselves write does not count.
+
+The runners are `tests.run` and every check of the full stage that is one of these. A named file
+goes to each of them, one after the other, until one passes what is named in it; a name without a
+file means every test that has it, in all of them. So a repository can have a command for each of
+its parts, and a command can work in another directory (`uv run --directory backend pytest`): the
+files are named from the root of the repository all the same.
+
+| runner | recognised as | proven with |
+|---|---|---|
+| pytest | `pytest` | 7.0.1, 9.2.0; with xdist and rerunfailures |
+| unittest | `python -m unittest`, `… discover` | Python 3.12, 3.13 |
+| vitest | `vitest` | 1.6.1, 2.1.9, 3.2.7, 4.1.12, 5.1.2 |
+| jest | `jest` | 29.7.0, 30.5.2 |
+| `node --test` | `node … --test` | Node 22, 24 |
+| go test | `go test`, `go -C <directory> test`; one module or several | Go 1.27.5 |
+
+`npm test` and `make test` hide the runner: name it in `tests.run`. For any other runner there is
+no verdict, and that is red with a sentence saying so. A name nothing could satisfy — a gate that
+does not exist, a test without a known runner — fails the task before the engine runs. The files of
+the named tests run once more, with a reporter of the swarm's (`agent/test_runners/`) that writes to
+a new directory outside the repository; names without a file run the whole suite. Another runner is
+one more entry of `RUNNERS` there. jest before 30 does not say which tests are `test.failing`: the
+call is looked for in the test's file, by its title.
+
+## This repository
+
 This repository's own profile is `.swarm/checks.toml`: the gate as it is,
 plus `mypy` over the agent modules that pass it cleanly today.

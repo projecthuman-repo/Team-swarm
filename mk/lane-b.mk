@@ -16,6 +16,16 @@ override MODEL := $(value MODEL)
 export FILE REPO FROM TO MODEL ANYWAY PACK_GIVEN ENGINE_GIVEN
 endif
 
+# B3: the switch, and what a gate's name means to the agents, reach the local check
+# (gate-checker) only when one of them is set. Only that is asked here: compose reads the
+# values itself
+NAMED_GATES_SET := $(strip $(foreach name,SWARM_ACCEPTANCE SWARM_CHECKS_PROFILE \
+  QUALITY_FAST_CHECK QUALITY_CHECKS,$(if $(filter environment command,$(origin $(name))),$(name),$(if \
+  $(shell ./scripts/dotenv_value.sh $(name)),$(name)))))
+ifneq ($(NAMED_GATES_SET),)
+COMPOSE += -f deploy/compose.acceptance.yaml
+endif
+
 lane-b-check: ## decide every row of lane B's charter from artifacts (READY, OWNER <n> or OPEN <n>)
 	@./scripts/lane_b_check.sh
 
