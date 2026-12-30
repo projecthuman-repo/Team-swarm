@@ -766,24 +766,19 @@ def test_make_pack_write_names_the_repository_by_its_remote(pack_write, model):
     assert "<--active>" not in calls and "<--active>" in pack_write(REPO=None)[3]
 
 
-@pytest.mark.skipif(not os.environ.get("REQUIRE_POSTGRES"), reason="needs Postgres")
-async def test_the_packs_that_were_given_count(monkeypatch):
-    import asyncpg
+async def test_the_packs_that_were_given_count(pg, monkeypatch):
+    """In a schema of its own: the database may be that of a product that is at work."""
+    from tests.conftest import DATABASE_URL
 
-    conn = await asyncpg.connect(os.environ["DATABASE_URL"])
-    try:
-        with open(os.path.join(ROOT, "db", "schema.sql")) as f:
-            await conn.execute(f.read())
-        text = drafted(GOOD)[0]
-        await conn.execute("DELETE FROM packs WHERE repo IN ('swarm/app', 'swarm/app2')")
-        await conn.execute("INSERT INTO packs(repo, name, program, number, path, text) VALUES "
-                           "('swarm/app', 'Ledger-1', 'ledger', 1, 'p.md', $1), "
-                           "('swarm/app2', 'o', 'ledger', 7, 'p.md', $1)", text)  # fmt: skip
-        assert [(p.name, p.number) for p in await write._given("app")] == [("Ledger-1", 1)]
-        assert [p.name for p in await write._given("swarm/app")] == ["Ledger-1"]
-    finally:
-        await conn.execute("DELETE FROM packs WHERE repo IN ('swarm/app', 'swarm/app2')")
-        await conn.close()
+    schema = await pg.fetchval("SELECT current_schema()")
+    mark = "&" if "?" in DATABASE_URL else "?"
+    monkeypatch.setenv("DATABASE_URL", f"{DATABASE_URL}{mark}search_path={schema}%2Cpublic")
+    text = drafted(GOOD)[0]
+    await pg.execute("INSERT INTO packs(repo, name, program, number, path, text) VALUES "
+                     "('swarm/app', 'Ledger-1', 'ledger', 1, 'p.md', $1), "
+                     "('swarm/app2', 'o', 'ledger', 7, 'p.md', $1)", text)  # fmt: skip
+    assert [(p.name, p.number) for p in await write._given("app")] == [("Ledger-1", 1)]
+    assert [p.name for p in await write._given("swarm/app")] == ["Ledger-1"]
 
 
 # --- what the third reader found ----------------------------------------------------------
