@@ -387,12 +387,6 @@ PROSE = [
     "```yaml\nengine: postgres\nmodel: small\n```", "```yaml\nname: x\nservices:\n  db: {image: postgres}\n```",
     "Accept: `application/json` is the header.", "Accepted values: `a`, `b`.", "Unit tests: none are needed.",
     "Write `test_b` first and see it fail.", "Coding agent: read CONTRIBUTING.md first.",
-    # the work itself is about engines, models, roles, a repository class or gates
-    "- `engine`: `claude` or `codex`\n- `model`: `gpt-5`, `claude-opus-5`", "| Engine | Limit |\n|---|---|\n| claude | 5 |\n| codex | 3 |",
-    "| Role | May |\n|---|---|\n| frontend | read |\n| backend | write |", "| Model | Context |\n|---|---|\n| gpt-5 | 400k |",
-    "The default of the config file becomes:\n\n```yaml\nengine: codex\nmodel: gpt-5\n```", "Write `config.yaml`:\n\n```yaml\nmodel: gpt-5\n```",
-    'Call `run(task, engine="codex")`.', "- Repository: `packages/ui`", "The engine is a rule engine, local to the page.",
-    "The feature gate `new-ledger` hides it.", "#### The payment gate\n\nIt calls `stripe` and waits.",
 ]  # fmt: skip
 ACCEPTED = [
     "- `test_a` passes\n- All other tests stay green\n- Gates: `lint`",
@@ -404,24 +398,6 @@ ACCEPTED = [
     "Tests: `test_a` (new)\nCI gates: `lint` (as before)",
     "- `test_a` passes on Linux and macOS\n- The gate `lint` is green",
     "Tests: `test_a`\nCI gates: `lint`\n\nA person looks at the page `/orders` and at the job `nightly`.",
-    # a word in backticks beside check, checks, jobs, CI or gate is no gate yet
-    *(
-        f"- `test_a` passes\n- CI gates: `lint`\n- {line}"
-        for line in (
-            "Manual check: the page shows `pending` after a click.",
-            "Check: `amount` is an integer.",
-            "Jobs: `cleanup` and `digest` are in the queue",
-            "`test_a` runs in CI with `postgres` started as a service",
-            "CI starts `redis` before the tests",
-            "the feature gate `new-ledger` is off by default",
-            "The checks `amount-positive` and `amount-integer` are in the table",
-            "CI builds the image and pushes it to `registry`",
-            "The gate runs `ruff` and `mypy`",
-            "The gate opens for `admin` only",
-            "The page shows lint, unit and types as three rows",
-            "The unit is `EUR`; the format is ISO",
-        )
-    ),
 ]
 
 

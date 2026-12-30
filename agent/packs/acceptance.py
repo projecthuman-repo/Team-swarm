@@ -11,7 +11,6 @@ import re
 import shlex
 from collections.abc import Iterable
 from dataclasses import dataclass
-from functools import lru_cache
 
 from .markdown import BRACKETS, CODE, LINK, Block, blocks, cells, plain, words
 from .model import ID, Named, Pack
@@ -48,7 +47,6 @@ RUNNERS = {"pytest", "py.test", "python", "python3", "uv", "uvx", "poetry", "npx
 # these read a test's file and run nothing in it
 READERS = {"ruff", "mypy", "black", "isort", "eslint", "prettier", "tsc", "biome", "fmt",
            "clippy", "shellcheck", "git", "grep", "rg", "cat", "ls", "wc", "diff"}  # fmt: skip
-_BRANCHES = {"integration", "main", "master", "develop", "staging", "production", "true", "false"}
 _LEFT_OUT = re.compile(r"--(?:deselect|ignore|skip|exclude)\b|-k\s+[\"']?not\b")
 _WHAT = (r"(?:(?:all|exact|named|new|required|the|its|unit|integration|regression|contract|e2e|"
          r"end-to-end|acceptance|smoke|property|functional|merge|quality|green|blocking|existing)"
@@ -70,37 +68,21 @@ _GLOB = re.compile(r"(?<![\w*])(?=\w*test)\w+\*(?![\w*]|\.\w)", re.I)  # test_le
 _NOT = re.compile(r"~~|\b(?:not|but|except|without|excluding|apart from|no)\b", re.I)
 _DASH = re.compile(r"\s+[—–]\s+|\s+-{1,2}\s+")
 _HELD = re.compile("\ue000(\\d+)\ue001")  # a name, taken out while a text is divided
-HELD = _HELD.pattern.replace("(", "").replace(")", "")  # its place, in another pattern
+_NAME = _HELD.pattern.replace("(", "").replace(")", "")
 _WRITTEN = re.compile(r"(?:[^\s,;()`\[\]|&+\ue000\ue001]|\[[^\[\]\n]{0,200}\])+")
 _QUOTED = re.compile(r"(?<![\w=])([\"'])(?=\S)([^\"'\n]{1,200})(?<=\S)\1(?!\w)")
 _JOINT = re.compile(r"(/|–|—|\.\.+|…|→|->|-{1,2}|~)")  # test_a/test_b, test_a–test_c
 _NEXT_FILE = re.compile(r"\s*(?:[,;]|\band\b)\s*(?:and\s+)?(?=[^\s,;]+\.\w+(?:::| > | › )\S)")
-# `lint`/`unit`, `lint` then `unit`; and `lint` runs `ruff`, `lint` = `ruff`: it is explained
-_JOINS = re.compile(r"\s*(?:-+>|[^\w\s.=\ue000\ue001-]+"
-                    r"|\b(?:or|then|plus|also|as well as|followed by)\b)\s*", re.I)  # fmt: skip
-_EXPLAINS = re.compile(
-    r"\s*=|\W*(?:(?:is|means)|(?:runs?|uses?|calls?|checks?|executes?|wraps?|covers?)"
-    rf"(?:\s+(?!before|after|with)\w+){{0,2}})\s+{HELD}", re.I)  # fmt: skip
-# behind “the gate `x`” when it has to pass: nothing, a few little words, “is green”; when it
-# has not, or not yet; and where the next one begins
-_SPANS = re.compile(r"(?:(?:[^\w`]|\b(?:and|or|then)\b)*`[^`\n]+`)+")
-_HAS_TO = re.compile(
-    r"(?:\W*\b(?:is|are|must|has|have|needs?|should|to|be|stays?|remains?|still|again|both|all|also"
-    r"|too|as|well|now|always)\b)*(?:\W*$|\s*[,(]|\W*(?:and|or|on|in|for|at|with|before|after|when"
-    r"|as|green|pass(?:es|ed)?|holds?|runs?|required|blocking)\b)", re.I)  # fmt: skip
-_LATER = re.compile(r"\b(?:not|no|never|will|may|might|until|unless|once|later|comes?|missing"
-                    r"|optional|off|closed)\b", re.I)  # fmt: skip
-_NEXT = re.compile(r"[.;](?=\s|$)|(?:,|\band\b)(?=[^,.;]{0,30}\bgates?\b)", re.I)
 # test_a to test_c, test_a … test_c; a dash only between two names without a file
 _FROM_TO = re.compile(
-    rf"({HELD})\s*(?:\b(?:to|through|thru|until|till|bis)\b|\.\.+|…|→|->|~|([—–-]{{1,2}}))\s*"
-    rf"({HELD})"
+    rf"({_NAME})\s*(?:\b(?:to|through|thru|until|till|bis)\b|\.\.+|…|→|->|~|([—–-]{{1,2}}))\s*"
+    rf"({_NAME})"
 )
 _OLD = r"(?:(?:the|its|old|former|tests?|file)\s+)*"
 _GOES = re.compile(  # not `x`, all but `x`, replaces `x`; `x` is removed; ~~`x`~~
     rf"\b(?:not|except(?:\s+for)?|without|excluding|instead\s+of|rather\s+than|all\s+but"
-    rf"|(?:replac|remov|delet)(?:es?|ing)|drops)\s+{_OLD}{HELD}(?:\s+(?:and|or)\s+{HELD})*"
-    rf"|{HELD}\W{{0,3}}(?:(?:is|are|was|were|gets?|be|has\s+been)\s+)?(?:now\s+)?(?:removed"
+    rf"|(?:replac|remov|delet)(?:es?|ing)|drops)\s+{_OLD}{_NAME}(?:\s+(?:and|or)\s+{_NAME})*"
+    rf"|{_NAME}\W{{0,3}}(?:(?:is|are|was|were|gets?|be|has\s+been)\s+)?(?:now\s+)?(?:removed"
     r"|deleted|dropped|gone|retired|replaced|renamed|not\s+needed"
     r"|no\s+longer\s+(?:exists?|needed|there|required|runs?))\b"
     r"|~~[^~]*~~", re.I)  # fmt: skip
@@ -109,7 +91,7 @@ _MEANT = re.compile(
     r"(?:^|[(:,;/+&|\n\ue001]|\b(?:and|or|also|plus|tests?|by|see))[\s*_\"'\[\]xX]*$", re.I
 )
 _PASSES = re.compile(
-    rf"^[\s*_\"'),]*(?:(?:{HELD}|still|now|again|must|both|all|and|is|are|be|stays?)[\s,]+)*"
+    rf"^[\s*_\"'),]*(?:(?:{_NAME}|still|now|again|must|both|all|and|is|are|be|stays?)[\s,]+)*"
     r"(?:pass(?:es)?|green|holds?|proves?|covers?|checks?|shows?)\b", re.I)  # fmt: skip
 _PREFIX = r"(?:[A-Z][A-Z0-9]{0,15}-){1,4}(?:(?:19|20)\d\d-)?"  # as in model.ID
 _TO = (r"(?:\.\.+|…|~|\b(?:up\s+)?to\b(?:\s+and\s+including\b)?|\bthrough\b|\bthru\b|\buntil\b"
@@ -239,13 +221,11 @@ class Held:
     def of(self, text: str) -> list[int]:
         return [int(i) for i in _HELD.findall(text)]
 
-    def written(self, text: str) -> str:
-        """`text` as it was written."""
-        return _HELD.sub(lambda m: f"`{self.names[int(m[1])]}`" if self.marked[int(m[1])]
-                         else self.names[int(m[1])], text)  # fmt: skip
-
     def shown(self, text: str) -> str:
-        return short(self.written(text))
+        """`text` as it was written."""
+        return short(_HELD.sub(
+            lambda m: f"`{self.names[int(m[1])]}`" if self.marked[int(m[1])]
+            else self.names[int(m[1])], text))  # fmt: skip
 
     def left_out(self) -> dict[int, str]:
         """The tests a text names because they go, or do not count -> the words for it."""
@@ -356,18 +336,6 @@ def in_prose(text: str, line: int, pack: Pack) -> list[Named]:
     return found
 
 
-def is_gate(name: str) -> bool:
-    """A word in backticks that may be a gate: no path, no command, no test, no branch."""
-    return bool(re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", name)) and name not in _BRANCHES
-
-
-def passes(rest: str) -> bool | None:
-    """What stands behind “the gate `x`”: True where it has to pass, False where it has not,
-    or not yet, None where nothing is said of that."""
-    rest = _NEXT.split(rest[:400], maxsplit=1)[0]
-    return False if _LATER.search(rest) else True if _HAS_TO.match(rest) else None
-
-
 def gates_of(text: str, line: int, pack: Pack, item: bool = False) -> list[Named]:
     """The gate names of one entry under `CI gates:`. In a list (`item`) an entry is one
     gate, or several with commas between, and what follows a dash explains."""
@@ -386,26 +354,20 @@ def gates_of(text: str, line: int, pack: Pack, item: bool = False) -> list[Named
     found: list[Named] = []
     for piece in _COMMAS.split(text):
         name = re.split(r":(?=\s|$)", _DASH.split(piece)[0])[0].strip().rstrip(".")
-        if not name or (found and words(name) in ("all green", "too", "as well")):
+        if not name or (found and words(name) == "all green"):
             continue
+        first = re.match(rf"(?:the\s+)?{_NAME}(?:\s*{_NAME})*", name)  # `lint` runs `ruff`
+        inside = held.of(first[0] if first else name)
         if _NOT.search(name):
             pack.problem(line, f"“{held.shown(name)}”: name the gates, not those that are left out")
-            continue
-        for one in filter(None, _JOINS.split(name)) if held.of(name) else [name]:
-            first = re.match(rf"(?:the\s+)?{HELD}(?:[^\w=]*{HELD})*", one)
-            rest = one[first.end() :] if first else ""
-            if inside := held.of(first[0] if first else one):
-                found += [Named(held.names[i], line) for i in inside]
-                for name in map(held.names.__getitem__, held.of(rest)):
-                    if is_gate(name) and not _EXPLAINS.match(rest):
-                        pack.problem(line, f"is `{name}` a gate in “{held.shown(one)}”? Divide the "
-                                           "gates with commas")  # fmt: skip
-            elif re.fullmatch(r"[A-Za-z0-9][\w./:+-]*", one) or one.lower() in known \
-                    or one.split(" ")[0] in RUNNERS:  # fmt: skip
-                found.append(Named(one, line))
-            else:
-                pack.problem(line, f"not a gate's name: {held.shown(one)} (one of several words "
-                                   "stands in backticks)")  # fmt: skip
+        elif inside:
+            found += [Named(held.names[i], line) for i in inside]
+        elif re.fullmatch(r"[A-Za-z0-9][\w./:+-]*", name) or name.lower() in known \
+                or name.split(" ")[0] in RUNNERS:  # fmt: skip
+            found.append(Named(name, line))
+        else:
+            pack.problem(line, f"not a gate's name: {held.shown(name)} (one of several words "
+                               "stands in backticks)")  # fmt: skip
     taken = {g.name.lower() for g in found}
     for remark in remarks:
         named = [held.names[i] for i in held.of(remark)] + re.findall(r"[\w-]+", remark)
@@ -568,20 +530,16 @@ def acceptance(lines: Iterable[tuple[int, str]], pack: Pack) -> tuple[list[Named
     return _once(read.tests), _once(read.gates)
 
 
-@lru_cache(64)  # each line is asked for in several places
-def _labels(text: str) -> tuple[re.Match, ...]:
+def _labels(text: str) -> list[re.Match]:
     """The labels in a text. Without a colon a word is one in bold, before a dash or, of
-    gates, before names in backticks that have to pass: “CI — green on every push”, “test
-    `x`” and “the gate `x` comes later” are none."""
+    gates, before a name in backticks: “CI — green on every push” and “test `x`” are none."""
     found = []
     for m in _LABEL.finditer(text):
         gates, dash = "gate" in m["what"].lower(), re.search(r"\s[—–-]\s+$", m[0])
-        if gates and not dash and ":" not in m[0]:
-            gates = bool(passes(_SPANS.sub("", text[m.end() : m.end() + 400], count=1)))
         if ":" in m[0] or re.search(r"(?:\*\*|__)\s+(?:[—–-]\s+)?$", m[0]) or (
                 gates or (dash and _kind(m["what"]) == "tests")):  # fmt: skip
             found.append(m)
-    return tuple(found)
+    return found
 
 
 def reads_label(line: str) -> bool:

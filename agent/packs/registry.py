@@ -29,10 +29,10 @@ import tarfile
 import tempfile
 import tomllib
 import unicodedata
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from functools import cached_property, lru_cache
-from itertools import islice, pairwise, takewhile
+from itertools import pairwise, takewhile
 from typing import IO, Any
 
 import yaml
@@ -152,55 +152,30 @@ _BEFORE = re.compile(
     re.I)  # fmt: skip
 _BEHIND = re.compile(rf"^(.{{3,}}?)\s*[\[(]((?:{ID.pattern}[\s,/&]*)+)[\])]\s*$")
 _ID_COLUMN = re.compile(rf"\W*(?:{_NOUN}\W*)?ids?\W*", re.I)
-_ALONE = re.compile(rf"\W*(?:{_NOUN}\W*)?(?:id\W*|\w+\s*:\W*)?", re.I)
-# an entry that is written otherwise: a few words and the ID, none of them one that refers to
-# it; surely when a colon or a dash is behind it
-_REFERS = (
-    r"(?i:see|per|like|from|in|of|to|for|by|and|or|with|as|not|cf|via|under|than|after|before|since"
-    r"|keeps?|related|replaces?|supersedes?|amends?|refs?|covers?|tests?)"
-)
-_TAGS = r"^(?:<[^<>]{0,200}>|[^\w<]|<(?![^<>]{0,200}>))*"  # what is no word, and those of HTML
+_ALONE = re.compile(rf"\W*(?:{_NOUN}\W*)?(?:id\W*)?", re.I)
+# an entry that is written otherwise: a few words and the ID, a colon or a dash behind it
 _ENTRY = re.compile(
-    rf"{_TAGS}(?:(?!{_REFERS}\b)\w+\W+){{0,3}}?({ID.pattern})"
-    r"(?=\*\*|__|[\"'`*_\])]{0,4}(?:\s*(?:[:—–|]|-\s|<)|\s+[A-Z]|\W*$))"
+    r"^\W*(?:<[^<>]{0,200}>\W*)*(?:(?!(?i:see|per|like|from|in|of|to|for|by|and|or|with|as|not|cf"
+    r"|via|under|than|keeps?|related|replaces?|supersedes?|amends?|refs?|covers?|tests?)\b)"
+    rf"\w+\W+){{0,3}}?({ID.pattern})(?=\*\*|__|[\"'`*_\])]{{0,4}}(?:\s*(?:[:—–|]|-\s|<)|\s+[A-Z]"
+    r"|\W*$))"
 )
-# The rule INV-001 says that no amount is a float; INV-001 no amount is a float
-_BEGINS = re.compile(
-    rf"{_TAGS}(?:(?i:the|our|{_NOUN})\W+){{0,3}}{ID.pattern}(?![\w-])(?!\W+(?:was|were|has|had|came"
-    r"|comes|is\s+(?:covered|checked|tested|enforced|about))\b)"
-)
-# or the rule and the ID behind it: … (INV-001), … — INV-001, … {#INV-001}
-_ENDS_WITH = re.compile(rf"\b(\w+)\W{{0,9}}?[—–:,({{\[`|\"'*#<-]\W{{0,9}}({ID.pattern})\W*$")
-_ELSEWHERE = re.compile(
-    r"\b(?:see|lives?|defined|described|documented|moved|explained)\b|\]\(", re.I
-)
-_FROM_TO = re.compile(rf"{ID.pattern}\s*(?:to|through|[–—…-]|\.\.+)\s*{ID.pattern}")
-# keys that say what an entry of a data file has to do with an ID, not which it is
-_RELATION = re.compile(
-    r"(?:see|rel\w*|covers?|keeps?|tests?|by|from|to|for|depends?\w*|supersedes?|replaces?|amends?"
-    r"|parent|links?|sources?|affects|violates|requires|refs|implements|enforces|checks)",
-    re.I,
-)
+_KEYED = re.compile(  # code: INV-001; "invariant": "INV-001"; id: inv-001
+    rf"[\"']?(?:(?i:{_NOUN}|code|key|name|no|nr|number|ref|uid|identifier|{_NOUN}[_-]?id)[\"']?"
+    rf"\s*[:=]\s*[\"']?({ID.pattern})|\bid[\"']?\s*[:=]\s*[\"']?((?:inv|adr)-\d+))[\"']?"
+    r"\s*(?:[,}]|$)")  # fmt: skip
 # what a remark says that takes a rule back
 _BUT = re.compile(
     r"\b(?:except|unless|until|waived?|exempt\w*|exceptions?|no\s+longer|not\s+(?:yet\s+)?enforced"
     r"|suspended|(?:do|does|did)\s+not\s+(?:hold|apply)|drop(?:ped)?|lifted|ignored?)\b",
     re.I,
 )
-# what makes a sentence of a title
-_VERB = re.compile(
-    r"\b(?:is|are|be|must|may|can|cannot|shall|should|will|has|have|does|do|never|always"
-    r"|ist|sind|muss|müssen|darf|dürfen|kann|wird|werden|hat|haben|nie|niemals|immer)\b",
-    re.I,
-)
-_WRITTEN = re.compile(r"\b(?:inv|adr|dec)[-_ ]?\d{1,5}\b", re.I)  # inv-001, INV001
 # where a data file defines an ID: `id: INV-001`, `INV-001: …`, `[INV-001]`
 _ID_LINE = re.compile(
     rf"^\s*(?:-\s+)?\{{?\s*[\"']?(?:(?i:id)[\"']?\s*[:=]\s*[\"']?({ID.pattern})"
     rf"|({ID.pattern})[\"']?\s*[:=]|\[+\s*[\"']?({ID.pattern})[\"']?\s*\])"
 )
 
-Seen = tuple[str, int, str, bool]  # (ID, its line, what is said beside it, whether an entry)
 Heads = dict[int, tuple[int, str]]  # index of its line -> (level, title)
 # index -> (IDs, what follows the list mark, whether there is one)
 Starts = dict[int, tuple[list[str], str, bool]]
@@ -229,17 +204,6 @@ class Rule:
     others: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True)
-class Unread:
-    """A line of a registry that holds an ID and was not read as its definition. `sure`: by
-    its looks it is one."""
-
-    place: int
-    at: str
-    says: str
-    sure: bool
-
-
 class Repository:
     """The files of one commit: their paths, and the text of those that are read."""
 
@@ -249,9 +213,9 @@ class Repository:
         self._read = read
         self._packs: set[str] = set()
         # of the registries: what cannot be read, (place, path, why); an ID -> the entries
-        # that were not understood
+        # that were not understood, (place, where, what it says)
         self._broken: list[tuple[int, str, str]] = []
-        self._unread: dict[str, list[Unread]] = {}
+        self._unread: dict[str, list[tuple[int, str, str]]] = {}
 
     def read(self, path: str) -> str:
         return self._read(path)
@@ -439,7 +403,7 @@ class Repository:
             try:
                 if len(text) > MAX_FILE:
                     raise ValueError("it is larger than 1 MB")
-                defined, held = _defined_in(path, text)
+                defined = _defined_in(path, text)
             except ValueError as err:
                 self._broken += [(place, path, " ".join(str(err).split())[:120])]
                 continue
@@ -453,25 +417,19 @@ class Repository:
                 found.setdefault(id_key(rule.id), []).append((at, form, rule))
                 here.add(id_key(rule.id))
             if place < 2 and all(form > FILE for form, _, _ in defined):
-                for name, line, says, sure in held:
+                for name, line, says in _entry_lines(path, text):
                     if id_key(name) not in here and (not place or _ours(name, path)):
-                        one = Unread(place, f"{path}:{line}", ID.sub(" ", says), sure)
-                        unread.setdefault(id_key(name), []).append(one)
+                        unread.setdefault(id_key(name), []).append((place, f"{path}:{line}", says))
         return {key: self._sure(_binding(every), unread.get(key, []))
                 for key, every in found.items()}  # fmt: skip
 
-    def _sure(self, bound: tuple[int, Rule], unread: list[Unread]) -> Rule:
-        """A rule with the better places that hold its ID and were not understood: an entry by
-        its looks is another rule (`unread`), any other line one to look at (`others`). One
-        that says the same, or names the file of the rule, is neither."""
+    def _sure(self, bound: tuple[int, Rule], unread: list[tuple[int, str, str]]) -> Rule:
+        """A rule with the better places that hold its ID and were not understood."""
         kind, rule = bound[0] // 2, bound[1]  # 0: named, 1: a registry of its kind, 2: elsewhere
-        whole, file = words(" ".join(rule.says)), rule.path.rpartition("/")[2]
-        better = [one for one in unread if one.place < kind and file not in one.says
-                  and words(one.says) not in whole]  # fmt: skip
-        left = [one.at for one in better if one.sure] + self._unreadable(rule.id, kind)
-        others = tuple(one.at for one in better if not one.sure)
-        return replace(rule, also=(*rule.also, *left), unread=tuple(left),
-                       others=(*others, *rule.others))  # fmt: skip
+        whole = words(" ".join(rule.says))
+        left = [at for place, at, says in unread if place < kind and words(says) not in whole]
+        left += self._unreadable(rule.id, kind)
+        return replace(rule, also=(*rule.also, *left), unread=tuple(left)) if left else rule
 
     def _unreadable(self, name: str, kind: int = 2) -> list[str]:
         """The registries that may define an ID, no worse than this kind of place, and that
@@ -487,7 +445,7 @@ class Repository:
     def holding(self, name: str) -> list[str]:
         """Where an ID stands that nothing defines, the best places first."""
         key = id_key(name)
-        entries = [(one.place, one.at) for one in self._unread.get(key, [])]
+        entries = [(place, at) for place, at, _ in self._unread.get(key, [])]
         lines = sorted({*entries, *self._lines.get(key, [])})
         return [at for _, at in lines] + self._unreadable(name)
 
@@ -510,7 +468,7 @@ def _binding(every: list[tuple[int, int, Rule]]) -> tuple[int, Rule]:
     """(place, rule) of an ID that has these definitions, (place, form, rule). Those in the
     best place count. A place alone does not make the best of an own file elsewhere, nor of
     a single word against a sentence, and a registry that has only a title gives way to the
-    one document that begins with it, says more and takes nothing back."""
+    one document that begins with it and says more."""
     if len(every) == 1:
         return every[0][0], every[0][2]
     best = min(place for place, _, _ in every)
@@ -527,24 +485,21 @@ def _binding(every: list[tuple[int, int, Rule]]) -> tuple[int, Rule]:
     found = title = _fullest(rules)
     if best in (OWN, REGISTRY) and not found.also and (begins := _bare(found)):
         longer = [rule for place, _, rule in every if place == DOCUMENT and not _within(rule, found)
-                  and not _BUT.search(rule.text)
                   and words(" ".join(rule.says)).startswith(begins)]  # fmt: skip
         if longer and not (whole := _fullest(longer)).also:
             found = whole
     said = {f"{found.path}:{found.line}", *found.also}
     others = [at for place, _, rule in every if (at := f"{rule.path}:{rule.line}") not in said
-              and (rule == title or _otherwise(rule, found, rule in rules))]  # fmt: skip
+              and _otherwise(rule, found, rule in rules or rule == title)]  # fmt: skip
     return best, replace(found, others=tuple(dict.fromkeys(others)))
 
 
 def _bare(rule: Rule) -> str:
     """The words of an entry that is a title and no more: a heading, a row of an index, the
-    own file of a decision without a sentence below its title. Of any other, and of a title
-    that is a sentence itself (No amount is a float): ""."""
+    own file of a decision without a sentence below its title. Of any other: ""."""
     lines = [x for x in rule.text.splitlines() if x.strip() and not _STATUS.match(x)]
     first, *rest = lines[-1:] if lines and _is_row(lines[-1]) else lines or ["."]
-    if (re.search(r"(?:\w|^)[.!?;][\"'*_`)|\s]*$", first) or _VERB.search(first)
-            or _says("\n".join(rest)) > 3):  # fmt: skip
+    if re.search(r"(?:\w|^)[.!?;][\"'*_`)|\s]*$", first) or _says("\n".join(rest)) > 3:
         return ""
     return next((words(LINK.sub(r"\1", part)) for part in rule.says if _says(part) > 1), "")
 
@@ -628,9 +583,7 @@ def own_of(path: str) -> tuple[str, str]:
     gives none, nor does a file beside the README in the folder of a decision."""
     folder, _, name = path.rpartition("/")
     stem = re.sub(r"\.[a-zA-Z]+$", "", name)
-    stem = re.sub(r"^(?:(inv)[-_ ]?|(dec|d)[-_])(?=\d)",  # inv-001, INV_001_cents, INV001
-                  lambda m: f"{(m[1] or m[2]).upper()}-", stem, flags=re.I)  # fmt: skip
-    stem = re.sub(r"^(INV|DEC|D)-(\d+)_", r"\1-\2-", stem)
+    stem = re.sub(r"^(?:inv|dec|d)(?=-\d)", lambda m: m[0].upper(), stem)
     if stem.lower() in ("readme", "index"):
         folder, _, stem = folder.rpartition("/")
     inv, place = ID.match(stem), _ADR_PLACE.search(folder + "/")
@@ -656,71 +609,42 @@ def _live(text: str) -> list[str]:
     return [line if new == old else new for line, old, new in zip(lines, seen, left, strict=True)]
 
 
-def _entry_lines(path: str, text: str, defined: list[tuple[int, int, Rule]]
-                 ) -> Iterable[Seen]:  # fmt: skip
-    """The IDs in the lines of a registry, but those in the entry of another, with what is
-    said beside them and whether it looks like an entry, in whatever spelling: what is not
-    among its rules was not understood."""
+def _entry_lines(path: str, text: str) -> Iterable[tuple[str, int, str]]:
+    """(ID, line, what is said) for the lines of a registry that look like entries, in
+    whatever spelling: what is not among its rules was not understood."""
     lines = _live(text)
     left = uncommented(text.splitlines())[2] if "<!--" in text else None
     if left is not None:  # a comment that nothing closes hides the rest
         lines[left:] = text.splitlines()[left:]
     if m := re.match(r"0*(\d{1,4})[-_ ]", path.rpartition("/")[2]):
         if _INV_PLACE.search(path):  # invariants/001-no-float.md
-            yield f"INV-{m[1]}", 1, path.rpartition("/")[2], True
-    inside = _covered(lines, [rule for _, _, rule in defined])
+            yield f"INV-{m[1]}", 1, path.rpartition("/")[2]
+    data = path.lower().endswith(DATA)
     for i, line in enumerate(lines):
-        if len(line) > MAX_LINE:
-            continue
-        line = _WRITTEN.sub(lambda m: _id_of(m[0]), line)
-        if not ID.search(line):
+        if len(line) > MAX_LINE or not ID.search(line.upper()):
             continue
         after = "\n".join(lines[i + 1 : i + 4])
-        found: list[tuple[str, str]] = []
-        if line.count("|") > 1 or " | " in line:
+        m = _ENTRY.match(line)
+        if data:
+            found = [((k[1] or k[2]).upper(), f"{line[k.end() :]} {after}")
+                     for k in _KEYED.finditer(line)]  # fmt: skip
+            if m and not found and line.lstrip()[:1] != "#":
+                found = [(m[1], line[m.end() :])]
+        elif line.count("|") > 1 or " | " in line:
             cells = [cell.strip(" *_`[]()") for cell in _cells(line)]
             found = [(cell, " ".join(c for c in cells if c != cell)) for cell in cells
                      if ID.fullmatch(cell)][:1]  # fmt: skip
-        elif m := _ENTRY.match(line):
-            found = [(m[1], line[m.end() :])]
-            if _ALONE.fullmatch(line[: m.start(1)]) and not _says(found[0][1]):
-                above = lines[i - 1] if i and ":" in line[: m.start(1)] else ""  # Nr: INV-001
-                found = [(m[1], after if _says(after) > 1 else above)]
-        found = [(name, says) for name, says in found if _says(says) > 1]
-        yield from ((name, i + 1, says, True) for name, says in found)
-        said = f"{line}\n{after}" if heading(line) else line
-        if not found and i not in inside and _says(said) > 1 and not _FROM_TO.search(line):
-            names = dict.fromkeys(ID.findall(line))
-            yield from ((name, i + 1, said, len(names) == 1 and _an_entry(line)) for name in names)
+        elif m:
+            rest, alone = line[m.end() :], _ALONE.fullmatch(line[: m.start(1)])
+            found = [(m[1], after if alone and not _says(rest) else rest)]
+        else:
+            m = re.match(rf"\s*[-*+#].*[\[(]({ID.pattern})[\])]\W*$", line)
+            found = [(m[1], line)] if m and not re.search(r"\]\(|\w/\w|\.md\b", line) else []
+        yield from ((name, i + 1, says) for name, says in found if _says(says) > 1)
 
 
-def _an_entry(text: str) -> bool:
-    """Whether a text with one ID in it looks like the definition of that ID."""
-    ends = _ENDS_WITH.search(text[-300:])
-    return not _ELSEWHERE.search(text) and bool(
-        _BEGINS.match(text) or (ends and not re.fullmatch(_REFERS, ends[1])))  # fmt: skip
-
-
-def _covered(lines: list[str], rules: list[Rule]) -> set[int]:
-    """The lines, from 0, that the entries of a text take: a heading's with all that is below
-    it, a list item's whole, of any other its paragraph."""
-    found: set[int] = set()
-    at_line = {rule.line - 1: rule for rule in rules}  # one line may define a thousand
-    starts = [*sorted(at_line), len(lines)]
-    for at, after in pairwise(starts):
-        rule = at_line[at]
-        size = after - at if rule.cut else rule.text.count("\n") + 1
-        below = "".join(lines[at + 1 : at + 2])
-        if _is_row(lines[at]):
-            size = 1
-        elif not (heading(lines[at]) or ITEM.match(lines[at]) or _UNDER.match(below)):
-            size = len(list(takewhile(str.strip, lines[at : at + size])))
-        found.update(range(at, at + size))
-    return found
-
-
-def _defined_in(path: str, text: str) -> tuple[list[tuple[int, int, Rule]], Iterable[Seen]]:
-    """(form, weight, rule) for each ID the file defines, and what it holds beside these."""
+def _defined_in(path: str, text: str) -> list[tuple[int, int, Rule]]:
+    """(form, weight, rule) for each ID the file defines."""
     if path.lower().endswith(DATA):
         return _entries(path, text)
     lines = _live(text)
@@ -776,7 +700,7 @@ def _defined_in(path: str, text: str) -> tuple[list[tuple[int, int, Rule]], Iter
                 add(LINE, names, "\n".join([*top, lines[i].strip()]), i,
                     _title(" | ".join(others)), others,
                     FULL if _FIRST_IDS.match(_cells(lines[i])[0]) else LOOSE)  # fmt: skip
-    return found, _entry_lines(path, text, found)
+    return found
 
 
 def _heads(lines: list[str], path: str, start: int = 0) -> Heads:
@@ -1082,19 +1006,10 @@ def _documents(text: str) -> list[Any]:
     return list(yaml.load_all(text, _Loader))  # nosec B506 - builds text, lists and mappings only
 
 
-def _id_of(text: str) -> str:
-    """The ID a text is, also written inv-001, INV_001 or INV001, or ""."""
-    text = text.strip()
-    if _WRITTEN.fullmatch(text):
-        return re.sub(r"(?i)^([a-z]+)[-_ ]?", lambda m: f"{m[1].upper()}-", text)
-    return text if ID.fullmatch(text) else ""
-
-
-def _entries(path: str, text: str) -> tuple[list[tuple[int, int, Rule]], list[Seen]]:
+def _entries(path: str, text: str) -> list[tuple[int, int, Rule]]:
     """The entries of a data file: a mapping with an `id:`, or an ID as a key. Every value
     stays as it is written: 3.10 is no 3.1 and NO no False. What one entry holds of another
-    ID counts only if the file has no entry of its own for it. Then the IDs that stand in no
-    such entry, with what is said beside them. ValueError: no such file."""
+    ID counts only if the file has no entry of its own for it. ValueError: no such file."""
     try:
         if path.lower().endswith(".toml"):
             data: Any = tomllib.loads(text, parse_float=str)
@@ -1109,11 +1024,10 @@ def _entries(path: str, text: str) -> tuple[list[tuple[int, int, Rule]], list[Se
     found: list[tuple[bool, Rule]] = []
     lines: dict[str, list[int]] = {}  # ID -> the lines that define it
     named: dict[str, int] = {}  # -> the first that names it
-    held: dict[str, tuple[str, bool]] = {}  # ID -> what is said beside it, whether an entry
     for i, line in enumerate(text.splitlines(), 1):
         if m := _ID_LINE.match(line):
             lines.setdefault(m[1] or m[2] or m[3], []).append(i)
-        for name in (*ID.findall(line), *map(_id_of, _WRITTEN.findall(line))):
+        for name in ID.findall(line):
             named.setdefault(name, i)
 
     def add(name: str, said: Any, inside: bool) -> None:
@@ -1133,21 +1047,7 @@ def _entries(path: str, text: str) -> tuple[list[tuple[int, int, Rule]], list[Se
         body = body if name in body else f"{name}: {body}"
         found.append((inside, _rule(name, body, path, line, title, says)))
 
-    def hold(key: str, value: str, beside: Iterable[Any]) -> None:
-        """The IDs in a value, or a key, of an entry that has none of its own."""
-        one = _id_of(value)
-        if not one and not ID.search(value):
-            return
-        said = " ".join(islice((x for v in beside for x in _values(v)), 20))
-        for line in [value] if one else value.splitlines():
-            names = {one} if one else set(ID.findall(line))
-            says = said if one else f"{line} {said}"
-            sure = len(names) == 1 and (not _RELATION.fullmatch(key) if one else _an_entry(line))
-            for name in names if _says(says) > 1 else ():
-                if name not in held or sure > held[name][1]:
-                    held[name] = says, sure
-
-    def walk(node: Any, deep: int = 0, inside: bool = False, beside: Sequence[Any] = ()) -> None:
+    def walk(node: Any, deep: int = 0, inside: bool = False) -> None:
         if deep > 20:
             return
         if isinstance(node, dict):
@@ -1156,29 +1056,20 @@ def _entries(path: str, text: str) -> tuple[list[tuple[int, int, Rule]], list[Se
             for name in own:
                 add(name, node, inside)
             inside = inside or bool(own)
-            around = beside
             for key, value in node.items():
-                beside = [*islice((v for k, v in node.items() if k != key), 12), *around]
-                if not inside and not ID.fullmatch(str(key)):
-                    hold("", str(key), [value])
-                    if isinstance(value, str):
-                        hold(str(key), value, beside)
                 if ID.fullmatch(str(key)):
                     for one in value if isinstance(value, _Twice) else [value]:
                         add(str(key), one, inside)
                 elif value not in own:
-                    walk(value, deep + 1, inside, beside)
+                    walk(value, deep + 1, inside)
         elif isinstance(node, list):
             for value in node:
                 walk(value, deep + 1, inside)
-                if not inside and isinstance(value, str):
-                    hold("refs", value, beside)
 
     walk(data)
     own = {id_key(rule.id) for inside, rule in found if not inside}
     return [(LINE, FULL, rule) for inside, rule in found
-            if not (inside and id_key(rule.id) in own)], [
-        (name, named.get(name, 1), *one) for name, one in held.items()]  # fmt: skip
+            if not (inside and id_key(rule.id) in own)]  # fmt: skip
 
 
 def _values(value: Any, deep: int = 0) -> Iterable[str]:

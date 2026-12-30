@@ -998,48 +998,6 @@ def test_a_setting_that_stands_too_low_is_a_problem(body, what):
         assert pack.prompts[0].engine == "local"
 
 
-@pytest.mark.parametrize("line, engine", [
-    ("Engine: local only", "local"), ("Engine: local model", "local"), ("Engine: the local model", "local"), ("Engine: only local", "local"),
-    ("Engine: must be local", "local"), ("Engine: this machine only", "local"), ("Engine: “local”", "local"), ("Engine for this prompt: local", "local"),
-    ("Engine (required): local", "local"), ("Note: Engine: local", "local"), ("Engine: use codex", "codex"), ("Runs on: this machine", "local"),
-    ("The engine must be local.", "local"), ("The engine is always local.", "local"), ("Engine: run it locally", "local"), ("Engine: not claude, only local", "local"),
-    ("Engine: no hosted engine", "local"), ("Engine: `local`, `claude` is not allowed", "local"), ("Engine: never claude", "not claude"), ("Engine: anything but claude", "not claude"),
-    ("Engine: Claude is not allowed here", "not claude"), ("```yaml\nengine: local only\n```", "local only"),
-    # what holds anyway, or is another engine
-    ("Engine: never codex", ""), ("Engine: only claude", ""), ("Engine: Claude, not codex", ""), ("Engine: a local Postgres, no other", ""), ("Engine: local-first sync", ""), ("Engine: local-only", "local"),
-])  # fmt: skip
-def test_an_engine_that_stands_too_low_is_a_problem_whatever_stands_beside_it(line, engine):
-    problems, notes, _ = told(task(f"It touches customer data.\n\n{line}", FRONT))
-    said = [re.sub(r"\d+: the engine “(.*?)” stands where .*", r"\1", p) for p in problems]
-    assert (said, notes) == ([engine] if engine else [], [])
-
-
-@pytest.mark.parametrize("line, what", [
-    ("Model: must be gpt-5", "the model “gpt-5”"), ("Repository: only acme/web", "the repository “acme/web”"), ("Role: frontend only", "the role “frontend”"),
-])  # fmt: skip
-def test_another_setting_that_stands_too_low_is_a_problem_beside_a_word_too(line, what):
-    problems, notes, _ = told(task(f"The task.\n\n{line}", FRONT))
-    assert [what in p for p in problems] == [True] and notes == []
-
-
-@pytest.mark.parametrize("line", [
-    "Repository: `orders`, a class with `get` and `add`", "`engine: codex` in the file is refused.", "It logs the row (engine: codex).",
-    "Because of the customer data:\n\n```yaml\nengine: codex\n```",
-])  # fmt: skip
-def test_what_may_be_a_setting_or_a_part_of_the_work_is_a_note(line):
-    problems, notes, _ = told(task(f"The task.\n\n{line}", FRONT))
-    assert problems == [] and "is not read: if this prompt is meant, write `" in " ".join(notes)
-
-
-@pytest.mark.parametrize("table", [
-    "| Prompt | Engine |\n|---|---|\n| One | codex |", "| Engine | Why |\n|---|---|\n| codex | it is a hard one |",
-    "| Setting | Value |\n|---|---|\n| Engine | codex |", "| # | Engine |\n|---|---|\n| 1 | codex |\n| 2 | claude |",
-])  # fmt: skip
-def test_a_table_that_gives_a_prompt_its_engine_is_a_problem(table):
-    problems, notes, _ = told(task(f"Do it.\n\n{table}", FRONT))
-    assert [p.partition(" stands")[0] for p in problems] == ["15: the engine “codex”"], notes
-
-
 @pytest.mark.parametrize("title, what", [
     ("One (engine: codex)", "the engine “codex” stands"), ("One [Engine: codex]", "the engine “codex” stands"), ("One — Engine: codex", "the engine “codex” stands"),
     ("The engine — how it starts", ""), ("One engine (claude) for all", ""), ("Models (engines and tools)", ""), ("Engine: claude", ""),
@@ -1060,14 +1018,10 @@ def test_no_line_makes_the_closing_look_slow():
         "Engine: codex ",
         "lint, ",
         "gates (a, ",
-        "the gate `a`, ",
-        "—",
-        "not local ",
         "(",
         "Respect INV-1 ",
         "test_a[1], ",
     ):
-        # the processor's time: how busy the machine is says nothing of the patterns
         line, start = (part * n)[: n - 9], time.process_time()
         told(HEAD.format(f"{line}\n") + prompt(note=line, accept=f"{line}\n\nCI gates: lint") + END)
         assert time.process_time() - start < 1, part[:20]
@@ -1231,45 +1185,6 @@ def test_a_known_gate_alone_or_in_a_list_is_read_or_a_problem(line, lost):
     assert ([p.split()[1] for p in problems], notes) == (lost.split(), []), problems
 
 
-@pytest.mark.parametrize("line, lost", [
-    ("gates lint, unit.", "lint unit"), ("gates lint and unit are green.", "lint unit"), ("gate lint", "lint"), ("the lint gate is green", "lint"),
-    ("the lint gate and the unit gate are green", "lint unit"), ("the lint, unit and types gates are green", "lint unit types"), ("CI job unit is green", "unit"),
-    ("the unit job is green", "unit"), ("required checks lint, unit", "lint unit"), ("unit, lint: green", "unit lint"), ("checks: lint, unit", "lint unit"),
-    ("the gates are green.", ""), ("gates as before.", ""), ("the quality gate is green.", ""), ("the merge gate stays closed.", ""),
-])  # fmt: skip
-def test_a_usual_gate_without_backticks_is_a_problem_where_no_header_lists_it(line, lost):
-    charter = f"# The program\n\n**R1 · One.** Do it. *Accept:* `test_x`; {line}\n"
-    for text in (charter, task("Do it.", accept=f"- `test_x`\n- {line}")):
-        problems, notes, pack = told(text)
-        assert ([p.split()[1] for p in problems], notes) == (lost.split(), []), problems
-        assert pack.prompts[0].gates == []
-
-
-@pytest.mark.parametrize("line", [
-    "The gate `contract` comes with prompt 2.", "The CI gate `contract` may be missing.", "Gate `contract` does not exist yet; prompt 2 adds it.",
-    "The gate `contract` is not needed.", "The gate `contract` opens at nine.", "The gate `contract` comes later, the gate `lint` is green.",
-])  # fmt: skip
-def test_a_gate_the_acceptance_only_speaks_of_is_not_asked_for_and_a_note(line):
-    problems, notes, pack = told(task("Do it.", accept=f"- `test_x`\n- CI gates: `lint`\n\n{line}"))
-    assert ({*names(pack.prompts[0].gates)}, problems) == ({"lint"}, [])
-    [note] = notes
-    assert "contract stands in the acceptance" in note and "if it has to pass, name it" in note
-
-
-def test_other_words_behind_gates_may_be_names_and_are_a_note():
-    problems, notes, _ = told(task("Do it.", accept="- `test_x`\n- gates drift and schema."))
-    assert (problems, [note.split()[1] for note in notes]) == ([], ["drift", "schema"])
-
-
-@pytest.mark.parametrize("line", [
-    "The gate `contract` is green.", "Gate `contract` has to pass.", "The gates `contract` and `types` stay green", "CI gate `contract`, too.",
-    "The gate `contract` is green, and the gate `later-one` comes with prompt 2.",
-])  # fmt: skip
-def test_a_gate_the_acceptance_says_has_to_pass_is_asked_for(line):
-    problems, _, pack = told(task("Do it.", accept=f"- `test_x`\n- CI gates: `lint`\n\n{line}"))
-    assert (names(pack.prompts[0].gates)[:2], problems) == (["lint", "contract"], [])
-
-
 @pytest.mark.parametrize("body, accept, said", [
     # only what stands below a heading or beside a label is its own
     ("### Verification\n\nSee below.\n\n### Notes\n\n`test_y` is old.", "- `test_x`", []), ("**Tests:** see the acceptance.\n\nThe helper `test_y` is old.", "- `test_x`", []),
@@ -1294,18 +1209,6 @@ def test_a_gate_in_brackets(gates, found, said):
     pack = chained(prompt(accept=f"Tests: none\n\nCI gates: {gates}"))
     kinds = ["problem"] * len(pack.problems) + ["note"] * len(pack.notes)
     assert (names(pack.prompts[0].gates), kinds) == (found, said), (problems(pack), pack.notes)
-
-
-@pytest.mark.parametrize("between, found, said", [
-    *((one, ["lint", "unit"], []) for one in ("/", " / ", " + ", " & ", " | ", " then ", ", then ", " → ", " -> ", " or ", " plus ", " as well as ", " (ruff) + ")),
-    # a verb explains the first; and nobody can tell what this is
-    (" runs ", ["lint"], []), (" uses only ", ["lint"], []), (" = ", ["lint"], []), (" with ", ["lint"], ["is `unit` a gate in"]), (" before ", ["lint"], ["is `unit` a gate in"]),
-])  # fmt: skip
-def test_every_gate_of_a_list_is_read_whatever_stands_between(between, found, said):
-    for accept in (f"CI gates: `lint`{between}`unit`", f"CI gates:\n\n- `lint`{between}`unit`"):
-        pack = chained(prompt(accept=f"Tests: none\n\n{accept}"))
-        assert names(pack.prompts[0].gates) == found
-        assert [said[0] in str(p) for p in pack.problems] == [True] * len(said), problems(pack)
 
 
 @pytest.mark.parametrize("accept, gates, what", [

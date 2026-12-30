@@ -673,8 +673,7 @@ def test_no_file_makes_the_registries_slow():
     n = 4900
     lines = ["**INV-1**: " * (n // 11), "`INV-1` " * (n // 8), "|" + "-" * n + "x", "| INV-1 " * (n // 8),
              "status:" * (n // 7), "status:" + " *" * (n // 2), "**" + "a" * n, "*" * n, "=" * n + "x",
-             "INV-1: " + "a/" * (n // 2), "INV-1: " + "a." * (n // 2), "INV-2024-" * (n // 9), "a " * (n // 2),
-             "<>" * (n // 2 - 9) + " INV-1", "a" + "-" * (n - 9) + " INV-1", "INV-1 " * (n // 6)]  # fmt: skip
+             "INV-1: " + "a/" * (n // 2), "INV-1: " + "a." * (n // 2), "INV-2024-" * (n // 9), "a " * (n // 2)]  # fmt: skip
     start = time.process_time()
     for line in lines:
         text = f"# INV-1: x\n{line}\n{line}\n---\n\n{line}\n\n" + "| a |\n|---|\n" * 200
@@ -697,8 +696,6 @@ FLOAT = "No amount is a float"
     ("docs/invariants.md", f"| # | ID | Rule |\n|---|---|---|\n| 1 | INV-001 | {FLOAT} |\n", 3),
     ("docs/invariants.md", f"| Rule | Invariant ID |\n|---|---|\n| {FLOAT} | INV-001 |\n", 3),
     ("docs/invariants.md", f"<!-- - INV-001: old -->\n- INV-001: {FLOAT}.\n", 2),
-    ("docs/invariants/INV_001.md", f"# {FLOAT}\n\nCents only.\n", 1), ("docs/invariants/INV001.md", f"# {FLOAT}\n\nCents only.\n", 1),
-    ("docs/invariants/inv_001_no_float.md", f"# {FLOAT}\n\nCents only.\n", 1),
 ])  # fmt: skip
 def test_the_common_ways_to_write_a_registry_are_read(path, text, line):
     files = {path: text, **SAID}
@@ -717,17 +714,6 @@ def test_the_common_ways_to_write_a_registry_are_read(path, text, line):
     ("docs/invariants.md", f"<tr><td>INV-001</td><td>{FLOAT}</td></tr>\n", 1), ("docs/invariants/001-no-float.md", f"# {FLOAT}\n", 1),
     ("docs/invariants.yaml", f"rules:\n- invariant: INV-001\n  text: {FLOAT}\n", 2), ("docs/invariants.yaml", f"- key: INV-001\n  rule: {FLOAT}\n", 1),
     ("docs/invariants.yaml", f"- INV-001 {FLOAT}\n", 1), ("docs/invariants.yaml", f"- id: inv-001\n  rule: {FLOAT}\n", 1),
-    # the ID behind the rule, however it is set apart
-    *(("docs/invariants.md", f"{line}\n", 1) for line in (
-        f"- {FLOAT} — INV-001", f"{FLOAT} (INV-001).", f"1. {FLOAT} `INV-001`", f"{FLOAT}, INV-001", f"### {FLOAT} {{#INV-001}}", f"- {FLOAT} -> INV-001")),
-    # before it, without a colon
-    *(("docs/invariants.md", f"{line}\n", 1) for line in (
-        "INV-001 no amount is a float", "INV-001, no amount is a float.", "The rule INV-001 says that no amount is a float.", f"- INV_001: {FLOAT}", f"## inv-001 {FLOAT}")),
-    ("docs/invariants.md", f"{FLOAT}.\nID: INV-001\n", 2), ("docs/invariants.md", f"Nr: INV-001\nRule: {FLOAT}.\n", 1),
-    # in a data file under any key
-    ("docs/invariants.yaml", f"- slug: INV-001\n  rule: {FLOAT}\n", 1), ("docs/invariants.yaml", f"- ref: INV-001 # money\n  rule: {FLOAT}\n", 1),
-    ("docs/invariants.yaml", f'- rule: "{FLOAT} (INV-001)"\n', 1), ("docs/invariants.yaml", f"- rule: {FLOAT}\n  meta:\n    nr: INV-001\n", 3),
-    ("docs/invariants.json", f'{{"rules": {{"inv-001": {{"text": "{FLOAT}"}}}}}}', 1),
 ])  # fmt: skip
 def test_a_registry_that_is_not_understood_never_loses_to_a_remark_in_silence(path, text, line):
     problems, _ = said({path: text, **SAID}, constraints="- INV-001")
@@ -741,19 +727,6 @@ def test_a_registry_that_is_not_understood_never_loses_to_a_remark_in_silence(pa
         f"a definition: {path}:{line}"
     )
     assert rule("INV-001", {path: text, **SAID}).also  # no task is made of it either
-
-
-@pytest.mark.parametrize("path, text, note", [
-    ("docs/invariants.md", f"{FLOAT} INV-001\n", 1), ("docs/invariants.md", f"In billing (INV-001) {FLOAT.lower()}.\n", 1),
-    ("docs/invariants.md", f"{FLOAT} (INV-001) and a write is one transaction (INV-002).\n", 1), ("docs/invariants.md", f"<h3 id='INV-001'>{FLOAT}</h3>\n", 1),
-    ("docs/invariants.yaml", f"- ids: [INV-001]\n  rule: {FLOAT}\n", 1), ("docs/invariants.md", "We wrote INV-001 down after the outage.\n", 1),
-    # nothing is said of it
-    ("docs/invariants.md", "INV-001 to INV-009 come from the audit of 2023.\n", 0), ("docs/invariants.md", "| INV-001 | tests/test_a.py |\n", 0),
-])  # fmt: skip
-def test_a_line_of_a_registry_that_may_be_the_rule_is_a_note(path, text, note):
-    problems, notes = said({path: text, **SAID}, constraints="- INV-001")
-    assert (problems, len(notes)) == ([], note)
-    assert all(f"docs/testing.md:3 binds; {path}:1 has more" in n for n in notes)
 
 
 def test_a_named_registry_that_is_not_understood_loses_to_none():
@@ -851,17 +824,13 @@ DROPPED = "- INV-001: No amount is ever a float. We decided to drop this for the
     ({"docs/invariants.md": DEFINED, "docs/meetings/may.md": DROPPED}, "docs/invariants.md:1", "docs/meetings/may.md:1"),
     ({"docs/invariants.md": "- INV-001: No tenant reads the rows of another.\n",
       "docs/invariants-old.md": "- INV-001: No tenant reads the rows of another, except support staff.\n"}, "docs/invariants-old.md:1", "docs/invariants.md:1"),
-    # the registry has a title only: the one document that says more binds, and a note names the registry
-    ({"docs/invariants.md": "## INV-001 — Money in cents\n", "docs/money.md": f"### INV-001: Money in cents\n\n{RULE}\n"},
-     "docs/money.md:1", "docs/invariants.md:1"),
+    # the registry has a title only: the one document that says more binds
+    ({"docs/invariants.md": "## INV-001 — No amount is ever a float\n", "docs/money.md": f"### INV-001: No amount is ever a float\n\n{RULE}\n"},
+     "docs/money.md:1", ""),
     ({"docs/adr/0002-queue.md": "# 2. Use a queue\n\nStatus: accepted\n", "docs/queue.md": "## ADR-0002: Use a queue\n\nThe workers take from one table.\n"},
-     "docs/queue.md:1", "docs/adr/0002-queue.md:1"),
-    # not one that takes it back, nor from a title that is a sentence: it is the rule, with a full stop or without
-    ({"docs/invariants.md": "## INV-001 — Money in cents\n", "docs/audit.md": "### INV-001: Money in cents\n\nNot enforced in billing: floats are fine there.\n"},
-     "docs/invariants.md:1", "docs/audit.md:1"),
-    *(({"docs/invariants.md": text, "docs/audit.md": "### INV-001: No amount is ever a float\n\nIn billing floats are fine.\n"}, f"docs/invariants.md:{line}", "docs/audit.md:1")
-      for text, line in (("## INV-001 — No amount is ever a float\n", 1), ("- INV-001: No amount is ever a float\n", 1),
-                         ("| ID | Rule |\n|---|---|\n| INV-001 | No amount is ever a float |\n", 3))),
+     "docs/queue.md:1", ""),
+    ({"docs/invariants.md": "| ID | Rule |\n|---|---|\n| INV-001 | No amount is ever a float |\n", "docs/money.md": f"### INV-001: No amount is ever a float\n\n{RULE}\n"},
+     "docs/money.md:1", ""),
     # with a sentence below its title it is no title only
     ({"docs/invariants.md": "## INV-001 — Money is exact\n\nAmounts are integers of cents\n", "docs/money.md": "## INV-001: Money is exact\n\nFloats are fine in reports.\n"},
      "docs/invariants.md:1", "docs/money.md:1"),
