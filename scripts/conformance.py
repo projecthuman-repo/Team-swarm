@@ -18,7 +18,7 @@ What is run for each: first what its kind requires, where a kind has requirement
 lane registers is run by its own check alone. Read once, before all: that the defaults
 which decide what the model writes are the shipped ones, or have their `ADOPT`
 (conventions/evaluation.md). A check that runs nothing has not passed, and neither has one
-that prints a secret.
+that prints a secret; what it skipped is said.
 """
 
 from __future__ import annotations
@@ -39,7 +39,8 @@ from dataclasses import dataclass, field
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTENSIONS = os.path.join(ROOT, "conventions", "extensions.d")
 KEYS = ("kind", "name", "entry", "check")
-# What a kind requires of any piece: tests that read SWARM_EXTENSIONS and take each entry.
+# What a kind requires of any piece: tests that read SWARM_EXTENSIONS and take each entry;
+# CONFORMANCE_NAME, when it is set, is the one that they are run for.
 # To require something of a further kind: its tests, and a line here
 CONTRACTS = {
     kind: f"tests/test_lane_c_contracts.py::Test{kind.title().replace('-', '')}"
@@ -53,12 +54,15 @@ SHIPPED = {
         "AGENTS.md,identity.md,user.md,guardrails.md,karpathy-guidelines.md",
     "CONTEXT_PACK": "0", "SPECULATIVE_CANDIDATES": "1", "LESSONS_FROM_OUTCOMES": "0",
     "RUBRIC_ENABLED": "0", "VERIFIER_MODEL": "", "ROUTE_API_FALLBACK": "0",
-    "ROUTER_ENABLED": "0", "HEADROOM_ENABLED": "0",
+    "ROUTER_ENABLED": "0", "HEADROOM_ENABLED": "0", "PROTECT_TESTS": "1",
+    "REPRO_ENFORCE": "1", "REPAIR_NOOP_FALLBACK": "1",
 }  # fmt: skip
 ADOPTED = os.path.join(ROOT, "eval", "reports", "DECISIONS.md")
 SETTINGS = os.path.join(ROOT, "deploy", "agent-settings.toml")
 TOKEN = re.compile(r"\b(gh[pousr]_|github_pat_|glpat-|hvs\.|sk-ant-)[A-Za-z0-9_-]{16,}")
-SECRET_NAME = re.compile(r"TOKEN|KEY|SECRET|PASS(WORD|WD)?$|CREDENTIAL")
+SECRET_NAME = re.compile(  # MAX_TOKENS is a number, PATH no PAT, AUTHOR no AUTH
+    r"TOKEN(?!S(_|$)|IZER)|KEY|SECRET|PASS(WORD|WD)?(_|$)|CREDENTIAL|(^|_)(PAT|PW|AUTH)(_|$)", re.I
+)
 LIMIT_S = int(os.environ.get("CONFORMANCE_TIMEOUT_S") or 1800)
 
 
@@ -99,10 +103,14 @@ def pieces(folder: str) -> tuple[list[Piece], list[str]]:
         file = os.path.basename(path)
         try:
             with open(path, "rb") as f:
-                tables = tomllib.load(f).get("extension", [])
+                every = tomllib.load(f)
         except (tomllib.TOMLDecodeError, UnicodeDecodeError) as err:
             wrong.append(f"{file}: {err}")
             continue
+        tables = every.pop("extension", [])
+        if every or not tables:  # [[extensions]] would register nothing, and nobody would know
+            wrong.append(f"{file}: " + (f"{', '.join(every)}: a piece is an [[extension]]"
+                                        if every else "no [[extension]] in it"))  # fmt: skip
         for n, table in enumerate(tables if isinstance(tables, list) else [{}], 1):
             bad = [k for k in KEYS if not isinstance(table.get(k), str) or not table[k].strip()]
             if bad:
@@ -132,7 +140,8 @@ def command(check: str) -> tuple[list[str], bool]:
             raise ValueError(wrong)
         test = "::" in words[0] or f"def {name}(" in open(os.path.join(ROOT, path)).read()
         return pytest(f"{path}::{part}" if part and test else path, *words[1:]), True
-    if words[0] == "make" and len(words) > 1 and words[1] != "conformance":
+    # not `make -n …`, which runs nothing
+    if words[0] == "make" and len(words) > 1 and re.match(r"(?!conformance$)\w", words[1]):
         return words, False
     script = os.path.join(ROOT, path)
     if os.path.isfile(script) and os.access(script, os.X_OK) and words[0] == path:
@@ -177,42 +186,60 @@ def ran(cmd: list[str], tests: bool, env: dict[str, str]) -> tuple[str, str, ET.
     return why, r.stdout, tree
 
 
+def skipped(tree: ET.Element | None) -> str:
+    """What of a check did not run, though the check passed."""
+    cases = [] if tree is None else tree.findall(".//testcase")
+    why = [s.get("message", "") for c in cases if (s := c.find("skipped")) is not None]
+    return f" — {len(why)} of its {len(cases)} tests did not run: {why[0][:200]}" if why else ""
+
+
 def told(printed: str, hidden: list[str]) -> bool:
     return bool(TOKEN.search(printed)) or any(s in printed for s in hidden)
 
 
-def contract(kind: str, folder: str, name: str, hidden: list[str]) -> dict[str, list[str]]:
-    """The kind's requirements, all its pieces in one run: name -> what it does not keep."""
-    env = {"SWARM_EXTENSIONS": folder, "CONFORMANCE_NAME": name, "REQUIRE_POSTGRES": "1"}
-    why, printed, tree = ran(pytest(CONTRACTS[kind]), True, env)
-    broken: dict[str, list[str]] = {}
-    for case in [] if tree is None else tree.findall(".//testcase"):
-        test, _, which = (case.get("name") or "").partition("[")
-        lines = broken.setdefault(which.rstrip("]"), [])
+def contract(piece: Piece, folder: str, hidden: list[str]) -> list[str]:
+    """What the piece does not keep of its kind's requirements."""
+    env = {"SWARM_EXTENSIONS": folder, "CONFORMANCE_NAME": piece.name, "REQUIRE_POSTGRES": "1"}
+    why, printed, tree = ran(pytest(CONTRACTS[piece.kind]), True, env)
+    if told(printed, hidden):  # what it does not keep quotes what it printed
+        return ["a secret is in the output of its requirements: nothing of it is shown"]
+    cases = [] if tree is None else tree.findall(".//testcase")
+    broken = []
+    for case in cases:
+        test = (case.get("name") or "").partition("[")[0]
         for result in ("failure", "error", "skipped"):
             if (bad := case.find(result)) is not None:
                 said = (bad.get("message") or bad.text or "").strip().splitlines()
-                lines.append(f"{test.removeprefix('test_').replace('_', ' ')}: "
-                             f"{(said or ['?'])[0][:300]}")  # fmt: skip
-    if told(printed, hidden):
-        broken = {n: [*lines, "a secret is in the output"] for n, lines in broken.items()}
-    if not broken:
-        broken[""] = [f"its requirements did not run: {why or printed[-400:]}"]
+                broken.append(f"{test.removeprefix('test_').replace('_', ' ')}: "
+                              f"{(said or ['?'])[0][:300]}")  # fmt: skip
+    if not cases or (why and not broken):
+        return [f"its requirements did not run: {why or printed[-400:]}"]
     return broken
+
+
+def adopted() -> set[str]:
+    """What the adopted side of a comparison had set and the other one had not: `K=V` each.
+    A row (scripts/evaluate.py): date, pack, comparison, A, B, tasks, difference, interval,
+    verdict; a reviewer comparison's verdict goes on after its word."""
+    won: set[str] = set()
+    for row in open(ADOPTED).read().splitlines() if os.path.exists(ADOPTED) else []:
+        cells = [c.strip().replace("`", "") for c in row.strip().strip("|").split("|")]
+        if len(cells) == 9 and re.match(r"\**ADOPT\b", cells[8]):
+            a, b = (set(re.split(r",\s+", cell)) for cell in cells[3:5])
+            won |= b - a
+    return won
 
 
 def defaults() -> list[str]:
     """The shipped defaults that are others now, without an ADOPT for it."""
     with open(SETTINGS, "rb") as f:
         now = {s["name"]: s["default"] for s in tomllib.load(f)["setting"]}
-    rows = open(ADOPTED).read().splitlines() if os.path.exists(ADOPTED) else []
-    adopted = [row for row in rows if re.search(r"\|\s*\**ADOPT\**\s*\|\s*$", row)]
+    won = adopted()
     return [
         f"{name} is {now.get(name)!r} and was shipped as {was!r}: a default changes on an "
         "ADOPT (conventions/evaluation.md), and eval/reports/DECISIONS.md has none for it"
         for name, was in SHIPPED.items()
-        if now.get(name) != was
-        and not any(f"{name}={now.get(name)}" in row.replace("`", "") for row in adopted)
+        if now.get(name) != was and f"{name}={now.get(name)}" not in won
     ]
 
 
@@ -236,36 +263,33 @@ def main(argv: list[str] | None = None) -> int:
     if not changed:
         print(f"ok   defaults: the {len(SHIPPED)} that decide what the model writes are as shipped")
     hidden, failed, checked = secrets(), 0, {}
-    kinds = sorted({p.kind for p in asked if not p.wrong} & set(CONTRACTS))
-    with ThreadPoolExecutor(max_workers=max(len(CONTRACTS), 1)) as pool:  # each has its own world
+    held_to = [p for p in asked if p.kind in CONTRACTS and not p.wrong]
+    with ThreadPoolExecutor(max_workers=os.cpu_count() or 1) as pool:  # each has its own world
         folder = os.path.abspath(a.folder)
-        kept = dict(zip(kinds, pool.map(lambda k: contract(k, folder, a.name, hidden), kinds),
+        kept = dict(zip(map(str, held_to), pool.map(lambda p: contract(p, folder, hidden), held_to),
                         strict=True))  # fmt: skip
     for piece in asked:
-        why, printed = list(piece.wrong), ""
-        if piece.kind in kept and not why:
-            broken = kept[piece.kind]
-            why += broken.get(piece.name, broken.get("", ["its requirements did not run for it"]))
+        why, printed, but = [*piece.wrong, *kept.get(str(piece), [])], "", ""
         if not piece.wrong:
             try:
                 cmd, tests = command(piece.check)
                 key = tuple(cmd)
                 if key not in checked:
-                    said = ran(cmd, tests, {})
-                    checked[key] = said[0], said[1]
-                bad, printed = checked[key]
-                if bad:
-                    why.append(f"its check {piece.check}: {bad}")
-                if told(printed, hidden):
+                    checked[key] = ran(cmd, tests, {})
+                bad, printed, tree = checked[key]
+                but = skipped(tree)
+                if told(f"{printed} {bad} {but}", hidden):
                     why.append("a secret is in the output of its check")
                     printed = ""
+                elif bad:
+                    why.append(f"its check {piece.check}: {bad}")
                 elif not bad:
                     printed = ""
             except ValueError as err:
                 why.append(f"its check: {err}")
         failed += bool(why)
         rule = "the kind's requirements and " if piece.kind in CONTRACTS else ""
-        print(f"FAIL {piece} ({piece.file})" if why else f"ok   {piece}: {rule}its own check")
+        print(f"FAIL {piece} ({piece.file})" if why else f"ok   {piece}: {rule}its own check{but}")
         for line in why:
             print(f"     {line}")
         for line in printed.rstrip().splitlines()[-15:]:

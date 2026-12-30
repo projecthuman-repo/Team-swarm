@@ -27,13 +27,14 @@ renamed() { # $1 = the unpacked tree: every name and port of the first swarm in 
   while IFS= read -r file; do
     sed -E \
       -e "s/(com\.docker\.compose\.project=)deploy/\1$SECOND/g" \
-      -e "s/(^|[^A-Za-z0-9_.\/-])deploy_/\1${SECOND}_/g" \
+      -e "s/(^|\\$\{[A-Za-z0-9_]+:?-|[^A-Za-z0-9_.\/-])deploy_/\1${SECOND}_/g" \
       -e "s/logs deploy-/logs $SECOND-/g" \
       -e "s/compose -f deploy\//compose -p $SECOND -f deploy\//g" \
       -e "s/ps -qf \"?name=([a-z]+|\\\$1)\"?/ps -q --filter label=com.docker.compose.project=$SECOND --filter \"label=com.docker.compose.service=\1\"/g" \
       -e "s/swarm-host([^a-z]|\$)/$SECOND-host\1/g" \
       -e "s/(swarm-[^[:space:]\"'\`]*):dev([^@a-z]|\$)/\1:$SECOND_TAG\2/g" \
-      -e "s/%:dev\}/%:$SECOND_TAG}/g" \
+      -e "s/([%}]):dev([^@a-z]|\$)/\1:$SECOND_TAG\2/g" \
+      -e "s#command -v podman \|\| command -v docker#echo '$RUNTIME'#g" \
       -e "s/(localhost):([0-9]{4})([^0-9]|\$)/\1:2\2\3/g" \
       -e "s/(localhost):1([0-9]{4})([^0-9]|\$)/\1:3\2\3/g" \
       -e "s/(SWARM_BIND_ADDR:-127\.0\.0\.1\}):([0-9]{4}):/\1:2\2:/g" \
@@ -55,8 +56,10 @@ left_over() { # $1 = the tree after `renamed`: lines that would still mean the f
     case "$file" in Makefile | mk/* | scripts/*) here='://127\.0\.0\.1:(1?[0-9]{4})([^0-9]|$)' ;; *) here='^$ none' ;; esac
     # shellcheck disable=SC2016 # a pattern
     { sed -E "s/compose (-p $SECOND|version)/its-compose/g" "$1/$file" \
-      | grep -nE -e '(project|name|-p)[= ]"?deploy([^/a-z]|$)' -e '(^|[^A-Za-z0-9_./-])deploy[_-][a-z$"]' \
-      -e 'swarm-host([^a-z]|$)' -e 'swarm-[^[:space:]]*:dev([^@a-z]|$)' -e '%:dev\}' \
+      | grep -nE -e '(project|name|-p)[= ]"?deploy([^/a-z]|$)' \
+      -e '(^|\$\{[A-Za-z0-9_]+:?-|[^A-Za-z0-9_./-])deploy[_-][a-z$"]' \
+      -e 'swarm-host([^a-z]|$)' -e 'swarm-[^[:space:]]*:dev([^@a-z]|$)' -e '[%}]:dev([^@a-z]|$)' \
+      -e 'command -v (podman|docker)' \
       -e "(-[a-z]*f|--filter)[= ]*[\"']?name=" \
       -e '(docker|podman|RUNTIME[})]?)"? compose( |$)' \
       -e '(docker|podman|RUNTIME[})]?)"? (system|volume|image|container|network|builder) prune' \
@@ -80,8 +83,21 @@ model_of_the_first() { # GIVE = the settings that lead the second swarm to the m
     GIVE=(MODEL_SERVER=host "MODEL_SERVER_HOST=$(chosen MODEL_SERVER_HOST)" "MODEL_SERVER_PORT=$(chosen MODEL_SERVER_PORT)" "OLLAMA_API_BASE=$(ollama_url)")
   elif [ -n "$id" ]; then # its service only forwards, to the container that has the model
     name="$("$RUNTIME" inspect --format '{{.Name}}' "$id")"
-    GIVE=(MODEL_SERVER=host "MODEL_SERVER_HOST=${name#/}" MODEL_SERVER_PORT=11434 "OLLAMA_API_BASE=$(ollama_url)")
-    MODEL_YAML="    networks: [first]
+    GIVE=(MODEL_SERVER=host MODEL_SERVER_HOST=model-way MODEL_SERVER_PORT=11434 "OLLAMA_API_BASE=$(ollama_url)")
+    # a service has its own name on every network that it is on: `ollama` there would be this
+    # one too, for whoever asks the first swarm's. So one of another name stands between
+    MODEL_YAML="  model-way:
+    container_name: $SECOND-model-way
+    image: $(sed -n 's/^    image: *//p' deploy/compose.ollama-host.yaml)
+    entrypoint: [python, -I, /model_forward.py]
+    environment: { MODEL_SERVER_HOST: ${name#/}, MODEL_SERVER_PORT: 11434 }
+    volumes: [./model_forward.py:/model_forward.py:ro]
+    networks: [first, egress]
+    init: true
+    read_only: true
+    user: '65534:65534'
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges=true]
 networks:
   first: { external: true, name: deploy_egress }"
   else # one of its own, with the models that are on this machine, or will be
@@ -104,21 +120,35 @@ second_compose() { # $1 = the tree, $2 = MODEL_YAML. Some commands of the first 
       n=$((n + 1))
       echo "  $one:"
       echo "    container_name: $SECOND-$n"
-      case "$one $2" in "ollama     networks"*) sed 1q <<< "$2" ;; esac
+      case "$one $2" in "ollama   model-way"*) echo "    depends_on: [model-way]" ;; esac
     done <<< "$(sed -n '/^services:/,/^[a-z]/s/^  \([a-z][a-z0-9-]*\):.*/\1/p' "$1/deploy/compose.yaml")"
-    case "$2" in "    networks"*) sed 1d <<< "$2" ;; *) printf '%s\n' "$2" ;; esac
+    printf '%s\n' "$2"
   } > "$1/deploy/compose.selftest.yaml"
   echo 'COMPOSE += -f deploy/compose.selftest.yaml' > "$1/mk/selftest.mk"
   case "$2" in volumes*) # doctor counts what the models take where they are not here
     one="$(cat "$1/scripts/doctor.sh")" && printf '%s\n' "${one//${SECOND}_ollama/deploy_ollama}" > "$1/scripts/doctor.sh" ;;
   esac
 }
-machine_env() { # the names in this shell that say something of the user, the runtime or the
-  # network: what a new terminal has too. All else may mean something to the swarm's scripts
-  env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' | sort -u | grep -xE \
-    'PATH|HOME|USER|LOGNAME|SHELL|TERM|LANG|LC_[A-Z_]+|TZ|TMPDIR|SSH_AUTH_SOCK|(DOCKER|BUILDX|BUILDKIT|CONTAINER|CONTAINERS|PODMAN|COLIMA|LIMA|XDG|WSL|DBUS)_[A-Z_]+|(HTTPS?|NO|ALL)_PROXY|(https?|no|all)_proxy|SSL_CERT_(FILE|DIR)|CURL_CA_BUNDLE|GIT_SSL_CAINFO|NIX_SSL_CERT_FILE' \
-    || true
+foreign_env() { # the names in this shell that a new terminal would not have, but for those in
+  # GIVE: they may mean something to the swarm's scripts. The rest says something of the user,
+  # the runtime or the network
+  local given
+  given="$(printf '%s\n' "${GIVE[@]}" | sed 's/=.*//')"
+  awk 'BEGIN { for (name in ENVIRON) print name }' | sort | grep -vxF -e "$given" | grep -vxE \
+    'PATH|HOME|USER|LOGNAME|SHELL|TERM|LANG|LC_[A-Z_]+|TZ|TMPDIR|SSH_AUTH_SOCK|(DOCKER|BUILDX|BUILDKIT|CONTAINER|CONTAINERS|PODMAN|COLIMA|LIMA|XDG|WSL|DBUS)_[A-Z_]+|(HTTPS?|NO|ALL)_PROXY|(https?|no|all)_proxy|SSL_CERT_(FILE|DIR)|CURL_CA_BUNDLE|GIT_SSL_CAINFO|NIX_SSL_CERT_FILE'
 }
+
+# --- one at a time ------------------------------------------------------------------------
+# on this machine, from whatever checkout: a volume, which the runtime makes once, and whose
+# label says who has it
+LOCK="$SECOND-lock" ME_HERE="$$ $(pwd -P)"
+holder() { "$RUNTIME" volume inspect --format '{{index .Labels "swarm.selftest"}}' "$LOCK" 2> /dev/null; }
+at_work() { kill -0 "$1" 2> /dev/null || ps -p "$1" > /dev/null 2>&1; } # ps: another user's too
+lock() {
+  "$RUNTIME" volume create --label "swarm.selftest=$ME_HERE" "$LOCK" > /dev/null 2>&1
+  [ "$(holder)" = "$ME_HERE" ]
+}
+unlock() { [ "$(holder)" != "$ME_HERE" ] || "$RUNTIME" volume rm "$LOCK" > /dev/null; }
 
 # --- before and after ---------------------------------------------------------------------
 THE_SECOND="label=com.docker.compose.project=$SECOND"

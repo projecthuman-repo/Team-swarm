@@ -39,7 +39,7 @@ def renamed(tmp_path_factory):
         shutil.copytree(f"{ROOT}/{name}", to / name,
                         ignore=shutil.ignore_patterns(*GENERATED))  # fmt: skip
     assert bash(ROOT, f"left_over '{to}'").count("\n") > 20  # it sees what is to be changed
-    bash(ROOT, f"renamed '{to}'")
+    bash(ROOT, f"renamed '{to}'", RUNTIME="/opt/tools/docker")
     return to
 
 
@@ -51,6 +51,21 @@ def test_no_name_of_the_first_swarm_is_left(renamed):
         assert path.endswith(".mk") or r.returncode == 0, r.stderr
 
 
+def test_a_plain_search_finds_none_either(renamed):
+    """`left_over` stops the self-test before it starts: so it is not what proves itself."""
+    lines = []
+    for path in renamed.rglob("*"):
+        inside = str(path.relative_to(renamed))
+        if path.is_file() and not inside.startswith(("deploy/k8s/", "agent/gen/")):
+            text = path.read_text(errors="replace").splitlines()
+            lines += [f"{inside}: {x.strip()}" for x in text if not re.match(r"\s*(#|//|--)", x)]
+    said = [x for x in lines if re.search(r"deploy_|deploy-[a-z$]|swarm-host\b|:dev\b(?![/@])", x)]
+    assert not said, "\n".join(said)
+    # the runtime is the one that this self-test uses, also where there are two
+    assert not [x for x in lines if re.search(r"command -v \"?(podman|docker)", x)]
+    assert "Makefile: RUNTIME := $(shell echo '/opt/tools/docker')" in lines
+
+
 @pytest.mark.parametrize("line", [
     'docker volume rm "deploy_pg-data"', "docker compose -p deploy down",
     "docker ps -f name=deploy",
@@ -60,7 +75,9 @@ def test_no_name_of_the_first_swarm_is_left(renamed):
     "curl http://127.0.0.1:3000/x", "curl http://127.0.0.1:11434", "for p in 3000 5432; do",
     'for port in 5432 11434; do', "docker compose down", '"$RUNTIME" compose --profile x up',
     "docker system prune -f", '"${RUNTIME}" volume prune -f', "5432 postgres Postgres",
-    "11434 ollama Ollama", 'echo "${image%:dev}"',
+    "11434 ollama Ollama", 'echo "${image%:dev}"', 'docker volume rm "${VOL:-deploy_pg-data}"',
+    'docker stop "${ONE-deploy-postgres-1}"', 'tag="swarm-x-{name or 1}:dev"',
+    "runtime=$(command -v docker)",
 ])  # fmt: skip
 def test_a_line_that_would_reach_the_first_one_is_changed_or_named(tmp_path, line):
     (tmp_path / "scripts").mkdir()
@@ -112,7 +129,7 @@ def test_the_two_swarms_share_nothing_by_composes_own_account(renamed, tmp_path,
             [cli, "compose", *project, *words, "--profile", "*", "config", "--format", "json"],
             capture_output=True,
             text=True,
-            env=os.environ | {"MODEL_SERVER_HOST": "x"},
+            env=os.environ | {"MODEL_SERVER_HOST": "model-way"},
         )
         assert r.returncode == 0, r.stderr
         return json.loads(r.stdout)
@@ -131,7 +148,7 @@ def test_the_two_swarms_share_nothing_by_composes_own_account(renamed, tmp_path,
         MODEL_SERVER=model,
     )
     if model:
-        assert "MODEL_SERVER=host\nMODEL_SERVER_HOST=deploy-ollama-1\n" in given
+        assert "MODEL_SERVER=host\nMODEL_SERVER_HOST=model-way\n" in given
     forwards = ["compose.ollama-host.yaml"] if model else []
     first, second = config(ROOT), config(renamed, *forwards, "compose.selftest.yaml")
 
@@ -154,14 +171,26 @@ def test_the_two_swarms_share_nothing_by_composes_own_account(renamed, tmp_path,
     assert not [name for name in images if re.search(r"swarm-.*:dev$", name)]
     # commands of the first swarm look for some by a part of the container's name
     called = [s.get("container_name", "") for s in second["services"].values()]
-    assert all(re.fullmatch(r"swarm-selftest-\d+", name) for name in called)
+    assert all(re.fullmatch(r"swarm-selftest-(\d+|model-way)", name) for name in called)
     assert len(set(called)) == len(called) > 20
     # where the models are this machine's, doctor does not count them once more
     doctor = (renamed / "scripts/doctor.sh").read_text()
     assert ("volume inspect deploy_ollama" in doctor) is not bool(model)
-    if model:  # and nobody but the forwarder is on the first one's network
+    if model:  # and on the first one's network is only a forwarder, under a name that no
+        # service of the first has: there a service answers to its own name
         services = second["services"].items()
-        assert [n for n, s in services if "first" in (s.get("networks") or {})] == ["ollama"]
+        on_it = {n: s for n, s in services if "first" in (s.get("networks") or {})}
+        assert list(on_it) == ["model-way"] and "model-way" not in first["services"]
+        way, ollama = on_it["model-way"], second["services"]["ollama"]
+        assert way["environment"] == {
+            "MODEL_SERVER_HOST": "deploy-ollama-1",
+            "MODEL_SERVER_PORT": "11434",
+        }
+        assert way["image"] == ollama["image"] and "ports" not in way and way["read_only"]
+        assert way["volumes"] == ollama["volumes"] and way["entrypoint"] == ollama["entrypoint"]
+        assert set(way["networks"]) & set(ollama["networks"]) == {"egress"}
+        assert ollama["environment"]["MODEL_SERVER_HOST"] == "model-way"
+        assert list(ollama["depends_on"]) == ["model-way"]
 
 
 # --- the command ---------------------------------------------------------------------------
@@ -182,7 +211,7 @@ case "$all" in *project=*) project="${all##*project=}" project="${project%% *}" 
 case "$all" in
   *compose.service=*) service="${all##*compose.service=}" service="${service%% *}" ;;
 esac
-case "$*" in "ps -aq" | "volume ls"* | "network ls"* | images*)
+case "$*" in "ps -aq" | "volume ls -q")
   [ ! -e "$STUB/blind" ] || exit 1 ;; esac
 case "$*" in
   info) echo ok ;;
@@ -193,11 +222,14 @@ case "$*" in
     print ($4 == "once" ? "true" : "false"), ($6 == "up" ? "true" : "false"), "/" $5, $3 }' "$w"
     done ;;
   inspect*working_dir*) cat "$STUB/working_dir" ;;
+  "volume create"*swarm-selftest-lock) grep -q '^volume swarm-selftest-lock ' "$w" || {
+    echo "volume swarm-selftest-lock -" >> "$w"; echo "${4#*=}" > "$STUB/holder"; } ;;
+  "volume inspect --format"*) grep -q '^volume swarm-selftest-lock ' "$w" && cat "$STUB/holder" ;;
   inspect*) echo "--- about ${!#}" ;;
   logs*) echo "words of ${!#}" ;;
   "volume ls"*) awk -v p="$project" '$1 == "volume" && (p == "" || $3 == p) { print $2 }' "$w" ;;
   "volume inspect"*) grep -q "^volume $3 " "$w" ;;
-  "volume create"*) echo "volume ${!#} deploy" >> "$w" ;;
+  "volume create"*) [ -e "$STUB/no lock" ] || echo "volume ${!#} deploy" >> "$w" ;;
   "network ls"*) awk -v p="$project" '$1 == "network" && (p == "" || $3 == p) { print $2 }' "$w" ;;
   images*) awk -v p="$project" '$1 == "image" && (p == "" || $4 == p) { print $2 }' "$w" ;;
   "image rm"*) shift 2; [ ! -e "$STUB/stuck" ] || exit 1; for one; do drop image 2 "$one"; done ;;
@@ -262,8 +294,13 @@ said="$(sed -n "${n}p" "$STUB/states")"
 if [ "$TASK" ]; then
   printf 'state     %s, 5 s ago\npull      #2 %s\n' "${said%%|*}" "${said#*|}"
   echo "reason    the tests failed"
-elif [ -e "$STUB/forgets" ] && grep -q stopped "$STUB/world.was" 2> /dev/null; then echo "no tasks"
-else echo "  0a1b2c3d  backend  merged  try 1"; fi
+else
+  word="$(grep -qs stopped "$STUB/world.was" && echo after || echo before)"
+  if [ -e "$STUB/$word" ]; then echo "swarm    not running: seaweedfs — make start"
+  else echo "swarm    all runs: the spine, Forgejo"; fi
+  if [ "$word" = after ] && [ -e "$STUB/forgets" ]; then echo "no tasks"
+  else echo "  0a1b2c3d  backend  merged  try 1"; fi
+fi
 """
 RESULTS = r"""#!/bin/bash
 : "${STUB:=$HOME/stub}"
@@ -292,7 +329,7 @@ class Beside(Tree):
         links_apart(self)
         for name in ("selftest", "selftest_lib", "repos_lib", "source_lib"):
             shutil.copy2(f"{ROOT}/scripts/{name}.sh", self.dir / "scripts")
-        for name in ("deploy/compose.yaml", ".env.example"):
+        for name in ("deploy/compose.yaml", "deploy/compose.ollama-host.yaml", ".env.example"):
             shutil.copy2(f"{ROOT}/{name}", self.dir / name)
         # this machine's memory is what a test says it is
         with open(self.dir / "scripts/selftest_lib.sh", "a") as f:
@@ -402,6 +439,29 @@ def test_what_this_shell_says_to_the_first_swarm_is_not_passed_on(beside):
     assert "\nMODEL_SERVER=host\nMODEL_SERVER_HOST=" in env
 
 
+def recording(where, tool):
+    """The tool, which writes down its command line: what everybody on a machine can read."""
+    real = shutil.which(tool)
+    path = where / tool
+    path.unlink(missing_ok=True)
+    lines = where / f"{tool}.lines"
+    path.write_text(f'#!/bin/bash\nprintf "%s\\n" "$*" >> "{lines}"\nexec {real} "$@"\n')
+    path.chmod(0o755)
+    return lines
+
+
+def test_no_login_stands_on_a_command_line(beside):
+    lines = recording(beside.stub, "env")
+    login = {"HTTPS_PROXY": "http://jdoe:hunter22@proxy.example:3128", "DOCKER_AUTH_CONFIG": "aUtH"}
+    beside.selftest(**login, **{"npm_config_//r/:_authToken": "t0ken"})
+    given = (beside.stub / "given-env").read_text()
+    assert "HTTPS_PROXY=http://jdoe:hunter22@" in given and "DOCKER_AUTH_CONFIG=aUtH\n" in given
+    assert "t0ken" not in given
+    said = lines.read_text()
+    assert "bash -c make start" in said
+    assert not [x for x in ("hunter22", "aUtH", "t0ken") if x in said]
+
+
 def test_the_models_work_gets_three_tries(beside):
     beside.states("red|", "in review|red in full: test_x", "merged|")
     assert "SELFTEST: PASS" in beside.selftest()
@@ -425,13 +485,30 @@ def test_a_start_that_fails_is_taken_away_too(beside):
         and "container s1 swarm-selftest postgres" in beside.world.read_text()
     )
     left = beside.dir / "deploy/.local/selftest"
-    assert (left / "swarm").exists() and not (left / "lock").exists()
+    assert (left / "swarm").exists() and "selftest-lock" not in beside.world.read_text()
     assert "nothing of the second swarm is left" in beside.selftest(OFF="1")
     assert beside.world.read_text() == FIRST and not (left / "swarm").exists()
     beside.selftest(ok=False, KEEP="1")
     (beside.stub / "bad start").unlink()
-    (beside.stub / "working_dir").write_text(f"{beside.dir}/deploy/.local/selftest/swarm/deploy\n")
     assert "SELFTEST: PASS" in beside.selftest() and beside.world.read_text() == FIRST
+
+
+def test_a_build_that_goes_on_leaves_no_image(beside):
+    """One image does not build: the two others would come after the end, and stay."""
+    (beside.dir / "scripts/start.sh").write_text(open(f"{ROOT}/scripts/start.sh").read())
+    build = """\
+if [ "$1" = build ]; then
+  case "$*" in *Containerfile.agent*) exit 1 ;; esac
+  /bin/sleep 3; while [ "$1" != -t ]; do shift; done; echo "image $2 i9 -" >> "$STUB/world"; exit
+fi
+"""
+    docker = beside.stub / "docker"
+    docker.write_text(docker.read_text().replace('w="$STUB/world"\n', 'w="$STUB/world"\n' + build))
+    beside.git(beside.dir, "commit", "-qam", "the real one")
+    said = beside.selftest(ok=False)
+    assert "the image swarm-agent:selftest does not build" in said, said
+    time.sleep(4)
+    assert beside.world.read_text() == FIRST
 
 
 def test_it_fails_when_something_that_was_there_is_gone(beside):
@@ -496,7 +573,6 @@ def test_what_ends_it_takes_the_second_swarm_away(beside, how):
     assert beside.world.read_text() == FIRST
     assert "verdict FAIL\nwhy " in beside.result()
     assert beside.log().rstrip().splitlines()[-1].startswith("SELFTEST: FAIL — ")
-    assert not (beside.dir / "deploy/.local/selftest/lock").exists()
 
 
 def test_an_end_that_nobody_wrote_takes_it_away_too(beside):
@@ -504,7 +580,7 @@ def test_an_end_that_nobody_wrote_takes_it_away_too(beside):
         f.write('second_compose() { "$RUNTIME" volume create x; exit 3; }\n')
     assert "SELFTEST: FAIL — ended before its end" in beside.selftest(ok=False)
     left = beside.dir / "deploy/.local/selftest"
-    assert not (left / "swarm").exists() and not (left / "lock").exists()
+    assert not (left / "swarm").exists() and "selftest-lock" not in beside.world.read_text()
 
 
 def test_in_a_hook_or_an_alias_of_git_it_leaves_this_branch_alone(beside):
@@ -524,6 +600,8 @@ def test_what_the_walk_looks_at(beside):
         ("dirties", "make results changed the checkout"),
         ("unstoppable", "something of it still runs after make stop"),
         ("forgets", "the task is forgotten after stop and start"),
+        ("before", "make status says that a part of the swarm does not run"),
+        ("after", "make status says that a part of the swarm does not run"),
     ):
         beside.has(word)
         assert f"SELFTEST: FAIL — {said}" in beside.selftest(ok=False), word
@@ -545,24 +623,22 @@ def test_it_does_not_start(beside):
     (beside.stub / "busy").write_text("2\n")
     assert "2 task(s) are under way" in beside.selftest(ok=False)
     (beside.stub / "busy").unlink()
-    lock = beside.dir / "deploy/.local/selftest/lock"
-    lock.mkdir(parents=True)
-    (lock / "pid").write_text(f"{os.getpid()}\n")
-    said = beside.selftest(ok=False)
-    assert f"another self-test runs, process {os.getpid()}." in said and f"Delete {lock}" in said
-    assert lock.exists()  # it is the other one's
-    (lock / "pid").write_text("999999999\n")  # one that was killed
-    # another checkout's
-    beside.world.write_text(FIRST + "container z swarm-selftest postgres x up\n")
-    far = beside.tmp / "far/deploy/.local/selftest"
-    (far / "lock").mkdir(parents=True)
-    (far / "swarm/deploy").mkdir(parents=True)
-    (far / "lock/pid").write_text(f"{os.getpid()}\n")
-    (beside.stub / "working_dir").write_text(f"{far}/swarm/deploy\n")
-    assert "a self-test of another checkout runs" in beside.selftest(ok=False)
-    assert "container z" in beside.world.read_text() and "s1" not in beside.calls()
-    (far / "lock/pid").unlink()
+    # another one, of whatever checkout on this machine, and it has no container yet
+    world = FIRST + "image swarm-agent:selftest i9 -\nvolume swarm-selftest-lock -\n"
+    for env in ({}, {"OFF": "1"}):
+        beside.world.write_text(world)
+        (beside.stub / "holder").write_text(f"{os.getpid()} /srv/an other/swarm\n")
+        said = beside.selftest(ok=False, **env)
+        assert f"another self-test runs: process {os.getpid()}, in /srv/an other/swarm." in said
+        assert "docker volume rm swarm-selftest-lock" in said and beside.world.read_text() == world
+    # one that was killed
+    (beside.stub / "holder").write_text("999999999 /srv/an other/swarm\n")
     assert "SELFTEST: PASS" in beside.selftest() and beside.world.read_text() == FIRST
+    beside.has("no lock")
+    (beside.stub / "docker").write_text(
+        (beside.stub / "docker").read_text().replace("*swarm-selftest-lock) grep", "*nothing) grep")
+    )
+    assert "by which only one self-test runs at a time, could not" in beside.selftest(ok=False)
 
 
 def test_the_memory_it_needs(beside):
@@ -577,6 +653,10 @@ def test_the_memory_it_needs(beside):
     assert "SELFTEST: PASS" in beside.selftest()
     (beside.stub / "free").write_text("2\n")
     assert "2 GB of memory are free, and 3 are needed" in beside.selftest(ok=False)
+    # what an earlier one left has some of it: it goes first
+    beside.world.write_text(FIRST + "container z swarm-selftest postgres x up\n")
+    beside.selftest(ok=False)
+    assert beside.world.read_text() == FIRST
 
 
 def test_an_archive_without_git_keeps_this_machines_keys(beside):
@@ -690,6 +770,30 @@ def test_every_part_of_a_secret_is_left_out(told):
     )
     assert "\nA_KEY" not in said and "cmV0S2V5VGFpbA" not in said and "horse battery" not in said
     assert "\nand 5 that it does not know\n" in said  # the last line of the key among them
+
+
+def test_a_name_in_small_letters_is_a_secrets_too(told):
+    said = told("github_token=abcd1234efgh\n", "why it said abcd1234efgh and zyxw9876vuts",
+                openai_api_key="zyxw9876vuts")  # fmt: skip
+    assert "why it said [#1] and [#1]\n" in said
+
+
+def test_no_secret_stands_on_a_command_line(told):
+    lines = [recording(told.beside.stub, tool) for tool in ("grep", "awk", "sed")]
+    told("OPENAI_API_KEY=sk-from-dotenv-1234\nMY_AUTH=server\n", GITHUB_TOKEN="ghp_FROMTHESHELL")
+    for file in lines:
+        said = file.read_text()
+        assert not [x for x in ("sk-from", "ghp_FROM", "s3cret-value") if x in said], file
+
+
+def test_the_registry_of_a_company_is_left_out(told):
+    said = told(doctor="DIFFERENT IMAGE: nats:2.12.15 is registry.acme.example/mirror/nats@sha256:"
+                "00aa , recorded is sha256:0764\nis localhost:5000/acme/x:3 and "
+                "ghcr.io/astral-sh/uv:0.11.33\nscripts/a.sh:3: ./b/c.sh:4: deploy/.env:7: "
+                "~/acme.d/x: docs/a.b/c:2")  # fmt: skip
+    assert "nats:2.12.15 is [#4]@sha256:00aa , recorded is sha256:0764\n" in said
+    assert "\nis [#4]:3 and ghcr.io/astral-sh/uv:0.11.33\n" in said
+    assert "scripts/a.sh:3: ./b/c.sh:4: deploy/.env:7: ~/acme.d/x: docs/a.b/c:2\n" in said
 
 
 def test_a_dummy_is_no_secret(told):

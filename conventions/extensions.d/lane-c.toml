@@ -5,6 +5,7 @@
 # of tests with words for pytest, or a command of this repository.
 
 # --- kinds with requirements of their own (tests/test_lane_c_contracts.py) ---------------
+# task-source.<name>.json says what the home of a source answers when one issue is ready there
 
 [[extension]]
 kind = "task-source"

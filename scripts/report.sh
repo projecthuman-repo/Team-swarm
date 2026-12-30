@@ -20,8 +20,10 @@ here="$(pwd -P)"
 # --- what must not be in it ----------------------------------------------------------
 # What stands in this repository is no secret and tells nobody apart: the `ollama` that people
 # write where a key is asked for, a user called swarm. So such a value stays as it is
-ours() { grep -rqwF --include '*.sh' --include '*.yaml' --include '*.mk' --include Makefile --include .env.example \
-  --exclude-dir .local -e "$1" .env.example Makefile mk scripts deploy 2> /dev/null; }
+ours() { # it comes on standard input: what stands on a command line can be read by everybody here
+  grep -rqwF --include '*.sh' --include '*.yaml' --include '*.mk' --include Makefile --include .env.example \
+    --exclude-dir .local -f /dev/stdin .env.example Makefile mk scripts deploy 2> /dev/null <<< "$1"
+}
 SECRETIVE='(TOKEN|KEY|SECRET|PASS|PASSWORD|PASSWD|CREDENTIALS?|AUTH|COOKIE)'
 settings() { # of a file like deploy/.env: every value whose name says that it is a secret, and
   # every line of one that goes over several lines
@@ -34,12 +36,12 @@ settings() { # of a file like deploy/.env: every value whose name says that it i
         open = substr(value, 1, 1); value = substr(value, 2)
         if (at = index(value, open)) { value = substr(value, 1, at - 1); open = "" }
       } else { sub(/[ \t]+#.*/, "", value) }
-      if (open != "" || name ~ secretive) print value
+      if (open != "" || toupper(name) ~ secretive) print value
     }' "$1" 2> /dev/null
 }
 {
   cat "$SECRETS"/* 2> /dev/null
-  for name in $(compgen -e | grep -E "$SECRETIVE"); do printf '%s\n' "${!name}"; done
+  for name in $(compgen -e | grep -iE "$SECRETIVE"); do printf '%s\n' "${!name}"; done
   settings deploy/.env
   settings .env
 } > "$work/values"
@@ -67,12 +69,16 @@ names | awk -F '\t' '$1 != "" && $1 != "/" { print length($1) "\t" $0 }' | sort 
 # the addresses that the product itself knows: no one's own
 grep -rhoE --include '*.sh' --include '*.yaml' --include '*.lock' --exclude-dir .local "[a-z][a-z0-9+]*://[^][/[:space:]\"'\`<>(){}\$\\]+" \
   scripts deploy 2> /dev/null | sort -u > "$work/known"
+# and the registries of its images: theirs are written without a scheme
+awk -F / 'NF > 1 && $1 ~ /[.:]/ { print $1 }' deploy/images.lock 2> /dev/null | sort -u > "$work/registries"
 clean() { # what was read, without them: plain text for awk, no pattern
-  awk -F '\t' -v secrets="$work/secrets" -v names="$work/names" -v known="$work/known" '
+  awk -F '\t' -v secrets="$work/secrets" -v names="$work/names" -v known="$work/known" \
+    -v registries="$work/registries" '
     BEGIN {
       while ((getline line < secrets) > 0) secret[++n] = line
       while ((getline line < names) > 0) { split(line, part, "\t"); name[++m] = part[1]; as[m] = part[2] }
       while ((getline line < known) > 0) ours[line] = 1
+      while ((getline line < registries) > 0) registry[line] = 1
     }
     function put(text, old, new, whole,   at, out, end) { # whole: not as a part of a longer word
       while ((at = index(text, old)) > 0) {
@@ -96,11 +102,22 @@ clean() { # what was read, without them: plain text for awk, no pattern
       }
       return out text
     }
+    function images(text,   out, all, host) { # an image of a registry that is not one of those
+      while (match(text, /[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?\/[^ \t"\047`<>,;@]+(@sha256)?:/)) {
+        all = substr(text, RSTART, RLENGTH)
+        host = substr(all, 1, index(all, "/") - 1)
+        if (host ~ /[.:]/ && !(host in registry) && substr(text, 1, RSTART - 1) !~ /[\/.~_\]]$/)
+          all = "[#4]" (all ~ /@sha256:$/ ? "@sha256:" : ":")
+        out = out substr(text, 1, RSTART - 1) all
+        text = substr(text, RSTART + RLENGTH)
+      }
+      return out text
+    }
     {
       line = $0
       for (i = 1; i <= n; i++) line = put(line, secret[i], "[#1]", length(secret[i]) < 6)
       for (i = 1; i <= m; i++) line = put(line, name[i], as[i], 1)
-      print places(line)
+      print images(places(line))
     }' \
     | sed -E -e 's#(gh[a-z]_|github_pat_|glpat-|hvs\.|sk-)[A-Za-z0-9_-]{8,}#[\#1]#g'
 }

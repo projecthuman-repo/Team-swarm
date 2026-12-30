@@ -53,7 +53,10 @@ for name in agent ingest relay; do
   pids+=("$!:$name")
 done
 for one in "${pids[@]}"; do
-  wait "${one%%:*}" || { tail -15 "$LOGS/build-${one#*:}.log" >&2; die "the image swarm-${one#*:}:dev does not build — $LOGS/build-${one#*:}.log"; }
+  wait "${one%%:*}" || {
+    kill "${pids[@]%%:*}" 2> /dev/null # lane C: the others would leave images after the end
+    wait
+    tail -15 "$LOGS/build-${one#*:}.log" >&2; die "the image swarm-${one#*:}:dev does not build — $LOGS/build-${one#*:}.log"; }
 done
 
 # --- the spine ---------------------------------------------------------------------------

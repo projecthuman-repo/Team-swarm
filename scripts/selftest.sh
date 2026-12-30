@@ -26,17 +26,13 @@ TASK_HOURS=4 # one task's time, waiting included
 [ -n "$RUNTIME" ] || die "neither podman nor docker found: make doctor"
 "$RUNTIME" info > /dev/null 2>&1 || die "$(basename "$RUNTIME") does not answer: make doctor"
 mkdir -p "$SELFTEST" "$LOGS"
-at_work() { kill -0 "$(grep -E '^[1-9][0-9]*$' "$1" 2> /dev/null || echo none)" 2> /dev/null; }
-if ! mkdir "$SELFTEST/lock" 2> /dev/null; then
-  ! at_work "$SELFTEST/lock/pid" || die "another self-test runs, process $(cat "$SELFTEST/lock/pid"). Is that one something else? Delete $(pwd -P)/$SELFTEST/lock"
-fi
-echo $$ > "$SELFTEST/lock/pid"
-trap 'rm -rf "${SELFTEST:?}/lock"' EXIT
-elsewhere="$("$RUNTIME" ps -aq --filter "label=com.docker.compose.project=$SECOND" | head -1)"
-if [ -n "$elsewhere" ]; then # a checkout beside this one may be at it
-  elsewhere="$("$RUNTIME" inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$elsewhere")"
-  [ "$elsewhere" = "$(pwd -P)/$SELFTEST/swarm/deploy" ] || ! at_work "$elsewhere/../../lock/pid" \
-    || die "a self-test of another checkout runs: $elsewhere"
+trap unlock EXIT
+if ! lock; then
+  has="$(holder)"
+  case "${has%% *}" in "" | *[!0-9]*) ;; *) ! at_work "${has%% *}" \
+    || die "another self-test runs: process ${has%% *}, in ${has#* }. Is that process something else? $(basename "$RUNTIME") volume rm $LOCK" ;; esac
+  "$RUNTIME" volume rm "$LOCK" > /dev/null 2>&1 # of one that was killed
+  lock || die "the volume $LOCK, by which only one self-test runs at a time, could not be made"
 fi
 place="$(pwd -P)/$SELFTEST" tree="$(pwd -P)/$SELFTEST/swarm"
 if [ -n "${OFF:-}" ]; then
@@ -50,6 +46,7 @@ if running postgres; then
     "SELECT count(*) FROM tasks WHERE status IN ('pending', 'claimed')" 2> /dev/null || echo 0)"
   [ "${busy:-0}" = 0 ] || die "$busy task(s) are under way: the self-test would take the model from them. make status"
 fi
+take_away || die "what an earlier self-test left could not be taken away: containers and volumes $SECOND…"
 model_of_the_first
 free="$(free_gb)" needed="$(needs_gb)"
 [ "${free:-$needed}" -ge "$needed" ] || die "$free GB of memory are free, and $needed are needed: 3 for the second swarm$([ "$needed" = 3 ] || echo ', 8 for the model'). Close something, or make stop"
@@ -107,7 +104,7 @@ end() { # $1 = PASS or FAIL, $2 = why
   fi
   result "$verdict" "$why"
   echo "SELFTEST: $verdict${why:+ — $why}"
-  rm -rf "${place:?}/lock"
+  unlock
   sleep 1 # tee writes the last line
   [ "$verdict" = PASS ] && exit 0
   exit 1
@@ -126,7 +123,6 @@ trap 'end FAIL "ended before its end"' EXIT
 
 mark "commit ${commit:-none}, $(uname -srm)"
 others > "$place/before" && [ -s "$place/before" ] || fail "what is on this machine could not be listed"
-take_away || fail "what an earlier self-test left could not be taken away"
 
 # --- the second swarm -----------------------------------------------------------------
 rm -rf "${place:?}/swarm" "${place:?}/numbers"
@@ -168,14 +164,16 @@ E
 
 # --- the guide's commands in it ------------------------------------------------------------
 # with what a new terminal has, and nothing that this shell, or make, says to the first swarm
-while IFS= read -r name; do [ -z "$name" ] || GIVE+=("$name=${!name}"); done <<< "$(machine_env)"
-GIVE+=("RUNTIME=$RUNTIME")
+GIVE+=("RUNTIME=$RUNTIME" "GIT_CEILING_DIRECTORIES=$place") # git does not look above the copy
 for name in FETCH_PROXY FETCH_CA FETCH_NETWORK SWARM_BIND_ADDR; do
   value="$(chosen "$name")"
   [ -z "$value" ] || GIVE+=("$name=$value")
 done
-second() { # $1 = a command line, in the second swarm's tree; git does not look above it
-  (cd "$tree" && env -i "GIT_CEILING_DIRECTORIES=$place" "${GIVE[@]}" bash -c "$1" < /dev/null)
+hide=()
+while IFS= read -r name; do hide+=(-u "$name"); done <<< "$(foreign_env)"
+second() { # $1 = a command line, in the second swarm's tree. What it is given is exported: a
+  # login in a proxy's address does not stand on a command line
+  (cd "$tree" && export "${GIVE[@]}" && exec env "${hide[@]}" bash -c "$1" < /dev/null)
 }
 step() { # shows and runs a command of the guide; its output also in $out
   local start rc took
@@ -228,7 +226,9 @@ steps="${steps}step the task, $(($(date +%s) - asked)) s, $state after $try trie
 "
 case "$state" in merged*) ;; *) fail "nothing was merged in three tries, the last: ${state% } $(sed -n 's/^reason  *//p' <<< "$said")" ;; esac
 
+all_runs() { grep -q '^swarm  *all runs' <<< "$out" || fail "make status says that a part of the swarm does not run"; }
 step "$(line 5)" || fail "make status failed"
+all_runs
 step "$(line 6)" || fail "make results failed"
 [ -n "$(git -C "$place/numbers" ls-tree swarm-integration evenness.py)" ] || fail "the change is not on swarm-integration"
 [ -z "$(git -C "$place/numbers" status --porcelain)" ] || fail "make results changed the checkout"
@@ -242,6 +242,7 @@ step "$(line 7)" || fail "make stop failed"
 [ -z "$(second_ids -q)" ] || fail "something of it still runs after make stop"
 step "$(line 8)" || fail "make start after make stop failed"
 step "$(line 9)" || fail "make status failed after stop and start"
+all_runs
 grep -q "${task:0:8} .*merged" <<< "$out" || fail "the task is forgotten after stop and start"
 if cat "$tree"/deploy/.secrets/* 2> /dev/null | grep -E '.{8,}' | grep -qFf - "$LOGS/selftest.log"; then
   fail "a secret is in the log"

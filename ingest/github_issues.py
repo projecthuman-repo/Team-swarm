@@ -368,14 +368,13 @@ async def read(github: GitHub) -> list[str]:
         except (requests.RequestException, ValueError) as err:
             trouble.append(f"the issues of {home} could not be read: {err}")
             continue
-        sync.OWNER, _, sync.REPO = repo.partition("/")
         try:
             if issues:
-                await sync.ingest(issues)
+                await sync.ingest(issues, repo)
         except Exception:  # noqa: BLE001 - which one it is, the next lines find out
             for it in issues:
                 try:
-                    await sync.ingest([it])
+                    await sync.ingest([it], repo)
                 except Exception as err:  # noqa: BLE001 - one issue holds up no other
                     trouble.append(f"{it['ext_id']} is no task: {type(err).__name__}: {err}")
     return trouble

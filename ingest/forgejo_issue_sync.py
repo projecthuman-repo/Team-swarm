@@ -123,7 +123,14 @@ def subject_for(role: str, tier: str) -> str:
     return f"swarm.tasks.{role}.{tier}" if tier else f"swarm.tasks.{role}"
 
 
-async def ingest(issues: list[dict]) -> int:
+async def ingest(issues: list[dict], repo: str = "") -> int:
+    """`repo` (lane C): <owner>/<name> in the swarm, whose these are. Another source than
+    this Forgejo has to say it, or the work would go to the first one."""
+    global OWNER, REPO
+    if repo:
+        OWNER, _, REPO = repo.partition("/")
+    elif strange := next((it["ext_id"] for it in issues if it.get("ext_id")), ""):
+        raise ValueError(f"whose is {strange}? ingest(issues, '<owner>/<name>')")
     pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=2)
     try:
         return await _ingest(pool, issues)
