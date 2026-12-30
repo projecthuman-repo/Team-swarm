@@ -5,11 +5,13 @@ import logging
 import os
 import shutil
 import subprocess
+import time
 from types import SimpleNamespace
 
 import pytest
 
 from agent import escalation_claude as esc
+from agent.sandbox import extract_patch
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
@@ -104,3 +106,154 @@ def test_the_sample_is_committed_without_the_users_signature_or_hooks(tmp_path):
     code = f'set -e; work="{tmp_path}/work" ADMIN=swarm-admin\n{part}'
     r = subprocess.run(["bash", "-c", code], env=env, text=True, capture_output=True)
     assert r.returncode == 0, r.stderr
+
+
+# An answer of claude-opus-4-8 on 2026-12-30, word for word (its closing notes left out;
+# docs/loop/lane-g/escalation-4.4-answers.log, 2): both counts are one too high, there is no
+# `diff --git` line, and git called the patch corrupt.
+REPLY = '''I'll produce a surgical diff creating the two new files.
+
+```diff
+--- /dev/null
++++ b/slug.py
+@@ -0,0 +1,10 @@
++import re
++
++
++def slugify(text):
++    """Lower-case text; runs of non-alphanumerics become one '-'.
++
++    No leading or trailing '-'.
++    """
++    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+--- /dev/null
++++ b/tests/test_slug.py
+@@ -0,0 +1,6 @@
++from slug import slugify
++
++
++def test_hello_world():
++    assert slugify("Hello, World!") == "hello-world"
+```
+'''
+CHANGE = """--- a/a.txt
++++ b/a.txt
+@@ -1,{old} +1,{new} @@ def f():
+ one
+-two
+--- 2
++2
++++ 3
+
+ four
+@@ -9 +9 @@
+-nine
++9
+"""
+
+
+def fenced(diff):
+    return f"Here it is.\n\n```diff\n{diff}```\nDone.\n"
+
+
+@pytest.fixture
+def repo(tmp_path):
+    def git(*args, **kw):
+        return subprocess.run(["git", *args], cwd=tmp_path, text=True, capture_output=True, **kw)
+
+    git("init", "-q")
+    (tmp_path / "a.txt").write_text("one\ntwo\n-- 2\n\nfour\nfive\nsix\nseven\nnine\n")
+    git("add", "-A")
+    git.at = tmp_path
+    return git
+
+
+def test_a_patch_with_miscounted_hunks_is_applied_whole(repo):
+    patch = extract_patch(REPLY)
+    assert "@@ -0,0 +1,9 @@" in patch and "@@ -0,0 +1,5 @@" in patch
+    r = repo("apply", "--index", "-", input=patch)
+    assert r.returncode == 0, r.stderr
+    assert (repo.at / "slug.py").read_text().endswith('.strip("-")\n')
+    assert (repo.at / "tests/test_slug.py").read_text().endswith('== "hello-world"\n')
+
+
+@pytest.mark.parametrize("old,new", [(5, 5), (4, 4), (6, 7), (2, 9)])
+def test_a_change_keeps_every_line_whatever_was_counted(repo, old, new):
+    patch = extract_patch(fenced(CHANGE.format(old=old, new=new)))
+    assert patch == CHANGE.format(old=5, new=5)  # and a right count is left alone
+    r = repo("apply", "--index", "-", input=patch)
+    assert r.returncode == 0, r.stderr
+    assert (repo.at / "a.txt").read_text() == "one\n2\n++ 3\n\nfour\nfive\nsix\nseven\n9\n"
+
+
+def test_an_empty_line_that_was_counted_stays_the_hunks(repo):
+    """Without it the hunk has no line after its change, and git looks for it at the
+    end of the file only."""
+    change = "--- a/a.txt\n+++ b/a.txt\n@@ -2,3 +2,3 @@\n two\n--- 2\n+-- 3\n\n"
+    other = "--- /dev/null\n+++ b/b.txt\n@@ -0,0 +1 @@\n+b\n"
+    patch = extract_patch(fenced(change + other))
+    assert patch == change + other
+    r = repo("apply", "--index", "-", input=patch)
+    assert r.returncode == 0, r.stderr
+    assert (repo.at / "a.txt").read_text() == "one\ntwo\n-- 3\n\nfour\nfive\nsix\nseven\nnine\n"
+
+
+NEW = "--- /dev/null\n+++ b/n.md\n@@ -0,0 +1,{} @@\n"
+
+
+@pytest.mark.parametrize("reply", [
+    NEW.format(3) + "+a\n+b\n+c\n-- \n2.43.0\n",  # `git format-patch` signs its patches
+    fenced(NEW.format(3) + "+a\n+b\n+c\n-- \n2.43.0\n"),
+    NEW.format(3) + "+a\n+b\n+c\n\n- `n.md` is new\n",  # no fence: what follows is not the diff's
+    fenced(NEW.format(5) + "+a\n+```sh\n+b\n+```\n+c\n"),
+    fenced(NEW.format(9) + "+a\n+```sh\n+b\n+```\n+c\n"),
+])  # fmt: skip
+def test_what_is_not_the_diffs_changes_nothing(repo, reply):
+    r = repo("apply", "--index", "-", input=extract_patch(reply))
+    assert r.returncode == 0, r.stderr
+    assert (repo.at / "n.md").read_text() in ("a\nb\nc\n", "a\n```sh\nb\n```\nc\n")
+
+
+@pytest.mark.parametrize("reply", [
+    "```diff\n" + NEW.format(50) + "+a\n+b\n",  # cut short
+    NEW.format(50) + "+a\n+b\n",
+    fenced(NEW.format(4) + "+a\n+b\nc\n+d\n"),  # a line without its sign
+    fenced("--- a/a.txt\n+++ b/a.txt\n@@ -1,6 +1,6 @@\n-one\n+1\n two\n -- 2\n\nfour\n-five\n+5\n"),
+    fenced(f"--- a/a.txt\n+++ b/a.txt\n@@ -{'9' * 5000} +1 @@\n-one\n+1\n"),
+])  # fmt: skip
+def test_a_patch_with_a_part_missing_is_still_refused(repo, reply):
+    assert repo("apply", "--index", "-", input=extract_patch(reply)).returncode
+    assert repo("status", "--porcelain").stdout == "A  a.txt\n"  # as before, nothing else
+
+
+EDIT = "--- a/a.txt\n+++ b/a.txt\n@@ -1,{} +1,{} @@\n-one\n+1\n two\n"
+BOTH = "{}\n" + fenced(NEW.format(1) + "+a\n")
+
+
+@pytest.mark.parametrize("first", [
+    f"````diff\n{EDIT.format(2, 2)}````",  # how a diff of a document is quoted
+    f"1. Here:\n\n   ```diff\n{EDIT.format(2, 2)}   ```",
+    f"1. Here: ```diff\n{EDIT.format(2, 2)}```",
+])  # fmt: skip
+def test_no_file_of_an_unusual_answer_is_left_out(repo, first):
+    r = repo("apply", "--index", "-", input=extract_patch(BOTH.format(first)))
+    assert r.returncode == 0, r.stderr
+    assert (repo.at / "a.txt").read_text().startswith("1\ntwo\n")
+    assert (repo.at / "n.md").read_text() == "a\n"
+
+
+@pytest.mark.parametrize("reply", [
+    # a fence of the document that lost its sign; the second file cut short
+    fenced(NEW.format(6) + "+# N\n+\n```sh\n+make\n```\n+end\n"),
+    fenced(EDIT.format(5, 5)) + "```diff\n" + NEW.format(9) + "+a\n",
+])  # fmt: skip
+def test_half_an_answer_is_still_refused(repo, reply):
+    assert repo("apply", "--index", "-", input=extract_patch(reply)).returncode
+    assert repo("status", "--porcelain").stdout == "A  a.txt\n"
+
+
+def test_a_long_answer_takes_no_time():
+    start = time.monotonic()
+    extract_patch(fenced(NEW.format(1) + "+a\n" + "\n" * 50_000 + "x\n"))
+    extract_patch(fenced(NEW.format(1) + "+a\n" + "\n" * 50_000))
+    assert time.monotonic() - start < 2  # it runs on the lane's event loop

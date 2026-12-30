@@ -2077,6 +2077,38 @@ async def push_branch(repo: str, env: dict, branch: str, base: str | None = None
 
 
 _FENCE_RE = re.compile(r"```[\w+-]*\n(.*?)```", re.S)
+# a fence that opens and closes at the start of a line, and what follows on that line:
+# inside it a diff of a document may have fences of its own
+_WHOLE_FENCE_RE = re.compile(r"^(`{3,})[\w+-]*\n(.*?)^\1`*([^\n]*)", re.S | re.M)
+_HUNK_RE = re.compile(r"@@ -(\d{1,9})(?:,(\d{1,9}))? \+(\d{1,9})(?:,(\d{1,9}))? @@")
+
+
+def _count_hunks(diff: str) -> str:
+    """The diff with the line counts its hunks really have. A model writes them by
+    feel; git calls such a patch corrupt, or drops the lines beyond the count.
+
+    Not for a hunk that ends in a line no diff has: there the count is all that
+    tells of a line that is missing.
+    (`git apply --recount` reads the next file's `---` line as a removed one when
+    no `diff --git` line comes before it, and models leave that out.)"""
+    lines = diff.split("\n")
+    for i, line in enumerate(lines):
+        head = _HUNK_RE.match(line)
+        if not head:
+            continue
+        old, new, end = 0, 0, i + 1
+        while end < len(lines) and (mark := lines[end][:1] or " ") in " +-\\":
+            if [x[:4] for x in lines[end : end + 3]] == ["--- ", "+++ ", "@@ -"]:
+                break  # the next file
+            old, new, end = old + (mark in " -"), new + (mark in " +"), end + 1
+        if end < len(lines) and not lines[end].startswith(("@@ -", "diff --git ", "--- ")):
+            continue
+        said = int(head[2] or 1), int(head[4] or 1)
+        while (old, new) != said and not lines[end - 1]:
+            old, new, end = old - 1, new - 1, end - 1  # empty, and not counted: between files
+        if (old, new) != said:
+            lines[i] = f"@@ -{head[1]},{old} +{head[3]},{new} @@{line[head.end() :]}"
+    return "\n".join(lines)
 
 
 def extract_patch(reply: str) -> str:
@@ -2086,8 +2118,16 @@ def extract_patch(reply: str) -> str:
     fence per file is one patch, and applying only its first block would
     push a change the model did not write. Without fences, the diff is
     everything from the first `diff --git` or `--- ` line.
+
+    Hunks are counted anew only where nothing can be missing: every diff of the
+    reply stands in a fence that is closed.
     """
     start = re.compile(r"^(diff --git |--- )", re.M)
+    whole = _WHOLE_FENCE_RE.findall(reply)
+    diffs = [block[m.start() :].rstrip("\n") for _, block, _ in whole if (m := start.search(block))]
+    if diffs and not any(after.strip() for *_, after in whole):
+        if not start.search(_WHOLE_FENCE_RE.sub("", reply)):
+            return "".join(_count_hunks(diff) + "\n" for diff in diffs)
     parts = []
     for block in _FENCE_RE.findall(reply):
         m = start.search(block)

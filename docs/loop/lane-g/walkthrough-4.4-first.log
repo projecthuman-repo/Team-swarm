@@ -32,19 +32,19 @@ start: the model runs in mode container — neither a usable GPU nor an Ollama h
 start: made deploy/.env
 start: Forgejo's SSH goes to port 2223: another program has the one before
 start: building the images (the first time takes some minutes; deploy/.local/logs/build-*.log)
- Container deploy-seaweedfs-1 Starting 
- Container deploy-postgres-1 Starting 
- Container deploy-openbao-1 Starting 
- Container deploy-valkey-1 Starting 
- Container deploy-nats-1 Starting 
- Container deploy-ollama-1 Started 
- Container deploy-seaweedfs-1 Started 
- Container deploy-postgres-1 Started 
- Container deploy-postgres-1 Waiting 
- Container deploy-openbao-1 Started 
- Container deploy-valkey-1 Started 
+ Container deploy-seaweedfs-1 Starting
+ Container deploy-postgres-1 Starting
+ Container deploy-openbao-1 Starting
+ Container deploy-valkey-1 Starting
+ Container deploy-nats-1 Starting
+ Container deploy-ollama-1 Started
+ Container deploy-seaweedfs-1 Started
+ Container deploy-postgres-1 Started
+ Container deploy-postgres-1 Waiting
+ Container deploy-openbao-1 Started
+ Container deploy-valkey-1 Started
  Container deploy-postgres-1 Error dependency postgres failed to start
- Container deploy-nats-1 Started 
+ Container deploy-nats-1 Started
 dependency failed to start: container deploy-postgres-1 exited (1)
 make[1]: *** [Makefile:109: up] Error 1
 start: failed: make --no-print-directory up HOSTPORTS=0 — deploy/.local/logs/up.log

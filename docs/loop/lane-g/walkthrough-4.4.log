@@ -82,21 +82,21 @@ its checks (.swarm/checks.toml on integration, proposed by the swarm: read it):
   | [[fast]]
   | run = ["ruff", "check", "--force-exclude"]
   | files = ["**/*.py"]
-  | 
+  |
   | [[full]]
   | run = ["ruff", "check", "."]
-  | 
+  |
   | [[full]]
   | run = ["pytest", "-q"]
   | ok = [0, 5]
-  | 
+  |
   | [tests]
   | paths = ["tests/**", "test/**", "**/test_*.py", "**/*_test.py"]
   | run = ["pytest", "-q"]
-  | 
+  |
   | [protected]
   | paths = [".forgejo/**", ".github/**"]
-  | 
+  |
   | [toolchain]
   | python = "3.12"
 the swarm starts from GREEN: these checks pass on integration as it is
@@ -123,15 +123,15 @@ $ make status TASK=9907b594
 task      9907b594-8611-45af-85d5-561e121292bc  (backend, swarm/numbers)
 title     Add evenness.py with a function is_even and its tests
 state     merged, 8 s ago; given 22 min ago
-pull      #2 
+pull      #2
           http://localhost:3000/swarm/numbers/pulls/2
 change    2 file(s), 11 line(s)
 gate      first try green (fast 0 s, full 1 s), 0 repair(s)
 the gate's last words
   | $ ruff check .
   | All checks passed!
-  | 
-  | 
+  |
+  |
   | $ pytest -q
   | ..                                                                       [100%]
   | 2 passed in 0.01s
