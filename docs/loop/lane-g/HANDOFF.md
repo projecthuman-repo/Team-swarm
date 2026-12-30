@@ -1,4 +1,4 @@
-LANE-G: OPEN 9
+LANE-G: OPEN 7
 part one of two
 
 # Handoff of lane G
