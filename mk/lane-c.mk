@@ -7,13 +7,29 @@ lane-c-check: ## lane C: decide every row of docs/loop/lane-c/CHARTER.md from ar
 	@./scripts/lane_c_check.sh
 
 # --- C1: several repositories at once -------------------------------------------------
+# Where deploy/.env does not count (SWARM_DOTENV_IGNORE: the suite, scripts/dotenv_value.sh),
+# what `make start` and the others wrote beside it on this machine does not either
+OWN_STATE := $(if $(filter $(CURDIR)/deploy/.env $(realpath deploy/.env),$(SWARM_DOTENV_IGNORE)),/dev/null,deploy/.local)
 # The containers of the further ones, which scripts/repos_lib.sh writes
-ifneq ($(wildcard deploy/.local/compose.repos.yaml),)
+ifneq ($(wildcard $(OWN_STATE)/compose.repos.yaml),)
 COMPOSE += -f deploy/.local/compose.repos.yaml
 endif
-# REPO= is a word of the command line; a variable of that name in somebody's shell is not
+# REPO=, BRANCH=, SETTLED=, REWRITTEN= and UNPUSHED= are words of the command line; variables of those
+# names in somebody's shell are not
 ifneq ($(origin REPO),command line)
 unexport REPO
+endif
+ifneq ($(origin BRANCH),command line)
+unexport BRANCH
+endif
+ifneq ($(origin SETTLED),command line)
+unexport SETTLED
+endif
+ifneq ($(origin REWRITTEN),command line)
+unexport REWRITTEN
+endif
+ifneq ($(origin UNPUSHED),command line)
+unexport UNPUSHED
 endif
 
 repos: ## the repositories the swarm serves and whether they start from green; CHECK=1 [REPO=<name>] runs their checks again
@@ -31,6 +47,7 @@ repo-says = $(or $(shell $(repo-words) ./scripts/repos.sh settings),$(error no s
 repo-setting = $(patsubst $(1)=%,%,$(filter $(1)=%,$(repo-says)))
 dlq dlq-replay: export SWARM_REPOS = $(shell $(repo-words) ./scripts/repos.sh map replay)
 inject ingest: export SWARM_REPOS = $(shell $(repo-words) ./scripts/repos.sh map)
+inject ingest dlq dlq-replay escalation: export FORGEJO_OWNER = $(call repo-setting,FORGEJO_OWNER)
 escalation: export FORGEJO_REPO = $(call repo-setting,FORGEJO_REPO)
 escalation: export SWARM_REPO_KEY = $(call repo-setting,SWARM_REPO_KEY)
 escalation: export AGENT_IMAGE = $(call repo-setting,AGENT_IMAGE)
@@ -38,3 +55,15 @@ escalation: export AGENT_IMAGE = $(call repo-setting,AGENT_IMAGE)
 ifneq ($(filter command line,$(origin REPO))$(wildcard deploy/.local/used-repo),)
 inject: export FORGEJO_REPO = $(call repo-setting,FORGEJO_REPO)
 endif
+# a word of the command line goes before what is said above: both would be half of each
+ifeq ($(MAKELEVEL) $(origin REPO) $(origin FORGEJO_REPO),0 command line command line)
+$(error REPO=$(REPO) and FORGEJO_REPO=$(FORGEJO_REPO): give one of them)
+endif
+# The four agents, and what reads their queues or gives them tasks: for the first repository
+.PHONY: first-given first-kept
+swarm: first-given
+codex-engine engines chat: first-kept
+first-given:
+	@./scripts/repos.sh first swarm
+first-kept:
+	@./scripts/repos.sh first '$(firstword $(filter codex-engine engines chat,$(MAKECMDGOALS)))'

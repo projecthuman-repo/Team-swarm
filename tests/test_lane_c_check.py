@@ -53,7 +53,7 @@ HANDOFF = """LANE-C: READY
 
 **Not verified:**
 - a thing
-- the run against the real GitHub: lane M's
+- the run against the real GitHub: lane G's
 
 more
 """

@@ -71,7 +71,8 @@ async def known(conn, issue: dict) -> bool:
     """Ingested before — or before P1, whose key was the bare `forgejo#<number>`
     and named no repository: then the title tells whether it is this issue."""
     return bool(await conn.fetchval(
-        "SELECT 1 FROM tasks WHERE ext_id=$1 OR (ext_id=$2 AND repo IS NULL AND title=$3)",
+        "SELECT 1 FROM tasks WHERE lower(ext_id)=lower($1) "
+        "OR (ext_id=$2 AND repo IS NULL AND title=$3)",
         ext_id_of(issue), f"forgejo#{issue['number']}", issue["title"]))  # fmt: skip
 
 

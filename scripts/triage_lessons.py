@@ -61,7 +61,10 @@ async def issue_of(get, token: str, row) -> tuple[dict, object]:
                 raise
             continue
         named = re.match(r"\[failed\] task ([0-9a-f-]{36}):", issue.get("title") or "")
-        told = f"Task `{task}`" in (issue.get("body") or "")
+        # the task's own pull request begins with the same words, and is an issue here too
+        told = f"Task `{task}` ended `failed`" in (issue.get("body") or "")
+        if issue.get("pull_request"):
+            named = told = None
         if named[1] == task if named else told or len(places) == 1:
             return issue, read
     raise LookupError(f"none of {row['repo']} is about task {task}")

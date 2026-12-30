@@ -19,7 +19,11 @@ ME=forgejo-gates
 umask 077
 need_started
 # lane C: run by hand, it sees to every repository; with FORGEJO_REPO set, to that one
-[ -n "${FORGEJO_REPO:-}" ] || each_gate || die "the local check of a further repository failed: $LOGS"
+if [ -z "${FORGEJO_REPO:-}" ]; then
+  each_gate || die "the local check of a further repository failed: $LOGS"
+  # and then to whose the four agents are, which a shell may have named when they were started
+  if several && [ "$(first_repo)" != "$(active_repo)" ]; then on_repo "$(first_repo)"; fi
+fi
 repo="$(active_repo)" owner="$(active_owner)" key="$(repo_key)"
 p="${key:+repo-$key-}" # a further repository's services and volumes begin so
 hooks=/data/git/repositories/"$(tr '[:upper:]' '[:lower:]' <<< "$owner/$repo")".git/hooks/pre-receive.d
@@ -40,6 +44,7 @@ install_hook() { # $1 = its name on the server, $2 = the file here, $3 = what it
 }
 # lane C: a human promotes to main, whoever checks the pull requests
 install_hook "$hooks/swarm-human" deploy/forgejo/pre-receive-swarm-human.sh "a push or a merge into main"
+install_hook "${hooks%/*}/reference-transaction" deploy/forgejo/reference-transaction-swarm-human.sh "another branch in the place of main or integration"
 
 if [ "$(chosen SWARM_LOCAL_CI)" = 0 ]; then
   admin off

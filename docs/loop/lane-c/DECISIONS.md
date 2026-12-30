@@ -67,7 +67,14 @@ second truth beside the containers and `deploy/.local`, needed before Postgres i
 `SWARM_REPOS_AT_ONCE=1` is the default; `0` is 4.4: one active repository, adding switches,
 refused while tasks are under way. A tree without `scripts/repos_lib.sh` behaves the same
 way, which is how the tests of 4.4 (`tests/test_p1_commands.py`, their tree is a fixed list
-of scripts) go on testing the path of the switch, unedited.
+of scripts) go on testing the path of the switch, unedited. Where a new repository would take the
+first place, all tasks that wait for the four agents are counted, with the switch at `0` too:
+their queues are the same whoever has the place.
+
+**One owner.** The four agents, the bot's rights and the protected branches are of one account's
+or organisation's repositories. So a further repository under another `FORGEJO_OWNER` than the
+first one's is refused; who the first one's is, is noted with the place
+(`deploy/.local/owner`), because a shell may name another at the next command.
 
 The sample `swarm/sandbox-repo`, which `make start` makes, is displaced by the first
 repository as in 4.4. Adding one that is there makes it the one the commands use.
@@ -79,22 +86,6 @@ repository as in 4.4. Adding one that is there makes it the one the commands use
 - A failed task's needs-human issue is opened in the active repository, whichever the
   task's is. Repaired in C1.
 - 4.4 has a `make sync` already: `uv sync --frozen`, for who works on the swarm itself.
-
-## LC-5 — C2: one `make sync`, both meanings
-
-The post asks for `make sync [REPO=]`; the target exists (LC-4), and no command of 4.4 may
-go. So `make sync` does what each asker means and nothing is taken away:
-
-| said | the Python environment (4.4) | the source's new commits |
-|---|---|---|
-| `make sync` | yes; not where a swarm runs and no `.venv` is there | yes, where a swarm of this checkout runs and works on a repository that has a source |
-| `make sync REPO=x` | no | of `x` |
-| `make sync GROUPS=…` or `EXTRAS=…` | yes | no |
-
-On a machine without a started swarm the plain command is 4.4's to the letter. The one
-exception in the table is for somebody who uses the swarm and does not develop it: whoever
-asks for new commits is not handed 1.2 GB of Python packages. It says so in a line, with
-the switch that asks for them: `make sync GROUPS="agent dev"`.
 
 ## LC-6 — C1: how a job finds the checker of its repository
 
@@ -112,7 +103,8 @@ where a repository becomes a further one.
   repository's worker the first one's queue.
 - `make remove-repo` of the first repository puts the sample in its place, so it refuses
   where a repository of the user's has the sample's name, and where the first place is only
-  a shell's `FORGEJO_REPO`.
+  a shell's `FORGEJO_REPO`. A further one that `deploy/.env` names already, to be the first after
+  the next `make start`, goes with that line: it names again whose the agents are.
 - The Kubernetes manifests (`deploy/k8s/`) serve one repository, as in 4.4.
 - The optional engines (`mini-engine`, `codex-engine`) serve the first repository only; a
   further one runs the default engine.
@@ -120,14 +112,27 @@ where a repository becomes a further one.
 ## LC-8 — C1: who says which repository a command means
 
 In this order: `REPO=` of the command line; the shell's `FORGEJO_REPO`; the one used last;
-the first. The shell's name counts as the first repository's even where `deploy/.env` says
-another, because in 4.4 somebody could run everything with it set; not where it is one of
-the further ones, and not where `make remove-repo` took it out (it leaves a note in
-`deploy/.local/removed/`; one that 4.4 only switched away from has none). `make start` gives
-the first place to the first repository whichever of them the shell names. With
-`SWARM_REPOS_AT_ONCE=0` the shell's name always wins, as in 4.4. What runs on the machine
-itself (`inject`, `ingest`, `escalation`, `dlq`, `dlq-replay`) gets the same answer from
-`mk/lane-c.mk`, which hands `REPO=` over by name: GNU make before 4.4 does not pass the
-command line's variables to `$(shell)`, and a Mac has 3.81. Only `dlq` and `dlq-replay`
-also name the repository `deploy/.env` has where the shell names another in its place: a
-task of it can be given back, but nobody reads its issues, because no worker would do them.
+the first. `REPO=` and `FORGEJO_REPO=` both on one command line are refused. What runs on the
+machine itself (`inject`, `ingest`, `escalation`, `dlq`, `dlq-replay`) gets the same answer
+from `mk/lane-c.mk`, which hands `REPO=` over by name: GNU make before 4.4 does not pass the
+command line's variables to `$(shell)`, and a Mac has 3.81. Only `dlq` and `dlq-replay` also
+name the repository `deploy/.env` has where the shell names another in its place: a task of
+it can be given back, but nobody reads its issues, because no worker would do them.
+
+**Which one is the first** is whose the four agents are, and that is noted when they are
+started (`deploy/.local/first-repo`). In 4.4 every command asked `FORGEJO_REPO` anew; with a
+queue for each repository, another word in the shell at the next command would have moved
+the tasks of one to the agents of another. The first place goes, by `make start` or `make
+swarm`, to the shell's name, else to `deploy/.env`'s, else to the sample. The shell's does not
+count where it is a further one, differs only by case, or was taken out by `make remove-repo`
+(which leaves a note in `deploy/.local/removed/`). It is not given away while tasks wait for the
+agents: the command says how many, and how to go on. To count them the database has to run, so
+it is started alone where nothing does, and asked until it answers; no answer, or one that is no
+number, is no zero. Where the place would go to one that was served beside others, its own waiting
+tasks hold that up as well, by whichever way it is done. The name in `deploy/.env` is read as the
+registry spells it.
+**One owner holds for all that are served.** With further ones, `make start`, `make swarm` and
+`make add-repo` refuse another `FORGEJO_OWNER` and print the command that works; with one alone it
+changes hands as in 4.4, but not while tasks of the first owner's wait. `make swarm` for a further one is
+refused, and so are `engines`, `codex-engine` and `chat` for any but the first. With
+`SWARM_REPOS_AT_ONCE=0` there is no first place, and the shell's name always wins, as in 4.4.

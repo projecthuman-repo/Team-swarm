@@ -7,8 +7,8 @@ ingest pass that turns it into a task.
 The issue gets `swarm-ready` and `role:<role>`; the pass is the one of
 ingest/forgejo_issue_sync.py, which reads every open issue labelled so. Prints
 the task's id and the issue's address. Refuses, before it opens anything, what
-could not become a task that ends: a role without a worker, a label the
-repository does not have, a `tier:` label no worker of this machine listens to.
+could not become a task that ends: a repository or a role without a worker, a label
+the repository does not have, a `tier:` label no worker of this machine listens to.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ import sys
 import asyncpg
 import requests
 
+from agent import repos
 from ingest import forgejo_issue_sync as sync
 from ingest.compress_util import COMPRESS_THRESHOLD_CHARS
 
@@ -93,6 +94,10 @@ def main() -> None:
     from agent.openbao import lease_secret
 
     title, body, labels = request()
+    try:  # lane C: before an issue is opened that could become no task
+        repos.key_of(f"{sync.OWNER}/{sync.REPO}")
+    except repos.UnknownRepository as err:
+        raise Refused(str(err)) from err
     try:
         token = lease_secret("forgejo")
     except requests.RequestException as err:  # its development server forgets on a restart

@@ -16,7 +16,7 @@ repo="$(active_owner)/$(active_repo)" url="http://localhost:3000"
 src="$(cat "$LOCAL/repos/$(active_repo)" 2> /dev/null || true)"
 case "$src" in
   "") echo "$repo is the swarm's own sample; add yours: make add-repo SRC=<path or URL>"; exit 0 ;;
-  http://* | https://*)
+  http://* | https://* | ssh://* | [!/]*@*:*) # an address; a folder is noted from its root
     echo "it came from $src; in a checkout of it (Forgejo asks for the user swarm-admin and"
     echo "the password in $(pwd -P)/$SECRETS/swarm-admin.password):"
     echo "  git fetch $url/$repo.git integration:swarm-integration"
