@@ -1,0 +1,27 @@
+The checks on 1161513bda534ed8ad94175897ce4c2129c8e72c, 2026-12-30T10:28Z, 4.4.0 closed (D-115)
+
+$ make product-check
+P0   ok
+P1   ok
+P2   ok
+P3   ok
+P4   ok
+P5   ok
+P6   ok
+P7   ok
+P8   ok
+PRODUCT-CHECK: READY
+
+$ make finish-check
+F0   ok
+F1   ok
+F2   ok
+F3   ok
+F4   ok
+F5   owner  L2.3/L3.3/R4 shadow-eval, full ten-task golden pack per embe: never run: 30 real tasks of about 22 minutes on this processor (docs/loop/HO
+F6   ok
+F7   ok
+F8   owner  the baseline has not run: 252 real runs, estimated at 210 hours on this processor (docs/loop/HOST.md)
+F9   owner  comparisons not run: 1 2 3 4 5 6 7a 7b 8 9 10 11a 11b 11c: eleven comparisons need the baseline and as many runs again (docs/loop/compare-
+F10  ok
+FINISH-CHECK: OWNER 3
