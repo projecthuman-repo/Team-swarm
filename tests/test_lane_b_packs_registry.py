@@ -675,7 +675,7 @@ def test_no_file_makes_the_registries_slow():
              "status:" * (n // 7), "status:" + " *" * (n // 2), "**" + "a" * n, "*" * n, "=" * n + "x",
              "INV-1: " + "a/" * (n // 2), "INV-1: " + "a." * (n // 2), "INV-2024-" * (n // 9), "a " * (n // 2),
              "<>" * (n // 2 - 9) + " INV-1", "a" + "-" * (n - 9) + " INV-1", "INV-1 " * (n // 6)]  # fmt: skip
-    start = time.process_time()
+    start = time.monotonic()
     for line in lines:
         text = f"# INV-1: x\n{line}\n{line}\n---\n\n{line}\n\n" + "| a |\n|---|\n" * 200
         assert repo(
@@ -683,7 +683,7 @@ def test_no_file_makes_the_registries_slow():
         ).rules
     many = "".join(f"- INV-{i}: No amount is a float.\n" for i in range(20_000))
     assert len(repo({"docs/a.md": many + "\n" * 50_000}).rules) == 20_000
-    assert time.process_time() - start < 20
+    assert time.monotonic() - start < 20
 
 
 # --- 14: a registry that is not understood -----------------------------------------------------------------------------

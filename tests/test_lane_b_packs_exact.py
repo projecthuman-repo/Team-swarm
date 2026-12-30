@@ -617,14 +617,14 @@ def test_no_line_makes_the_check_slow():
     lines = ["# a" + " " * (n - 9) + "b", "#" * n, "a/" * (n // 2), "A-" * (n // 2), "`" * n,
              "INV-1 to " * (n // 9), "*" * n, "| " * (n // 2), "test_" * (n // 5), "INV-1/" * (n // 6),
              "migrations/" * (n // 11), "a::" * (n // 3)]  # fmt: skip
-    start = time.process_time()
+    start = time.monotonic()
     for line in lines:
         accept = f"Tests: {line}\n\nCI gates:\n- {line}"
         pack = chained(prompt(constraints=line, accept=accept, note=line))
         short = line[:4000]
         files = {"docs__a.md": short, "docs__adr__0001-a.md": f"# {short}\n{short}"}
         program.check([pack], repo(**files))
-    assert time.process_time() - start < 20
+    assert time.monotonic() - start < 20
     pack = chained(prompt(note="x" * (n + 1)))
     assert any(p.startswith("p.md:22: a line of 10001 characters") for p in problems(pack))
 
@@ -940,7 +940,7 @@ def test_an_empty_skeleton_is_read(text):
 
 
 def test_a_line_of_backticks_takes_no_time():
-    start = time.process_time()
+    start = time.monotonic()
     for line in (
         "`" * 9000,
         "`" * 4500 + " <!-- " + "`" * 4400,
@@ -948,7 +948,7 @@ def test_a_line_of_backticks_takes_no_time():
         "`a" * 4500,
     ):
         forms.read("p.md", f"# T\n{line}\n\n## 1. A\nEngine: {line}\n{line} <!-- x -->\n")
-    assert time.process_time() - start < 5
+    assert time.monotonic() - start < 5
     assert markdown.CODE.findall("``a`b`` and `c`, ``d`") == [("``", "a`b"), ("`", "c")]
 
 
@@ -1067,10 +1067,9 @@ def test_no_line_makes_the_closing_look_slow():
         "Respect INV-1 ",
         "test_a[1], ",
     ):
-        # the processor's time: how busy the machine is says nothing of the patterns
-        line, start = (part * n)[: n - 9], time.process_time()
+        line, start = (part * n)[: n - 9], time.monotonic()
         told(HEAD.format(f"{line}\n") + prompt(note=line, accept=f"{line}\n\nCI gates: lint") + END)
-        assert time.process_time() - start < 1, part[:20]
+        assert time.monotonic() - start < 1, part[:20]
 
 
 SHOWN = "# Work\n\n{}\n\n## One\n\nDo it.\n\n### Acceptance\n\n- `test_x`\n\n## Two\nEngine: codex\n\nDo it.\n\n### Acceptance\n\n- `test_y`\n"

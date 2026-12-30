@@ -877,8 +877,9 @@ def _front(lines: list[str]) -> tuple[dict, int]:
         for i in range(1, min(len(lines), 200)):
             if lines[i].rstrip() == "---":
                 try:
-                    front = (_documents("\n".join(lines[1:i])) or [None])[0]
-                except (yaml.YAMLError, ValueError, TypeError, RecursionError):
+                    top = "\n".join(lines[1:i])
+                    front = yaml.load(top, yaml.BaseLoader)  # nosec B506 - builds text only
+                except yaml.YAMLError:
                     front = None
                 return (front if isinstance(front, dict) else {}), i + 1
     return {}, 0
@@ -1075,13 +1076,6 @@ class _Loader(yaml.BaseLoader):
         return _mapping((key, value) for key, value in made)
 
 
-def _documents(text: str) -> list[Any]:
-    """The documents of a YAML text. bandit's B506 warns of a loader that can build any
-    object; this one is a BaseLoader, which builds text, lists and mappings and nothing else
-    (SafeLoader, which B506 accepts, would make 3.10 a 3.1 and NO a False)."""
-    return list(yaml.load_all(text, _Loader))  # nosec B506 - builds text, lists and mappings only
-
-
 def _id_of(text: str) -> str:
     """The ID a text is, also written inv-001, INV_001 or INV001, or ""."""
     text = text.strip()
@@ -1101,7 +1095,7 @@ def _entries(path: str, text: str) -> tuple[list[tuple[int, int, Rule]], list[Se
         elif path.lower().endswith(".json"):
             data = json.loads(text, parse_float=str, object_pairs_hook=_mapping)
         else:
-            data = _documents(text)
+            data = list(yaml.load_all(text, _Loader))  # nosec B506 - builds text, lists and dicts
     except (yaml.YAMLError, ValueError, TypeError, RecursionError) as err:
         mark = getattr(err, "problem_mark", None)
         why = f"line {mark.line + 1}: {getattr(err, 'problem', '')}" if mark else str(err)
