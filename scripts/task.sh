@@ -24,7 +24,6 @@ done
 # the text goes in by name and on standard input: a shell never reads it
 export TASK_TITLE="$TITLE" TASK_ROLE="${ROLE:-backend}" TASK_LABELS="${LABELS:-}"
 IN_ENV=(-e TASK_TITLE -e TASK_ROLE -e TASK_LABELS -e SEAWEED_FILER_URL=http://seaweedfs:8888)
-IN_ENV+=(-e "SWARM_HARD_ENGINE=$(chosen SWARM_HARD_ENGINE)") # lane B: the engine of a swarm-hard issue
 said="$(in_image "$INGEST_TAG" python -m ingest.new_task < "$body" 2> "$LOGS/task.log")" || {
   grep -vE '^(Traceback|  )' "$LOGS/task.log" | tail -3 >&2
   exit 1
@@ -33,8 +32,5 @@ printf '%s\n' "$said"
 id="$(sed -n 's/^task //p' <<< "$said")"
 case "${ROLE:-backend}" in
   review | triage) echo "note: an agent of this role gets the same work as any other: a task that changes no file ends red" ;;
-esac
-case ",${TASK_LABELS//[[:space:]]/,}," in # lane B
-  *,tier:api,*) running "api-agent-${ROLE:-backend}" || echo "note: no agent takes tier:api now, the task waits: make litellm-routes, then make api-tier" ;;
 esac
 echo "watch: make status TASK=${id:0:8}"
