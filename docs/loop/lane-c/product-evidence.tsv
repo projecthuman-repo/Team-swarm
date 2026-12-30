@@ -11,3 +11,8 @@ C6 conformance of this lane's pieces	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4e
 C2 tests	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	564	2026-12-30T08:22:44Z
 C3 the merged work reaches the second git server	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	947	2026-12-30T08:22:50Z
 C7 postgres suite	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	1251	2026-12-30T08:43:35Z
+C7 ci-local	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	2910	2026-12-30T08:53:34Z
+C1 one repository behaves as in 4.4	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	1881	2026-12-30T08:54:11Z
+C1 two repositories, a task each at once, both merged, each on its own image	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	1123	2026-12-30T09:12:54Z
+C5 the self-test passes beside a started swarm	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	1648	2026-12-30T09:40:35Z
+C5 the report is written beside a started swarm	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	6	2026-12-30T09:40:41Z

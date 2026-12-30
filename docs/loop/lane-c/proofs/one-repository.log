@@ -46,3 +46,39 @@ $ make task REPO=lane-c-one TITLE=Add\ evenness.py\ with\ a\ function\ is_even\ 
 task 47b7d82d-84c4-41ce-98de-05613f23fa82
 issue http://localhost:3000/swarm/lane-c-one/issues/1
 watch: make status TASK=47b7d82d
+task      47b7d82d-84c4-41ce-98de-05613f23fa82  (backend, swarm/lane-c-one)
+title     Add evenness.py with a function is_even and its tests
+state     merged, 21 s ago; given 28 min ago
+pull      #2 
+          http://localhost:3000/swarm/lane-c-one/pulls/2
+change    2 file(s), 19 line(s)
+gate      first try green (fast 0 s, full 1 s), 0 repair(s)
+the gate's last words
+  | $ ruff check .
+  | All checks passed!
+  | 
+  | 
+  | $ pytest -q
+  | .....                                                                    [100%]
+  | 5 passed in 0.01s
+   try 1 of lane-c-one: merged
+   published on swarm.tasks.backend, claimed by backend-da18d676
+
+== beside the tree of 4.4 (1a99134580d270c7ef1e598aa4f5eefc05db5b5a), on the same swarm
+   compose config: 1354 lines, the same, and three for chat-ingress:
+>       FORGEJO_OWNER: swarm
+>       FORGEJO_REPO: lane-c-one
+>       SWARM_REPOS: swarm/lane-c-one=
+   make status: 16 lines, the same
+   make results: 5 lines, the same
+
+$ scripts/product_proofs.sh green
+APPROVED: gates green (fast 0 s, full 1 s; 1 s in all)
+pull request 3 merged into integration at 2026-12-30T08:53:52Z as 73ba44b4d for swarm-checker
+
+$ scripts/product_proofs.sh red
+status says:   #4    feature/proof-red-20261230085353                    red in full: pytest -q
+
+$ scripts/product_proofs.sh main
+remote: Forgejo: Not allowed to push to protected branch main        
+PROOF: PASS
