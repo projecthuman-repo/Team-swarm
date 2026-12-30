@@ -39,7 +39,7 @@ pack_files() {
           *) FILES+=("$name") ;;
         esac
       done \
-        < <(find -L "${name%/}/" -maxdepth 1 \( -type f -o -type l \) \( -iname '*.md' -o -iname '*.markdown' \) ! -name '.*' | LC_ALL=C sort)
+        < <(find -L "${name%/}/" -maxdepth 1 \( -type f -o -type l \) \( -name '*.md' -o -name '*.markdown' \) ! -name '.*' | LC_ALL=C sort)
     elif [ -f "$name" ] && [ -r "$name" ]; then FILES+=("$name")
     else die "FILE=$name: no such file"; fi
   done
