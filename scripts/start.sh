@@ -133,8 +133,5 @@ for name in relay agent-backend agent-frontend agent-review agent-triage; do
 done
 say "the relay and the four agents are up"
 ./scripts/pack.sh runner # lane B: the pack runner again, where a pack was started before
-for role in backend frontend review triage; do # lane B: the agents of the api tier
-  ! running "api-agent-$role" || { ./scripts/api_tier.sh renew || exit 1; break; }
-done
 echo
 ./scripts/status.sh
