@@ -1,0 +1,44 @@
+== one-repository: C1 one repository behaves as in 4.4
+== commit fa806741f42bba7271dfc9ad8ee775433ed23c86, 2026-12-30T07:00:47Z
+
+$ make remove-repo NAME=lane-c-app DATA=delete
+changed: deleted swarm/lane-c-app
+remove-repo: lane-c-app is out and its copy in Forgejo is deleted; http://127.0.0.1:18418/team/lane-c-app.git was not touched
+
+$ make add-repo SRC=<swarm>/deploy/.local/proofs/lane-c-one
+add-repo: copied <swarm>/deploy/.local/proofs/lane-c-one at 09f04d8a1 to swarm/lane-c-one
+target-image: building swarm-target-lane-c-one:dev (the first time takes some minutes; deploy/.local/logs/build-target.log)
+target-image: built swarm-target-lane-c-one:dev
+add-repo: running the repository's own checks once, on integration, in that image
+
+the active repository is swarm/lane-c-one: http://localhost:3000/swarm/lane-c-one
+its checks (.swarm/checks.toml on integration, proposed by the swarm: read it):
+  | # Proposed by the swarm from this repository's manifests (make add-repo).
+  | # Format: conventions/checks-profile.md of the swarm.
+  | [[fast]]
+  | run = ["ruff", "check", "--force-exclude"]
+  | files = ["**/*.py"]
+  | 
+  | [[full]]
+  | run = ["ruff", "check", "."]
+  | 
+  | [[full]]
+  | run = ["pytest", "-q"]
+  | ok = [0, 5]
+  | 
+  | [tests]
+  | paths = ["tests/**", "test/**", "**/test_*.py", "**/*_test.py"]
+  | run = ["pytest", "-q"]
+  | 
+  | [protected]
+  | paths = [".forgejo/**", ".github/**"]
+  | 
+  | [toolchain]
+  | python = "3.12"
+the swarm starts from GREEN: these checks pass on integration as it is
+next: make task TITLE="…" [BODY=<file>]
+
+$ make task REPO=lane-c-one TITLE=Add\ evenness.py\ with\ a\ function\ is_even\ and\ its\ tests BODY=<swarm>/deploy/.local/proofs/one.md
+task 4d26a4ce-a0bd-4edb-a2b4-43790a7fa731
+issue http://localhost:3000/swarm/lane-c-one/issues/1
+watch: make status TASK=4d26a4ce

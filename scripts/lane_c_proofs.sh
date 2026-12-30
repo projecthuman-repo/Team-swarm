@@ -567,6 +567,6 @@ case "${1:-}" in
   # exit: this file may have been changed meanwhile, and bash would go on reading in it
   logged) logged_run "$2"; exit ;;
   clear) need_started; mkdir -p "$PLACE"; clear; exit ;;
-  "") sed -n '2,/^set /s/^# \{0,1\}//p' "$0"; exit 2 ;;
+  "") sed -n '2,/^set /s/^# \{0,1\}//p' scripts/lane_c_proofs.sh; exit 2 ;;
   *) evidence "$1" > /dev/null && run "$1"; exit ;;
 esac

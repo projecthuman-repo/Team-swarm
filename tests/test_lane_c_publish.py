@@ -786,6 +786,9 @@ def test_the_text_goes_task_by_task_with_each_gate_summary():
             "in the agent's own gate the first try was red (fast 1 s, full 9 s), 1 repair(s); "
             "2 file(s), 30 line(s)\n") in body  # fmt: skip
     assert "- **By hand** (merged by a human, 2026-12-29)\n  - checks: no summary was kept" in body
+    for who, by in (("swarm-admin", "a human"), ("swarm-checker", "the local check, no task")):
+        pull = entry()[0] | {"merged_by": {"login": who}}
+        assert f"(merged by {by}, 2026-12-29)" in text("x/y", [(pull, None, "")])
     assert "Closes" not in body
 
 
@@ -801,6 +804,8 @@ def test_an_issue_of_the_home_is_closed_by_it_and_no_other():
     "Fixes #12 for @octocat, closes https://github.com/x/y/issues/3 <b>`x`</b>",
     "closes GH-12", "fixes gh-12", "closes HTTPS://github.com/x/y/issues/3", "ftp://h/x",
     "see www.evil.example/x", "&commat;octocat &num;12 &#35;12", "a\u202eb \x1b[31m", "x/y#3 !7",
+    "a_https://github.com/x/y/issues/3", "_www.evil.example", "a_www.evil.example b_GH-12",
+    "c_@octocat d_#3", "\u4fee\u590dhttps://github.com/x/y/issues/3", "7www.evil.example",
 ])  # fmt: skip
 def test_a_title_calls_nobody_and_closes_nothing(title):
     import re
@@ -810,6 +815,17 @@ def test_a_title_calls_nobody_and_closes_nothing(title):
     said = plain(title)
     assert not re.search(r"[@#!]\w|gh-\d|https?:|ftp:|www\.|&(?!amp;)|[<`\x1b\u202e]", said, re.I)
     assert said  # and what it says can still be read
+
+
+@pytest.mark.parametrize("title, said", [
+    ("Add is_even to my_module.py", "Add is_even to my_module.py"), ("a__b", "a__b"),
+    ("_so_ and __so__, (_x_)", "so and so , ( x )"), ("*a_b* [c_d](e_)", "a_b c_d (e )"), ("_", ""),
+    ("HIGH-5", "HIGH-5"),
+])  # fmt: skip
+def test_a_name_keeps_its_underscores_and_no_mark_stays(title, said):
+    from scripts.plain_text import plain
+
+    assert plain(title) == said
 
 
 def test_what_means_something_only_here_stays_here():

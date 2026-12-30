@@ -464,6 +464,11 @@ def test_a_check_that_proves_nothing_is_none(folder, check, told):
     assert code == 1 and told in why(said, "x/y")
 
 
+def test_a_report_that_breaks_off_is_none():
+    half = 'printf "<testsuites><testsuite" > "${0#--junitxml=}"'
+    assert conformance.ran(["sh", "-c", half], True, {}) == ("nothing of it ran", "", None)
+
+
 def test_a_target_with_nothing_to_do_proves_nothing(tmp_path, monkeypatch):
     """Also below `make conformance`, where the inner make says which folder it is in."""
     (tmp_path / "x.mk").write_text("tests:\nquiet:\n\t@true\n")

@@ -166,6 +166,9 @@ class GitHub:
         return self.call("GET", f"/repos/{home}/issues/{number}").status_code in (404, 410)
 
 
+LABELS = {"swarm-ready", "swarm-hard", *(f"role:{role}" for role in sync.ROLES)}
+
+
 def as_issue(home: str, it: dict) -> dict:
     """As forgejo_issue_sync.ingest takes it. GitHub's labels do not differ by case, and may
     be bare names."""
@@ -177,9 +180,7 @@ def as_issue(home: str, it: dict) -> dict:
         "body": as_shown.markdown(it.get("body_html")),
         # what others mean something else by there: `bug` wants a test that fails first,
         # `swarm-tests-change` lets existing tests be changed, `tier:` says what it may cost
-        "labels": [{"name": name.lower()} for name in names
-                   if name.lower() in ("swarm-ready", "swarm-hard")
-                   or name.lower().startswith("role:")],
+        "labels": [{"name": name.lower()} for name in names if name.lower() in LABELS],
         "ext_id": f"{PLACE}:{home.lower()}#{it['number']}",
     }  # fmt: skip
 
@@ -279,7 +280,8 @@ def outcome(row, forgejo, parts=()) -> tuple[str, bool]:
         said = "**The swarm is done with this**, without a pull request."
     elif pull["merged"]:
         said = (f"**Merged** into the swarm's `{pull['base']['ref']}`: {pull['html_url']} "
-                f"({where}). `make publish` there brings it here.")  # fmt: skip
+                f"({where}). `make publish REPO={row['repo'].rpartition('/')[2]}` there "
+                "brings it here.")  # fmt: skip
     elif pull["state"] != "open":
         closed = datetime.fromisoformat(pull.get("closed_at") or datetime.now(UTC).isoformat())
         settled = datetime.now(UTC) - closed > timedelta(days=REOPENED_DAYS)

@@ -227,11 +227,12 @@ async def test_a_teams_own_labels_do_not_stop_the_swarm(swarm, host):
     `bug` and `swarm-tests-change` as orders to the gate."""
     host.issue(HOME, "one", "swarm-ready", "role:backend", "Tier: 1", "Bug", "swarm-tests-change")
     host.issue(HOME, "two", "swarm-ready", "role:nobody", "tier:enterprise")
+    host.issue(HOME, "three", "role:design", "swarm-ready", "role:review")
     assert await passed()
     subjects = [
         r["subject"] for r in await swarm.pg.fetch("SELECT subject FROM outbox ORDER BY id")
     ]
-    assert subjects == ["swarm.tasks.backend", "swarm.tasks.triage"]
+    assert subjects == ["swarm.tasks.backend", "swarm.tasks.triage", "swarm.tasks.review"]
     assert [r["labels"] for r in await tasks(swarm.pg)][0] == ["swarm-ready", "role:backend"]
 
 
@@ -460,6 +461,7 @@ async def test_the_result_is_one_comment_that_follows_the_outcome(swarm, host):
     await passed()
     (said,) = host.comments
     assert "**Merged** into the swarm's `integration`" in said["body"]
+    assert "`make publish REPO=app` there brings it here" in said["body"]
     assert "http://localhost:3000/swarm/app/pulls/7" in said["body"]
 
 

@@ -24,6 +24,7 @@ that prints a secret; what it skipped is said.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import glob
 import os
 import re
@@ -192,7 +193,11 @@ def ran(cmd: list[str], tests: bool, env: dict[str, str]) -> tuple[str, str, ET.
             return f"still running after {LIMIT_S} s", said, None
         except OSError as err:
             return str(err), "", None
-        tree = ET.parse(account).getroot() if tests and os.path.exists(account) else None
+        tree = None
+        if tests and os.path.exists(account):
+            # written by pytest; Python's expat refuses entity expansion attacks
+            with contextlib.suppress(ET.ParseError):  # it was stopped while it wrote
+                tree = ET.parse(account).getroot()  # nosec B314
     why = "" if r.returncode == 0 else f"exit {r.returncode}"
     if cmd[0] == "make" and not why:
         idle = re.compile(r"make(\[\d+\])?: .*(Nothing to be done for|is up to date)")

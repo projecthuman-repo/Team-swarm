@@ -82,7 +82,8 @@ of 4.4 is removed. Lane A folds it into `docs/loop/LEDGER.md`.
   `deploy/models.lock` that has a space where the tab belongs (a verify step, not this lane's to
   edit); some scripts look containers up by a part of their name (`ps -qf name=postgres`:
   `forgejo_provision.sh`, `model_server.sh`, the smokes, the Makefile's `migrate`), which finds
-  another project's as well; the copy that the self-test runs asks by compose's labels instead.
+  another project's as well; the copy that the self-test runs asks by compose's labels instead;
+  `make doctor` prints "settings:" with nothing below it once `deploy/.env` has both of them.
 
 **Lane B.** The opt-in engines and `deploy/k8s/` serve the first repository only. The sections of
 `docs/EXTENDING.md` on engines, routes and providers say what 4.4 has; yours to complete.

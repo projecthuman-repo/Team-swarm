@@ -166,7 +166,9 @@ def text(home: str, entries: list[tuple[dict, dict | None, str]], closing: list[
     if len(entries) > MOST:
         lines.append(f"- {len(entries) - MOST} more, before these")
     for pull, row, review in entries[-MOST:]:
-        what = f"task {str(row['task_id'])[:8]}" if row is not None else "merged by a human"
+        by = (pull.get("merged_by") or {}).get("login")
+        what = "merged by the local check, no task" if by == CHECKER else "merged by a human"
+        what = f"task {str(row['task_id'])[:8]}" if row is not None else what
         merge = pull.get("merge_commit_sha")
         back = ", taken back later" if merge in undone else ""
         back = ", partly taken back later" if merge in partly else back

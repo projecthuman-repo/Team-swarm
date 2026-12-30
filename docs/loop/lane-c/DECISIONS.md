@@ -450,7 +450,9 @@ same, it is not written.
 `kind`, `name`, `entry` (a file, or a part of one), `check` (tests, a `make` target, or a script
 of this repository). `make conformance` first runs what the kind requires and then the
 piece's own `check`; one that runs nothing has not passed (a word after `make` that is no
-target of this repository's make files is the name of a folder, with which make has nothing to do),
+target of this repository's make files is the name of a folder, with which make has nothing to do;
+what ran is read from the report that pytest writes, with the marker for bandit that
+`agent/sandbox.py` has on the same line for the same reason),
 and neither has one that prints a
 secret; and what a requirement says of a piece is not shown where it quotes one. This lane owns
 three kinds and says what they require in `tests/test_lane_c_contracts.py`: a source of tasks turns

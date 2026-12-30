@@ -43,8 +43,9 @@ the other.
 A worker runs only tasks of its own repository, on that repository's image. If a further one's image
 does not build at `make start`, or its local check does not start, it gets no containers. `make
 repos` and `make status` say why, the others go on, and the next `make start` tries it again. If the
-image does not build while you add a repository, it is not served and its copy does not stay: mend it,
-commit, and run `make add-repo` again.
+image does not build while you add a repository, it is not served, and a copy made just then does not
+stay: mend it, commit, and run `make add-repo` again. A copy that was there before is kept as it is;
+with a new `NAME=` you get today's commit.
 
 **Whose the four agents are** is decided when they are started, and stays so until the next
 `make start` or `make swarm`. That matters only to somebody who sets `FORGEJO_REPO` in a shell.

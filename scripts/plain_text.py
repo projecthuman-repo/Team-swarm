@@ -12,8 +12,11 @@ import re
 import unicodedata
 
 INVISIBLE = "\u200b"
-CALLS = re.compile(r"[@#!](?=\w)|\bGH-(?=\d)|\b(?:https?|ftp)(?=:)|\bwww(?=\.)", re.IGNORECASE)
-MARKS = re.compile(r"[`<>|\[\]\\*_]")
+# an address can be a link right after an underscore or a letter of another script, where no
+# word begins for `\b`; `HIGH-5` names no issue
+CALLS = re.compile(r"[@#!](?=\w)|(?<![^\W_])GH-(?=\d)|(?:https?|ftp)(?=:)|www(?=\.)", re.IGNORECASE)
+# an underscore within a word is no mark in Markdown, and `is_even` a name
+MARKS = re.compile(r"[`<>|\[\]\\*]|(?<!\w)_+|_+(?!\w)")
 # addresses that mean something, or somebody, on this machine and in its network alone
 HERE = re.compile(
     # a service of the swarm's by its name; `postgres:17` is an image, `src/nats/x` a folder,
