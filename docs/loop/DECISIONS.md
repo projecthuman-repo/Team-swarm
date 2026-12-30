@@ -4040,10 +4040,13 @@ Not changed, and said here so that nobody reads more into it:
 - The engine still runs as the worker's user with the worker's environment, and on Tier A
   that holds OpenBao's development token, a constant of `deploy/compose.yaml`. An engine that
   set out to could lease the bot's token itself, or plant a hook that reads it at the push.
-- What that token can do is not bounded to `feature/*`. Forgejo refuses the bot's pushes to
-  `main` and `integration`, and to what defines the checks; a reader's trial with the same
-  rules on another version of the server pushed other branches and a tag. The swarm's own
-  code refuses to push anything but `feature/*`; the server does not enforce it.
+- What that token can do is not bounded to `feature/*`. Tried on the running Forgejo 11.0.16,
+  in a repository made for it with the rules of `scripts/forgejo_setup.sh`: `main` and
+  `integration` refused; `release/x`, a tag, another branch and its deletion accepted, by git
+  and by the API. The hook of `scripts/forgejo_gates.sh` refuses only changes of what defines
+  the checks. The swarm's own code refuses to push anything but `feature/*`.
+- The same trial from inside an agent's container: its token at OpenBao has the policy `root`
+  and read the entries `forgejo`, `telegram` and `slack` (the last two are placeholders here).
 - `scripts/bootstrap.sh` hands `DATABASE_URL` to `psql`: by default the development password
   that stands in `.env.example`. The optional iOS workflow does so too, and leaves
   `/tmp/sign.p12` on its runner. Nobody has run that workflow here.
@@ -4052,9 +4055,11 @@ Not changed, and said here so that nobody reads more into it:
   over its 60 s. `scripts/forgejo_setup.sh` read pages of labels until one was empty; the
   test's stand-in never gives an empty one, so the loop ended by luck, once after 2,910
   pages. It stops after 40 (2,000 labels) and says so. The test is as it was.
-- *For 4.5.0:* the server itself holding the bot to `feature/*`. A hook is not enough, as
+- *For 4.5.0, by the owner's word of 2026-12-30:* the server bounds the bot, and an agent's
+  container cannot read what it does not need: rows A5a and A5b of
+  [lane A's state](lane-a/STATE.md). For the first, a hook alone may not do: as far as we know,
   Forgejo's API makes tags and deletes branches without one, and a branch rule for
-  `feature/*` would refuse the forced push a redelivered task needs.
+  `feature/*` would refuse the forced push a redelivered task needs. Neither is tried yet.
 
 Every recording made before this commit is stale, Q13's included, whoever made it. Lane B has
 the same fix for its engine lane on `feature/packs`; it is merged at integration (A5).
