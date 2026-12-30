@@ -18,7 +18,9 @@ make sync REPO=shop
 
 The repository is read with the login this machine has: `git`'s own credential helper or SSH
 key, else `gh`. No login is asked for, kept or passed to an agent, and an address with a password
-or a token in it is refused. If reading fails, the message says what to do.
+or a token in it is refused. If reading fails, the message says what to do. For an Enterprise Server
+say which one it is, `GITHUB_HOST=git.example.com` in `deploy/.env`: `gh`'s token for such a server is
+used for that one and for no other.
 
 `make sync` brings later commits in: [REPOSITORIES.md](REPOSITORIES.md#new-commits-of-the-source).
 
@@ -28,13 +30,15 @@ or a token in it is refused. If reading fails, the message says what to do.
 make publish REPO=shop
 ```
 
-pushes what the swarm has merged to the repository it came from, as the branch
+pushes what the swarm has merged to the repository it came from
+(git's `pushInsteadOf` and `insteadOf` count, and it prints where that is), as the branch
 `swarm/integration`, and opens a pull request against the default branch there if `gh` is
 installed and signed in. Without `gh` it prints the address that opens it, and where the text is.
 For a repository you added as a folder, the home is that folder's `origin`.
 
-The text lists what was merged, task by task, with what its checks said. Run the command again
-after more was merged: the branch goes on, and the text with it.
+The text lists what was merged, task by task, with what its checks said. Work that a revert took
+back is said to be taken back and closes no issue. Run the command again after more was merged: the
+branch goes on, and the text with it.
 
 **It never** pushes to a default branch, forces a push, or merges. That is yours to do, and:
 
@@ -50,7 +54,10 @@ It stops and says so when
   is pushed. `UNPUSHED=yes` pushes them all the same.
 - **somebody added commits** to `swarm/integration`. A push would lose them. Take them into the
   default branch, or publish to another branch: `BRANCH=swarm/<name>`.
-- a **pre-push hook** that this machine has for all repositories (`core.hooksPath`) refuses.
+- a **pre-push hook** that this machine has for all repositories (`core.hooksPath`) refuses. What the
+  hook said is printed.
+- an old server does not say **which branch is another name of the default one**, and one at the same
+  commit might be.
 
 ## Issues as tasks
 
@@ -71,7 +78,8 @@ make github-issues
 
 It asks for the token without showing it, tries it on each repository, and starts the reader.
 The token is kept in `deploy/.secrets/`, readable by you alone, and in the local OpenBao at
-`secret/data/swarm/github`, from where the reader leases it for each pass.
+`secret/data/swarm/github`, from where the reader leases it for each pass. It goes to the server it
+was given for and to no other: with another `GITHUB_HOST` the command asks for that one's.
 
 **3. Make the labels in the repository** and put them on an issue:
 
@@ -84,19 +92,23 @@ The token is kept in `deploy/.secrets/`, readable by you alone, and in the local
 The issue's title and text are the task: see "Writing a task the model can do" in the
 [user guide](USER_GUIDE.md).
 
-**The result comes back as one comment**, changed when the outcome changes: merged, or red and at
-which check. It names the pull request in your local Forgejo. What a check printed, and what the
-model wrote, stay there, because an issue may be public. When you `make publish` and merge, the
-issue is closed by that pull request.
+**The result comes back as one comment**, changed when the outcome changes: merged; or not green
+after so many repairs, and that nothing was merged; or a pull request that is still open, and the
+check it is red at. It names the pull request in your local Forgejo, or those of its parts where the
+task was taken apart. What a check printed, and what the model wrote, stay there, because an issue may
+be public. When you `make publish` and merge, the issue is closed by that pull request.
 
 **Who may give a task:** whoever may set a label, which on GitHub takes triage rights. So:
 
 - Do not let an issue form or an action set `swarm-ready` by itself: then everybody can.
 - Read the whole issue before you label it. It is read as it stands at the next pass, about a
-  minute later. Text that GitHub does not show, such as HTML comments, is left out.
+  minute later, and as GitHub shows it: HTML comments and characters that show nothing are left
+  out. The address behind a link and the text of a folded section are not hidden: open them.
 - One GitHub repository belongs to one swarm. Two that read the same one would both do its issues.
 
-`make status` has a line on how it goes, and the reader's last error if there is one. `make
+`make status` has a line on how it goes, and the reader's last error if there is one. A comment that
+GitHub refuses, on a locked issue for example, is tried again after two minutes, four, eight, a day at
+most, and named there until then. `make
 github-issues OFF=1` ends it and forgets the token; take the token back at GitHub as well.
 
 Settings, all in `.env.example`: `GITHUB_HOST` for an Enterprise Server, `GITHUB_POLL_S`,

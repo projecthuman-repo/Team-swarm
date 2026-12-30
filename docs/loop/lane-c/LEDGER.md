@@ -15,7 +15,10 @@ of 4.4 is removed. Lane A folds it into `docs/loop/LEDGER.md`.
 | `inject`, `ingest`, `dlq`, `dlq-replay`, `escalation` read `FORGEJO_OWNER` of `deploy/.env` | repaired | C1 |
 | `task`, `status`, `results`, `inject`, `escalation`: `REPO=<name>`, default the one used last | extended | C1 — with one repository there is one answer, 4.4's; an `inject` before any was added names none, as 4.4 |
 | `Task` message: `repo` = 16, `queue` = 17; `agent/gen/` generated again | extended | C1 — empty for the first repository, whose subjects stay `swarm.tasks.<role>` |
-| `deploy/.local/compose.repos.yaml`: the containers of each further repository | generated (at run time, git-ignored) | C1 — with one repository it holds no service |
+| `deploy/.local/compose.repos.yaml`: the containers of each further repository | generated (at run time, git-ignored) | C1 — with one repository it holds three variables of `chat-ingress` (`FORGEJO_OWNER`, `FORGEJO_REPO`, `SWARM_REPOS`) and no service |
+| a further repository under another `FORGEJO_OWNER` than the first one's is refused (`deploy/.local/owner`) | generated (new) | C1 — `SWARM_REPOS_AT_ONCE=0`: as 4.4 |
+| `make add-repo` counts every task that waits for the four agents before it gives their place away, and starts Postgres alone to ask where nothing runs | extended | C1 — none waits: as 4.4 |
+| `make results` knows a repository that came from an SSH address; `make forgejo-gates` by hand is for the first repository; the escalation lane works on that one's own image; `make task` opens no issue in a repository that nobody works for | repaired | C1 |
 | `make status` counts and lists one repository's tasks when several are served, and says how many the others have | extended | C1 — with one repository as 4.4 |
 | `make add-repo` waits only for the tasks of the repository it is asked for | extended | C1 — `SWARM_REPOS_AT_ONCE=0`: for those of the active one, and refused with the way out where the new one has tasks that only its own worker reads |
 | the workflow `swarm-gates.yaml` of a new repository asks `${GATE_CHECKER:-gate-checker}` | extended | C1 — unset, the address is 4.4's |
@@ -43,14 +46,15 @@ of 4.4 is removed. Lane A folds it into `docs/loop/LEDGER.md`.
 | the notes `deploy/.local/settled/` | generated (at run time) | C2 — `make remove-repo DATA=delete` |
 | `scripts/plain_text.py`: titles that call nobody and close nothing | generated (new) | C2, C3 |
 | `make publish [REPO=] [BRANCH=swarm/…] [UNPUSHED=yes]`; `scripts/publish.sh`, `scripts/swarm_publish.py`, `tests/test_lane_c_publish.py` | generated (new) | C3 |
-| `make github-issues [OFF=1]`; `ingest/github_issues.py`, `scripts/github_issues.sh`, `deploy/compose.github.yaml`, `tests/test_lane_c_github.py` | generated (new) | C4 — off until it is given a token |
+| `make github-issues [OFF=1]`; `ingest/github_issues.py`, `ingest/as_shown.py`, `scripts/github_issues.sh`, `deploy/compose.github.yaml`, `tests/test_lane_c_github.py` | generated (new) | C4 — off until it is given a token |
 | `tier:` labels with a space or a sign in them no longer stop the relay: they are not taken for a tier | repaired | C4 |
 | the table `task_reports`: `db/migrations/020_task_reports.sql`, `db/schema.sql`, a row in `docs/RUNBOOK.md` | generated (new) | C4 |
-| `ingest/forgejo_issue_sync.py`: an issue may bring its own `ext_id` | extended | C4 — Forgejo's have none: as 4.4 |
+| `ingest/forgejo_issue_sync.py`: an issue may bring its own `ext_id`, and then `ingest(issues, "<owner>/<name>")` is told whose it is | extended | C4 — Forgejo's have none: as 4.4 |
 | `deploy/Containerfile.ingest` has `scripts/swarm_status.py` as well | extended | C4 |
 | `GITHUB_HOST`, `GITHUB_POLL_S`, `GITHUB_PROXY`, `GITHUB_API_URL` (a user's), `GITHUB_HOMES` (set by the script) | generated (new) | C4 — `.env.example` |
 | `make start`, `make status`, `make add-repo`, `make remove-repo` each ask `scripts/github_issues.sh` once | extended | C4 — silent while it is off |
 | `make selftest [KEEP=1] [OFF=1]`; `scripts/selftest.sh`, `scripts/selftest_lib.sh`, `tests/test_lane_c_selftest.py` | generated (new) | C5 |
-| the compose project `swarm-selftest`, the images `…:selftest`, `deploy/.local/selftest/` | generated (at run time) | C5 — taken away at the end of the run, however it ends; after `KEEP=1` by `OFF=1` or the next run |
+| `make start` ends the other image builds when one fails | repaired | C5 — a build that works: as 4.4 |
+| the compose project `swarm-selftest`, the images `…:selftest`, the volume `swarm-selftest-lock`, `deploy/.local/selftest/` | generated (at run time) | C5 — taken away at the end of the run, however it ends; after `KEEP=1` by `OFF=1` or the next run |
 | `make report`; `scripts/report.sh`, `deploy/.local/report.txt` | generated (new) | C5 |
-| `make conformance [KIND=] [NAME=]`; `scripts/conformance.py`, `conventions/extensions.d/lane-c.toml`, `docs/EXTENDING.md`, `tests/test_lane_c_contracts.py`, `tests/test_lane_c_conformance.py` | generated (new) | C6 — reads and runs checks, changes nothing |
+| `make conformance [KIND=] [NAME=]`; `scripts/conformance.py`, `conventions/extensions.d/lane-c.toml` and `task-source.github.json`, `docs/EXTENDING.md`, `tests/test_lane_c_contracts.py`, `tests/test_lane_c_conformance.py` | generated (new) | C6 — reads and runs checks, changes nothing |

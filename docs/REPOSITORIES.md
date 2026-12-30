@@ -21,13 +21,16 @@ make status REPO=numbers
   sample; every further one gets a worker, a check and queues of its own.
 - **`make repos`** lists them. For each it says whether the swarm starts from green, who works
   on it, how many tasks are under way, its image and where it came from. `CHECK=1` runs each
-  one's checks again first, and `REPO=` looks at one.
+  one's checks again first; with `REPO=<name>` it looks at that one, and checks that one alone.
 - **`REPO=<name>`** says which one you mean, for `task`, `status`, `results`, `sync`,
   `publish`, `inject` and `escalation`. Without it a command means the one used last; `make
   repos` marks that one with `*`.
 
-With one repository nothing of this shows: the services, the commands and what they print
+With one repository nothing of this shows: the containers, the commands and what they print
 are those of 4.4.
+
+All of them belong to one owner in the local Forgejo, `swarm` as shipped (`FORGEJO_OWNER`). With
+another owner in the settings, a further repository is refused.
 
 ## How they share the machine
 
@@ -43,7 +46,8 @@ image does not build, or whose local check does not start, gets no containers. `
 
 **Whose the four agents are** is decided when they are started, and stays so until the next
 `make start` or `make swarm`. That matters only to somebody who sets `FORGEJO_REPO` in a shell.
-A command that would leave tasks behind is refused, and says how many wait and what to do.
+A command that would leave tasks behind is refused, and says how many wait and what to do; so is
+giving the four agents to another repository while any task waits for them.
 
 ## New commits of the source
 
@@ -68,7 +72,8 @@ It stops, opens an issue labelled `needs-human` in the copy, and prints the issu
   there. The issue lists them. `REWRITTEN=<commit>` joins the two if that is what you want.
 
 Where the new commits change a lockfile or the checks profile, the image is made again first.
-It waits for that until no task of the repository is under way.
+While a task of the repository is under way `make sync` refuses that: run it again when the task
+has ended.
 
 `make sync` on a machine where no swarm runs, and `make sync GROUPS="agent dev"` anywhere, is
 the Python environment of who develops the swarm itself, as in 4.4.

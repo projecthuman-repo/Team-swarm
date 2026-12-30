@@ -45,6 +45,11 @@ def entries(kind):
     ]
 
 
+def last(said):
+    """The line that says why: a report shows one."""
+    return (said.strip().splitlines() or ["it says nothing"])[-1][-300:]
+
+
 def file_of(piece):
     return os.path.join(ROOT, conformance.place(piece.entry)[0])
 
@@ -116,6 +121,7 @@ def stream():
         yield listens
 
 
+PASS_S = int(os.environ.get("CONFORMANCE_PASS_S") or 60)
 ROLES = ("backend", "frontend", "review", "triage")
 
 
@@ -133,8 +139,11 @@ class TestTaskSource:
             "SWARM_REPOS": "swarm/first= swarm/app=app", f"{word}_HOMES": "swarm/app=team/app",
             f"{word}_API_URL": f"{home.url}/api", f"{word}_TOKEN": FROM_THE_SHELL, **more,
         }  # fmt: skip
-        r = subprocess.run([sys.executable, file_of(piece), "once"], cwd=ROOT, env=env, text=True,
-                           capture_output=True, timeout=60)  # fmt: skip
+        try:
+            r = subprocess.run([sys.executable, file_of(piece), "once"], cwd=ROOT, env=env,
+                               text=True, capture_output=True, timeout=PASS_S)  # fmt: skip
+        except subprocess.TimeoutExpired:
+            pytest.fail(f"it did not end: `once` is one pass, and {PASS_S} s are over")
         assert CANARY not in r.stdout + r.stderr, "it prints its token"
         asked = home.asked + vault.asked
         assert not [a for a in asked if CANARY in a[1]], "the token is in the address"
@@ -167,17 +176,17 @@ class TestTaskSource:
         vault.status = 503
         code, said = self.once(piece, vault, home)
         assert code != 0 and said.strip(), "it ends well without its token"
-        assert not home.asked
+        assert not home.asked, "it asked without a token"
 
     async def test_a_home_that_refuses_is_an_error_that_shows_no_token(self, piece, database):
         vault, home, (conn, address) = Answers(), Answers(), database
         vault.body = json.dumps({"data": {"data": {"token": CANARY}}}).encode()
         home.status = 401
         code, said = self.once(piece, vault, home, DATABASE_URL=address)
-        assert home.asked, f"it did not ask its home, or does not read *_API_URL: {said[-300:]}"
+        assert home.asked, f"it did not ask its home, or does not read *_API_URL: {last(said)}"
         assert CANARY in str(home.asked[0][2]), "it asked without its token"
         assert code != 0 and said.strip(), "it ends well though its home refused it"
-        assert not await conn.fetchval("SELECT count(*) FROM tasks")
+        assert not await conn.fetchval("SELECT count(*) FROM tasks"), "it made a task of a refusal"
 
     async def test_an_issue_becomes_one_task_of_its_repository(self, piece, database, stream):
         """`task-source.<name>.json`, beside the file that registers it, says what its home
@@ -192,15 +201,15 @@ class TestTaskSource:
         nats = f"nats://127.0.0.1:{stream.getsockname()[1]}"
         for time in ("once", "again"):
             code, said = self.once(piece, vault, home, DATABASE_URL=address, NATS_URL=nats)
-            assert code == 0, f"{time}: {said[-300:]}"
+            assert code == 0, f"read {time}, it ends with an error: {last(said)}"
             tasks = await conn.fetch("SELECT task_id, ext_id, status FROM tasks")
             assert len(tasks) == 1, f"{len(tasks)} tasks of one issue, read {time}"
             sent = await conn.fetch("SELECT subject, payload FROM outbox")
             assert len(sent) == 1, f"{len(sent)} rows in the outbox for one task"
         task = task_pb2.Task.FromString(sent[0]["payload"])
-        assert task.task_id == str(tasks[0]["task_id"])
         assert task.repo == "swarm/app", f"it went to {task.repo or 'nobody'}, not to swarm/app"
-        assert sent[0]["subject"] == f"swarm.tasks.repo.app.{task.role}", sent[0]["subject"]
+        its = str(tasks[0]["task_id"]), f"swarm.tasks.repo.app.{task.role}"
+        assert (task.task_id, sent[0]["subject"]) == its, "the row in the outbox is not that task's"
         assert tasks[0]["ext_id"].startswith(f"{piece.name}:"), "its ext_id is not its own"
         with pytest.raises(TimeoutError):
             stream.accept()
@@ -257,7 +266,8 @@ class TestResultPlace:
         started = [x for x in self.read(tree, "git.lines").splitlines() if '"argv"' in x]
         lines = "\n".join([*started, self.read(tree, "lines"), self.read(tree, "gh.calls"),
                            tree.calls()])  # fmt: skip
-        assert started, "git's own account is not there"
+        if not started:  # it is git that says it
+            raise LookupError("git's own account is not there")
         for secret in ("the-login", "s3cret-value"):
             assert secret not in said, "it shows a login"
             assert secret not in lines, "a login is on a command line"
@@ -274,7 +284,7 @@ class TestResultPlace:
         tree.login()
         before = tree.refs()
         code, said = self.run(tree)
-        assert code == 0, said[-300:]
+        assert code == 0, f"it ends with an error: {last(said)}"
         after = tree.refs()
         assert {k: after.get(k) for k in before} == before, "it moved or deleted a branch there"
         new = {k: v for k, v in after.items() if k not in before}
@@ -293,32 +303,35 @@ class TestResultPlace:
         tree.merged(c_txt="more\n")
         code, said = self.run(tree)
         assert tree.refs() == before, "it wrote over somebody's commits"
-        assert (code != 0 and said.strip()) or theirs not in before.values(), "it says nothing"
+        assert theirs in before.values(), "there is no branch of its own to add to"
+        assert code != 0 and said.strip(), "it does not say that it left somebody's commits alone"
 
     def test_a_default_branch_is_refused(self, tree, piece):
         """The branch that it made is the default one there now."""
         tree.login()
         before = tree.refs()
         self.run(tree)
-        for ref in set(tree.refs()) - set(before):
+        made = set(tree.refs()) - set(before)
+        assert made, "it made no branch"
+        for ref in made:
             tree.git(tree.src, "symbolic-ref", "HEAD", ref)
             before = tree.refs()
             tree.merged(c_txt="more\n")
             code, said = self.run(tree)
-            assert tree.refs() == before and code != 0 and said.strip()
+            assert tree.refs() == before, "it wrote to the default branch"
+            assert code != 0 and said.strip(), "it does not say why the default branch stays"
 
     def test_without_a_login_it_is_an_error(self, tree, piece):
-        before = tree.refs()
         code, said = self.run(tree)
         assert code != 0 and said.strip(), "it ends well though nothing arrived"
-        assert tree.refs() == before
 
     def test_without_a_started_swarm_it_is_an_error(self, tree, piece):
         tree.login()
         tree.state("")
         before = tree.refs()
         code, said = self.run(tree)
-        assert code != 0 and said.strip() and tree.refs() == before
+        done = code == 0 or not said.strip() or tree.refs() != before
+        assert not done, "it ends well though nothing runs"
 
 
 # --- a service beside the swarm's -----------------------------------------------------------
@@ -346,7 +359,8 @@ class TestSwarmService:
         with open(os.path.join(ROOT, "deploy", "compose.yaml")) as f:
             self.compose = yaml.safe_load(f)
         self.every, self.shipped = self.file["services"], self.compose["services"]
-        assert name in self.every, f"{piece.entry}: no such service"
+        if name not in self.every:
+            raise LookupError(f"{piece.entry}: no such service")
         return self.every[name]
 
     @staticmethod

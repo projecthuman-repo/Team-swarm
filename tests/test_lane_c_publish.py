@@ -756,6 +756,8 @@ def test_a_task_counts_once_and_what_was_taken_back_closes_nothing():
     # the button on a commit's page, in Forgejo
     button = commit("b", f"revert {'a' * 40}\n\nrevert Merge pull request 'x' (#3)")
     assert taken_back([commit("a"), button]) == {"a" * 40}
+    # and what it writes where its summary was cleared
+    assert taken_back([commit("a"), commit("b", f"Revert: {'a' * 40}")]) == {"a" * 40}
 
 
 def test_work_is_taken_back_commit_by_commit_too():

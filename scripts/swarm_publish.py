@@ -35,7 +35,7 @@ from scripts.swarm_status import DATABASE_URL, Forgejo, merged_pulls  # noqa: E4
 SYNC = ("sync/", "settle/")  # the source's own commits, which `make sync` brought in
 OURS = re.compile(r"@(swarm|swarm\.local|noreply\.localhost)$")  # scripts/source_lib.sh
 # git's own words, and those of the button on a commit's page in Forgejo
-REVERTS = re.compile(r"^(?:This reverts commit|revert) ([0-9a-f]{40})\b",
+REVERTS = re.compile(r"^(?:This reverts commit|revert:?) ([0-9a-f]{40})\b",
                      re.MULTILINE | re.IGNORECASE)  # fmt: skip
 MOST = 60  # tasks written out; GitHub ends a text at 65,536 characters
 # what closes an issue once it is in a default branch (GitHub, "Linking a pull request to an

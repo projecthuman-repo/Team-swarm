@@ -67,7 +67,14 @@ second truth beside the containers and `deploy/.local`, needed before Postgres i
 `SWARM_REPOS_AT_ONCE=1` is the default; `0` is 4.4: one active repository, adding switches,
 refused while tasks are under way. A tree without `scripts/repos_lib.sh` behaves the same
 way, which is how the tests of 4.4 (`tests/test_p1_commands.py`, their tree is a fixed list
-of scripts) go on testing the path of the switch, unedited.
+of scripts) go on testing the path of the switch, unedited. Where a new repository would take the
+first place, all tasks that wait for the four agents are counted, with the switch at `0` too:
+their queues are the same whoever has the place.
+
+**One owner.** The four agents, the bot's rights and the protected branches are of one account's
+or organisation's repositories. So a further repository under another `FORGEJO_OWNER` than the
+first one's is refused; who the first one's is, is noted with the place
+(`deploy/.local/owner`), because a shell may name another at the next command.
 
 The sample `swarm/sandbox-repo`, which `make start` makes, is displaced by the first
 repository as in 4.4. Adding one that is there makes it the one the commands use.
@@ -135,7 +142,8 @@ the tasks of one to the agents of another. The first place goes, by `make start`
 swarm`, to the shell's name, else to `deploy/.env`'s, else to the sample. The shell's does not
 count where it is a further one, differs only by case, or was taken out by `make remove-repo`
 (which leaves a note in `deploy/.local/removed/`). It is not given away while tasks wait for the
-agents: the command says how many, and how to go on. `make swarm` for a further one is
+agents: the command says how many, and how to go on. To count them the database has to run, so
+it is started alone where nothing does; one that does not answer is no zero. `make swarm` for a further one is
 refused, and so are `engines`, `codex-engine` and `chat` for any but the first. With
 `SWARM_REPOS_AT_ONCE=0` there is no first place, and the shell's name always wins, as in 4.4.
 
@@ -167,8 +175,10 @@ request for changes stops it, and each try is judged anew.
 them to `main` through the API, before the check, during it or before the merge. `make sync`
 and the checker both ask for the branch again after the check; and the server's hook refuses
 the bot and the checker a merge into `main` whatever the pull request says. Between the last
-look and the merge is a moment in which `integration` can still move: Forgejo then refuses the
-fast-forward, and it begins again.
+look and the merge is a moment in which `integration` or `main` can still move. The hook then
+refuses the merge, for whoever asks for it, because what was judged is not what would go in; and
+it begins again. The bot can rename no branch to or from `main`, `integration`, `sync/…` or
+`settle/…`. It can still delete a `sync/…` branch over the API, which costs a run and nothing else.
 
 **What is merged is made here, each time, from three commits:** the source's, `main`'s and
 `integration`'s. A `sync/…` branch in the copy is written and never read, because the bot may
@@ -227,9 +237,15 @@ that ended without the checker's word is no red check: it is made again.
 **The home** is the address the repository was added from, or the push address of `origin`
 of the checkout, read and written with the logins that this checkout is set up with. An
 address with a password or a token in it is refused, also where it stands as the user's name.
+Where this machine's git has another address for it (`insteadOf`, `pushInsteadOf`), that is the one
+that is looked at, pushed to and named, and all three are one. `gh`'s token for Enterprise Servers
+(`GH_ENTERPRISE_TOKEN`) is one for every such server in `gh`'s eyes, so it is given to `gh` only for
+the host that `GH_HOST` or `GITHUB_HOST` names.
 **The branch** is `swarm/integration`; `BRANCH=` takes another one, which has to begin with
 `swarm/`. A default branch is refused by its name as the home states it, whatever it is
-called, and so is a branch that is another name for one.
+called, and so is a branch that is another name for one. A server that speaks only git's first
+protocol does not say which branches are such names: there another branch at the same commit
+is refused, since it could be one.
 
 **Never forced, not even its own.** The post allows to force a branch that the swarm made;
 that is not needed, because `integration` only goes forward, and it is not done, because
@@ -248,11 +264,15 @@ that a task came from is named with `Closes`.
 which merged pull request brought it, not of the branch as a whole: commits that a developer
 had in the checkout and pushed nowhere, or that the source took back since, are named one by
 one, and nothing is pushed until `UNPUSHED=yes`. A pull request that brought them in is no
-work of the swarm's. What was merged and then taken back by a revert is not listed as new.
+work of the swarm's. What was merged and then taken back stands in the text as taken back, or as
+partly taken back where a revert names one of its commits, and closes nothing. git's own message
+says which commit a revert is of, and so does that of Forgejo's button; a revert of the revert
+counts again. One that says it in other words is not recognised.
 
 **A hook that this machine asks before every push** (`core.hooksPath` of the user or of the
-machine; one that looks for secrets, say) is asked for this push too, and may refuse it. The
-hooks of the checkout itself are not: they stand in its files, and nothing is run from those.
+machine, also by an `includeIf` for this folder; one that looks for secrets, say) is asked for this
+push too, and may refuse it; what it says is printed. The hooks of the checkout itself are not:
+they stand in its files, and nothing is run from those.
 
 **The commits themselves are not touched:** the branch is `integration`, commit for commit.
 A task called `Fixes #12` has these words in its commit's message too, and GitHub closes its
@@ -276,8 +296,11 @@ repository here is the same one, so that a renamed home does not run everything 
 **Off until a token is there.** `make github-issues` takes it from standard input or a hidden
 prompt, tries it on each home, keeps it in `deploy/.secrets/github.token` as the other tokens
 are kept (the development OpenBao forgets on a restart) and puts it at
-`secret/data/swarm/github`, where the reader leases it for each pass. A token that was put
-there by hand turns the reader on at the next `make start`. `gh`'s own login is used only when
+`secret/data/swarm/github`, where the reader leases it for each pass. It is kept with the server that
+it was given for and goes to no other: a changed `GITHUB_HOST` does not send one company's token to
+another. The reader hides it in every line it writes, its libraries' too. A token that was put
+there by hand turns the reader on at the next `make start`. The command waits until the reader
+has begun, and where it does not, says its last line. `gh`'s own login is used only when
 somebody pipes it in, because it can do far more than write issues, and every container of the
 swarm can ask OpenBao: a fine-grained token for that repository, *Issues: read and write*, is
 what the guide asks for.
@@ -287,17 +310,23 @@ written when there is a result, not when the task is taken. The address in it is
 local Forgejo and says so; the pull request at GitHub is `make publish`'s, whose `Closes #n`
 puts it on the issue. A closed pull request is looked at for seven days more, in case it is
 opened again. `task_reports` (migration 020) notes what was written, and how often GitHub did
-not take it: such a comment is tried again after a minute, two, four, a day at most, so that
-one issue that refuses comments does not keep the others waiting.
+not take it: such a comment is tried again after two minutes, four, eight, a day at most, so that
+one issue that refuses comments does not keep the others waiting. Until then every pass says that it
+waits, and `make status` with it. Another token tries them all at once. A task that was taken apart
+has the pull requests of its parts in its comment.
 
-**The comment has the swarm's own words and nobody else's.** Which stage failed, and why in a
-sentence of the reader's; not what a check printed, nor what the model wrote. That text is
+**The comment has the swarm's own words and nobody else's.** That it was merged, or stayed red after
+so many repairs; the stage of the check only where a pull request is open and red. Not what a check
+printed, nor what the model wrote. That text is
 made by code and a model that somebody outside may have influenced through the issue itself,
 and a public issue is read by everybody. It stands in the local Forgejo, where the comment
 points. There is no switch for quoting it.
 
-**What is read** is the issue as it stands at the poll after it was labelled, without what a
-person does not see in it: HTML comments, and characters that show nothing. `swarm-ready`, the
+**What is read** is the issue as it stands at the poll after it was labelled, and as a person sees
+it there: the text is made from the HTML that GitHub itself shows (`body_html`), not from its
+source, which can hold what nobody sees (`ingest/as_shown.py`). Two things that a person sees only
+by opening them come along, because a task may need them: the address behind a link, and what
+stands folded in `<details>`. A server that does not give the HTML is not read. Of the labels, `swarm-ready`, the
 role's label and `swarm-hard` count; a `tier:` label does not, because it chooses what a task
 may cost, and that is said here and not there. One home belongs to one swarm: two that read
 the same one would both do its issues.
@@ -322,7 +351,9 @@ swarm's names into that copy (`renamed`): project `swarm-selftest`, images `…:
 every port 20000 higher. Then it reads the copy back (`left_over`): a line that would still
 mean the first swarm ends the run before anything is started, with the line. `left_over`
 knows the ways in which such names are written in this tree, and the usual others; it is no
-proof for a way that nobody thought of. The scripts that clean up, measure or prove, which
+proof for a way that nobody thought of, so a test reads the renamed tree with a plain search
+besides. The copy also has the runtime written into it that this command uses: its scripts would
+choose anew where a machine has two. The scripts that clean up, measure or prove, which
 mean this machine as a whole and which the guide's commands never run, are not in the copy.
 
 **What it runs** are the commands of the user guide's walkthrough, read from the guide.
@@ -331,7 +362,9 @@ for, and what this one must not do.
 
 **The model is the running swarm's.** Two copies of a 9B model do not fit most machines. The
 second swarm reaches it over the first one's network, as `MODEL_SERVER=host` does with an
-Ollama on the machine; nothing in the first swarm changes. Where none runs, the self-test
+Ollama on the machine. On that network stands one container of the second swarm, a forwarder
+under a name of its own (`model-way`): a service called `ollama` there would answer to that name
+too, and take some of the first swarm's own questions. Where none runs, the self-test
 starts its own on the volume with the models, which stays: `make start` pulls them otherwise.
 Because the model is shared, the self-test refuses to start while the first swarm has tasks
 that wait or run. Where nothing was ever started, `make doctor` of this tree says which model
@@ -347,16 +380,26 @@ more, the self-test has failed whatever else it showed. By name and not by id, b
 **What it takes away** is what compose labelled as the second project's, and the images and
 the one network that the product's own scripts make, under exactly the names they have in the
 copy. It does so however the run ends: a closed terminal, a broken session, a cancelled job.
-After a `kill -9`, or with `KEEP=1`, `make selftest OFF=1` or the next run does it.
+After a `kill -9`, or with `KEEP=1`, `make selftest OFF=1` or the next run does it, before it asks
+how much memory is free. For that `make start` had to learn to end the other image builds when one
+fails: they went on behind it and left their images after the end.
+
+**One at a time on a machine,** not in a checkout: the names and ports are the same whoever starts
+it. The lock is a volume, `swarm-selftest-lock`, whose label says which process of which folder has
+it; a runtime makes a volume of one name once, so two that ask at the same moment get one answer.
 
 **What it is told of this shell** is what a new terminal has as well: the user, the runtime,
-the proxies and the certificates. A list of what not to pass on had missed five names.
+the proxies and the certificates. A list of what not to pass on had missed five names. It is
+exported and never written on a command line, since a proxy's address may have a login in it.
+
+**All of it has to run:** `make status` ends well also when it says that a part does not, so the
+self-test reads the line that says that all runs, after the task and after stop and start.
 
 **The report** names the settings in `deploy/.env` that the product knows, never a value, and
 counts the others, since a line of a key over several lines looks like a name too. It leaves
-out what `deploy/.secrets` holds, every variable whose name says that it is a secret, whole
-and word by word, this machine's and the user's name, the names of the repositories, and
-every address that the product itself does not have. What stands in this repository is no
+out what `deploy/.secrets` holds, every variable whose name says that it is a secret, in capitals or
+not, whole and word by word (no command it runs has one among its arguments), this machine's and the user's name, the names of the repositories, and
+every address that the product itself does not have, an image's of another registry too. What stands in this repository is no
 secret and tells nobody apart, so the `ollama` that people write where a key is asked for
 stays. A secret shorter than four characters is not looked for. In the text stands `[#1]` and
 so on for what was left out: a mark that no value contains. If a secret is in it all the
@@ -368,12 +411,21 @@ same, it is not written.
 `kind`, `name`, `entry` (a file, or a part of one), `check` (tests, a `make` target, or a script
 of this repository). `make conformance` first runs what the kind requires and then the
 piece's own `check`; one that runs nothing has not passed, and neither has one that prints a
-secret. This lane owns three kinds and says what they require in
-`tests/test_lane_c_contracts.py`: a source of tasks refuses an agent's container, asks nobody
-without its token and leaves the stream to the outbox; a place results go adds a branch of its
-own, forces nothing and refuses a default branch; a service is off as shipped, is confined
-and has no secret written into it. The tests take the piece's `entry`, so they hold the next
-piece of that kind as well.
+secret; and what a requirement says of a piece is not shown where it quotes one. This lane owns
+three kinds and says what they require in `tests/test_lane_c_contracts.py`: a source of tasks turns
+an issue of a home into exactly one task of that home's repository, refuses an agent's container,
+asks nobody without its token and leaves the stream to the outbox; a place results go brings
+`integration` there on a branch of its own, forces nothing and refuses a default branch; a service
+is off as shipped, changes nothing of the swarm's, says only words from a list (what is not on it is
+refused, not what is on a list of bad ones) and has no secret written into it. The tests take the
+piece's `entry`, so they hold the next piece of that kind as well. **Every requirement has a bad
+example that breaks it** (`tests/test_lane_c_conformance.py` counts them): this lane's own piece
+had passed one that asked for nothing, because the played home had nothing to deliver.
+
+**`ingest()` is told whose the issues are.** The first version of the guide forgot to say that it
+took the repository from two variables of the module: a source written from it would have given
+the work of one repository to the agents of another, and ended well. Now an issue with a key of
+its own and no repository is refused.
 
 **A kind it does not know is run by its own `check` and nothing else.** Lanes B and D register
 kinds of their own, and their rules are theirs to write; that is said in the output, so that

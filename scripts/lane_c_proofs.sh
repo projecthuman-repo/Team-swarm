@@ -321,7 +321,8 @@ private_address() {
   found="$(grep -rlF -e "${login#*:}" -e "$(printf %s "$login" | base64 | tr -d '\n')" deploy mk scripts docs --exclude-dir=proofs 2> /dev/null)"
   [ -z "$found" ] || fail "it was kept: $found"
   for found in $("$RUNTIME" ps -aq --filter label=com.docker.compose.project=deploy); do
-    ! "$RUNTIME" inspect "$found" | grep -qF "${login#*:}" || fail "a container knows it"
+    seen="$("$RUNTIME" inspect "$found")" && [ -n "$seen" ] || fail "a container could not be looked at"
+    ! grep -qF "${login#*:}" <<< "$seen" || fail "a container knows it"
   done
   found="$("$RUNTIME" inspect --format '{{range .Mounts}}{{.Destination}} {{end}}' "$(service forgejo)")"
   [ -n "${found// /}" ] || fail "where Forgejo keeps its data is not known"
@@ -415,7 +416,7 @@ sync() {
   mk sync REPO="$R" SETTLED="integration:$(cat "$PLACE/settled")" || fail "what was settled does not go in"
   copy
   has "$two" integration || fail "integration has not the source's commit"
-  git -C "$PLACE/copy" show "origin/integration:$place" | grep -q 'n + n' || fail "integration has another content"
+  grep -q 'n + n' <<< "$(git -C "$PLACE/copy" show "origin/integration:$place")" || fail "integration has another content"
   [ "$(api swarm-bot GET "/issues/$number" | jq -r .state)" = closed ] || fail "the issue is still open"
   landed "$two"
   shows "integration has ${two:0:9} and what was settled; issue #$number is closed"

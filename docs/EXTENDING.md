@@ -43,8 +43,11 @@ check = "tests/test_gitlab_issues.py"   # its own check
     make conformance KIND=task-source NAME=gitlab  this one
 
 For each piece it runs what its kind requires, then its own check. It ends with an error when one
-of them is red, when a check ran nothing, or when a secret is in the output of one. It also compares
-the defaults that decide what the model writes with the shipped ones. It needs the development
+of them is red, when a check ran nothing, when a secret is in the output of one, or when a file
+there registers nothing or holds something else; tests of a check that did not run are counted in
+its line. It also compares the defaults that decide what the model writes with the shipped ones: another
+one needs a row in `eval/reports/DECISIONS.md` in which the side that had it won with `ADOPT` and
+the other side did not have it. It needs the development
 environment (`make sync GROUPS="agent dev"`) and, for a source of tasks, a Postgres at `DATABASE_URL`.
 
 Three kinds have requirements of their own there, in `tests/test_lane_c_contracts.py`: a source
@@ -61,10 +64,13 @@ What turns a task's message into changed files.
 - **Try one first without any code:** `AGENT_ENGINE_CMD="tool --flag {message}"`. It gets the
   message and the task's clone as its working directory, and no guidance.
 - **The data:** its pinned package in a dependency group of its own in `pyproject.toml`
-  (`engine-<name>`, in conflict with the others), and its branch in `deploy/Containerfile.engine`.
+  (`engine-<name>`, in conflict with the others), its branch in `deploy/Containerfile.engine`, a
+  service in the profile `engines` of `deploy/compose.yaml`, and its image in `SIDE_IMAGES` of
+  `scripts/evaluate.py`: without that `make compare` starts it on this machine, where it refuses.
 - **The adapter**, in `agent/engines/`: `command` (the invocation), `setup` (the guidance, the step
   and time limits from the task's budget, the model under the agent's own endpoint), `tokens` (how
-  many it used, read from what it leaves behind).
+  many it used, read from what it leaves behind). An engine that runs no command of the model's is
+  not in `SEALED`; then its invocation is a branch of `engine_cmd` in `agent/sandbox.py`.
 - **It has to keep:** an engine that runs the model's commands is in `SEALED` and refuses to start
   outside its image (`check_host`). It gets no secret on its command line, asks no address outside,
   and stops by itself before `TASK_TIMEOUT_S`.
@@ -75,9 +81,11 @@ What turns a task's message into changed files.
 
 `kind = "model"` · example: `ornith-9b`, `deploy/models.lock`
 
-- **The data:** the tag that Ollama pulls and its digest, a line in `deploy/models.lock`
-  (`make images-update` writes it from what is there). `AIDER_MODEL=ollama/<tag>` in
-  `deploy/.env` uses it, `VERIFIER_MODEL` for the reviewers alone.
+- **The data:** a line in `deploy/models.lock`, written by hand: the tag that Ollama pulls and the
+  digest that the model server gives for it (`curl -s http://localhost:11434/api/tags`). `make
+  images-update` renews the digests of the lines that are there, and those of all images too; it
+  adds none. `AIDER_MODEL=ollama/<tag>` in `deploy/.env` uses the model, `VERIFIER_MODEL` for the
+  reviewers alone.
 - **The adapter:** the sampling that its maker recommends, in `model_settings` (`agent/sandbox.py`),
   and its size in `TIER_VRAM_MB` (`agent/capacity.py`) when a machine should offer it by itself.
 - **It has to keep:** the model server asks nobody while it answers; the pulled digest is the
@@ -89,14 +97,19 @@ What turns a task's message into changed files.
 
 `kind = "model-route"` · example: `swarm-local`, `deploy/litellm/config.yaml`
 
-A name that agents ask the gateway for (`make litellm`), and where it leads.
+A name that the gateway (`make litellm`) knows, and where it leads. What runs on this machine
+itself may ask it with its key: an engine, the reviewers, the planner, Strix. The agents'
+containers have no key and ask Ollama directly.
 
 - **The data:** an entry of `model_list` in `deploy/litellm/config.yaml`: `model_name`, the model,
-  its address and its key, both read from the gateway's environment.
+  its address and its key, both read from the gateway's environment (`os.environ/…`). What it reads
+  there has to stand in the environment of the service `litellm` in `deploy/compose.yaml`, which
+  hands nothing on from the shell or `deploy/.env` but what it names.
 - **The adapter:** `deploy/litellm/entrypoint.sh`, which writes the fallbacks at the start.
 - **It has to keep:** the local routes stand first, and a route that leads outside is no fallback
-  unless `ROUTE_API_FALLBACK=1` says so. With that off, a local failure goes back to the queue.
-  Agents never hold the outside key: they have the gateway's own.
+  unless `ROUTE_API_FALLBACK` is `1` in the gateway's own environment, which is `"0"` as shipped.
+  With that off, a local failure goes back to the queue. An outside key is a lease, and nobody
+  but the gateway holds it.
 
 ## A cloud provider
 
@@ -104,10 +117,14 @@ A name that agents ask the gateway for (`make litellm`), and where it leads.
 
 A company whose server runs the model. Self-hosted inference stays the default (INV-027).
 
+- **The adapter:** a module with one coroutine, `escalate(spec, failing_diff, check_output) -> patch`,
+  and its own `EscalationUnavailable`. It returns text; it applies nothing. **Nothing chooses it by a
+  setting:** the line of `agent/escalation_worker.py` that imports both from
+  `agent.escalation_claude` is part of the change, and so are its packages: an extra in
+  `pyproject.toml`, named where `scripts/escalation_lane.sh` has `--extra escalation`.
 - **The data:** the name of its secret in OpenBao (`ESCALATION_SECRET_NAME`) and of its model
-  (`ESCALATION_MODEL`).
-- **The adapter:** one coroutine, `escalate(spec, failing_diff, check_output) -> patch`, called by
-  `agent/escalation_worker.py`. It returns text; it applies nothing.
+  (`ESCALATION_MODEL`). Alone they only rename Claude's: with another company's key in them and the
+  import as it was, that key is sent to Anthropic.
 - **It has to keep:** it runs on the lane outside the agents (`make escalation`), only with
   `ROUTE_API_FALLBACK=1`. The key is leased for the call and goes to the provider's own process,
   not into this one's environment. Whatever goes wrong becomes `EscalationUnavailable`, and the
@@ -140,12 +157,17 @@ A container beside the swarm's own.
 - **The adapter:** what adds the file to the compose commands while the service is on, and only
   then (`COMPOSE += -f …` in a file of `mk/`).
 - **It has to keep**, and `make conformance` reads it from the file:
-  - it has a profile, and changes no service of `deploy/compose.yaml`;
-  - one that holds an agent (`AGENT_ROLE`, an agent's image) is on `swarm-internal` alone; none is on
-    this machine's own network or holds the container runtime's socket;
-  - `cap_drop: [ALL]`, `no-new-privileges`, no `privileged`; its ports are on `127.0.0.1`
-    (`${SWARM_BIND_ADDR:-127.0.0.1}`);
-  - no key, token or password in its environment, not from the shell either: it leases them;
+  - it has a profile, and the file changes no service, network or volume of `deploy/compose.yaml`
+    (an override that takes `internal` off `swarm-internal` opens it for every agent);
+  - one that holds an agent (`AGENT_ROLE`, an agent's image or module) is on `swarm-internal`
+    alone; none is on this machine's own network;
+  - of this machine it has files of this repository, or one that the user names, to be read
+    (`${NAME:-/dev/null}:…:ro`); no socket, and nothing of `deploy/.secrets`;
+  - `cap_drop: [ALL]` and `no-new-privileges:true`, and no word that gives something back: the ones
+    that it may say are listed (`MAY`, `tests/test_lane_c_contracts.py`); its ports are on
+    `127.0.0.1` (`${SWARM_BIND_ADDR:-127.0.0.1}`);
+  - no key, token or password in its environment or its command, not from the shell either: it
+    leases them. A file of settings is below `deploy/.local`;
   - its image is built here with `pull_policy: never`, or named with a locked digest.
 
 ## A source of tasks
@@ -157,15 +179,21 @@ A container beside the swarm's own.
   and any of its own. Its token is at `secret/data/swarm/<name>`.
 - **The adapter:** a module in `ingest/`. It turns what it finds into the shape that
   `ingest.forgejo_issue_sync.ingest` takes: `number`, `title`, `body`, `labels` and an `ext_id` that no
-  other source has (`<name>:<home>#<number>`). `ingest` does the rest: the role's label, `tier:`,
-  `swarm-hard`, the task and its outbox row in one transaction, once for each `ext_id`.
+  other source has (`<name>:<home>#<number>`). For each home it calls `ingest(issues, "<owner>/<name>")`
+  with the repository in the swarm whose home that is. `ingest` does the rest: the role's label,
+  `tier:`, `swarm-hard`, the task and its outbox row in one transaction, once for each `ext_id`.
   `python -m ingest.<file> once` makes one pass and ends. It writes the result back where the
   work came from, and notes it in `task_reports`.
+- **Its example:** `conventions/extensions.d/task-source.<name>.json`, what its server answers when
+  one issue is ready: `{"GET /its/address": …}`, below `<NAME>_API_URL`, for a home `team/app`.
 - **It has to keep**, and `make conformance` tries it against a server and an OpenBao of its own:
+  - that issue becomes one task of the repository whose home it is, with one row in the outbox, and
+    a second pass adds none;
   - it refuses an agent's container (`AGENT_ROLE` is set) before it asks anybody;
   - without its token it asks nobody and says which secret is missing;
   - OpenBao without an answer, or a home that refuses, is an error;
-  - its token is in no address and no line that it prints, not even when the server repeats it;
+  - its token is a lease and nothing from the environment; it is in no address and no line that it
+    prints, not even when the server repeats it;
   - it does not talk to NATS;
   - nothing of it is on in `.env.example` or started by itself in `deploy/compose.yaml`.
 
@@ -178,12 +206,13 @@ A container beside the swarm's own.
 - **The adapter:** a script, `REPO=<name> ./scripts/<name>.sh`, which takes `integration` from the
   swarm's copy (`clone_copy`) and brings it there with this machine's own login (`own_git`).
 - **It has to keep**, and `make conformance` tries it against a git server behind a login:
-  - it adds a branch that begins with `swarm/` and moves, forces or deletes no other;
+  - `integration` as it is arrives there, on a branch that begins with `swarm/`, and no other branch
+    is moved, forced or deleted;
   - a branch with somebody else's commits, or one that has become the default, is left alone
     and that is an error;
   - it merges nothing: a human does;
   - without a login, or without a started swarm, it is an error;
-  - the login is on no command line and in no line that it prints.
+  - the login is on no command line (git's, `curl`'s, `gh`'s) and in no line that it prints.
 
 ## A check stage
 
