@@ -72,13 +72,12 @@ prompt red and one too few checks nothing; a gate is a name, never what is left 
   `.swarm/packs.toml` without effect stop the check.
 - **A removed or excluded test** is a problem in a list of tests and a note in prose. In a plain pack a heading
   of the second level that is no task is a problem.
-
 - **After it, the second look** (`agent/packs/again.py`) says what may still be lost: gates joined by a slash or a
   plus, an engine in other words, gates in plain words, a registry that gave way. It may only add. Each repair
   inside the reading modules had cost something they read before, twice without a word, so the last one was
   taken back and this pass was held against the reader of `4964fdd` instead, input by input: some 400,000
-  of them, and no test, gate, engine, rule, problem or note was lost. What it still does not see stands in
-  `conventions/packs.md`.
+  of them, many alike, and no test, gate, engine, rule, problem or note was lost. What it still does not see
+  stands in `conventions/packs.md`.
 - **Known and left:** a line with thousands of blanks in a row takes seconds, for the reader's own patterns.
 
 ## LB-7 — running a pack: rows, a runner of its own, and the pull request as the only truth

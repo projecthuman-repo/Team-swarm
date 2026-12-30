@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from functools import lru_cache
 
 from ingest.engine_route import LOCAL
 
@@ -18,7 +19,7 @@ from .acceptance import _labels, acceptance, ids_in, reads_label, short
 from .forms import _ROW
 from .markdown import BRACKETS, CODE, FENCE, blocks, fences
 from .model import ID, Named, Pack, Problem, Prompt, id_key
-from .registry import _BUT, _INDEX, Repository, Rule, _ours, _says, _title, own_of, words
+from .registry import _BUT, _INDEX, MAX_LINE, Repository, Rule, _ours, _says, _title, own_of, words
 
 USUAL = ("lint", "unit", "types", "typecheck", "format", "contract", "e2e", "integration", "smoke",
          "fast", "full")  # fmt: skip
@@ -41,7 +42,7 @@ _MARKS = re.compile(
 )
 # Engine: …, Note: Engine (required): …, Tool for this prompt — …; and behind a stop in the line
 _SETS = re.compile(
-    r"(?:^(?:(?:\w{1,20}\s){0,2}\w{1,20}(?:[*_]*:[*_]*\s*|[*_]{0,3}(?:[!.]|\s[—–-])\s+|[*_]{1,3}\s+))?|(?<=[.!;,·|*(\[—–]\s)|(?<=[(\[]))"
+    r"(?:^(?:(?:\w{1,20}\s){0,2}\w{1,20}(?:[*_]*:[*_]*\s*|[*_]{1,3}\s+))?|(?<=[.!;,·|*(\[—–]\s)|(?<=[(\[]))"
     rf"[*_`\"]{{0,3}}{leftover._KEY}[*_`\"]{{0,3}}"
     rf"(?:\s*{BRACKETS.pattern}|\s*\[[^\[\]]*\]|\s+for\s[^:：|—–]{{1,60}}?)?[*_`]{{0,3}}"
     r"(?:\s*(?:[:：=→|]|->|[—–])|\s-(?=\s))", re.I)  # fmt: skip
@@ -244,11 +245,9 @@ def _engines(pack: Pack) -> None:
             wish = " ".join(re.sub(r"[*_`]", "", said[m.end() : m.end() + 400]).split()[:FEW])
             named = [LOCAL if one[0] in "lt" else one
                      for one in _ENGINE.findall(_TWO.sub(r"\1 ", wish.lower()))]  # fmt: skip
-            # "Tool: Postgres" and "local port" on the next line, "It is a cluster. Target: the
-            # local kind": the other words for it may be no engine there
-            here = "engine" in m["key"].lower() or (
-                _ENGINE.search(line[begin + m.end() :].lower())
-                and not re.search(r"[!.—–]\s|\s-\s", said[: m.start("key")]))  # fmt: skip
+            # Tool: Postgres, and `local port` on the next line: that may be no engine
+            alone = re.sub(r"[*_`]", "", line[begin + m.end() :]).lower()
+            here = "engine" in m["key"].lower() or _ENGINE.search(alone)
             begins = m.start() == 0 and here and not (
                 fenced or whole.lstrip()[:1] == "|" or _SPAN.fullmatch(whole))  # fmt: skip
             if named and holds not in named and begins:
@@ -278,6 +277,9 @@ def _if_no_setting(pack: Pack, one: Problem) -> str:
 
 # --- the registries -------------------------------------------------------------------------
 
+_FRONT = re.compile(r"(?:readme|index)\.", re.I)
+_RANGES = re.compile(r"\d\s{0,9}(?:[/,&–—…-]|\.\.+|\b(?:to|and|through)\b)\s{0,9}"
+                     r"(?:[A-Z][A-Z0-9-]*-)?\d")  # fmt: skip
 _BETWEEN = "[-_ \u2010\u2011]?0*"  # also a hyphen where no line may break
 OWN, MANY, INDEX, OTHERS = range(4)  # the ID's own file, one of many rules, of another ID
 
@@ -298,9 +300,10 @@ def registries(pack: Pack, repository: Repository, every: bool) -> None:
         mine, name = _order(key, loose, repository._place(rule.path), rule.path), constraint.name
         better = [(order, at, text) for place, path, text in files
                   if (order := _order(key, loose, place, path)) < mine and order[0] < 2
-                  and (at := _held(key, loose, order[1] == OWN, text))
                   # of two that rank the same the other one has to begin a line with the ID
-                  and (order[:2] < mine[:2] or _leads(loose, text, at))]  # fmt: skip
+                  and (at := (_held(key, loose, order[1] == OWN, text)
+                              if order[:2] < mine[:2] or order[1] == OWN
+                              else _leads(loose, text)))]  # fmt: skip
         if not better:
             continue
         (rank, kind, path), at, text = min(better)
@@ -319,25 +322,43 @@ def registries(pack: Pack, repository: Repository, every: bool) -> None:
 def _order(key: str, loose: re.Pattern, place: int, path: str) -> tuple[int, int, str]:
     """Where a file comes among the registries of an ID."""
     place, own = 2 if place == 1 and not _ours(key, path) else place, own_of(path)[0]
-    if (own and id_key(own) == key) or loose.search("/".join(path.split("/")[-2:])):
+    folder, _, name = path.rpartition("/")
+    if (own and id_key(own) == key) or loose.search(
+            folder.rpartition("/")[2] if _FRONT.match(name) else name):  # fmt: skip
         return place, OWN, path
     return place, OTHERS if own else INDEX if _INDEX.search(path) else MANY, path
+
+
+def _line(text: str, m: re.Match) -> int:
+    return text.count("\n", 0, m.start()) + 1
 
 
 def _held(key: str, loose: re.Pattern, own: bool, text: str) -> int:
     """The first line that holds the ID, also as one of INV-001 to INV-003 or INV-001/002; of
     the file named after it at least 1; or 0."""
     if m := loose.search(text):
-        return text.count("\n", 0, m.start()) + 1
-    kind = key.rpartition("-")[0]
-    several = (at for at, line in enumerate(text.splitlines(), 1)
-               if kind in line and key in map(id_key, ids_in(line.replace(":", " ,"))))  # fmt: skip
-    return next(several, int(own))
+        return _line(text, m)
+    return _several(text).get(key, int(own))
 
 
-def _leads(loose: re.Pattern, text: str, at: int) -> bool:
-    line = (text.splitlines() or [""])[at - 1]
-    return bool(loose.match(line, _MARKS.match(line).end()))  # type: ignore[union-attr]
+def _leads(loose: re.Pattern, text: str) -> int:
+    """The first line that begins with the ID, or 0."""
+    for m in loose.finditer(text):
+        start = text.rfind("\n", 0, m.start()) + 1
+        if m.start() - start < 100 and _MARKS.fullmatch(text, start, m.start()):
+            return _line(text, m)
+    return 0
+
+
+@lru_cache(512)  # a file is asked for each ID that a pack names
+def _several(text: str) -> dict[str, int]:
+    """The IDs of ranges and of numbers behind one ID, each with its first line."""
+    found: dict[str, int] = {}
+    for at, line in enumerate(text.splitlines(), 1):
+        if len(line) <= MAX_LINE and _RANGES.search(line := _BLANKS.sub(" ", line)):
+            for name in ids_in(line.replace(":", " ,")):
+                found.setdefault(id_key(name), at)
+    return found
 
 
 def _same(line: str, rule: Rule) -> bool:

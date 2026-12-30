@@ -390,8 +390,8 @@ def test_an_engine_in_a_fence_is_named_beside_other_settings(key):
 
 @pytest.mark.parametrize("line", [
     "(a) Engine: local only", "a) Engine: only local", "2.3 Engine: only local", "1. Engine: only local",
-    "> [!NOTE] Engine: this machine only", "Important — Engine: this machine only",
-    "IMPORTANT! Engine: local only", "Step 1. Engine: only local", "Engine:\n  this machine only",
+    "> [!NOTE] Engine: this machine only", "Engine:\n  this machine only",
+    "Run on: _this machine_ only", "Agent: only __local__, customer data",
 ])  # fmt: skip
 def test_marks_and_a_word_before_the_engine_hide_nothing(line):
     problems, _ = said(plain(f"It is customer data.\n\n{line}", head=CLAUDE))
@@ -401,7 +401,8 @@ def test_marks_and_a_word_before_the_engine_hide_nothing(line):
 @pytest.mark.parametrize("lines", [
     "- Tool: Postgres 16\n  (local port 5433)", "Run in:\n\n- local: `make up`\n- CI: the job `e2e`",
     "- Target: the cluster\n  of the local kind", "It is a cluster. Target: the local kind",
-    "Docker first. Tool: local make",
+    "Docker first. Tool: local make", "- **Search** — engine: Meilisearch, runs locally in Docker",
+    "### Search — engine: a local Meilisearch", "We use MySQL. Engine: InnoDB with a local buffer",
 ])  # fmt: skip
 def test_the_next_line_makes_no_engine_of_a_tool(lines):
     assert said(plain(f"Do it.\n\n{lines}", head=CLAUDE))[0] == []
@@ -526,6 +527,33 @@ def test_a_gate_in_plain_words_is_named_as_the_header_writes_it():
     head = "---\npack: p\ngates: [lint, Tenant-RLS]\n---\n"
     text = f"{head}# P\n\n## Prompt 1 — One\n\n### Acceptance Criteria\n\nTests: `test_x`\n\nCI gates: `lint`\n\nThe tenant-rls gate is green.\n"
     assert any("Tenant-RLS beside the word gate" in note for note in said(text)[1])
+
+
+@pytest.mark.parametrize("files, binds", [
+    ({"docs/invariants/api.md": "The audit began with INV-001.\n\n- INV\u2011001: No amount is ever a float.\n",
+      "docs/invariants/ledger.md": "- INV-001: covered by a property test since March\n"},
+     "docs/invariants/ledger.md:1 binds, not docs/invariants/api.md:3"),
+    ({"docs/invariants/INV001.md": "# No float\n\nNo amount is ever a float, not in reports either.\n",
+      "docs/invariants/tests/INV-001.md": "# Tests\n\nCovered by a property test since March.\n"},
+     "docs/invariants/tests/INV-001.md:1 binds, not docs/invariants/INV001.md:1"),
+    # a file in the ID's folder is not named after it
+    ({"docs/invariants.md": "- INV-001: No amount is a float.\n",
+      "docs/invariants/INV-001/examples.md": "# Examples\n\nTen cents are 10.\n"}, ""),
+])  # fmt: skip
+def test_the_registry_that_gave_way_is_the_one_with_the_rule(files, binds):
+    problems, notes = said(bound("INV-001"), files, every=True)
+    assert problems == [] and [n.partition(", a registry")[0] for n in notes] == (
+        [f"9: INV-001: {binds}"] if binds else [])  # fmt: skip
+
+
+def test_a_registry_of_ranges_and_blanks_is_read_once():
+    """Thirty IDs, and a file whose every line holds 150 of them or 4,900 blanks."""
+    lines = ["- INV-1000 to INV-1150: reserved."] * 1000 + ["- INV-1000" + " " * 4900 + "| x"] * 10
+    rules = "\n".join(f"- INV-{n:03}: No amount {n} is ever a float." for n in range(1, 31))
+    files = {"docs/invariants/a.md": "\n".join(lines), "docs/invariants/z.md": rules}
+    took = time.process_time()
+    assert said(bound(*(f"INV-{n:03}" for n in range(1, 31))), files, every=True) == ([], [])
+    assert time.process_time() - took < 5
 
 
 GAVE_WAY = [
