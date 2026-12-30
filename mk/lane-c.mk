@@ -7,8 +7,11 @@ lane-c-check: ## lane C: decide every row of docs/loop/lane-c/CHARTER.md from ar
 	@./scripts/lane_c_check.sh
 
 # --- C1: several repositories at once -------------------------------------------------
+# Where deploy/.env does not count (SWARM_DOTENV_IGNORE: the suite, scripts/dotenv_value.sh),
+# what `make start` and the others wrote beside it on this machine does not either
+OWN_STATE := $(if $(filter $(CURDIR)/deploy/.env $(realpath deploy/.env),$(SWARM_DOTENV_IGNORE)),/dev/null,deploy/.local)
 # The containers of the further ones, which scripts/repos_lib.sh writes
-ifneq ($(wildcard deploy/.local/compose.repos.yaml),)
+ifneq ($(wildcard $(OWN_STATE)/compose.repos.yaml),)
 COMPOSE += -f deploy/.local/compose.repos.yaml
 endif
 # REPO=, BRANCH=, SETTLED=, REWRITTEN= and UNPUSHED= are words of the command line; variables of those
@@ -80,7 +83,7 @@ publish: ## the merged work to the source's own home as the branch swarm/integra
 # --- C4: issues and results on GitHub -----------------------------------------------------
 # scripts/github_issues.sh writes the settings when it is turned on; without them every
 # compose command is what it was
-ifneq ($(wildcard deploy/.local/github.env),)
+ifneq ($(wildcard $(OWN_STATE)/github.env),)
 COMPOSE += -f deploy/compose.github.yaml
 endif
 

@@ -194,7 +194,9 @@ it sets the branch to where it was to go, and deletes it then.
 **A commit that somebody else put on an offer is not lost, and not taken in either.** `make sync` notes
 what it puts on `sync/main` and `sync/integration` (`deploy/.local/offered/`). Before it writes over
 one of them it gives whatever it did not put there a branch `settle/…` of its own, and says how to
-have it in (`SETTLED=`). It does not ask whose commit it is: a human in Forgejo is `swarm-admin` too.
+have it in: `SETTLED=`, which works after the source's commits have arrived as well. It does not ask
+whose commit it is: a human in Forgejo is `swarm-admin` too. It writes over what it looked at and nothing
+that came there since, and a commit named in `SETTLED=` that has no branch gets one as well.
 
 **What is merged is made here, each time, from three commits:** the source's, `main`'s and
 `integration`'s. A `sync/…` branch in the copy is written and never read, because the bot may

@@ -305,6 +305,9 @@ def test_the_makefile_takes_the_file_up(tree):
     assert ".local" not in tree.make("-n", "up").stdout
     tree.two()
     assert "-f deploy/.local/compose.repos.yaml up -d" in tree.make("-n", "up").stdout
+    # what this machine serves does not change what the suite tests, nor does deploy/.env
+    tree.env["SWARM_DOTENV_IGNORE"] = str(tree.dir / "deploy/.env")
+    assert ".local" not in tree.make("-n", "up").stdout
 
 
 # --- which one a command means ----------------------------------------------------------

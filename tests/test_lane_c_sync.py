@@ -6,6 +6,7 @@ running swarm (docs/loop/lane-c/proofs/)."""
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from types import SimpleNamespace
@@ -150,7 +151,9 @@ class Sourced(Several):
         return out.stdout.strip()
 
     def branches(self):
-        return self.git(self.copy, "for-each-ref", "--format=%(refname:strip=2)", "refs/heads").split()
+        return self.git(
+            self.copy, "for-each-ref", "--format=%(refname:strip=2)", "refs/heads"
+        ).split()
 
     def text(self, ref, path):
         return self.git(self.copy, "show", f"{ref}:{path}")
@@ -443,63 +446,98 @@ def test_an_offer_whose_commits_came_another_way_is_tidied_up(tree):
     assert not tree.has("integration", offered)
 
 
-def mended(tree, by):
-    """The check was red, and a human puts a commit on the branch of the open pull request."""
-    tree.source(a_txt="new\n")
-    (tree.stub / "ends").write_text("red gates red: full\n")
-    tree.sync(ok=False)
+def mended(tree, by="jo@h.example", offer="sync/integration"):
+    """A human puts a commit on the branch of the open pull request."""
     tree.git(tree.swarm, "fetch", "-q")
-    tree.git(tree.swarm, "checkout", "-qb", "mend", "origin/sync/integration")
+    tree.git(tree.swarm, "checkout", "-q", "-B", "mend", f"origin/{offer}")
     mend = tree.commit(tree.swarm, by=by, b_txt="mended\n")
-    tree.git(tree.swarm, "push", "-q", "origin", "HEAD:sync/integration")
+    tree.git(tree.swarm, "push", "-q", "origin", f"HEAD:{offer}")
     return mend
+
+
+def red(tree, *args):
+    (tree.stub / "ends").write_text("red gates red: full\n")
+    return tree.sync(*args, ok=False)
+
+
+STRANGE = "had 1 commit(s) that this command did not put there"
 
 
 @pytest.mark.parametrize("by_hand", [True, False])
 @pytest.mark.parametrize("by", ["jo@h.example", "swarm-admin@swarm.local"])
 def test_a_humans_commit_on_an_offer_is_not_thrown_away(tree, by, by_hand):
+    tree.source(a_txt="new\n")
+    red(tree)
     mend = mended(tree, by)
     if by_hand:  # and the source's commits came to integration another way
         tree.git(tree.swarm, "checkout", "-q", "-B", "mine", "origin/integration")
         tree.git(tree.swarm, "merge", "-q", "--no-ff", "-m", "by hand", "origin/main")
         tree.git(tree.swarm, "push", "-q", "origin", "HEAD:integration")
     said = tree.sync()
-    assert "had 1 commit(s) that this command did not put there" in said
-    assert f"make sync REPO=app SETTLED=integration:{mend}" in said
-    assert tree.at(f"settle/integration-{mend[:9]}") == mend
+    assert STRANGE in said and tree.at(f"settle/integration-{mend[:9]}") == mend
     assert not tree.at("sync/integration") and not tree.has("integration", mend)
-    assert "did not put there" not in tree.sync()  # said once
+    assert STRANGE not in tree.sync()  # said once
+    # and what it says to run brings it in, though the source's commits are there already
+    ((settled,),) = [re.findall(r"make sync REPO=app (SETTLED=\S+)", said)]
+    assert "merged into integration" in tree.sync(settled)
+    assert tree.has("integration", mend) and tree.branches() == ["integration", "main"]
 
 
-def test_a_humans_commit_on_an_offer_can_be_had(tree):
-    mend = mended(tree, "jo@h.example")
-    (tree.stub / "ends").write_text("merged\n")
-    said = tree.sync(f"SETTLED=integration:{mend}")
-    assert "did not put there" not in said and tree.has("integration", mend)
-    assert tree.branches() == ["integration", "main"]
+def test_what_a_human_made_for_main_can_come_after_the_sources_commits(tree):
+    tree.source(a_txt="new\n")
+    tree.sync()
+    mend = mended(tree, offer="main")  # a branch of theirs, made from main
+    tree.git(tree.copy, "update-ref", "refs/heads/main", f"{mend}~1")
+    tree.git(tree.swarm, "push", "-q", "origin", f"{mend}:refs/heads/settle/main-x")
+    assert f"main has {mend[:9]} too" in tree.sync(f"SETTLED=main:{mend}")
+    assert tree.has("main", mend) and tree.branches() == ["integration", "main"]
 
 
-def test_what_was_offered_once_is_nobody_elses(tree):
-    """Neither what the source has taken back since, nor what a human was asked for."""
+def test_a_humans_commit_that_was_named_once_is_not_lost_after_a_red_check(tree):
+    tree.source(a_txt="new\n")
+    red(tree)
+    mend = mended(tree)
+    assert STRANGE not in red(tree, f"SETTLED=integration:{mend}")
+    tree.source(c_txt="more\n")
+    tree.sync()
+    assert not tree.has("integration", mend)
+    assert tree.at(f"settle/integration-{mend[:9]}") == mend
+
+
+def test_a_commit_that_comes_to_an_offer_meanwhile_is_not_written_over(tree):
+    tree.source(a_txt="new\n")
+    red(tree)
+    mend = mended(tree)
+    tree.git(tree.copy, "update-ref", "refs/heads/sync/integration", f"{mend}~1")
+    build = tree.dir / "scripts/target_build.sh"
+    push = f"git -C {tree.copy} update-ref refs/heads/sync/integration {mend}"
+    build.write_text(build.read_text().replace("\n", f"\n{push}\n", 1))
+    tree.state(SPINE)
+    tree.source(uv_lock="version = 2\n")
+    said = tree.sync()
+    assert "its image first" in said and STRANGE in said
+    assert tree.at(f"settle/integration-{mend[:9]}") == mend and "merged into" in said
+
+
+@pytest.mark.parametrize("asked", [False, True])
+def test_what_was_offered_once_is_nobody_elses(tree, asked):
+    """Neither what the source has taken back since, nor what a human was asked for and has
+    taken back."""
     before = tree.at("HEAD", str(tree.work))
     tree.git(tree.swarm, "checkout", "-q", "-B", "hotfix", "origin/main")
     tree.commit(tree.swarm, a_txt="mended in main\n")  # so that main does not take it at once
     tree.git(tree.swarm, "push", "-q", "origin", "HEAD:main")
     wrong = tree.source(a_txt="wrong\n")
-    (tree.stub / "ends").write_text("red gates red: full\n")
-    tree.sync(ok=False)
+    red(tree)
     assert tree.has("sync/integration", wrong) and not tree.has("main", wrong)
-    tree.git(tree.swarm, "fetch", "-q")
-    tree.git(tree.swarm, "checkout", "-qb", "mend", "origin/sync/integration")
-    mine = tree.commit(tree.swarm, b_txt="mine\n")
-    tree.git(tree.swarm, "push", "-q", "origin", "HEAD:settle/mine")
-    (tree.stub / "ends").write_text("red gates red: full\n")
-    tree.sync(f"SETTLED=integration:{mine}", ok=False)
-    assert tree.has("sync/integration", mine)
+    if asked:
+        red(tree, f"SETTLED=integration:{mended(tree, offer='sync/integration')}")
+        for one in tree.branches():
+            if one.startswith("settle/"):
+                tree.git(tree.copy, "update-ref", "-d", f"refs/heads/{one}")
     tree.rewritten(before)
-    (tree.stub / "ends").write_text("merged\n")
     assert "did not put there" not in tree.sync()
-    assert tree.branches() == ["integration", "main", "settle/mine"]
+    assert tree.branches() == ["integration", "main"]
 
 
 def test_only_a_commit_in_full_settles_something(tree):
