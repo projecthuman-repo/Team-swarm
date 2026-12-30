@@ -863,6 +863,25 @@ def test_one_that_was_taken_out_can_be_added_again(tree):
         assert tree.local("removed/lib.x") is None and tree.local("registry/Lib.x")
 
 
+@pytest.mark.parametrize("at_once", ["1", "0"])
+def test_a_new_copy_that_gets_no_image_does_not_stay(tree, at_once):
+    """The next try would find it there, and build the same old commit again."""
+    tree.adds()
+    tree.state(SPINE)
+    source = tree.source("app")
+    tree.script("target_build.sh", "exit 1")
+    r = tree.make("add-repo", f"SRC={source}", SWARM_REPOS_AT_ONCE=at_once)
+    assert r.returncode != 0 and "the target image was not built" in r.stderr
+    assert "taken away again" in r.stdout and "forgejo_admin.py delete" in tree.calls()
+    # one that was there before is kept
+    tree.also("there")
+    (tree.stub / "sha").write_text(tree.git(source, "rev-parse", "HEAD"))
+    (tree.stub / "calls").write_text("")
+    r = tree.make("add-repo", f"SRC={source}", SWARM_REPOS_AT_ONCE=at_once)
+    assert r.returncode != 0 and "the target image was not built" in r.stderr
+    assert "taken away" not in r.stdout and "forgejo_admin.py delete" not in tree.calls()
+
+
 def test_with_one_repository_another_owner_takes_no_tasks_from_anybody(tree):
     """As 4.4 while nothing waits; the tasks of `swarm/app` are none of `acme/app`'s."""
     tree.two()
