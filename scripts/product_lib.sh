@@ -60,7 +60,7 @@ keep_setting() { # $1 = name: what the shell or the make command line says is re
   [ -z "${!1:-}" ] || ! ours "$1" || put_setting "$1" "${!1}"
 }
 ours() { # the line of this name in deploy/.env is one the product wrote, or there is none
-  ! in_env_file "$1" || grep -E "^[[:space:]]*$1=" deploy/.env | tail -n 1 | grep -q ' # make start$'
+  ! in_env_file "$1" || grep -E "^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=" deploy/.env | tail -n 1 | grep -q ' # make start$'
 }
 # is something listening on this machine's port?
 reach() { (exec 3<> "/dev/tcp/127.0.0.1/$1") 2> /dev/null; }

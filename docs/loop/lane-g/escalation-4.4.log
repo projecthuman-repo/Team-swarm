@@ -1,0 +1,21 @@
+agents running while the key is in the store: 0
+the key is in OpenBao as it is in the file
+==> [R11/R15 v4.2 real escalation run, the gate sealed in a container: staged hand-off -> lane -> gate -> feature/* branch (SKIP unless ROUTE_API_FALLBACK=1 and the Claude key lease succeeds; needs the spine with the relay and Forgejo)]
+2026-12-30 04:47:26,370 escalation INFO the gate runs sealed in a container (swarm-agent:dev)
+2026-12-30 04:47:26,371 escalation INFO escalation lane escalation-de7a1916 starting (host-run)
+2026-12-30 04:47:26,547 escalation INFO claimed escalated task 441bcfcf-cb98-4538-b21d-4f29365e83f1 ([swarm-hard] Add slug.py with slugify(text): lower-case, runs of non-alphanumerics become one '-', no leading or trailing '-'. Add tests/test_slug.py covering 'Hello, World!' -> 'hello-world'.)
+2026-12-30 04:47:26,967 claude_agent_sdk._internal.transport.subprocess_cli INFO Using bundled Claude Code CLI: /tmp/escalation-env/lib/python3.12/site-packages/claude_agent_sdk/_bundled/claude
+2026-12-30 04:47:28,045 escalation-claude INFO claude: model claude-opus-4-8, key from ANTHROPIC_API_KEY
+2026-12-30 04:47:36,105 escalation-claude INFO claude: cost 0.0193 USD
+2026-12-30 04:47:42,415 pull-requests INFO pull request #1: the local check merges it (P2)
+2026-12-30 04:47:42,421 escalation INFO task 441bcfcf-cb98-4538-b21d-4f29365e83f1 done (escalated)
+staged escalation for task 441bcfcf-cb98-4538-b21d-4f29365e83f1; waiting for the relay and the lane
+task 441bcfcf-cb98-4538-b21d-4f29365e83f1: status=done outcome=pr_opened
+<== [R11/R15 v4.2 real escalation run, the gate sealed in a container: staged hand-off -> lane -> gate -> feature/* branch (SKIP unless ROUTE_API_FALLBACK=1 and the Claude key lease succeeds; needs the spine with the relay and Forgejo)] PASS (18s, 7949cff)
+
+== verify-integration summary ==
+no steps recorded
+make: *** [Makefile:420: verify-integration] Error 1
+make: exit 2
+key removed from OpenBao: 404
+the agents run again

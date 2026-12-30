@@ -16,7 +16,7 @@ What each command did is in `deploy/.local/logs/`. A command that fails names it
 |---|---|---|
 | `… is installed but does not answer` | the container runtime is not running, or your user may not use it | start Docker; on Linux `sudo usermod -aG docker $USER`, then log in again |
 | `the swarm of another checkout uses this machine` | two directories of the swarm would share containers and data | go back to that directory, or remove its containers from there: `docker compose -f deploy/compose.yaml --profile '*' down`. The data stays |
-| `ports in use by another program` | the swarm needs 3000, 2222, 4222, 5432, 6379, 8081, 8200, 8222, 8333 and 11434 on this machine | find it with `lsof -i :<port>` and stop it. For 11434 see the next row |
+| `ports in use by another program` | the swarm needs 3000, 2222, 4222, 5432, 6379, 8081, 8200, 8222, 8333 and 11434 on this machine | find it with `lsof -i :<port>` and stop it. 2222 is only for git over SSH: where it is taken, `make start` takes the next free port by itself (`FORGEJO_SSH_PORT` in `deploy/.env`). For 11434 see the next row |
 | `an Ollama runs on this machine, but containers cannot reach it` | on Linux it listens on the loopback only | stop it, or do what `make doctor` prints: let it listen on the address of the container bridge |
 | `disk: … needed` | images and models are large | `make disk-usage` shows what containers take; `make clean` removes stopped containers and what nothing uses, of other projects too, and keeps the swarm's data |
 | `memory: … needed` | the model on the processor needs 7 to 8 GB, the rest about 3 | on a Mac give Docker Desktop more (Settings, Resources), or run the model elsewhere: `MODEL_SERVER` |
@@ -83,6 +83,7 @@ These concern the targets behind the seven commands. Most need the developer too
 | the full stack is down after the lite smoke | `make verify-integration` and the lite smoke take it down on the way | `make start` or `make finish-up` |
 | a failed task should run again | it ended, nothing repeats it | `make dlq-replay TASK=<the whole id>`; tasks from before migration 013 cannot be replayed |
 | Codex: `exceeds the available context size (4096)` | Ollama's window on a processor or a small GPU | `OLLAMA_CONTEXT_LENGTH=16384`; with `MODEL_SERVER=host`, where that Ollama is started |
+| `truncating input prompt` in the log of `ollama`, or an answer about a long file that loses its thread | the prompt and its answer do not fit into `OLLAMA_CONTEXT_LENGTH`, the window every request names with `MODEL_ONE_WINDOW=1` | a larger `OLLAMA_CONTEXT_LENGTH` in `deploy/.env`, then `make start` (32768 takes about 0.5 GB more than 16384); or `MODEL_ONE_WINDOW=0` there: aider names a window for each request |
 | the Strix scan ends without an answer | its first request has about 62,000 tokens, and the gateway gives up after 600 seconds | a GPU and `OLLAMA_CONTEXT_LENGTH=131072`; on a processor a scan takes a day or more |
 | the model gateway answers 401 | it needs a key | `scripts/gateway_key.sh` prints it |
 | agents end early when a memory limit is set | the workspace in `/tmp` counts against `AGENT_MEM_LIMIT` | a limit above `SANDBOX_TMPFS_SIZE` plus what the processes need |

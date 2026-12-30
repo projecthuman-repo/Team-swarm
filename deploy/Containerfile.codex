@@ -92,6 +92,9 @@ COPY conventions/ conventions/
 # this directory's mode but root as its owner: with useradd's 0700 the user is
 # shut out of its own home, and the worker cannot start.
 RUN useradd --create-home --uid 10001 swarm && chmod 1777 /home/swarm
+# The files keep the modes they have in the checkout: made under umask 077, or in a
+# directory with a default ACL (a codespace's /tmp), the image's user could not read them.
+RUN chmod -R a+rX /app /etc/codex
 USER swarm
 
 CMD ["python", "-m", "agent.agent_worker"]

@@ -6,6 +6,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export UV_PYTHON="${UV_PYTHON:-3.12}"
+# aider, which some tests start, opens a page of its documentation: in a terminal of
+# VS Code (a codespace) that waits for a click until the test's time is up
+export BROWSER=true
 
 step() { echo; echo "==> $*"; }
 

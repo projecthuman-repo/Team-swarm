@@ -46,6 +46,9 @@ COPY agent/__init__.py agent/openbao.py agent/router.py agent/
 COPY agent/gen/ agent/gen/
 
 RUN useradd --create-home --uid 10001 swarm
+# The files keep the modes they have in the checkout: made under umask 077, or in a
+# directory with a default ACL (a codespace's /tmp), the image's user could not read them.
+RUN chmod -R a+rX /app
 USER swarm
 
 CMD ["python", "-m", "ingest.chat_ingress"]

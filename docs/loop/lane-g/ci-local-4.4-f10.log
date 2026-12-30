@@ -1,0 +1,267 @@
+== commit 51c5f75a92f48edbbe5d47a5d73847aa06f10621
+== Linux 6.8.0-1073-azure x86_64, 4 processors, 2026-12-30T10:11:29Z
+./scripts/ci_local.sh
+
+==> locked environment
+Checked 219 packages in 248ms
+Resolved 619 packages in 1ms
+
+==> embeddings extra is torch-free
+torch entries in the embeddings closure: 0
+
+==> pre-commit (developer hooks)
+ruff (legacy alias)......................................................Passed
+ruff format..............................................................Passed
+uv-lock..................................................................Passed
+check for added large files..............................................Passed
+check for merge conflicts................................................Passed
+detect private key.......................................................Passed
+fix end of files.........................................................Passed
+trim trailing whitespace.................................................Passed
+
+==> generated requirements match uv.lock
+Resolved 619 packages in 1ms
+lock: uv.lock + 12 requirements files regenerated
+
+==> generated protobuf code matches proto/
+agent/gen matches a fresh protoc run
+
+==> headroom environment from uv.lock (isolated — never the agent env)
+
+==> strix environment from uv.lock (isolated — the security group conflicts with the agent group)
+
+==> lint (ruff)
+All checks passed!
+
+==> tests + coverage floor
+..............s................................s........................ [  4%]
+............sssss.......s...s........................................... [  8%]
+........................................................................ [ 13%]
+........................................................................ [ 17%]
+........................................................................ [ 22%]
+.........................................s.............................. [ 26%]
+..............................................................s......... [ 31%]
+........................................................................ [ 35%]
+.....sssssss.....sss......................sss........................... [ 40%]
+........................................................................ [ 44%]
+........................................................................ [ 49%]
+.............s...s...............ss..................................... [ 53%]
+.......................sss....ssss.s.......................ssss....sssss [ 58%]
+..sss..ss.ssssssssss..s......s.......ss...ss...ss....ss.......ss........ [ 62%]
+....sssss..........ss..........sssss.s.s.sss..........ss.....s...s..ss.. [ 67%]
+.sssss.ssss............................................................. [ 71%]
+.................sssssss..ssssssssss.......................s.....sssssss [ 75%]
+s.ssssssss.ss..ss.ss.............................sssss.sssssssssss.s...s [ 80%]
+sssssss.s.sssssssss...ssssss.......sss.......sssssssssssssssssssssss.ss. [ 84%]
+sss....sssssssssssssssssssss....ssss.ssssssssssssssssss.sssss........... [ 89%]
+.sss..s.s..s........ss....................sssssssssss..sssssssss........ [ 93%]
+................sss..................................................... [ 98%]
+...........................                                              [100%]
+=============================== warnings summary ===============================
+tests/test_p2_gates.py::test_the_services_are_sealed_like_the_agents
+  /workspaces/Team-swarm/.venv/lib/python3.12/site-packages/_pytest/unraisableexception.py:63: PytestUnraisableExceptionWarning: Exception ignored in: <function BaseSubprocessTransport.__del__ at 0x72050545ade0>
+
+  Traceback (most recent call last):
+    File "/usr/lib/python3.12/asyncio/base_subprocess.py", line 126, in __del__
+      self.close()
+    File "/usr/lib/python3.12/asyncio/base_subprocess.py", line 104, in close
+      proto.pipe.close()
+    File "/usr/lib/python3.12/asyncio/unix_events.py", line 568, in close
+      self._close(None)
+    File "/usr/lib/python3.12/asyncio/unix_events.py", line 592, in _close
+      self._loop.call_soon(self._call_connection_lost, exc)
+    File "/usr/lib/python3.12/asyncio/base_events.py", line 795, in call_soon
+      self._check_closed()
+    File "/usr/lib/python3.12/asyncio/base_events.py", line 541, in _check_closed
+      raise RuntimeError('Event loop is closed')
+  RuntimeError: Event loop is closed
+
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+    warnings.warn(pytest.PytestUnraisableExceptionWarning(msg))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.12.3-final-0 ________________
+
+Name                              Stmts   Miss  Cover
+-----------------------------------------------------
+agent/__init__.py                     0      0   100%
+agent/agent_worker.py               376    219    42%
+agent/budget.py                      71     19    73%
+agent/candidates.py                 151     16    89%
+agent/capacity.py                    55     20    64%
+agent/ccompat.py                     19     19     0%
+agent/checks_profile.py             106      5    95%
+agent/ci_checker.py                 280     59    79%
+agent/ci_sandbox.py                 121     37    69%
+agent/codex_review.py               242     56    77%
+agent/context_pack.py                28      1    96%
+agent/crew_roles.py                  36     36     0%
+agent/delivery.py                   144     74    49%
+agent/engines/__init__.py            93      2    98%
+agent/engines/aider_noop.py          30      5    83%
+agent/engines/openhands_run.py       66     20    70%
+agent/escalation.py                  37     18    51%
+agent/escalation_claude.py           68     22    68%
+agent/escalation_worker.py          202    155    23%
+agent/eval_stats.py                  63      1    98%
+agent/forgejo_issues.py              39      0   100%
+agent/gate_entry.py                  62     35    44%
+agent/health.py                      54     15    72%
+agent/lessons.py                    124     35    72%
+agent/model_turns.py                 78      2    97%
+agent/openbao.py                     24      9    62%
+agent/orchestrator_langgraph.py     195    150    23%
+agent/outcome_lessons.py             35     20    43%
+agent/planner.py                     65     24    63%
+agent/pull_requests.py              113      9    92%
+agent/review_gate.py                 70     38    46%
+agent/router.py                      32     17    47%
+agent/sandbox.py                   1404    105    93%
+agent/sealed_gate.py                111      8    93%
+agent/sealed_gate_check.py           38     23    39%
+agent/shared_context.py              34     11    68%
+agent/sla_metrics.py                 51     11    78%
+agent/tracing.py                     55     16    71%
+agent/verifier.py                    92     18    80%
+ingest/__init__.py                    0      0   100%
+ingest/chat_ingress.py              119     81    32%
+ingest/compress_util.py              43     31    28%
+ingest/forgejo_issue_sync.py         80     38    52%
+ingest/new_task.py                   73     15    79%
+-----------------------------------------------------
+TOTAL                              5179   1495    71%
+Required test coverage of 20% reached. Total coverage: 71.13%
+1316 passed, 295 skipped, 1 warning in 584.86s (0:09:44)
+
+==> security scan (bandit)
+[manager]	WARNING	Test in comment: a is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: path is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: swarm is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: internal is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: only is not a test name or id, ignoring
+[tester]	WARNING	nosec encountered (B104), but no failed test on file agent/ci_checker.py:430
+[manager]	WARNING	Test in comment: the is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: container is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: s is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: own is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: tmpfs is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: new is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: for is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: every is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: check is not a test name or id, ignoring
+[tester]	WARNING	nosec encountered (B108), but no failed test on file agent/ci_sandbox.py:138
+[tester]	WARNING	nosec encountered (B108), but no failed test on file agent/ci_sandbox.py:138
+[tester]	WARNING	nosec encountered (B108), but no failed test on file agent/ci_sandbox.py:138
+[tester]	WARNING	nosec encountered (B108), but no failed test on file agent/ci_sandbox.py:138
+[manager]	WARNING	Test in comment: dev is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: default is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: override is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: in is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: prod is not a test name or id, ignoring
+[tester]	WARNING	nosec encountered (B108), but no failed test on file agent/lessons.py:63
+[manager]	WARNING	Test in comment: pytest is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: s is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: own is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: report is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: see is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: below is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: the is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: container is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: s is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: own is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: tmpfs is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: not is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: a is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: host is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: path is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: a is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: tmpfs is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: mounted is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: in is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: the is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: container is not a test name or id, ignoring
+[tester]	WARNING	nosec encountered (B108), but no failed test on file agent/sealed_gate.py:61
+[tester]	WARNING	nosec encountered (B108), but no failed test on file agent/sealed_gate.py:62
+[tester]	WARNING	nosec encountered (B108), but no failed test on file agent/sealed_gate.py:63
+[tester]	WARNING	nosec encountered (B108), but no failed test on file agent/sealed_gate.py:64
+[tester]	WARNING	nosec encountered (B108), but no failed test on file agent/sealed_gate.py:65
+[tester]	WARNING	nosec encountered (B108), but no failed test on file agent/sealed_gate.py:63
+[tester]	WARNING	nosec encountered (B108), but no failed test on file agent/sealed_gate.py:64
+[tester]	WARNING	nosec encountered (B108), but no failed test on file agent/sealed_gate.py:65
+[manager]	WARNING	Test in comment: fixed is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: https is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: pypi is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: org is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: host is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: OLLAMA_API_BASE is not a test name or id, ignoring
+[tester]	WARNING	nosec encountered (B608), but no failed test on file scripts/pack_eval.py:177
+[tester]	WARNING	nosec encountered (B608), but no failed test on file scripts/pack_eval.py:177
+[tester]	WARNING	nosec encountered (B608), but no failed test on file scripts/pack_eval.py:177
+[manager]	WARNING	Test in comment: constants is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: only is not a test name or id, ignoring
+[tester]	WARNING	nosec encountered (B608), but no failed test on file scripts/swarm_status.py:156
+[tester]	WARNING	nosec encountered (B608), but no failed test on file scripts/swarm_status.py:214
+[manager]	WARNING	Test in comment: container is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: path is not a test name or id, ignoring
+[tester]	WARNING	nosec encountered (B108), but no failed test on file scripts/target_task_smoke.py:30
+
+==> diff-size limit
+diff size vs main: 107260 changed line(s), generated files excluded (limit 1500)
+over the limit, but main is a human-reviewed gate: reported, not enforced (set DIFF_SIZE_ENFORCE=1 to enforce)
+
+==> AGENTS.md size gate (cross-tool constitution, v4.2 T7.5)
+AGENTS.md: 2347 bytes (cap 32768)
+agents-md gate: within cap ✓
+
+==> headroom gate (the locked headroom environment)
+json fixture: 35299 -> 18926 tokens (46% saved; floor 25%; transforms ['router:protected:user_message', 'router:smart_crusher:0.00'])
+round-trip: 4 sampled values retrieved
+code fixture: content protected ✓
+headroom gate: PASS
+
+==> license gate: Python lock from publisher metadata (zone C allowlist on what ships, zone B denylist)
+license gate zone C — Python, publisher metadata for 618 lock entries
+  agent image: 124 pins judged by the allowlist — 39 by classifiers, 47 by expression, 35 by license field, 3 by override row
+  ingest image: 69 pins judged by the allowlist — 13 by classifiers, 33 by expression, 20 by license field, 3 by override row
+  headroom image: 92 pins judged by the allowlist — 17 by classifiers, 46 by expression, 24 by license field, 5 by override row
+  codex image: 124 pins judged by the allowlist — 39 by classifiers, 47 by expression, 35 by license field, 3 by override row
+  engine image: 82 pins judged by the allowlist — 16 by classifiers, 38 by expression, 26 by license field, 2 by override row
+  in no image: 410 entries judged by the Zone B denylist
+  acknowledged bundled runtime: numpy 1.26.4 — libgfortran (GCC runtime library) (GPL-3.0-or-later WITH GCC-exception-3.1); libquadmath (LGPL-2.1-or-later); families in the publisher's text: LGPL, GPL
+  acknowledged bundled runtime: scipy 1.15.3 — libgfortran (GCC runtime library) (GPL-3.0-or-later WITH GCC-exception-3.1); libquadmath (LGPL-2.1-or-later); families in the publisher's text: LGPL, GPL
+license gate zone C: Python lock only (syft not run), all permissive ✓
+license gate zone B — Python, publisher metadata for 618 lock entries
+license gate zone B: Python lock only (syft not run), no AGPL/SSPL/BUSL/Commons Clause ✓
+
+==> license gate: code directories, npm lock and repository (syft)
+Command "packages" is deprecated, use `syft scan` instead
+[0000]  WARN no explicit name and version provided for directory source, deriving artifact ID from the given path (which is not ideal)
+Command "packages" is deprecated, use `syft scan` instead
+[0000]  WARN no explicit name and version provided for directory source, deriving artifact ID from the given path (which is not ideal)
+Command "packages" is deprecated, use `syft scan` instead
+[0000]  WARN no explicit name and version provided for directory source, deriving artifact ID from the given path (which is not ideal)
+Command "packages" is deprecated, use `syft scan` instead
+[0000]  WARN no explicit name and version provided for directory source, deriving artifact ID from the given path (which is not ideal)
+Command "packages" is deprecated, use `syft scan` instead
+[0000]  WARN no explicit name and version provided for directory source, deriving artifact ID from the given path (which is not ideal)
+Command "packages" is deprecated, use `syft scan` instead
+Command "packages" is deprecated, use `syft scan` instead
+license gate zone C — Python, publisher metadata for 618 lock entries
+  agent image: 124 pins judged by the allowlist — 39 by classifiers, 47 by expression, 35 by license field, 3 by override row
+  ingest image: 69 pins judged by the allowlist — 13 by classifiers, 33 by expression, 20 by license field, 3 by override row
+  headroom image: 92 pins judged by the allowlist — 17 by classifiers, 46 by expression, 24 by license field, 5 by override row
+  codex image: 124 pins judged by the allowlist — 39 by classifiers, 47 by expression, 35 by license field, 3 by override row
+  engine image: 82 pins judged by the allowlist — 16 by classifiers, 38 by expression, 26 by license field, 2 by override row
+  in no image: 410 entries judged by the Zone B denylist
+  acknowledged bundled runtime: numpy 1.26.4 — libgfortran (GCC runtime library) (GPL-3.0-or-later WITH GCC-exception-3.1); libquadmath (LGPL-2.1-or-later); families in the publisher's text: LGPL, GPL
+  acknowledged bundled runtime: scipy 1.15.3 — libgfortran (GCC runtime library) (GPL-3.0-or-later WITH GCC-exception-3.1); libquadmath (LGPL-2.1-or-later); families in the publisher's text: LGPL, GPL
+license gate zone C: 28 package(s) from syft, all permissive ✓
+Command "packages" is deprecated, use `syft scan` instead
+[0000]  WARN no explicit name and version provided for directory source, deriving artifact ID from the given path (which is not ideal)
+license gate zone B — Python, publisher metadata for 618 lock entries
+license gate zone B: 1230 package(s) from syft, no AGPL/SSPL/BUSL/Commons Clause ✓
+
+ci-local: all gates passed
+== exit 0 after 620 s; tree unchanged

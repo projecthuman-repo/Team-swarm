@@ -109,6 +109,23 @@ def model_settings_on() -> bool:
     return os.environ.get("SWARM_MODEL_SETTINGS", "1") != "0"
 
 
+def model_num_ctx() -> int:
+    """F-10: the one window (tokens) every request of an engine names to Ollama.
+    aider names another for each request, and Ollama then loads the model anew and
+    forgets what it read. Compose and `make agent` give an agent OLLAMA_CONTEXT_LENGTH
+    only with MODEL_ONE_WINDOW=1; not there (0): aider's own, as before."""
+    return int(os.environ.get("OLLAMA_CONTEXT_LENGTH") or 0)
+
+
+def engine_env(env: dict) -> dict:
+    """The engine's environment. For aider with one window (F-10) also a fixed hash
+    seed: it keeps its read-only files in a set, so without one each repair names
+    them in another order and Ollama reads all of it again."""
+    if ENGINE != "aider" or not model_num_ctx():
+        return env
+    return {**env, "PYTHONHASHSEED": "0"}
+
+
 def model_settings(names: list[str]) -> list[dict]:
     """aider model-settings entries (its ModelSettings fields) for each Ornith
     model among `names`: the maker's sampling and reasoning tag. The edit
@@ -123,6 +140,8 @@ def model_settings(names: list[str]) -> list[dict]:
         extra: dict = {"top_p": ORNITH_TOP_P}
         if name.split("/", 1)[0] in ("ollama", "ollama_chat"):
             extra["top_k"] = ORNITH_TOP_K
+            if model_num_ctx():
+                extra["num_ctx"] = model_num_ctx()
         else:
             extra["extra_body"] = {"top_k": ORNITH_TOP_K}
         entries.append({
@@ -1854,6 +1873,11 @@ async def run_sandboxed_aider(
         before: dict = {}  # Q16 (C07): the existing tests' outcomes on the base, run once
         uncounted: list[str] = []  # P3: the last gate's test files without a verdict
 
+        async def engine_run(cmd: list[str], env: dict, check: bool) -> tuple[int, str]:
+            async with model_turns.turn(task.task_id, lambda: _heartbeat(workdir)):  # P1
+                _heartbeat(workdir)
+                return await _run(cmd, repo, env, TASK_TIMEOUT_S, check=check)
+
         async def engine_until_green(original: str, first: bool) -> tuple[bool, str]:
             """The engine run plus the grounded repair loop (T2.1/T2.6)."""
             prompt = original
@@ -1868,9 +1892,7 @@ async def run_sandboxed_aider(
                 # time) is charged what it spent before it fails the task as before
                 sealed = ENGINE in engines.SEALED and not ENGINE_CMD
                 try:
-                    async with model_turns.turn(task.task_id, lambda: _heartbeat(workdir)):  # P1
-                        _heartbeat(workdir)
-                        code, out = await _run(cmd, repo, env, TASK_TIMEOUT_S, check=not sealed)
+                    code, out = await engine_run(cmd, engine_env(env), check=not sealed)
                 except RuntimeError as err:  # D-102: what it spent before it failed counts
                     result.tokens_spent += parse_tokens(getattr(err, "output", ""))
                     raise
@@ -2080,6 +2102,38 @@ async def push_branch(repo: str, env: dict, branch: str, secret: str,
 
 
 _FENCE_RE = re.compile(r"```[\w+-]*\n(.*?)```", re.S)
+# a fence that opens and closes at the start of a line, and what follows on that line:
+# inside it a diff of a document may have fences of its own
+_WHOLE_FENCE_RE = re.compile(r"^(`{3,})[\w+-]*\n(.*?)^\1`*([^\n]*)", re.S | re.M)
+_HUNK_RE = re.compile(r"@@ -(\d{1,9})(?:,(\d{1,9}))? \+(\d{1,9})(?:,(\d{1,9}))? @@")
+
+
+def _count_hunks(diff: str) -> str:
+    """The diff with the line counts its hunks really have. A model writes them by
+    feel; git calls such a patch corrupt, or drops the lines beyond the count.
+
+    Not for a hunk that ends in a line no diff has: there the count is all that
+    tells of a line that is missing.
+    (`git apply --recount` reads the next file's `---` line as a removed one when
+    no `diff --git` line comes before it, and models leave that out.)"""
+    lines = diff.split("\n")
+    for i, line in enumerate(lines):
+        head = _HUNK_RE.match(line)
+        if not head:
+            continue
+        old, new, end = 0, 0, i + 1
+        while end < len(lines) and (mark := lines[end][:1] or " ") in " +-\\":
+            if [x[:4] for x in lines[end : end + 3]] == ["--- ", "+++ ", "@@ -"]:
+                break  # the next file
+            old, new, end = old + (mark in " -"), new + (mark in " +"), end + 1
+        if end < len(lines) and not lines[end].startswith(("@@ -", "diff --git ", "--- ")):
+            continue
+        said = int(head[2] or 1), int(head[4] or 1)
+        while (old, new) != said and not lines[end - 1]:
+            old, new, end = old - 1, new - 1, end - 1  # empty, and not counted: between files
+        if (old, new) != said:
+            lines[i] = f"@@ -{head[1]},{old} +{head[3]},{new} @@{line[head.end() :]}"
+    return "\n".join(lines)
 
 
 def extract_patch(reply: str) -> str:
@@ -2089,8 +2143,16 @@ def extract_patch(reply: str) -> str:
     fence per file is one patch, and applying only its first block would
     push a change the model did not write. Without fences, the diff is
     everything from the first `diff --git` or `--- ` line.
+
+    Hunks are counted anew only where nothing can be missing: every diff of the
+    reply stands in a fence that is closed.
     """
     start = re.compile(r"^(diff --git |--- )", re.M)
+    whole = _WHOLE_FENCE_RE.findall(reply)
+    diffs = [block[m.start() :].rstrip("\n") for _, block, _ in whole if (m := start.search(block))]
+    if diffs and not any(after.strip() for *_, after in whole):
+        if not start.search(_WHOLE_FENCE_RE.sub("", reply)):
+            return "".join(_count_hunks(diff) + "\n" for diff in diffs)
     parts = []
     for block in _FENCE_RE.findall(reply):
         m = start.search(block)

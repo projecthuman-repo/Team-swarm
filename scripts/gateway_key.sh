@@ -13,6 +13,7 @@ if [ -z "$key" ]; then
     mkdir -p deploy/.secrets
     printf 'sk-%s\n' "$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" > "$file"
   fi
+  chmod go= deploy/.secrets "$file" # where a default ACL overrides the umask
   key="$(cat "$file")"
 fi
 printf '%s\n' "$key"

@@ -16,6 +16,9 @@
 # model with when a request names none (default: Ollama's own choice);
 # deploy/compose.ollama-context.yaml.
 #
+# MODEL_ONE_WINDOW=1 — the agents name that same window in every request, in any mode
+# (default: aider names one for each); deploy/compose.one-window.yaml.
+#
 # FETCH_PROXY, FETCH_CA, FETCH_NETWORK — for a machine that reaches the
 # internet through a proxy (default: none). They serve what must fetch — image
 # builds, and `make models` — and nothing else: no image keeps them, no
@@ -30,7 +33,7 @@
 # Each is read from the environment, else from deploy/.env.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-for name in MODEL_SERVER OLLAMA_CONTEXT_LENGTH FETCH_PROXY FETCH_CA FETCH_NETWORK; do
+for name in MODEL_SERVER OLLAMA_CONTEXT_LENGTH MODEL_ONE_WINDOW FETCH_PROXY FETCH_CA FETCH_NETWORK; do
   [ -n "${!name+set}" ] || printf -v "$name" '%s' "$(./scripts/dotenv_value.sh "$name")"
 done
 case "$OLLAMA_CONTEXT_LENGTH" in
@@ -61,6 +64,8 @@ case "${1:-}" in
     esac
     [ -z "$OLLAMA_CONTEXT_LENGTH" ] || [ "$MODEL_SERVER" = host ] \
       || printf '%s\n' -f deploy/compose.ollama-context.yaml
+    [ -z "$OLLAMA_CONTEXT_LENGTH" ] || [ "$MODEL_ONE_WINDOW" != 1 ] \
+      || printf '%s\n' -f deploy/compose.one-window.yaml
     ;;
   build)
     [ -z "$FETCH_NETWORK" ] || printf '%s\n' "--network=$FETCH_NETWORK"

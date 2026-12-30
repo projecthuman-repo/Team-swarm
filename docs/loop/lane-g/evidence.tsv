@@ -1,0 +1,6 @@
+G0	doctor says this machine's disk is too small	PASS	016533e84b1fe9005213cff64087cf20b5ef0c0d	4	0	2026-12-30T02:20:23Z	docs/loop/lane-g/doctor-4.4-before.log
+G1	the user's path from a git archive, a task merged	PASS	7949cff41fb6621560e10df10825fdae0a5678a9	2228	0	2026-12-30T04:47:07Z	docs/loop/lane-g/walkthrough-4.4.log
+G2	the real escalation run	PASS	7949cff41fb6621560e10df10825fdae0a5678a9	18	0.11 USD	2026-12-30T04:47:42Z	docs/loop/lane-g/escalation-4.4.log
+G1	make ci-local on a second machine	PASS	cec4d7b254c39f5efb115735b6cb755f5d33e695	611	0	2026-12-30T04:58:30Z	docs/loop/lane-g/ci-local-4.4.log
+G3b	one context window for every request of a task, before and after	PASS	51c5f75a92f48edbbe5d47a5d73847aa06f10621	1358	0	2026-12-30T10:10:07Z	docs/loop/lane-g/context-4.4.log
+G3b	make ci-local with F-10	PASS	51c5f75a92f48edbbe5d47a5d73847aa06f10621	620	0	2026-12-30T10:21:49Z	docs/loop/lane-g/ci-local-4.4-f10.log

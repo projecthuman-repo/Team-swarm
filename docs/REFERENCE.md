@@ -76,7 +76,9 @@ task takes 10 to 25 minutes). Set `MODEL_SERVER` in `deploy/.env`:
 
 Codex needs a larger context window than Ollama's default on the processor or a
 GPU below 24 GB: set `OLLAMA_CONTEXT_LENGTH=16384` there too (with
-`MODEL_SERVER=host`, where that Ollama is started). aider asks for its own.
+`MODEL_SERVER=host`, where that Ollama is started). aider asks for its own, or
+with `MODEL_ONE_WINDOW=1`, which `make start` writes, for this one: then its
+prompts and answers must fit into it too.
 
 **Behind a proxy**, set `FETCH_PROXY`, `FETCH_CA` and `FETCH_NETWORK`
 (`scripts/runtime_inputs.sh` explains them): image builds and model pulls use
@@ -255,6 +257,7 @@ docs ships runnable:
 | Lessons from outcomes (Q15) | none | `LESSONS_FROM_OUTCOMES=1` (`LESSONS_MAX_PER_TAG`) |
 | Pull requests checked and merged on this machine (P2) | on after `make start` | `SWARM_LOCAL_CI=0`: they wait for the status `gates` of a runner you provide |
 | Tasks take turns at the model (P1) | `make start` writes `MODEL_TURNS=1`; without it 0, no turns | `MODEL_TURNS=0` in `deploy/.env`; more for a server that answers several at once |
+| One context window for every request of a task (F-10) | `make start` writes `MODEL_ONE_WINDOW=1`: the agents name `OLLAMA_CONTEXT_LENGTH`, where it is set (by itself in mode `container` only); without it aider names a window for each request, and Ollama loads the model anew for each | `MODEL_ONE_WINDOW=0` in `deploy/.env` |
 
 ## v4.3 code-quality round — the work committed, judged by the target, measured
 

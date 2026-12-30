@@ -151,10 +151,27 @@ if [ "$up" = 1 ]; then
 fi
 
 # --- the ports -------------------------------------------------------------------------------
+# Forgejo's SSH: the swarm itself never uses it, and 2222 is often a machine's own SSH
+# server (every GitHub codespace's). Unless you chose the port, a taken one is not missing:
+# the next free one is taken
+[ -n "${FORGEJO_SSH_PORT:-}" ] || unset FORGEJO_SSH_PORT # empty is no choice
+ssh_port="$(chosen FORGEJO_SSH_PORT)" ssh_moved="" busy=""
+ssh_now="$("$RUNTIME" port "$(service forgejo)" 22 2> /dev/null | sed -n '1s/.*://p')" # where it is
+taken() { [ "$1" != "$ssh_now" ] && reach "$1"; }
+if [ -n "$ssh_port" ] && { [ -n "${FORGEJO_SSH_PORT:-}" ] || ! ours FORGEJO_SSH_PORT; }; then
+  ! taken "$ssh_port" || busy="$ssh_port (Forgejo's SSH, FORGEJO_SSH_PORT)"
+elif taken "${ssh_port:-2222}"; then
+  for port in $(seq 2222 2242); do
+    taken "$port" || { ssh_moved="$port"; break; }
+  done
+  if [ -n "$ssh_moved" ]; then ok "port ${ssh_port:-2222} is another program's: Forgejo's SSH goes to $ssh_moved"
+  else busy="2222 to 2242 (Forgejo's SSH, FORGEJO_SSH_PORT)"
+  fi
+fi
 while read -r port service what; do
   [ "$service $mode" != "ollama host" ] || continue # the machine's own Ollama has it
   reach "$port" || continue
-  running "$service" || busy="${busy:-}${busy:+, }$port ($what)"
+  running "$service" || busy="$busy${busy:+, }$port ($what)"
 done << 'E'
 5432 postgres Postgres
 4222 nats NATS
@@ -165,9 +182,8 @@ done << 'E'
 8200 openbao OpenBao
 11434 ollama Ollama
 3000 forgejo Forgejo
-2222 forgejo Forgejo
 E
-if [ -z "${busy:-}" ]; then ok "ports: none that is needed is taken"
+if [ -z "$busy" ]; then ok "ports: none that is needed is taken"
 else missing "ports in use by another program: $busy" "stop that program (find it: lsof -i :<port>)"
 fi
 
@@ -213,6 +229,7 @@ echo "model: $mode — $why; fits:${fits:- cpu-only (a 9B model on the processor
 echo "settings:"
 [ -n "$(chosen MODEL_SERVER)" ] || echo "  MODEL_SERVER=$mode"
 [ -n "$(chosen AGENT_IMAGE)" ] || echo "  AGENT_IMAGE=$AGENT_TAG"
+[ -z "$ssh_moved" ] || echo "  FORGEJO_SSH_PORT=$ssh_moved"
 echo "  (make start writes these and its time limits to deploy/.env; what you set there stays)"
 echo
 if [ "$n_missing" -gt 0 ]; then

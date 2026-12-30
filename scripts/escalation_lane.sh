@@ -38,6 +38,13 @@ export OLLAMA_API_BASE="${OLLAMA_API_BASE:-http://localhost:11434}"
 # Q16 (C17): the agents' image from deploy/.env reaches the sealed gate too
 AGENT_IMAGE="${AGENT_IMAGE:-$(./scripts/dotenv_value.sh AGENT_IMAGE)}"
 if [ -n "$AGENT_IMAGE" ]; then export AGENT_IMAGE; else unset AGENT_IMAGE; fi
+# and the active repository, which `make add-repo` writes there: the task is its task.
+# The smoke's made-up task stays in the sample repository, never in a user's
+for name in FORGEJO_OWNER FORGEJO_REPO FORGEJO_BOT_USER FORGEJO_BASE_BRANCH; do
+  [ "${1:-}" != --smoke ] || break
+  value="${!name:-$(./scripts/dotenv_value.sh "$name")}"
+  if [ -n "$value" ]; then export "$name=$value"; else unset "$name"; fi
+done
 
 ensure_gate_image() {
   [ "${ESCALATION_GATE:-container}" = container ] || return 0

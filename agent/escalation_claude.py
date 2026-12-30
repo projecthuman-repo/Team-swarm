@@ -91,15 +91,27 @@ async def escalate(spec: str, failing_diff: str, check_output: str) -> str:
         key = await asyncio.to_thread(lease_secret, CLAUDE_SECRET, field="api_key")
     except Exception as err:  # noqa: BLE001 - lease failure must be explicit
         raise EscalationUnavailable(f"could not lease Claude key: {err}") from err
+    key = key.strip()
+    if not key:  # the CLI would then use the login of this machine's user, unasked
+        raise EscalationUnavailable("the leased Claude key is blank")
 
     prompt = build_prompt(spec, failing_diff, check_output)
     chunks: list[str] = []
     # claude-agent-sdk 0.2.x: async query(prompt=, options=); ClaudeAgentOptions
     # carries the model, `tools=[]` (no built-in tools: the lane wants a patch
-    # as text, not edits or commands on this host) and the CLI's environment.
-    options = sdk.ClaudeAgentOptions(model=CLAUDE_MODEL, tools=[], env={"ANTHROPIC_API_KEY": key})
+    # as text, not edits or commands on this host) and the CLI's environment;
+    # `setting_sources=[]`: neither this user's settings, hooks and CLAUDE.md nor
+    # this checkout's AGENTS.md, which is written for another agent.
+    options = sdk.ClaudeAgentOptions(
+        model=CLAUDE_MODEL, tools=[], setting_sources=[], env={"ANTHROPIC_API_KEY": key}
+    )
     try:
         async for message in sdk.query(prompt=prompt, options=options):
+            data = getattr(message, "data", None)
+            if isinstance(data, dict) and "apiKeySource" in data:
+                log.info("claude: model %s, key from %s", data.get("model"), data["apiKeySource"])
+            if getattr(message, "total_cost_usd", None) is not None:
+                log.info("claude: cost %.4f USD", message.total_cost_usd)
             if getattr(message, "is_error", False):
                 raise EscalationUnavailable(
                     f"Claude run failed: {getattr(message, 'result', None) or 'no detail'}"
