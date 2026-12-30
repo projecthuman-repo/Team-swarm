@@ -27,37 +27,62 @@ OWNER="$LOCAL/owner"      # and the account in Forgejo that all of them are unde
 first_repo() { # the one they work on, whatever this shell names
   if several && [ -s "$FIRST" ]; then cat "$FIRST"; else first_named; fi
 }
+in_settings() { # the repository that deploy/.env names, spelled as the registry has it
+  local one v
+  v="$(env_value FORGEJO_REPO)"
+  while IFS= read -r one; do
+    if [ -n "$one" ] && [ "$(lower "$one")" = "$(lower "$v")" ]; then v="$one"; fi
+  done <<< "$(registered)"
+  echo "$v"
+}
 first_named() { # whose they would be, started from here: deploy/.env's. The shell's wins, as
   # in 4.4, unless it is one of the further ones or one that was taken out: somebody who
   # starts everything with it set
   local v s="${FORGEJO_REPO:-}"
-  v="$(env_value FORGEJO_REPO)"
+  v="$(in_settings)"
   if [ -n "$s" ] && [ "$(lower "$s")" != "$(lower "$v")" ] && { ! several \
     || { [ ! -e "$OUT/$(lower "$s")" ] && ! grep -qixF -- "$s" <<< "$(registered)"; }; }; then v="$s"; fi
   echo "${v:-$SAMPLE}"
 }
 give_first() { # before the four agents are started from here
-  local new was left
-  new="$(first_named)" was="$(cat "$FIRST" 2> /dev/null)"
-  if several && [ -n "$was" ] && [ "$(lower "$was")" != "$(lower "$new")" ]; then
-    awake # after `make stop` or a start of the machine their tasks wait all the same
-    left="$(first_under_way)" # they would end as failed: no worker does another one's
-    case "$left" in "" | 0 | *[!0-9]*) ;;
-      *) die "$left task(s) on $was have not ended, and its agents would go to $new: FORGEJO_REPO=$was make ${1:-$ME}, or wait for them (make status)" ;;
-    esac
+  local new was left whose back run="make ${1:-$ME}"
+  new="$(first_named)" was="$(cat "$FIRST" 2> /dev/null)" whose="$(its_owner)"
+  # a further one's name in the shell is not heard: only deploy/.env can give the place back
+  back="FORGEJO_REPO=$was $run"
+  [ ! -e "$REGISTRY/$was" ] || back="put FORGEJO_REPO=$was back into deploy/.env, make start"
+  if several && [ -n "$was" ] && [ "$(lower "$(active_owner)")" != "$(lower "$whose")" ]; then
+    # one owner holds for all that are served, in every container
+    [ -z "$(more_repos)" ] || die "FORGEJO_OWNER=$(active_owner): the repositories served here are $whose's, and all have the same owner: FORGEJO_OWNER=$whose $run"
+    left="$(waiting first_under_way)" || exit 1
+    [ "$left" = 0 ] || die "$left task(s) on $whose/$was have not ended, and its agents would go to $(active_owner)/$new: FORGEJO_OWNER=$whose $run, or wait for them (make status)"
+  fi
+  if [ -n "$was" ] && [ "$(lower "$was")" != "$(lower "$new")" ]; then
+    if several; then # they would end as failed: no worker does another one's
+      left="$(waiting first_under_way)" || exit 1
+      [ "$left" = 0 ] || die "$left task(s) on $was have not ended, and its agents would go to $new: $back, or wait for them (make status)"
+    fi
     if [ -e "$REGISTRY/$new" ]; then # the four agents do not read the queues of its own worker
-      left="$(tasks_under_way "$new")"
-      case "$left" in "" | 0 | *[!0-9]*) ;;
-        *) die "$left task(s) on $new were given while it was served beside others, and would wait for ever: put FORGEJO_REPO=$was back into deploy/.env, make start, and change it when they have ended" ;;
-      esac
+      left="$(waiting its_own "$new")" || exit 1
+      [ "$left" = 0 ] || die "$left task(s) on $new were given while it was served beside others, and would wait for ever: put FORGEJO_REPO=$was back into deploy/.env$(several || echo " and SWARM_REPOS_AT_ONCE=1"), make start, and change it when they have ended"
     fi
   fi
   note_first "$new"
   active_owner > "$OWNER"
 }
-awake() { # the database alone, where it does not run
-  running postgres && return 0
-  logged postgres compose "up -d --no-deps postgres"
+waiting() { # $@ = what counts tasks: their number. After `make stop` or a start of the
+  # machine they wait all the same, and no answer is no zero
+  local n
+  awake
+  n="$("$@")"
+  case "$n" in "" | *[!0-9]*) die "the tasks that wait could not be counted: nothing was changed" ;; esac
+  echo "$n"
+}
+its_own() { under_way "lower(repo) = lower('$(active_owner)/$1')"; } # not those without a note
+awake() { # the database answers; where it does not run, it is started alone
+  if ! running postgres; then
+    [ "$(chosen HOSTPORTS)" != 1 ] || logged postgres ./scripts/hostports_network.sh
+    logged postgres compose "up -d --no-deps postgres"
+  fi
   for _ in $(seq 60); do
     ! "$RUNTIME" exec "$(service postgres)" pg_isready -q -h 127.0.0.1 -U postgres < /dev/null > /dev/null 2>&1 || return 0
     sleep 1
@@ -109,7 +134,7 @@ prefix_of() { local key; key="$(key_of "$1")"; echo "${key:+repo-$key-}"; }
 repo_image() { # $1 = name: the image its tasks and its checks run on
   local v its
   if [ "$1" != "$(first_repo)" ]; then target_tag "$1"; return; fi
-  v="$(env_value AGENT_IMAGE)" its="$(env_value FORGEJO_REPO)"
+  v="$(env_value AGENT_IMAGE)" its="$(in_settings)"
   # started with another name in the shell than deploy/.env has: not on that one's image
   if [ -n "$its" ] && [ "$its" != "$1" ] && [ "$v" = "$(target_tag "$its")" ] \
     && "$RUNTIME" image inspect "$(target_tag "$1")" > /dev/null 2>&1; then v="$(target_tag "$1")"; fi
@@ -119,7 +144,7 @@ repos_map() { # "owner/name=key …", for what writes tasks (agent/repos.py) and
   # $1 = replay: with the one deploy/.env has where the shell names another in its place, so
   # that a task of it can be given back; new ones are for who works now
   local name map="" owner here
-  owner="$(active_owner)" here="$(env_value FORGEJO_REPO)"
+  owner="$(active_owner)" here="$(in_settings)"
   while IFS= read -r name; do map="$map $owner/$name=$(key_of "$name")"; done <<< "$(all_repos)"
   [ "${1:-}" != replay ] || [ -z "$here" ] || [ -n "$(spelled "$here")" ] || map="$map $owner/$here="
   echo "${map# }"
@@ -186,7 +211,7 @@ first_under_way() { # those that wait for the four agents: all but the further o
 # --- where a repository goes when it is added ---------------------------------------------
 place_of() { # $1 = name: first | more. The sample gives its place up, nothing else does
   local first
-  first="$(env_value FORGEJO_REPO)" first="${first:-$SAMPLE}"
+  first="$(in_settings)" first="${first:-$SAMPLE}"
   if [ "$1" = "$first" ] || [ "$1" = "$(first_repo)" ]; then echo first
   elif [ -e "$REGISTRY/$1" ]; then echo more
   elif [ "$(first_repo)" = "$SAMPLE" ] && [ ! -e "$LOCAL/repos/$SAMPLE" ]; then echo first

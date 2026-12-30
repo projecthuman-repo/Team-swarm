@@ -250,6 +250,23 @@ def test_what_this_machine_asks_before_a_push_is_asked(tree):
     tree.local("repos/app", f"{tree.work}\n")
     assert "was not pushed to" in tree.publish(ok=False) and tree.refs() == refs
     assert asked.read_text().endswith("in the folder\n")
+    # one added by its address stands nowhere: what is set for the swarm's folder counts, and
+    # what this shell gives to every git
+    tree.local("repos/app", f"{tree.address}\n")
+    tree.git(tree.dir, "init", "-q")
+    tree.git(tree.dir, "config", "core.hooksPath", ".husky")
+    tree.git(tree.tmp, "config", "--global", "--unset", f"includeIf.gitdir:{tree.work}/.path")
+    env = tree.env
+    tree.env = env | {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.hooksPath",
+                      "GIT_CONFIG_VALUE_0": str(hooks)}  # fmt: skip
+    asked.unlink()
+    assert "was not pushed to" in tree.publish(ok=False) and asked.exists()
+    tree.env = env
+    asked.unlink()
+    tree.git(tree.tmp, "config", "--global", f"includeIf.gitdir:{tree.dir}/.path",
+             str(tree.tmp / "corp"))  # fmt: skip
+    assert "was not pushed to" in tree.publish(ok=False) and asked.exists()
+    assert tree.refs() == refs
     (hooks / "pre-push").write_text("#!/bin/bash\nexit 0\n")
     tree.publish()
     assert tree.refs()[HERE] == tree.at("integration")
@@ -507,6 +524,29 @@ def test_a_mirror_is_named_as_what_it_is(tree):
     assert tree.at(HERE, mirror) == tree.at("integration") and tree.refs() == before
 
 
+@pytest.mark.parametrize("own", [False, True])
+def test_a_rule_for_the_folder_the_swarm_stands_in_sends_nothing_elsewhere(tree, own):
+    """One place is looked at, named and pushed to: here the mirror's default branch says
+    nothing of the home's."""
+    mirror = git_host.make(tree.host.root, "mirror/app")
+    tree.git(tree.work, "push", "-q", mirror, "main")
+    tree.git(tree.dir, "init", "-q")
+    rule = [f"url.{tree.host.url}/mirror/.insteadOf", f"{tree.host.url}/phc/"]
+    if own:
+        tree.git(tree.dir, "config", *rule)
+    else:
+        tree.git(tree.dir, "config", "--file", str(tree.tmp / "corp"), *rule)
+        tree.git(tree.tmp, "config", "--global", f"includeIf.gitdir:{tree.dir}/.path",
+                 str(tree.tmp / "corp"))  # fmt: skip
+    assert "/mirror/" in tree.git(tree.dir, "ls-remote", "--get-url", tree.address)
+    said = tree.publish()
+    assert f"swarm/integration at {tree.address} is now" in said and "/mirror/" not in said
+    tree.merged(c_txt="more\n")
+    tree.git(tree.src, "symbolic-ref", "HEAD", HERE)
+    before = tree.refs()
+    assert "is the default branch of" in tree.publish(ok=False) and tree.refs() == before
+
+
 def test_an_image_of_before_is_said_so(tree):
     tree.also("images of 4.4")
     assert "is of an earlier version: make start, and run this again" in tree.publish(ok=False)
@@ -599,10 +639,18 @@ def test_a_companys_token_goes_to_the_companys_server_alone(tree, named):
     text = settings.read_text()
     settings.write_text(text[: text.index('[credential "')])
     (tree.stub / "gh.enterprise").unlink()
-    (tree.stub / "gh").write_text(GH.replace("|| exit 1\n", """|| {
-  [ -z "$GH_ENTERPRISE_TOKEN" ] || printf 'username=dev\\npassword=the-login\\n'; exit; }\n""", 1))
+    (tree.stub / "gh").write_text(
+        GH.replace(
+            "|| exit 1\n",
+            """|| {
+  [ -z "$GH_ENTERPRISE_TOKEN" ] || printf 'username=dev\\npassword=the-login\\n'; exit; }\n""",
+            1,
+        )
+    )
     tree.merged(c_txt="more\n")
-    tree.publish(ok=bool(named))
+    said = tree.publish(ok=bool(named))
+    assert (f"say whose it is with GITHUB_HOST={host} in deploy/.env" in said) is not bool(named)
+    assert token not in said
     assert (tree.refs()[HERE] == tree.at("integration")) is bool(named)
 
 
@@ -735,7 +783,11 @@ def test_a_long_list_ends_and_closes_every_issue():
 
 
 def test_a_task_counts_once_and_what_was_taken_back_closes_nothing():
-    from scripts.swarm_publish import Commit, taken_back, text
+    from scripts.swarm_publish import Commit, text
+    from scripts.swarm_publish import taken_back as of_known
+
+    def taken_back(commits):
+        return of_known({c.sha: c for c in commits})
 
     twice = [entry(n, ext_id="github:x/y#12", task_id="one") for n in (3, 4)]
     back = entry(5, "Gone", ext_id="github:x/y#13", task_id="two")
@@ -781,6 +833,23 @@ def test_work_is_taken_back_commit_by_commit_too():
     assert undone_merges(known("3"), both) == ({merge}, set())
     assert undone_merges(known("4"), both) == ({squashed}, set())
     assert undone_merges(known("1", "5"), both) == (set(), set())  # taken back, and that too
+    # a revert that came by a merge of its own, which a human took back in its turn: the work
+    # is there again
+    again = known("1", "2") | {c.sha: c for c in (
+        Commit("7" * 40, ["4" * 40, "6" * 40], "", "Merge the reverts"),
+        Commit("8" * 40, ["7" * 40], "", f"revert {'7' * 40}\n\nMerge the reverts"))}  # fmt: skip
+    again["5" * 40].parents, again["6" * 40].parents = ["4" * 40], ["5" * 40]
+    assert undone_merges(again, both) == (set(), set())
+    del again["8" * 40]
+    assert undone_merges(again, both) == ({merge}, set())
+    # what a task's own branch tried and took back is not work that was taken back later
+    undoes = f"This reverts commit {'1' * 40}."
+    tried = known() | {"2" * 40: Commit("2" * 40, ["1" * 40], "", undoes),
+                       "a" * 40: Commit("a" * 40, ["2" * 40], "", "the way that worked"),
+                       merge: Commit(merge, ["0" * 40, "a" * 40], "", "Merge")}  # fmt: skip
+    assert undone_merges(tried, both) == (set(), set())
+    tried["b" * 40] = Commit("b" * 40, ["4" * 40], "", f"This reverts commit {'a' * 40}.")
+    assert undone_merges(tried, both) == ({merge}, set())  # and that was all it brought
     said = text("x/y", [entry(ext_id="github:x/y#12")], partly={merge})
     assert "2026-12-29, partly taken back later)" in said and "Closes" not in said
 
@@ -799,7 +868,8 @@ def test_what_does_not_leave(text, gone):
     for kept in ("version 10.2, task-12 of 1.2.3.4 in 2026", "Upgrade next to 10.2.3",
                  "Bump postgres:16 to postgres:17 in compose", "Pin nats:2.10 and valkey:8",
                  "Move db/postgres/init.sql", "Rename src/ollama/client.py",
-                 "Bump redis@10.1.0"):  # fmt: skip
+                 "Bump redis@10.1.0", "See https://nats.io/docs/ for the client",
+                 "Link to https://ollama.com/library/llama3", "//postgres-exporter/x"):  # fmt: skip
         assert outside(kept) == kept
 
 

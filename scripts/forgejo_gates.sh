@@ -22,7 +22,7 @@ need_started
 if [ -z "${FORGEJO_REPO:-}" ]; then
   each_gate || die "the local check of a further repository failed: $LOGS"
   # and then to whose the four agents are, which a shell may have named when they were started
-  if several; then on_repo "$(first_repo)"; fi
+  if several && [ "$(first_repo)" != "$(active_repo)" ]; then on_repo "$(first_repo)"; fi
 fi
 repo="$(active_repo)" owner="$(active_owner)" key="$(repo_key)"
 p="${key:+repo-$key-}" # a further repository's services and volumes begin so

@@ -18,7 +18,7 @@ from tests.test_p1_commands import CURL, Tree
 from tests.test_r19_agent_limits import compose_cli
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-GENERATED = (".local", ".secrets", "__pycache__")
+GENERATED = (".local", ".secrets", ".env", "__pycache__")  # of this machine, in no commit
 LIB = "set -uo pipefail; . scripts/product_lib.sh; . scripts/selftest_lib.sh"
 
 
@@ -59,7 +59,8 @@ def test_a_plain_search_finds_none_either(renamed):
         if path.is_file() and not inside.startswith(("deploy/k8s/", "agent/gen/")):
             text = path.read_text(errors="replace").splitlines()
             lines += [f"{inside}: {x.strip()}" for x in text if not re.match(r"\s*(#|//|--)", x)]
-    said = [x for x in lines if re.search(r"deploy_|deploy-[a-z$]|swarm-host\b|:dev\b(?![/@])", x)]
+    first = r"deploy_|deploy-[a-z$]|swarm-host\b|:dev\b(?![/@])|:?-[\"']?deploy[\"']?\}"
+    said = [x for x in lines if re.search(first, x)]
     assert not said, "\n".join(said)
     # the runtime is the one that this self-test uses, also where there are two
     assert not [x for x in lines if re.search(r"command -v \"?(podman|docker)", x)]
@@ -68,7 +69,8 @@ def test_a_plain_search_finds_none_either(renamed):
 
 @pytest.mark.parametrize("line", [
     'docker volume rm "deploy_pg-data"', "docker compose -p deploy down",
-    "docker ps -f name=deploy",
+    "docker ps -f name=deploy", 'PROJECT="${COMPOSE_PROJECT_NAME:-deploy}"', "ONE='deploy'",
+    "docker rm -f ${PROJECT:-'deploy'}-postgres-1",
     "curl http://localhost:3000/", "docker rmi swarm-agent:dev", "docker network rm swarm-host",
     'ps -q --filter "name=postgres"', "podman compose -f other.yaml up", "reach 5432 || x",
     "docker ps -aq -f name=postgres", "docker ps --filter=name=forgejo", 'ps -aqf "name=nats"',
@@ -321,6 +323,14 @@ sed -i 's/^\\(container s.*\\) up$$/\\1 down/' ~/stub/world
 """
 
 
+# another test's self-test runs on this machine too
+PS = f"""#!/bin/bash
+: "${{STUB:=$HOME/stub}}"
+[ "$1" != -A ] || {{ cat "$STUB/processes" 2> /dev/null; exit 0; }}
+exec {shutil.which("ps")} "$@"
+"""
+
+
 class Beside(Tree):
     """This checkout with the played product in it, and a first swarm that runs."""
 
@@ -355,7 +365,7 @@ class Beside(Tree):
         shutil.copy2(f"{ROOT}/docs/USER_GUIDE.md", self.dir / "docs")
         (self.dir / ".gitignore").write_text("deploy/.local/\ndeploy/.secrets/\n.env\n")
         for name, text in (("docker", WORLD), ("curl", CURL.replace("\n", "\n" + HERE, 1)),
-                           ("sleep", "#!/bin/bash\n")):  # fmt: skip
+                           ("ps", PS), ("sleep", "#!/bin/bash\n")):  # fmt: skip
             (self.stub / name).unlink(missing_ok=True)
             (self.stub / name).write_text(text)
             (self.stub / name).chmod(0o755)
@@ -634,11 +644,41 @@ def test_it_does_not_start(beside):
     # one that was killed
     (beside.stub / "holder").write_text("999999999 /srv/an other/swarm\n")
     assert "SELFTEST: PASS" in beside.selftest() and beside.world.read_text() == FIRST
+    # and whose `make start` goes on building without it
+    for building in (
+        "docker build -f deploy/Containerfile.agent -t swarm-agent:selftest .",
+        "/usr/bin/docker compose -p swarm-selftest -f deploy/compose.yaml up -d",
+    ):
+        (beside.stub / "processes").write_text(f"init\n{building}\nvi swarm-selftest.md\n")
+        for env in ({}, {"OFF": "1"}):
+            said = beside.selftest(ok=False, **env)
+            assert f"what it had begun still works: {building}" in said, said
+            assert "nothing of the second swarm is left" not in said
+    (beside.stub / "processes").write_text("init\nvi swarm-selftest.md\ndocker build -t x:y .\n")
+    assert "nothing of the second swarm is left" in beside.selftest(OFF="1")
     beside.has("no lock")
     (beside.stub / "docker").write_text(
         (beside.stub / "docker").read_text().replace("*swarm-selftest-lock) grep", "*nothing) grep")
     )
     assert "by which only one self-test runs at a time, could not" in beside.selftest(ok=False)
+
+
+def test_who_tidies_up_meanwhile_takes_nothing_from_it(beside):
+    """`make clean`, which doctor names when the disk is short: the lock is a volume that no
+    container uses."""
+    shutil.copy2(f"{ROOT}/scripts/clean.sh", beside.dir / "scripts")
+    r = subprocess.run(["bash", "scripts/clean.sh"], cwd=beside.dir, capture_output=True, text=True,
+                       env=beside.env | {"COMPOSE_PROJECT_NAME": "other"})  # fmt: skip
+    assert "removed swarm-selftest-notes" in r.stdout, r.stdout + r.stderr
+    beside.world.write_text(FIRST + "volume swarm-selftest-lock -\n")
+    r = subprocess.run(["bash", "scripts/clean.sh"], cwd=beside.dir, capture_output=True, text=True,
+                       env=beside.env)  # fmt: skip
+    assert "removed swarm-selftest-notes" in r.stdout
+    assert "volume swarm-selftest-lock" in beside.world.read_text()
+    # and one that was removed by its name is no loss
+    beside.world.write_text(FIRST)
+    (beside.stub / "gone").write_text("/^volume swarm-selftest-lock/d\n")
+    assert "SELFTEST: PASS" in beside.selftest()
 
 
 def test_the_memory_it_needs(beside):
@@ -794,6 +834,14 @@ def test_the_registry_of_a_company_is_left_out(told):
     assert "nats:2.12.15 is [#4]@sha256:00aa , recorded is sha256:0764\n" in said
     assert "\nis [#4]:3 and ghcr.io/astral-sh/uv:0.11.33\n" in said
     assert "scripts/a.sh:3: ./b/c.sh:4: deploy/.env:7: ~/acme.d/x: docs/a.b/c:2\n" in said
+    # also in a corner of its own of a public one; and podman writes that one's name out
+    for name, seen in (("ghcr.io/acme-corp/billing/nats", "[#4]"), ("acmecorp/nats", "[#4]"),
+                       ("docker.io/acmecorp/nats", "[#4]"), ("nats", "nats"),
+                       ("docker.io/library/nats", "docker.io/library/nats"),
+                       ("docker.io/valkey/valkey", "docker.io/valkey/valkey"),
+                       ("pgvector/pgvector", "pgvector/pgvector")):  # fmt: skip
+        said = told(doctor=f"DIFFERENT IMAGE: x:1 is {name}@sha256:00aa , recorded is sha256:07")
+        assert f"x:1 is {seen}@sha256:00aa , recorded is sha256:07\n" in said, name
 
 
 def test_a_dummy_is_no_secret(told):

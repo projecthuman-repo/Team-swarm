@@ -27,6 +27,7 @@ LOOP=docs/loop/lane-c
 OF_4_4=1a99134580d270c7ef1e598aa4f5eefc05db5b5a # the tree this lane began with
 PLACE="$(pwd -P)/$LOCAL/proofs"
 PORT=18418
+LIBRARY=scripts/product_lib.sh
 HOME_URL="http://127.0.0.1:$PORT"
 TASK_S=14400 # one task's time, waiting included
 
@@ -125,6 +126,17 @@ until_merged() { # $1 = repository, $2 = title, $3 = its text's file. The model'
   fail "nothing was merged on $1 in three tries"
 }
 
+without_deleted() { # $1 = what `make status` of 4.4 said, without the tasks whose repository
+  # `make remove-repo DATA=delete` took away since: nothing is left to do there (LEDGER.md)
+  awk -v gone=" $(sql <<< "SELECT left(task_id::text, 8) FROM tasks WHERE repo LIKE '% (deleted)'" | tr '\n' ' ')" '
+    /^waits for a human$/ { held = 1; next }
+    held && /^  task / { if (index(gone, " " $2 " ")) next }
+    held && /^  / { if (!said) print "waits for a human"; said = 1; print; next }
+    held { if (!said) print "waits for a human: nothing"; held = 0 }
+    { print }
+    END { if (held && !said) print "waits for a human: nothing" }' "$1"
+}
+
 # --- C1 -------------------------------------------------------------------------------------
 one_repository() {
   local old="$PLACE/v4.4" task name added
@@ -150,6 +162,10 @@ one_repository() {
   cp -R deploy/.env deploy/.secrets "$old/deploy/"
   mkdir -p "$old/$LOCAL"
   cp -R "$LOCAL/repos" "$LOCAL/speed" "$old/$LOCAL/" 2> /dev/null
+  # what 4.4 says of tasks, its own file says, not the one in the image, which is today's
+  # shellcheck disable=SC2016 # it is for that script
+  sed -i.bak 's#run --rm -i --network deploy_swarm-internal#& -v "$(pwd -P)/scripts/swarm_status.py:/app/scripts/swarm_status.py:ro"#' "$old/$LIBRARY"
+  grep -qF ':/app/scripts/swarm_status.py:ro' "$old/$LIBRARY" || fail "4.4's status would be today's"
   config() { (cd "$1" && make --no-print-directory compose ARGS="--profile '*' config" 2> /dev/null | sed "s#$1#TREE#g"); }
   config "$old" > "$PLACE/services.old"
   config "$(pwd -P)" > "$PLACE/services.new"
@@ -165,7 +181,7 @@ one_repository() {
     (cd "$old" && make --no-print-directory "$name" < /dev/null) > "$PLACE/$name.old" 2>&1 || { cat "$PLACE/$name.old"; fail "make $name of 4.4"; }
     make --no-print-directory "$name" < /dev/null > "$PLACE/$name.new" 2>&1 || { cat "$PLACE/$name.new"; fail "make $name"; }
     # how long ago something was goes on between the two
-    diff <(sed -E 's/ *[0-9]+ (s|min|h|d) / … /g' "$PLACE/$name.old") <(sed -E 's/ *[0-9]+ (s|min|h|d) / … /g' "$PLACE/$name.new") \
+    diff <(without_deleted "$PLACE/$name.old" | sed -E 's/ *[0-9]+ (s|min|h|d) / … /g') <(sed -E 's/ *[0-9]+ (s|min|h|d) / … /g' "$PLACE/$name.new") \
       || fail "make $name does not say what 4.4 says"
     shows "make $name: $(grep -c . "$PLACE/$name.new") lines, the same"
   done

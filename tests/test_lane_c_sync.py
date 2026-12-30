@@ -28,7 +28,7 @@ FORGEJO = r"""
       main) cat > "$STUB/main.text"; git -C "$copy" merge-base --is-ancestor main "$2" || exit 1
         git -C "$copy" update-ref refs/heads/main "$2"
         git -C "$copy" update-ref -d "refs/heads/$1" ;;
-      offer) cat > "$STUB/offer.text"; echo 7 ;;
+      offer) cat > "$STUB/offer.text"; ! grep -qx "no answer" "$STUB/state" || exit 1; echo 7 ;;
       wait) end="$(sed -n 1p "$STUB/ends" 2> /dev/null)"
         if [ -e "$STUB/ends" ]; then
           sed 1d "$STUB/ends" > "$STUB/e"; mv "$STUB/e" "$STUB/ends"; fi
@@ -423,6 +423,9 @@ def test_a_history_that_was_written_anew_stops_before_anything_is_done(tree):
     text = (tree.stub / "issue.text").read_text()
     assert "change leak_txt" in text and f"make sync REPO=app REWRITTEN={fresh}" in text
     assert "NAME=<another name>" in text and (tree.at("main"), tree.at("integration")) == was
+    tree.sync("BRANCH=main", ok=False)  # the printed command needs all that this one was told
+    said = (tree.stub / "issue.text").read_text()
+    assert f"make sync REPO=app BRANCH=main REWRITTEN={fresh}" in said
     assert "the source is at" in tree.sync(f"REWRITTEN={leak}", ok=False)
     tree.sync(f"REWRITTEN={fresh}")
     assert tree.has("main", leak, fresh) and tree.has("integration", leak, fresh)
@@ -963,6 +966,8 @@ def test_a_folder_without_a_branch_is_asked_about_too(tree):
     tree.git(tree.work, "checkout", "-qb", "a-try")
     tree.commit(tree.work, a_txt="a try\n")
     assert "which branch of" in tree.sync(ok=False)
+    tree.git(tree.work, "checkout", "-q", "--detach")  # as it stands during a rebase
+    assert "no branch is checked out in" in tree.sync(ok=False)
     assert tree.text("main", "a.txt") == "a"
 
 
@@ -971,6 +976,10 @@ def test_what_a_human_settled_is_noted_whoever_merges_it(tree):
     tree.source(a_txt="the source's\n")
     tree.sync(ok=False)
     mine = tree.human("integration", a_txt="both\n")
+    tree.also("no answer")  # it was offered, and this command does not hear of it any more
+    tree.sync(f"SETTLED=integration:{mine}", ok=False)
+    assert tree.local("settled/app") == f"{mine}\n"
+    tree.state(SPINE)
     (tree.stub / "ends").write_text("waiting for swarm-gates\n" * 2)
     for _ in range(2):
         tree.sync(f"SETTLED=integration:{mine}", ok=False)

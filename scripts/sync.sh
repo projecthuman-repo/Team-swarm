@@ -75,9 +75,9 @@ branch="${BRANCH:-$followed}"
 say "reading $(shown "$from")"
 clone_copy "$work/repo" 2> "$work/err" || die "the copy could not be read: $(tail -1 "$work/err")"
 if is_address "$from"; then
-  own_git "$from" -C "$work/repo" fetch -q --no-tags -- "$from" "+${branch:+refs/heads/}${branch:-HEAD}:refs/source" \
+  own_git "$from" -C "$work/repo" -c core.hooksPath=/dev/null fetch -q --no-tags -- "$from" "+${branch:+refs/heads/}${branch:-HEAD}:refs/source" \
     || die "cannot read ${branch:+the branch $branch of }$from with this machine's own git or gh login $(no_login "$from")"
-  if [ -n "${BRANCH:-}" ] && [ -z "$followed" ] && own_git "$from" ls-remote --symref -- "$from" HEAD > "$work/head"; then
+  if [ -n "${BRANCH:-}" ] && [ -z "$followed" ] && own_git "$from" -C "$work" ls-remote --symref -- "$from" HEAD > "$work/head"; then
     followed="$(sed -n 's,^ref: refs/heads/\(.*\)[[:space:]]HEAD$,\1,p' "$work/head")"
   fi
 else
@@ -86,9 +86,10 @@ else
   if [ -z "$branch" ] && [ ! -e "$BRANCHES/$name" ]; then
     branch="$(git -C "$from" symbolic-ref -q --short HEAD || true)"
     default="$(git -C "$from" symbolic-ref -q --short refs/remotes/origin/HEAD 2> /dev/null || true)"
+    [ -n "$branch" ] || die "no branch is checked out in $from: which one is main to follow from now on? make sync REPO=$name BRANCH=<branch>"
     case "$branch" in main | master | "${default#origin/}") ;;
       *) [ "$(git -C "$from" for-each-ref refs/heads | wc -l)" -le 1 ] \
-        || die "which branch of $from is main to follow from now on? The one checked out there is ${branch:-none}: make sync REPO=$name BRANCH=<branch>" ;;
+        || die "which branch of $from is main to follow from now on? The one checked out there is $branch: make sync REPO=$name BRANCH=<branch>" ;;
     esac
   fi
   git -C "$work/repo" fetch -q --no-tags "$from" "+${branch:+refs/heads/}${branch:-HEAD}:refs/source" 2> "$work/err" \
@@ -190,7 +191,7 @@ $(g log --no-walk --max-count=30 --format='- %h %s (%an)' $gone)
 
 Nothing was changed. What do you want of them?
 
-1. Keep them here beside the source's history: make sync REPO=$name REWRITTEN=$source
+1. Keep them here beside the source's history: make sync REPO=$name${BRANCH:+ BRANCH=$BRANCH} REWRITTEN=$source
    (make publish then brings them back to the source's home, so not for something that
    must not be there.)
 2. Or begin anew without them: make add-repo SRC='$from' NAME=<another name>
@@ -404,10 +405,10 @@ for round in $(seq "$ROUNDS"); do
   same_again
   image_for
   copy_push "$tip" sync/integration
+  was="$(g rev-parse origin/integration)"
+  by_a_human "$settled_integration" "$was" # before it is offered: anybody may merge it from then on
   number="$(commits integration | sync_admin offer sync/integration "The source's new commits, up to ${source:0:9}")" || exit 1
   say "pull request #$number brings them into integration: http://localhost:3000/$owner/$name/pulls/$number"
-  was="$(g rev-parse origin/integration)"
-  by_a_human "$settled_integration" "$was"
   end="$(sync_admin wait "$number" "$tip" "$was" "$WAIT_S" < /dev/null)" || exit 1
   case "$end" in
     merged) break ;;

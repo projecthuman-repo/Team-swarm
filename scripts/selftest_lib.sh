@@ -28,6 +28,7 @@ renamed() { # $1 = the unpacked tree: every name and port of the first swarm in 
     sed -E \
       -e "s/(com\.docker\.compose\.project=)deploy/\1$SECOND/g" \
       -e "s/(^|\\$\{[A-Za-z0-9_]+:?-|[^A-Za-z0-9_.\/-])deploy_/\1${SECOND}_/g" \
+      -e "s/(\\$\{[A-Za-z0-9_]+:?-[\"']?)deploy([\"']?\})/\1$SECOND\2/g" \
       -e "s/logs deploy-/logs $SECOND-/g" \
       -e "s/compose -f deploy\//compose -p $SECOND -f deploy\//g" \
       -e "s/ps -qf \"?name=([a-z]+|\\\$1)\"?/ps -q --filter label=com.docker.compose.project=$SECOND --filter \"label=com.docker.compose.service=\1\"/g" \
@@ -58,6 +59,7 @@ left_over() { # $1 = the tree after `renamed`: lines that would still mean the f
     { sed -E "s/compose (-p $SECOND|version)/its-compose/g" "$1/$file" \
       | grep -nE -e '(project|name|-p)[= ]"?deploy([^/a-z]|$)' \
       -e '(^|\$\{[A-Za-z0-9_]+:?-|[^A-Za-z0-9_./-])deploy[_-][a-z$"]' \
+      -e '\$\{[A-Za-z0-9_]+:?-["'\'']?deploy["'\'']?\}' -e '[A-Za-z0-9_]=["'\'']?deploy(["'\''; )]|$)' \
       -e 'swarm-host([^a-z]|$)' -e 'swarm-[^[:space:]]*:dev([^@a-z]|$)' -e '[%}]:dev([^@a-z]|$)' \
       -e 'command -v (podman|docker)' \
       -e "(-[a-z]*f|--filter)[= ]*[\"']?name=" \
@@ -148,6 +150,12 @@ lock() {
   "$RUNTIME" volume create --label "swarm.selftest=$ME_HERE" "$LOCK" > /dev/null 2>&1
   [ "$(holder)" = "$ME_HERE" ]
 }
+still_at_work() { # what a self-test began that was killed, and that goes on without it: its
+  # `make start` builds images by commands of the runtime's. One line, or nothing
+  local all
+  all="$(ps -A -o args= 2> /dev/null)"
+  grep -E "(docker|podman).*( -p $SECOND |:$SECOND_TAG( |\$))" <<< "$all" | head -1 | cut -c1-120
+}
 unlock() { [ "$(holder)" != "$ME_HERE" ] || "$RUNTIME" volume rm "$LOCK" > /dev/null; }
 
 # --- before and after ---------------------------------------------------------------------
@@ -193,7 +201,8 @@ others() { # everything on this machine that is not the second swarm's, one a li
       image) all="$("$RUNTIME" images --format '{{.Repository}}:{{.Tag}}')" ;;
     esac || return 1
     mine="$(own "$kind")" || return 1
-    grep -vxF -e "${mine:- }" <<< "$all" | grep -v '<none>' | grep . | sort -u | sed "s/^/$kind /"
+    # nor the lock: somebody who tidies up may have taken it, and nothing is lost with it
+    grep -vxF -e "${mine:- }" -e "$LOCK" <<< "$all" | grep -v '<none>' | grep . | sort -u | sed "s/^/$kind /"
   done
   return 0
 }

@@ -30,13 +30,10 @@ if [ -z "$api" ]; then
   esac
 fi
 
-other_server() { # is the token one for another server than the one that is asked for? It is
-  # not sent there. Else `server` and `api` are its own, whatever this shell says of them
+its_own() { # `server` and `api` are those of the kept token, whatever this shell says of them
   local its_server its_api
-  read -r its_server its_api 2> /dev/null < "$WHOSE" || return 1 # put there by hand
-  if [ -n "$asked" ] && [ "$its_server $its_api" != "$server $api" ]; then return 0; fi
+  read -r its_server its_api 2> /dev/null < "$WHOSE" || return 0 # none, or put there by hand
   server="$its_server" api="$its_api"
-  return 1
 }
 bao() { # $1 = method, $2 = path below /v1/secret, rest = curl's words
   local method="$1" path="$2"
@@ -57,15 +54,21 @@ homes() { # "<repository here>=<repository there> …", of those whose home is o
   done <<< "$(all_repos)"
   echo "${map# }"
 }
-end_it() {
-  if running github-issues; then logged github compose "--profile github rm -sf github-issues"; fi
+end_it() { # one that begins again and again is none that runs
+  [ -z "$("$RUNTIME" ps -aq --filter label=com.docker.compose.project=deploy \
+    --filter label=com.docker.compose.service=github-issues 2> /dev/null)" ] \
+    || logged github compose "--profile github rm -sf github-issues"
 }
-begin() { # $1 = the homes; returns when the reader has said that it reads
-  local said every
+can_begin() {
+  local every
   every="$(chosen GITHUB_POLL_S)"
   case "${every:=60}" in *[!0-9]* | ? | 0*) die "GITHUB_POLL_S=$every: a number of seconds, 10 at least" ;; esac
   "$RUNTIME" run --rm --network none --entrypoint test "$INGEST_TAG" -f ingest/github_issues.py < /dev/null > /dev/null 2>&1 \
     || die "the image $INGEST_TAG is of an earlier version: make start"
+}
+begin() { # $1 = the homes; returns when the reader has said that it reads
+  local said
+  can_begin
   printf '%s\n' "GITHUB_API_URL=$api" "GITHUB_HOMES=$1" "SWARM_REPOS=$(repos_map)" \
     "FORGEJO_OWNER=$(active_owner)" "FORGEJO_REPO=$(first_repo)" > "$SETTINGS"
   logged github compose "--profile github up -d --no-deps github-issues"
@@ -85,10 +88,7 @@ sees() { # $1 = a repository there; the token on standard input: the answer's st
 
 case "${1:-}" in
   line)
-    if other_server; then
-      echo "github   the token is not one for $server: no issue is read; … | make github-issues gives it another"
-      exit 0
-    fi
+    its_own
     if ! running github-issues; then
       [ ! -s "$KEPT" ] || echo "github   the issues on $server are not read: make start"
       exit 0
@@ -96,17 +96,14 @@ case "${1:-}" in
     # its last word on how it goes; what it made and wrote is no answer to that
     said="$("$RUNTIME" logs --tail 300 "$(service github-issues)" 2>&1)"
     last="$(grep -E '^github-issues (WARNING|ERROR) |^github-issues INFO (reading|all of it) ' <<< "$said" | tail -1)"
-    [ -n "$last" ] || [ -z "$said" ] || last="- ERROR it does not start: $(tail -1 <<< "$said")"
+    grep -qE '^(github-issues|issue-sync) ' <<< "$said" || [ -z "$said" ] \
+      || last="- ERROR it does not start: $(tail -1 <<< "$said")"
     names="$(sed -n 's/^GITHUB_HOMES=//p' "$SETTINGS" 2> /dev/null | tr ' ' '\n' | sed 's/^[^=]*=//' | tr '\n' ' ')"
     echo "github   issues labelled swarm-ready become tasks: ${names% } on $server"
     case "$last" in *" ERROR "* | *" WARNING "*) echo "         its last word: ${last#* }" ;; esac
     exit 0 ;;
   again)
-    if other_server; then
-      end_it
-      say "the token that is kept is not one for $server (GITHUB_HOST), and does not go there: no issue is read until … | make github-issues gives it one"
-      exit 0
-    fi
+    its_own # and it stays there, until make github-issues is given one for another
     # one that is there already counts, the kept one or another that somebody put there
     if ! bao GET data/swarm/github > /dev/null; then
       [ -s "$KEPT" ] || { end_it; exit 0; }
@@ -126,6 +123,7 @@ esac
 
 need_started
 if [ -n "${OFF:-}" ] && [ "$OFF" != 0 ]; then
+  its_own
   end_it
   bao DELETE metadata/swarm/github > /dev/null || die "OpenBao did not take the token away: make start, and this again"
   rm -f "$KEPT" "$SETTINGS" "$WHOSE"
@@ -135,8 +133,12 @@ fi
 token="" why=""
 if [ ! -t 0 ]; then IFS= read -r -t 20 token || true; fi
 token="$(tr -d '[:space:]' <<< "$token")"
-# the kept one, for its own server; one that is given now is for GITHUB_HOST, or github.com
-[ -n "$token" ] || other_server || token="$(cat "$KEPT" 2> /dev/null)"
+# for the server that GITHUB_HOST names, else for the one that issues are read on, else github.com;
+# the kept one goes to its own and to no other
+[ -n "$asked" ] || its_own
+if [ -z "$token" ] && { [ ! -s "$WHOSE" ] || [ "$(cat "$WHOSE")" = "$server $api" ]; }; then
+  token="$(cat "$KEPT" 2> /dev/null)"
+fi
 map="$(homes)"
 [ -n "$map" ] || die "no repository served here has its home on $server: make repos (another server: GITHUB_HOST=)"
 "$RUNTIME" image inspect "$INGEST_TAG" > /dev/null 2>&1 || die "$INGEST_TAG is not built: make start"
@@ -171,10 +173,15 @@ if [ -t 0 ]; then
 fi
 [ -n "$token" ] || die "no token: gh auth token | make github-issues, or a narrower one as docs/GITHUB.md says"
 ! refused || die "$why"
-(umask 077 && mkdir -p "$SECRETS" && printf '%s\n' "$token" > "$KEPT")
+can_begin
+# the reader that runs would lease this one with its next pass and take it to its own server; and
+# one that begins anew tries at once what an earlier token was refused
+end_it
+rm -f "$KEPT"
 echo "$server $api" > "$WHOSE"
+(umask 077 && mkdir -p "$SECRETS" && printf '%s\n' "$token" > "$KEPT")
 store < "$KEPT" || die "OpenBao did not take the token"
 begin "$map"
-say "an open issue labelled swarm-ready becomes a task, and its result a comment there:"
+say "an open issue labelled swarm-ready on $server becomes a task, and its result a comment there:"
 for one in $map; do echo "  ${one#*=} -> ${one%%=*}"; done
 say "labels it reads: role:backend|frontend|review|triage (none: triage), swarm-hard. make github-issues OFF=1 ends it"

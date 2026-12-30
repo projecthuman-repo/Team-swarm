@@ -122,17 +122,16 @@ class GitHub:
         return resp
 
     def ready(self, home: str) -> list[dict]:
-        """Every open issue of `home` labelled `swarm-ready`, the oldest first, as
-        forgejo_issue_sync.ingest takes them."""
+        """Every open issue of `home` labelled `swarm-ready`, the oldest first."""
         found, url = [], f"/repos/{home}/issues"
         params = {"labels": READY, "state": "open", "sort": "created", "direction": "asc",
                   "per_page": 100}  # fmt: skip
         while url:
             resp = self.call("GET", url, params=params, headers={"Accept": RENDERED})
             resp.raise_for_status()
-            found += [as_issue(home, it) for it in resp.json() if "pull_request" not in it]
+            found += [it for it in resp.json() if "pull_request" not in it]
             url, params = resp.links.get("next", {}).get("url"), None
-        return [it for it in found if READY in sync.labels_of(it)]
+        return found
 
     def comment(self, home: str, number: str, marker: str, ref: str | None, text: str) -> str:
         """Write `text` on the issue: in the comment that is there, or a new one. A pass that
@@ -168,7 +167,8 @@ class GitHub:
 
 
 def as_issue(home: str, it: dict) -> dict:
-    """GitHub's labels do not differ by case, and may be bare names."""
+    """As forgejo_issue_sync.ingest takes it. GitHub's labels do not differ by case, and may
+    be bare names."""
     names = [x if isinstance(x, str) else x.get("name") or "" for x in it.get("labels", [])]
     if it.get("body") and "body_html" not in it:
         raise ValueError("the server does not say what its pages show of an issue")
@@ -364,10 +364,16 @@ async def read(github: GitHub) -> list[str]:
     trouble = []
     for repo, home in homes().items():
         try:
-            issues = github.ready(home)
+            found, issues = github.ready(home), []
         except (requests.RequestException, ValueError) as err:
             trouble.append(f"the issues of {home} could not be read: {err}")
             continue
+        for it in found:
+            try:
+                issue = as_issue(home, it)
+                issues += [issue] if READY in sync.labels_of(issue) else []
+            except Exception as err:  # noqa: BLE001 - one issue holds up no other
+                trouble.append(f"{home}#{it.get('number')} is no task: {type(err).__name__}: {err}")
         try:
             if issues:
                 await sync.ingest(issues, repo)

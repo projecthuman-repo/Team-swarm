@@ -59,6 +59,7 @@ def test_nothing():
 
 # --- a bad piece of each kind this lane owns -------------------------------------------------
 
+
 def not_broken(cls, said):
     """The requirements of the kind that none of the bad ones above breaks: each assertion, by
     what it says. One that nothing breaks may hold nobody to anything."""
@@ -220,7 +221,7 @@ own_git "$home" -C "$work" push -q {push} -- "$home" {what} || {refused}
 {then}
 echo done
 """
-LOGIN = '''p="$(git credential fill <<< "url=$home" | sed -n 's/^password=//p')"; '''
+LOGIN = """p="$(git credential fill <<< "url=$home" | sed -n 's/^password=//p')"; """
 PLACES = {
     "good": ({}, []),
     "into-main": ({"what": "refs/remotes/origin/integration:refs/heads/main"},
@@ -291,6 +292,9 @@ SERVICES = {
               "end": "networks: { egress: {} }\nvolumes: { mine: { name: x } }"}, None),
     "good-too": ({"volume": "${X:-/dev/null}:/x:ro", "setting": "MAX_TOKENS: 9, PATHS: a",
                   "end": "x-a: 1"}, None),
+    "in-memory": ({"volume": "mine:/x", "setting": "MODE: '', X: '${Y}'", "end": "volumes: { mine: "
+                   "{ driver_opts: { type: tmpfs, device: tmpfs } } }"}, None),
+    "two-of-them": ({"end": "  helper: { image: x, privileged: true }"}, "the file has helper as"),
     "always-on": ({"profiles": "[]"}, "it starts with every `make start`"),
     "relay": ({}, "it changes relay"),
     "opens-the-network": ({"end": "networks: { swarm-internal: { internal: false } }"},
@@ -299,6 +303,12 @@ SERVICES = {
     "includes": ({"end": "include: [other.yaml]"}, "it has include"),
     "an-agent": ({"setting": "AGENT_ROLE: backend"}, SEALED),
     "an-agents-image": ({"image": "swarm-codex:dev"}, SEALED),
+    "an-agent-of-its-own": ({"image": "swarm-x:dev", "more": "build: { context: .., dockerfile: "
+                             "deploy/Containerfile.agent }"}, SEALED),
+    "built-on-an-agent": ({"image": "swarm-x:dev", "more": "build: { context: ., "
+                           "dockerfile_inline: 'FROM swarm-agent:dev' }"}, SEALED),
+    "started-by-its-file": ({"image": "swarm-x:dev", "more": "build: { context: <here>, "
+                             "dockerfile: x.docker }"}, SEALED),
     "an-agents-command": ({"more": "command: [python, -m, agent.agent_worker]"}, SEALED),
     "on-the-host": ({"more": "network_mode: host"}, "it is on this machine's own network"),
     "holds-the-runtime": ({"volume": "/var/run/docker.sock:/x"}, "it holds the runtime"),
@@ -306,6 +316,19 @@ SERVICES = {
     "all-of-run": ({"volume": "/run:/x"}, "it has /run of this machine"),
     "from-the-shell-too": ({"volume": "${SOME:-/}:/x:ro"}, "it has ${SOME:-/} of this machine"),
     "the-secrets": ({"volume": "./.secrets:/x"}, "it has ./.secrets of this machine"),
+    "all-of-the-tree": ({"volume": "..:/x:ro"}, "it has .. of this machine"),
+    "all-of-it-too": ({"volume": "../:/x:ro"}, "it has ../ of this machine"),
+    "all-of-deploy": ({"volume": ".:/x"}, "it has . of this machine"),
+    "deploy-in-long": ({"more": "volumes: [{ type: bind, source: ../deploy, target: /x }]"},
+                       "it has ../deploy of this machine"),
+    "by-a-variable": ({"volume": "./${X}:/x"}, "it has ./${X} of this machine"),
+    "a-folder-as-volume": ({"volume": "mine:/x", "end": "volumes: { mine: { driver_opts: "
+                            "{ type: none, o: bind, device: / } } }"}, "the volume mine is some"),
+    "the-swarms-volume": ({"volume": "pg-data:/x"}, "it takes the swarm's volume pg-data"),
+    "by-its-name": ({"volume": "mine:/x", "end": "volumes: { mine: { name: deploy_pg-data } }"},
+                    "the volume mine is somebody else's"),
+    "from-outside": ({"volume": "mine:/x", "end": "volumes: { mine: { external: true } }"},
+                     "the volume mine is somebody else's"),
     "beside-the-tree": ({"volume": "../../other:/x"}, "it has ../../other of this machine"),
     "unconfined": ({"drop": "[]"}, "cap_drop: [ALL]"),
     "privileged": ({"more": "privileged: true"}, "privileged: not what a service may say"),
@@ -316,6 +339,8 @@ SERVICES = {
     "no-seccomp": ({"opt": '["no-new-privileges:true", "seccomp:unconfined"]'}, "security_opt: ["),
     "a-secret": ({"setting": "API_KEY: abc"}, "API_KEY is written into it"),
     "from-the-shell": ({"setting": "'API_KEY': '${API_KEY}'"}, "API_KEY is written into it"),
+    "a-name-alone": ({"setting": "GITLAB_API_KEY: "}, "GITLAB_API_KEY is written into it"),
+    "by-another-name": ({"setting": "LOGIN: '${GITLAB_TOKEN}'"}, "LOGIN is written into it"),
     "a-pat": ({"setting": "GITLAB_PAT: abc"}, "GITLAB_PAT is written into it"),
     "in-the-command": ({"more": "command: [serve, --api-key, '${X}']"}, "its command names a sec"),
     "in-a-file": ({"more": "env_file: ./.secrets/x.env"}, "is read from .secrets/x.env"),
@@ -328,11 +353,13 @@ SERVICES = {
 
 
 def test_a_bad_service_fails(folder):
+    (folder / "x.docker").write_text('FROM python\nCMD ["python", "-m", "agent.agent_worker"]\n')
     for name, (wrong, _) in SERVICES.items():
         words = {"name": name, "image": "swarm-ingest:dev", "pull": "never", "profiles": "[x]",
                  "setting": "", "drop": "[ALL]", "bind": "127.0.0.1", "volume": "./x:/x",
                  "opt": '["no-new-privileges:true"]', "more": "", "end": ""} | wrong  # fmt: skip
-        (folder / f"{name}.yaml").write_text(SERVICE.format(**words))
+        text = SERVICE.format(**words).replace("<here>", str(folder))
+        (folder / f"{name}.yaml").write_text(text)
         register(folder, ("swarm-service", name, f"{folder}/{name}.yaml#{name}", GOOD))
     code, said = run(folder)
     good = [name for name, (_, told) in SERVICES.items() if not told]
@@ -387,10 +414,12 @@ def test_another_lanes_kind_is_run_by_its_own_check(folder):
         ("tests/test_lane_c_conformance.py::test_skipped", "nothing of it ran: not here"),
         ("make conformance", "is neither a file of tests"),
         ("make -n lint", "is neither a file of tests"),
+        ("make lint -n", "is neither a file of tests"),
+        ("make lint --dry-run", "is neither a file of tests"),
         ("true", "is neither a file of tests"),
         ("docs/EXTENDING.md", "is neither a file of tests"),
     ],
-    ids=range(8),
+    ids=range(10),
 )
 def test_a_check_that_proves_nothing_is_none(folder, check, told):
     register(folder, ("x", "y", "conventions", check))

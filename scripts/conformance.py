@@ -140,8 +140,9 @@ def command(check: str) -> tuple[list[str], bool]:
             raise ValueError(wrong)
         test = "::" in words[0] or f"def {name}(" in open(os.path.join(ROOT, path)).read()
         return pytest(f"{path}::{part}" if part and test else path, *words[1:]), True
-    # not `make -n …`, which runs nothing
-    if words[0] == "make" and len(words) > 1 and re.match(r"(?!conformance$)\w", words[1]):
+    # targets and settings: with `-n`, `-t` or `-q`, wherever it stands, make runs nothing
+    rest = words[1:]
+    if words[0] == "make" and rest and all(re.match(r"(?!conformance$)\w", w) for w in rest):
         return words, False
     script = os.path.join(ROOT, path)
     if os.path.isfile(script) and os.access(script, os.X_OK) and words[0] == path:

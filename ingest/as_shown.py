@@ -15,7 +15,13 @@ from html.parser import HTMLParser
 # a paragraph of its own, or a line of its own
 APART = {"p", "ul", "ol", "blockquote", "table", "details", "dl", "section"}
 LINES = APART | {"div", "li", "tr", "summary", "dt", "dd", "h1", "h2", "h3", "h4", "h5", "h6"}
-MARKS = {"strong": "**", "b": "**", "em": "*", "i": "*", "del": "~~", "s": "~~", "code": "`"}
+MARKS = {"strong": "**", "b": "**", "em": "*", "i": "*", "del": "~~", "s": "~~", "strike": "~~",
+         "q": '"'}  # fmt: skip
+# the name of a language, which no page shows, and not a sentence in its place
+LANGUAGE = re.compile(r"[A-Za-z0-9+#.-]{1,20}")
+NUMBER = re.compile(r"-?[0-9]{1,9}")
+FILLERS = "\u115f\u1160\u2800\u3164\uffa0"  # letters and signs that are an empty space
+IMAGE = "[image]"  # neither its address nor its words are on the page, and no agent can fetch it
 
 
 def shown(text: str) -> str:
@@ -30,6 +36,11 @@ def shown(text: str) -> str:
     return "".join(c for c in text.encode("utf-8", "replace").decode() if seen(c))
 
 
+def nothing(text: str) -> bool:
+    """Is there nothing to see?"""
+    return not shown(text).translate(dict.fromkeys(map(ord, FILLERS))).strip()
+
+
 class Page(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -41,6 +52,7 @@ class Page(HTMLParser):
         self.counts: list[int | None] = []  # of each list the next number, or None
         self.links: list[tuple[int, str]] = []  # where one began in the line, and to where
         self.code: list[str] | None = None  # the text of a block of code
+        self.words: list[str] | None = None  # and of code within a line
         self.language, self.cells = "", 0
 
     def put(self, text: str) -> None:
@@ -67,6 +79,11 @@ class Page(HTMLParser):
         if self.code is not None:
             self.code.append("\n" if tag == "br" else "")
             return
+        if self.words is not None and tag in LINES | {"pre", "hr"}:
+            self.end_words()
+        if self.words is not None:
+            self.words.append({"br": "\n", "img": IMAGE}.get(tag, ""))
+            return
         if found := re.search(r"highlight-(?:source|text)-([\w-]+)", a.get("class", "")):
             self.language = found[1]
         if tag in LINES:
@@ -75,6 +92,8 @@ class Page(HTMLParser):
             case "pre":
                 self.end_line(True)
                 self.code, self.language = [], a.get("lang") or self.language
+            case "code":
+                self.words = []
             case "br":
                 self.end_line()
             case "hr":
@@ -84,12 +103,12 @@ class Page(HTMLParser):
             case "h1" | "h2" | "h3" | "h4" | "h5" | "h6":
                 self.line = "#" * int(tag[1]) + " "
             case "ul" | "ol":
-                start = a.get("start", "")
-                self.counts.append((int(start) if start.isdigit() else 1) if tag == "ol" else None)
+                self.counts.append(number(a.get("start"), 1) if tag == "ol" else None)
             case "li":
                 if self.bullet:  # the item before had nothing
                     self.put("")
                 n = self.counts[-1] if self.counts else None
+                n = n if n is None else number(a.get("value"), n)
                 self.bullet = "- " if n is None else f"{n}. "
                 if n is not None:
                     self.counts[-1] = n + 1
@@ -106,7 +125,9 @@ class Page(HTMLParser):
                 mention = "mention" in a.get("class", "")
                 self.links.append((len(self.line), "" if mention else a.get("href", "")))
             case "img":
-                self.line += f"![image]({a.get('data-canonical-src') or a.get('src', '')})"
+                self.line += IMAGE
+            case "sup" | "sub":  # 10 to the 6th is not 106; Markdown has no sign of its own
+                self.line += f"<{tag}>"
             case _:
                 self.line += MARKS.get(tag, "")
 
@@ -115,7 +136,13 @@ class Page(HTMLParser):
             if tag == "pre":
                 self.end_code()
             return
+        if self.words is not None:
+            if tag != "code" and tag not in LINES:
+                return
+            self.end_words()
         match tag:
+            case "sup" | "sub":
+                self.line += f"</{tag}>"
             case "li" | "blockquote":
                 self.end_line()
                 if tag == "li" and self.bullet:
@@ -139,7 +166,8 @@ class Page(HTMLParser):
             case "a" if self.links:
                 at, to = self.links.pop()
                 text = self.line[at:]
-                if to and text.strip() not in (to, "") and not text.startswith("![image]"):
+                # GitHub links each image to itself
+                if to and text.strip() != to and not nothing(text.replace(IMAGE, "")):
                     self.line = f"{self.line[:at]}[{text}]({to})"
             case "div" | "details" | "p" | "table" | "section":
                 self.language = "" if tag == "div" else self.language
@@ -149,9 +177,23 @@ class Page(HTMLParser):
             case _:
                 self.line += MARKS.get(tag, "")
 
+    def end_words(self) -> None:
+        """The spaces in it are part of it, and are shown."""
+        text = shown(re.sub(r"[\r\n]+", " ", "".join(self.words or [])))
+        self.words = None
+        if not text:
+            return
+        longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+        fence, pad = "`" * (longest + 1), " " if "`" in (text[0], text[-1]) else ""
+        self.line += f"{fence}{pad}{text}{pad}{fence}"
+
     def end_code(self) -> None:
         text = shown("".join(self.code or [])).strip("\n")
         self.code = None
+        if not LANGUAGE.fullmatch(self.language):
+            self.language = ""
+        if self.language.lower() == "mermaid":  # the page has the picture, and not its comments
+            text = "\n".join(x for x in text.split("\n") if not x.lstrip().startswith("%%"))
         longest = max((len(run) for run in re.findall(r"`{3,}", text)), default=2)
         fence = "`" * (longest + 1)
         for line in (fence + self.language, *text.split("\n"), fence):
@@ -163,14 +205,23 @@ class Page(HTMLParser):
         if self.code is not None:
             self.code.append(data)
             return
+        if self.words is not None:
+            self.words.append(data)
+            return
         data = re.sub(r"[ \t\r\n]+", " ", data)
         self.line += data.lstrip() if not self.line or self.line.endswith(" ") else data
+
+
+def number(said: str | None, otherwise: int) -> int:
+    return int(said) if NUMBER.fullmatch(said or "") else otherwise
 
 
 def markdown(html: str | None) -> str:
     page = Page()
     page.feed(html or "")
     page.close()
+    if page.words is not None:
+        page.end_words()
     page.end_line()
     if page.code is not None:
         page.end_code()

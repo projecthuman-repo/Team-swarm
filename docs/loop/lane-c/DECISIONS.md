@@ -178,7 +178,9 @@ the bot and the checker a merge into `main` whatever the pull request says. Betw
 look and the merge is a moment in which `integration` or `main` can still move. The hook then
 refuses the merge, for whoever asks for it, because what was judged is not what would go in; and
 it begins again. The bot can rename no branch to or from `main`, `integration`, `sync/…` or
-`settle/…`. It can still delete a `sync/…` branch over the API, which costs a run and nothing else.
+`settle/…`. Nor can anybody delete `sync/main` or `sync/integration` before its commits are where
+they belong: the hook knows by these branches what is for which one, and without the branch, in the
+moment of the merge, `main` would have taken what nobody had promoted.
 
 **What is merged is made here, each time, from three commits:** the source's, `main`'s and
 `integration`'s. A `sync/…` branch in the copy is written and never read, because the bot may
@@ -191,7 +193,7 @@ verdict stays with its commit.
 `make sync SETTLED=<main|integration>:<commit>`: what they made of a conflict or of a red
 check. The issue prints the commands, with the branch called after the two commits it joins, so that
 a second conflict does not meet the branch of the first. Everything that a later run needs to
-hear again (`SETTLED=`, `REWRITTEN=`) stands in the command that is printed. What is settled
+hear again (`SETTLED=`, `REWRITTEN=`, `BRANCH=`) stands in the command that is printed. What is settled
 goes the same way through the same check, and the two files below are put back into it. A
 commit for `main` that has work of `integration` nobody has promoted is refused: it was made
 for the other branch.
@@ -221,7 +223,8 @@ the one that is followed is another line of work, and no history written anew.
 
 **A folder that 4.4 added has no note of its branch.** The one that is checked out there is
 taken when it is `main`, `master`, the default branch of its own origin or the only one;
-otherwise the command asks for `BRANCH=`, since a developer may have a try checked out.
+otherwise, and where none is checked out, the command asks for `BRANCH=`, since a developer may have
+a try checked out.
 
 **This machine's git settings** stand where they are the developer's: how the source is
 reached. In what is joined and pushed to the copy they do not, nor do hooks. What git tells
@@ -240,7 +243,7 @@ address with a password or a token in it is refused, also where it stands as the
 Where this machine's git has another address for it (`insteadOf`, `pushInsteadOf`), that is the one
 that is looked at, pushed to and named, and all three are one. `gh`'s token for Enterprise Servers
 (`GH_ENTERPRISE_TOKEN`) is one for every such server in `gh`'s eyes, so it is given to `gh` only for
-the host that `GH_HOST` or `GITHUB_HOST` names.
+the host that `GH_HOST` (of the shell or of `deploy/.env`) or `GITHUB_HOST` names.
 **The branch** is `swarm/integration`; `BRANCH=` takes another one, which has to begin with
 `swarm/`. A default branch is refused by its name as the home states it, whatever it is
 called, and so is a branch that is another name for one. A server that speaks only git's first
@@ -297,8 +300,10 @@ repository here is the same one, so that a renamed home does not run everything 
 prompt, tries it on each home, keeps it in `deploy/.secrets/github.token` as the other tokens
 are kept (the development OpenBao forgets on a restart) and puts it at
 `secret/data/swarm/github`, where the reader leases it for each pass. It is kept with the server that
-it was given for and goes to no other: a changed `GITHUB_HOST` does not send one company's token to
-another. The reader hides it in every line it writes, its libraries' too. A token that was put
+it was given for and goes to no other. `GITHUB_HOST` says for which one `make github-issues` is given a
+token; without it, for the one that is read already. Until then the reader stays where it is,
+whatever a shell or `deploy/.env` says, and it is ended before another token is put into OpenBao,
+since it would lease that with its next pass. The reader hides it in every line it writes, its libraries' too. A token that was put
 there by hand turns the reader on at the next `make start`. The command waits until the reader
 has begun, and where it does not, says its last line. `gh`'s own login is used only when
 somebody pipes it in, because it can do far more than write issues, and every container of the
@@ -324,9 +329,11 @@ points. There is no switch for quoting it.
 
 **What is read** is the issue as it stands at the poll after it was labelled, and as a person sees
 it there: the text is made from the HTML that GitHub itself shows (`body_html`), not from its
-source, which can hold what nobody sees (`ingest/as_shown.py`). Two things that a person sees only
-by opening them come along, because a task may need them: the address behind a link, and what
-stands folded in `<details>`. A server that does not give the HTML is not read. Of the labels, `swarm-ready`, the
+source, which can hold what nobody sees (`ingest/as_shown.py`). Three things that a person sees only
+by opening them come along, because a task may need them: the address behind a link, what
+stands folded in `<details>`, and the source of a diagram or a formula. Of an image it says only
+that there is one: no agent can fetch it, and its address and its words are not on the page. An
+issue that cannot be read holds up no other. A server that does not give the HTML is not read. Of the labels, `swarm-ready`, the
 role's label and `swarm-hard` count; a `tier:` label does not, because it chooses what a task
 may cost, and that is said here and not there. One home belongs to one swarm: two that read
 the same one would both do its issues.

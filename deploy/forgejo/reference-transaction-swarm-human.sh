@@ -4,7 +4,9 @@
 # so are not renamed. Forgejo renames a branch for whoever may write, by `git branch -m` in
 # the repository, which asks no pre-receive hook: the bot could put a branch of its own
 # where `main` was. Nor does a branch become one of those `make sync` works with, or stop
-# being one. Who asks is not said here: this holds for everybody.
+# being one; and the two that it offers for a merge stay until they are merged, because the
+# hook that keeps the one's commits out of the other knows them by these branches, and the bot
+# may delete a branch. Who asks is not said here: this holds for everybody.
 [ "${1:-}" = prepared ] || exit 0
 # The git command that asks, and what it was given. Names in it are the caller's choice (a
 # branch may be called `gc`), so the command is the first word that is no option of git's.
@@ -41,6 +43,16 @@ while read -r _ new ref; do
         *)
           echo "swarm: ${ref#refs/heads/} is neither deleted nor renamed here" >&2
           exit 1 ;;
+      esac ;;
+    refs/heads/sync/main | refs/heads/sync/integration)
+      case "$new" in
+        *[!0]*) ;;
+        *)
+          ! at="$(git rev-parse -q --verify "$ref^{commit}")" \
+            || git merge-base --is-ancestor "$at" "refs/heads/${ref##*/}" || {
+            echo "swarm: ${ref#refs/heads/} stays until its commits are in ${ref##*/}" >&2
+            exit 1
+          } ;;
       esac ;;
   esac
 done

@@ -19,8 +19,8 @@ make sync REPO=shop
 The repository is read with the login this machine has: `git`'s own credential helper or SSH
 key, else `gh`. No login is asked for, kept or passed to an agent, and an address with a password
 or a token in it is refused. If reading fails, the message says what to do. For an Enterprise Server
-say which one it is, `GITHUB_HOST=git.example.com` in `deploy/.env`: `gh`'s token for such a server is
-used for that one and for no other.
+say which one it is, `GH_HOST=git.example.com` in `deploy/.env`: `gh`'s token for such a server is used
+for that one and for no other.
 
 `make sync` brings later commits in: [REPOSITORIES.md](REPOSITORIES.md#new-commits-of-the-source).
 
@@ -79,7 +79,8 @@ make github-issues
 It asks for the token without showing it, tries it on each repository, and starts the reader.
 The token is kept in `deploy/.secrets/`, readable by you alone, and in the local OpenBao at
 `secret/data/swarm/github`, from where the reader leases it for each pass. It goes to the server it
-was given for and to no other: with another `GITHUB_HOST` the command asks for that one's.
+was given for and to no other. Issues are read on one server at a time: `GITHUB_HOST=git.example.com
+make github-issues` moves the reader to another one, and asks for a token of that one.
 
 **3. Make the labels in the repository** and put them on an issue:
 
@@ -103,7 +104,8 @@ be public. When you `make publish` and merge, the issue is closed by that pull r
 - Do not let an issue form or an action set `swarm-ready` by itself: then everybody can.
 - Read the whole issue before you label it. It is read as it stands at the next pass, about a
   minute later, and as GitHub shows it: HTML comments and characters that show nothing are left
-  out. The address behind a link and the text of a folded section are not hidden: open them.
+  out, and of an image it says only that there is one. The address behind a link, the text of a
+  folded section, and the source of a diagram or a formula come along: open them.
 - One GitHub repository belongs to one swarm. Two that read the same one would both do its issues.
 
 `make status` has a line on how it goes, and the reader's last error if there is one. A comment that

@@ -16,8 +16,9 @@ CALLS = re.compile(r"[@#!](?=\w)|\bGH-(?=\d)|\b(?:https?|ftp)(?=:)|\bwww(?=\.)",
 MARKS = re.compile(r"[`<>|\[\]\\*_]")
 # addresses that mean something, or somebody, on this machine and in its network alone
 HERE = re.compile(
-    # a service of the swarm's by its name; `postgres:17` is an image, `src/nats/x` a folder
-    r"\S*(?:(?://(?:{0})\b|\b(?:{0}):\d{{4,5}}\b)|\b(?:localhost|host\.docker\.internal)(?::\d+|/)"
+    # a service of the swarm's by its name; `postgres:17` is an image, `src/nats/x` a folder,
+    # and nats.io a site that everybody reads
+    r"\S*(?:(?://(?:{0})(?![\w.-])|\b(?:{0}):\d{{4,5}}\b)|\b(?:localhost|host\.docker\.internal)(?::\d+|/)"
     r"|\b(?:(?:127|10)(?:\.\d{{1,3}}){{3}}|(?:192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d{{1,3}}){{2}})"
     r"\b)\S*".format("forgejo|openbao|postgres|nats|valkey|ollama|gate-checker|gate-sandbox"),
     re.IGNORECASE,

@@ -70,7 +70,9 @@ What turns a task's message into changed files.
 - **The adapter**, in `agent/engines/`: `command` (the invocation), `setup` (the guidance, the step
   and time limits from the task's budget, the model under the agent's own endpoint), `tokens` (how
   many it used, read from what it leaves behind). An engine that runs no command of the model's is
-  not in `SEALED`; then its invocation is a branch of `engine_cmd` in `agent/sandbox.py`.
+  not in `SEALED`; then each of the three is a branch in `agent/sandbox.py`: of `engine_cmd`, of
+  `engine_setup` and of `parse_tokens`. Without the last two it gets no guidance and no limits, and
+  its tokens are not counted.
 - **It has to keep:** an engine that runs the model's commands is in `SEALED` and refuses to start
   outside its image (`check_host`). It gets no secret on its command line, asks no address outside,
   and stops by itself before `TASK_TIMEOUT_S`.
@@ -81,8 +83,9 @@ What turns a task's message into changed files.
 
 `kind = "model"` · example: `ornith-9b`, `deploy/models.lock`
 
-- **The data:** a line in `deploy/models.lock`, written by hand: the tag that Ollama pulls and the
-  digest that the model server gives for it (`curl -s http://localhost:11434/api/tags`). `make
+- **The data:** a line in `deploy/models.lock`, written by hand: the tag that Ollama pulls, a tab,
+  and the digest that the model server gives for it (`curl -s http://localhost:11434/api/tags`).
+  With spaces in the tab's place the line is taken for a name alone, and nothing is compared. `make
   images-update` renews the digests of the lines that are there, and those of all images too; it
   adds none. `AIDER_MODEL=ollama/<tag>` in `deploy/.env` uses the model, `VERIFIER_MODEL` for the
   reviewers alone.
@@ -152,22 +155,24 @@ What a repository's checks need beside Python: it goes into that repository's im
 
 A container beside the swarm's own.
 
-- **The data:** a compose file of its own, `deploy/compose.<name>.yaml`, with one service in a
-  profile; its image with the digest that is in `deploy/images.lock`, or built here.
+- **The data:** a compose file of its own, `deploy/compose.<name>.yaml`, with this one service, in
+  a profile; its image with the digest that is in `deploy/images.lock`, or built here.
 - **The adapter:** what adds the file to the compose commands while the service is on, and only
   then (`COMPOSE += -f …` in a file of `mk/`).
 - **It has to keep**, and `make conformance` reads it from the file:
   - it has a profile, and the file changes no service, network or volume of `deploy/compose.yaml`
-    (an override that takes `internal` off `swarm-internal` opens it for every agent);
-  - one that holds an agent (`AGENT_ROLE`, an agent's image or module) is on `swarm-internal`
-    alone; none is on this machine's own network;
+    (an override that takes `internal` off `swarm-internal` opens it for every agent), and has no
+    other service;
+  - one that holds an agent (`AGENT_ROLE`, an agent's image, module or Containerfile) is on
+    `swarm-internal` alone; none is on this machine's own network;
   - of this machine it has files of this repository, or one that the user names, to be read
-    (`${NAME:-/dev/null}:…:ro`); no socket, and nothing of `deploy/.secrets`;
+    (`${NAME:-/dev/null}:…:ro`); no socket, not `deploy/.secrets` nor a folder that has it in it, as
+    `deploy/` and the checkout have; and its volumes are its own, none of the swarm's;
   - `cap_drop: [ALL]` and `no-new-privileges:true`, and no word that gives something back: the ones
     that it may say are listed (`MAY`, `tests/test_lane_c_contracts.py`); its ports are on
     `127.0.0.1` (`${SWARM_BIND_ADDR:-127.0.0.1}`);
-  - no key, token or password in its environment or its command, not from the shell either: it
-    leases them. A file of settings is below `deploy/.local`;
+  - no key, token or password in its environment or its command, not from the shell either
+    (`API_KEY:` with nothing behind it takes the shell's): it leases them. A file of settings is below `deploy/.local`;
   - its image is built here with `pull_policy: never`, or named with a locked digest.
 
 ## A source of tasks
@@ -186,6 +191,8 @@ A container beside the swarm's own.
   work came from, and notes it in `task_reports`.
 - **Its example:** `conventions/extensions.d/task-source.<name>.json`, what its server answers when
   one issue is ready: `{"GET /its/address": …}`, below `<NAME>_API_URL`, for a home `team/app`.
+  An address without its query answers any query; asked again with another one, a list is empty, as
+  the page after the last is. Where that does not fit, write the address with its query.
 - **It has to keep**, and `make conformance` tries it against a server and an OpenBao of its own:
   - that issue becomes one task of the repository whose home it is, with one row in the outbox, and
     a second pass adds none;

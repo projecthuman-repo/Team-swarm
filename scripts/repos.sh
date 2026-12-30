@@ -65,7 +65,7 @@ remove() {
   # end in the name of a repository that nobody meant
   plain="${NAME#"$(active_owner)/"}"
   [[ "$plain" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]] || die "NAME=$NAME is no name of a repository here: make repos"
-  name="$(spelled "$plain")" its="$(env_value FORGEJO_REPO)"
+  name="$(spelled "$plain")" its="$(in_settings)"
   if [ -z "$name" ]; then
     [ "${DATA:-}" = delete ] && [ -f "$LOCAL/repos/$plain" ] \
       || die "$NAME is not served here: $(all_repos | tr '\n' ' ')"
@@ -85,7 +85,7 @@ remove() {
   left="$(if [ -n "$key" ]; then tasks_under_way "$name"; else first_under_way; fi)"
   none_left "$name" "$left"
   if [ -z "$key" ]; then
-    [ "$name" = "$its" ] \
+    [ "$(lower "$name")" = "$(lower "$its")" ] \
       || die "$name has the first place only because FORGEJO_REPO was set in the shell that started it, deploy/.env has ${its:-$SAMPLE}: unset it, make start, and run this again"
     [ "$name" != "$SAMPLE" ] \
       || die "$name has the name of the swarm's own sample, which would take its place: SWARM_REPOS_AT_ONCE=0 make add-repo SRC=<another> puts another one there; further ones stand still from then until make start"

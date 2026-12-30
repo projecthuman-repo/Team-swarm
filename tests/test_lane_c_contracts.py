@@ -62,7 +62,7 @@ class Answers:
 
     def __init__(self, says=None):
         # says: "GET /its/address" -> the answer; everything else is not there
-        self.asked, self.status, self.body, me = [], 200, b"{}", self
+        self.asked, self.status, self.body, self.queries, me = [], 200, b"{}", {}, self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):  # noqa: N802
@@ -70,9 +70,15 @@ class Answers:
                 self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 status, body = me.status, me.body
                 if says is not None and status == 200:
-                    asked = f"{self.command} {self.path.partition('?')[0]}"
-                    status = 200 if asked in says else 404
-                    body = json.dumps(says.get(asked)).encode()
+                    whole = f"{self.command} {self.path}"
+                    asked, _, query = whole.partition("?")
+                    said = says.get(whole, says.get(asked))
+                    # the same address with another query is the next page: there is none
+                    another = me.queries.setdefault(asked, query) != query
+                    if whole not in says and isinstance(said, list) and another:
+                        said = []
+                    status = 200 if whole in says or asked in says else 404
+                    body = json.dumps(said).encode()
                 # some servers show in an error what they were sent
                 body += json.dumps(dict(self.headers)).encode() * (status >= 400)
                 self.send_response(status, f"no {self.headers.get('Authorization', '')}")
@@ -200,6 +206,7 @@ class TestTaskSource:
         vault.body = json.dumps({"data": {"data": {"token": CANARY}}}).encode()
         nats = f"nats://127.0.0.1:{stream.getsockname()[1]}"
         for time in ("once", "again"):
+            home.queries.clear()
             code, said = self.once(piece, vault, home, DATABASE_URL=address, NATS_URL=nats)
             assert code == 0, f"read {time}, it ends with an error: {last(said)}"
             tasks = await conn.fetch("SELECT task_id, ext_id, status FROM tasks")
@@ -259,7 +266,8 @@ class TestResultPlace:
         curl.write_text(f'#!/bin/bash\necho "curl $*" >> "{tree.stub}/lines"\n')
         curl.chmod(0o755)
         # git writes down what it was started with, and what it starts
-        env = tree.env | {"REPO": "app", "GIT_TRACE2_EVENT": str(tree.stub / "git.lines")} | more
+        lines = {"GIT_TRACE2_EVENT": str(tree.stub / "git.lines"), "GIT_TRACE2_REDACT": "0"}
+        env = tree.env | {"REPO": "app"} | lines | more
         r = subprocess.run(["bash", tree.command], cwd=tree.dir, text=True, capture_output=True,
                            env=env, timeout=60)  # fmt: skip
         said = r.stdout + r.stderr
@@ -345,7 +353,9 @@ MAY = set(
     "security_opt shm_size stop_grace_period stop_signal tmpfs ulimits user volumes "
     "working_dir".split()
 )
-AGENT = re.compile(r"swarm-(agent|target|engine|codex)|\bagent(\.|/)\w+")
+AGENT = re.compile(r"swarm-(agent|target|engine|codex)|\bagent(\.|/)\w+"
+                   r"|Containerfile\.(agent|target|engine|codex)")  # fmt: skip
+SECRETS = os.path.join(ROOT, "deploy", ".secrets", "")
 
 
 @pytest.mark.parametrize("piece", entries("swarm-service"))
@@ -367,8 +377,22 @@ class TestSwarmService:
     def environment(service):
         given = service.get("environment") or {}
         if isinstance(given, list):
-            given = dict(line.partition("=")[::2] for line in given)
-        return {k: "" if v is None else str(v) for k, v in given.items()}
+            given = {k: v if is_ else None for k, is_, v in (x.partition("=") for x in given)}
+        # a name alone takes the shell's value
+        return {k: f"${{{k}}}" if v is None else str(v) for k, v in given.items()}
+
+    def built_from(self, service):
+        """What says which image it becomes and what that starts."""
+        build = service.get("build") or {}
+        build = {"context": build} if isinstance(build, str) else build
+        context = os.path.join(ROOT, "deploy", str(build.get("context", ".")))
+        path = os.path.join(context, str(build.get("dockerfile", "Dockerfile")))
+        text = str(build.get("dockerfile_inline", ""))
+        if os.path.isfile(path):
+            with open(path) as f:
+                text += f.read()
+        said = re.findall(r"^\s*(?:FROM|CMD|ENTRYPOINT|COPY\s+--from).*", text, re.M | re.I)
+        return " ".join([str(build), *said])
 
     @staticmethod
     def sources(service):
@@ -384,6 +408,9 @@ class TestSwarmService:
         assert service.get("profiles"), "it starts with every `make start`: give it a profile"
         if os.path.samefile(self.path, os.path.join(ROOT, "deploy", "compose.yaml")):
             return
+        name = conformance.place(piece.entry)[1]
+        others = sorted(set(self.every) - set(self.shipped) - {name})
+        assert not others, f"the file has {', '.join(others)} as well, which nobody looked at"
         more = [k for k in self.file if k not in ("services", "networks", "volumes")]
         assert not [k for k in more if not k.startswith("x-")], f"it has {', '.join(more)}"
         both = sorted(set(self.every) & set(self.shipped))
@@ -391,23 +418,35 @@ class TestSwarmService:
             said = {k for k, v in (self.file.get(kind) or {}).items() if v}
             both += sorted(said & set(self.compose[kind]))
         assert not both, f"it changes {', '.join(both)}"
+        for key, said in (self.file.get("volumes") or {}).items():
+            said = said or {}
+            memory = (said.get("driver_opts") or {}).get("type") == "tmpfs"
+            named = str(said.get("name", "")).startswith("deploy")
+            assert not (said.get("external") or named or said.get("driver_opts") and not memory), (
+                f"the volume {key} is somebody else's, or a folder of this machine"
+            )
+        used = {source for source, _ in self.sources(service)} & set(self.compose["volumes"])
+        assert not used, f"it takes the swarm's volume {', '.join(sorted(used))}"
 
     def test_what_runs_an_agent_has_no_way_out(self, piece, service):
         """And what has a way out holds neither an agent nor the container runtime."""
         mode = service.get("network_mode")
         assert mode in (None, "none"), "it is on this machine's own network"
         nets = set() if mode else set(service.get("networks") or ["default"])
-        starts = f"{service.get('image')} {service.get('command')} {service.get('entrypoint')}"
+        starts = " ".join([*(str(service.get(k)) for k in ("image", "command", "entrypoint")),
+                           self.built_from(service)])  # fmt: skip
         if "AGENT_ROLE" in self.environment(service) or AGENT.search(starts):
             assert nets <= {"swarm-internal"}, "an agent on a network with a way out"
         for source, line in self.sources(service):
             assert not re.search(r"\.sock\b", line), "it holds the runtime"
             if re.fullmatch(r"\$\{\w+:-/dev/null\}", source) and line.endswith(":ro"):
                 continue  # one file that the user names, to be read
-            assert not re.match(r"[/~$]", source), f"it has {source} of this machine"
-            if "/" in source:
-                inside = os.path.relpath(os.path.join(ROOT, "deploy", source), ROOT)
-                assert not inside.startswith("..") and ".secrets" not in inside, (
+            assert not re.match(r"[/~]|.*\$", source), f"it has {source} of this machine"
+            if source.startswith(".") or "/" in source:
+                here = os.path.normpath(os.path.join(ROOT, "deploy", source)) + "/"
+                # neither the secrets, nor something of them, nor a folder that they are in
+                secrets = here.startswith(SECRETS) or SECRETS.startswith(here)
+                assert here.startswith(f"{ROOT}/") and not secrets, (
                     f"it has {source} of this machine"
                 )
 
@@ -428,9 +467,10 @@ class TestSwarmService:
         """What the development swarm has everywhere (compose.yaml) is not one."""
         everywhere = {v for s in self.shipped.values() for v in self.environment(s).values()}
         for name, value in self.environment(service).items():
-            secret = conformance.SECRET_NAME.search(name) or "@" in value
+            names = [name, *re.findall(r"\$\{?(\w+)", value)]
+            secret = any(map(conformance.SECRET_NAME.search, names)) or "@" in value
             assert not (secret and value and value not in everywhere), (
-                f"{name} is written into it: lease it from OpenBao"
+                f"{name} is written into it, or the shell's: lease it from OpenBao"
             )
         for part in ("command", "entrypoint", "healthcheck", "labels", "build"):
             words = re.sub(r"[^A-Za-z0-9]+", "_", str(service.get(part) or ""))

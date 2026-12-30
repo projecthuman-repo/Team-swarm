@@ -38,9 +38,13 @@ place="$(pwd -P)/$SELFTEST" tree="$(pwd -P)/$SELFTEST/swarm"
 if [ -n "${OFF:-}" ]; then
   take_away || die "the second swarm could not be taken away: containers and volumes $SECOND…"
   rm -rf "${place:?}/swarm" "${place:?}/numbers" "${place:?}/task.md"
+  still="$(still_at_work)"
+  [ -z "$still" ] || die "a self-test was killed, and what it had begun still works: $still. Once that has ended: make selftest OFF=1"
   say "nothing of the second swarm is left"
   exit 0
 fi
+still="$(still_at_work)"
+[ -z "$still" ] || die "a self-test was killed, and what it had begun still works: $still. Run this again when that has ended"
 if running postgres; then
   busy="$("$RUNTIME" exec "$(service postgres)" psql -U postgres -d swarm -tAc \
     "SELECT count(*) FROM tasks WHERE status IN ('pending', 'claimed')" 2> /dev/null || echo 0)"

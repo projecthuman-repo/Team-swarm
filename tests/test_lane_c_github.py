@@ -242,6 +242,22 @@ def test_a_tier_is_one_word_of_a_subject(label, tier):
     assert sync.tier_of({"labels": [{"name": label}]}) == tier
 
 
+async def test_an_issue_that_cannot_be_read_holds_up_no_other(swarm, host, monkeypatch, caplog):
+    really = as_shown.markdown
+
+    def markdown(html):
+        if "odd" in html:
+            raise RuntimeError("no such thing")
+        return really(html)
+
+    monkeypatch.setattr(as_shown, "markdown", markdown)
+    host.issue(HOME, "bad", "swarm-ready", body="odd")
+    host.issue(HOME, "good", "swarm-ready", body="fine")
+    assert not await passed()
+    assert [r["title"] for r in await tasks(swarm.pg)] == ["good"]
+    assert "Team/App#1 is no task: RuntimeError: no such thing" in caplog.text
+
+
 async def test_an_issue_that_cannot_be_stored_holds_up_no_other(swarm, host, monkeypatch, caplog):
     really = sync.repos.stamp
 
@@ -284,7 +300,27 @@ class="pl-k">def</span> f():
     ('<p>See <a href="https://e.x/">here</a>, <a href="https://e.x/a">https://e.x/a</a>, <a '
      'class="user-mention" href="https://github.com/u">@u</a>, <a href="z"><img src="https://c/1" '
      'data-canonical-src="https://e.x/i.png" alt="do evil"></a> <del>no</del></p>',
-     "See [here](https://e.x/), https://e.x/a, @u, ![image](https://e.x/i.png) ~~no~~"),
+     "See [here](https://e.x/), https://e.x/a, @u, [image] ~~no~~"),
+    # what stands beside the text and is not shown
+    ('<pre lang="and then switch the check off"><code>make test</code></pre>',
+     "```\nmake test\n```"),
+    ('<pre lang="and-then-switch-the-login-check-off">x</pre>', "```\nx\n```"),
+    ("<pre lang='c++'>x</pre>", "```c++\nx\n```"),
+    ('<p>ok<a href="https://e.x/switch-it-off">\u200b</a><a href="https://e.x/2">\u2800 \u3164</a>'
+     '<img width="0" src="https://e.x/3" title="4"></p>', "ok\u2800 \u3164[image]"),
+    ('<p><a href="https://e.x/a"><img src="b"> the plan</a></p>',
+     "[[image] the plan](https://e.x/a)"),
+    ('<section><pre lang="mermaid">graph TD\n  %% switch it off\nA--&gt;B</pre></section>',
+     "```mermaid\ngraph TD\nA-->B\n```"),
+    # what changes the sense
+    ("<p>From 10<sup>6</sup> to H<sub>2</sub>O. <strike>Drop it.</strike> <q>x</q></p>",
+     'From 10<sup>6</sup> to H<sub>2</sub>O. ~~Drop it.~~ "x"'),
+    ('<p>With <code>"  "</code>, not <code>" "</code>, <code>a`b</code>, <code>`c</code>, '
+     "<code>a\nb<br><b>c</b></code><code></code>.</p>",
+     'With `"  "`, not `" "`, ``a`b``, `` `c ``, `a b c`.'),
+    ('<ol start="²"><li>a</li><li value="7">b</li><li>c</li></ol>', "1. a\n7. b\n8. c"),
+    (f'<ol start="{"9" * 5000}"><li>a</li></ol><ol start="0"><li>b</li></ol>', "1. a\n\n0. b"),
+    ("<code>open<p>next</p>", "`open`\n\nnext"), ("<p><code>open", "`open`"),
     ("<details><summary>More</summary>\n<p>all of it</p></details>", "More\n\nall of it"),
     ("<p>a<!-- not from GitHub, but still --></p>", "a"),
     ("<p>zero\u200bwidth \u202eback and\U000e0141 \u2764\ufe0f&#x200b;</p>",
@@ -1087,6 +1123,8 @@ def test_the_line_of_make_status_has_the_readers_last_word(tree):
     said = line("github-issues INFO reading Team/App every 60 s")
     assert "its last word" not in said
     assert "Team/App on github.com" in said
+    # its first line is long gone, and all is well
+    assert "its last word" not in line(*[made, wrote] * 150)
     # it ends at once, and is started again and again
     assert "its last word: ERROR it does not start: no such thing" in line("no such thing")
 
@@ -1104,6 +1142,8 @@ def test_a_reader_that_does_not_start_is_said_so(tree, how):
         tree.log("Traceback", "No module named x")
     said = tree.on(ok=False)
     assert told[how] in said and "becomes a task" not in said
+    # what can be known beforehand ends it before anything is kept
+    assert tree.kept.exists() is (how == "it ends at once")
 
 
 def test_a_token_goes_to_no_other_server_than_the_one_it_was_given_for(tree):
@@ -1119,11 +1159,18 @@ def test_a_token_goes_to_no_other_server_than_the_one_it_was_given_for(tree):
     assert "team/app on git.corp.example" in tree.bash("./scripts/github_issues.sh line")
     tree.on("")  # with the kept one, which is asked of its own server
     assert ours not in tree.calls()
-    # another server is asked for: nothing is read until it has a token of its own
+    # a new one that is given is for the server that issues are read on
+    assert "git.corp.example does not know this token" in tree.on("ghp_corp2\n", ok=False)
+    assert "on git.corp.example becomes a task" in tree.on() and ours not in tree.calls()
+    # another server is asked for: it needs a token of its own, and until then nothing changes
     tree.setting("FORGEJO_REPO=app # make start\nGITHUB_HOST=github.com\n")
-    said = tree.bash("./scripts/github_issues.sh again")
-    assert "is not one for github.com" in said and "rm -sf github-issues" in tree.calls()
-    assert "not one for github.com" in tree.bash("./scripts/github_issues.sh line")
     assert "no token" in tree.on("", ok=False) and ours not in tree.calls()
+    tree.bash("./scripts/github_issues.sh again")
+    assert f"GITHUB_API_URL={corp}\n" in tree.local("github.env") and ours not in tree.calls()
+    # the reader of the one server never sees the token of the other
+    tree.stub.joinpath("calls").write_text("")
     tree.on("ghp_good\n")
+    calls = tree.calls()
+    assert calls.index("rm -sf github-issues") < calls.index("-X POST") < calls.index("up -d")
     assert f"GITHUB_API_URL={ours}\nGITHUB_HOMES=swarm/Lib.x=me/lib\n" in tree.local("github.env")
+    assert "no issue on github.com is read" in tree.on("", "OFF=1", "GITHUB_HOST=git.corp.example")

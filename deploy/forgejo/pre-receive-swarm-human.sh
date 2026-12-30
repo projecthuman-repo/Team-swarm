@@ -6,8 +6,8 @@
 # checker, whom the bot could have merge there by changing what a pull request goes into. The
 # branches `sync/…` are how `make sync` brings the source's commits in, `settle/…` what a human
 # made of a conflict; a branch called `sync` alone would keep git from making one of them.
-# (Over the API the bot can still delete such a branch: `make sync` then says that it is
-# not there. It never reads one of them as anybody's word.)
+# (That the bot does not delete the two that are to be merged, over the API, is the other hook's:
+# reference-transaction. `make sync` never reads one of them as anybody's word.)
 at() { git rev-parse -q --verify "refs/heads/$1^{commit}" 2> /dev/null; }
 while read -r _ new ref; do
   # `make sync` merges as the administrator, and the bot can turn that pull request to the

@@ -25,7 +25,8 @@ ME=add-repo
 need_started
 mkdir -p "$LOGS" "$LOCAL/repos"
 work="$(mktemp -d)"
-trap 'rm -rf "${work:?}"' EXIT
+again="" # lane C: the note that it was taken out goes back where this does not come to its end
+trap 'rm -rf "${work:?}"; [ -z "$again" ] || : > "$again"' EXIT
 export GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1
 
 # --- 1. the source -------------------------------------------------------------------
@@ -75,23 +76,28 @@ if several; then
   name="$(known_as "$name")"
   [ -s "$FIRST" ] || note_first "$(first_named)" # this shell's word is another one's below
   place="$(place_of "$name")" active="$(first_repo)"
+  # one owner holds for all that are served, in every container
+  [ "$place$(more_repos)" = first ] || [ "$(lower "$(active_owner)")" = "$(lower "$(its_owner)")" ] \
+    || die "FORGEJO_OWNER=$(active_owner): the repositories served here are $(its_owner)'s, and all have the same owner: FORGEJO_OWNER=$(its_owner) make add-repo SRC='$SRC'"
   if [ "$place" = more ]; then
     images_know
-    # one owner holds for all that are served, in every container
-    [ "$(lower "$(active_owner)")" = "$(lower "$(its_owner)")" ] \
-      || die "FORGEJO_OWNER=$(active_owner): the repositories served here are $(its_owner)'s, and all have the same owner. Without FORGEJO_OWNER this one is too"
     active="$name"
   fi
-elif [ -n "${REGISTRY:-}" ] && [ -e "$REGISTRY/$name" ]; then
-  # it was one of several: its tasks wait where only a worker of its own looks
-  inflight="$(tasks_under_way "$name")"
-  [ "${inflight:-0}" = 0 ] || die "$inflight task(s) on $name were given while it was served beside others: let them end first, with SWARM_REPOS_AT_ONCE=1 in deploy/.env and make start"
 fi
-if [ "$place" = first ] && [ -n "${REGISTRY:-}" ]; then inflight="$(first_under_way)" # whoever's they are
-else inflight="$(tasks_under_way "${active:-sandbox-repo}")"; fi
+whose="${active:-sandbox-repo}"
+if [ "$place" = first ] && [ -n "${REGISTRY:-}" ]; then
+  if [ -e "$REGISTRY/$name" ] && [ "$name" != "$(first_repo)" ]; then
+    # it was one of several: its tasks wait where only a worker of its own looks
+    inflight="$(waiting its_own "$name")" || exit 1
+    [ "$inflight" = 0 ] || die "$inflight task(s) on $name were given while it was served beside others: let them end first$(several || echo ", with SWARM_REPOS_AT_ONCE=1 in deploy/.env and make start")"
+  fi
+  [ ! -s "$FIRST" ] || whose="$(cat "$FIRST")" # the agents may have been started for another one
+  inflight="$(waiting first_under_way)" || exit 1
+elif [ -n "${REGISTRY:-}" ]; then inflight="$(waiting tasks_under_way "$whose")" || exit 1
+else inflight="$(tasks_under_way "$whose")"; fi
 export FORGEJO_REPO="$name" FORGEJO_OWNER
 FORGEJO_OWNER="$(active_owner)"
-[ "${inflight:-0}" = 0 ] || die "$inflight task(s) on ${active:-sandbox-repo} have not ended: make status, and run this again when they have"
+[ "${inflight:-0}" = 0 ] || die "$inflight task(s) on $whose have not ended: make status, and run this again when they have"
 
 # --- 2. the copy -------------------------------------------------------------------------
 root="$SECRETS/swarm-admin.token"
@@ -160,13 +166,11 @@ export AGENT_IMAGE
 
 # --- 4. the target image --------------------------------------------------------------------------
 # a note that it was taken out would make every command from here on look at another one
-again=""
 if several && [ -e "$OUT/$(lower "$name")" ]; then
   again="$OUT/$(lower "$name")"
   rm -f "${again:?}"
 fi
 ./scripts/target_build.sh || {
-  [ -z "$again" ] || : > "$again"
   [ "$place" != more ] || die "the target image was not built: $name is not served"
   die "the target image was not built; ${active:-sandbox-repo} stays the active repository"
 }
@@ -180,6 +184,7 @@ check_base || die "$gate"
 # --- 6. make it the active one, or one more --------------------------------------------------------------
 if [ "$place" = more ]; then
   enter "$name"
+  again=""
   note_source "$name" "$from"
   [ -z "$copied" ] || note_commit "$name" "$copied"
   rm -f "${HELD:?}/$name"
@@ -197,6 +202,7 @@ else
   note_source "$name" "$from"
   [ -z "$copied" ] || note_commit "$name" "$copied"
   become_first "$name"
+  again=""
   make_words "$name"
   logged gates ./scripts/forgejo_gates.sh
   # what reads the settings, and nothing it stands on

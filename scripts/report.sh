@@ -69,16 +69,16 @@ names | awk -F '\t' '$1 != "" && $1 != "/" { print length($1) "\t" $0 }' | sort 
 # the addresses that the product itself knows: no one's own
 grep -rhoE --include '*.sh' --include '*.yaml' --include '*.lock' --exclude-dir .local "[a-z][a-z0-9+]*://[^][/[:space:]\"'\`<>(){}\$\\]+" \
   scripts deploy 2> /dev/null | sort -u > "$work/known"
-# and the registries of its images: theirs are written without a scheme
-awk -F / 'NF > 1 && $1 ~ /[.:]/ { print $1 }' deploy/images.lock 2> /dev/null | sort -u > "$work/registries"
+# and the names of its images, which are written without a scheme
+sed -n 's/^\([^#[:space:]][^[:space:]]*\):[^:[:space:]]*[[:space:]].*/\1/p' deploy/images.lock 2> /dev/null | sort -u > "$work/images"
 clean() { # what was read, without them: plain text for awk, no pattern
   awk -F '\t' -v secrets="$work/secrets" -v names="$work/names" -v known="$work/known" \
-    -v registries="$work/registries" '
+    -v images="$work/images" '
     BEGIN {
       while ((getline line < secrets) > 0) secret[++n] = line
       while ((getline line < names) > 0) { split(line, part, "\t"); name[++m] = part[1]; as[m] = part[2] }
       while ((getline line < known) > 0) ours[line] = 1
-      while ((getline line < registries) > 0) registry[line] = 1
+      while ((getline line < images) > 0) image[line] = 1
     }
     function put(text, old, new, whole,   at, out, end) { # whole: not as a part of a longer word
       while ((at = index(text, old)) > 0) {
@@ -102,11 +102,14 @@ clean() { # what was read, without them: plain text for awk, no pattern
       }
       return out text
     }
-    function images(text,   out, all, host) { # an image of a registry that is not one of those
+    function pictures(text,   out, all, host, plain) { # an image that is not one of those: its
+      # name says whose registry it is in, or whose corner of a public one
       while (match(text, /[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?\/[^ \t"\047`<>,;@]+(@sha256)?:/)) {
         all = substr(text, RSTART, RLENGTH)
         host = substr(all, 1, index(all, "/") - 1)
-        if (host ~ /[.:]/ && !(host in registry) && substr(text, 1, RSTART - 1) !~ /[\/.~_\]]$/)
+        plain = all
+        sub(/(@sha256)?:$/, "", plain); sub(/^docker\.io\/(library\/)?/, "", plain)
+        if ((host ~ /[.:]/ || all ~ /@sha256:$/) && !(plain in image) && substr(text, 1, RSTART - 1) !~ /[\/.~_\]]$/)
           all = "[#4]" (all ~ /@sha256:$/ ? "@sha256:" : ":")
         out = out substr(text, 1, RSTART - 1) all
         text = substr(text, RSTART + RLENGTH)
@@ -117,7 +120,7 @@ clean() { # what was read, without them: plain text for awk, no pattern
       line = $0
       for (i = 1; i <= n; i++) line = put(line, secret[i], "[#1]", length(secret[i]) < 6)
       for (i = 1; i <= m; i++) line = put(line, name[i], as[i], 1)
-      print images(places(line))
+      print pictures(places(line))
     }' \
     | sed -E -e 's#(gh[a-z]_|github_pat_|glpat-|hvs\.|sk-)[A-Za-z0-9_-]{8,}#[\#1]#g'
 }

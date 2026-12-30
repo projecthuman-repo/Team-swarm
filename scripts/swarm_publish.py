@@ -109,28 +109,42 @@ def brought(commits: dict[str, Commit], merge: str) -> set[str]:
     return older(commits, merge) - (older(commits, before[0]) if before else set())
 
 
-def taken_back(commits: list[Commit]) -> set[str]:
-    """The commits that others undo, and are not undone themselves."""
+def taken_back(commits: dict[str, Commit], within: set[str] | None = None,
+               besides: set[str] = frozenset()) -> set[str]:  # fmt: skip
+    """The commits that others undo, and are not undone themselves: by name, or with the merge
+    that brought them. `within`, `besides`: whose word counts, and whose does not."""
     by: dict[str, list[str]] = {}
-    for c in commits:
-        for sha in REVERTS.findall(c.message):
-            by.setdefault(sha, []).append(c.sha)
+    for c in commits.values():
+        if c.sha not in besides and (within is None or c.sha in within):
+            for sha in REVERTS.findall(c.message):
+                by.setdefault(sha, []).append(c.sha)
+    came = {sha: brought(commits, sha) for sha in by
+            if sha in commits and len(commits[sha].parents) > 1}  # fmt: skip
 
     def undone(sha: str, seen: frozenset[str] = frozenset()) -> bool:
-        return any(not undone(x, seen | {sha}) for x in by.get(sha, []) if x not in seen)
+        with_it = [sha, *(merge for merge, all_of_it in came.items() if sha in all_of_it)]
+        return any(not undone(x, seen | {sha})
+                   for one in with_it for x in by.get(one, []) if x not in seen)  # fmt: skip
 
-    return {sha for sha in by if undone(sha)}
+    return {sha for sha in {*commits, *by} if undone(sha)}
 
 
 def undone_merges(commits: dict[str, Commit], merges: list[str]) -> tuple[set[str], set[str]]:
-    """The merges whose work was taken back, whole and in part: the merge itself was, or the
-    commits that it brought."""
-    back = taken_back(list(commits.values()))
-    whole, part = back & set(merges), set()
-    for merge in set(merges) - whole:
-        work = {sha for sha in brought(commits, merge) if len(commits[sha].parents) < 2}
-        if work & back:
-            (part if work - back else whole).add(merge)
+    """The merges whose work was taken back later, whole and in part: the merge itself was, or
+    the commits that it brought. What a task's own branch tried and took back is neither."""
+    back, whole, part = taken_back(commits), set(), set()
+    for merge in set(merges):
+        its = brought(commits, merge)
+        if not {merge, *its} & back:
+            continue
+        tried = taken_back(commits, within=its)
+        work = {sha for sha in its - tried if len(commits[sha].parents) < 2
+                and not set(REVERTS.findall(commits[sha].message)) & its}  # fmt: skip
+        later = taken_back(commits, besides=its)
+        if merge in later or (work and work <= later):
+            whole.add(merge)
+        elif work & later:
+            part.add(merge)
     return whole, part
 
 

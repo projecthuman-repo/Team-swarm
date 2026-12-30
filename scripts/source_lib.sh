@@ -77,15 +77,20 @@ as_checkout() { # $1 = credential or http, $2… = git's words: with those setti
   fi
   exec git "$@"
 }
-goes_to() { # $1 = address: what this machine's git makes of it (url.<base>.insteadOf)
-  git ls-remote --get-url -- "$1" 2> /dev/null || echo "$1"
+goes_to() { # $1 = address: what this machine's git makes of it (url.<base>.insteadOf). Not
+  # asked in the swarm's own checkout, whose rules do not hold where it is read and written
+  git -C / ls-remote --get-url -- "$1" 2> /dev/null || echo "$1"
+}
+host_in() { # $1 = address: its server
+  local host="${1#*://}"
+  host="${host%%/*}"
+  lower "${host##*@}"
 }
 only_for() { # $1 = address: gh hands a token for a company's server, out of this shell, to
   # whatever host it is asked about. It is for the one that GH_HOST or GITHUB_HOST names
-  local host="${1#*://}" one
-  host="${host%%/*}" host="$(lower "${host##*@}")"
-  for one in "${GH_HOST:-}" "$(chosen GITHUB_HOST)"; do
-    [ "$host" != "$(lower "$one")" ] || return 0
+  local one
+  for one in "$(chosen GH_HOST)" "$(chosen GITHUB_HOST)"; do
+    [ "$(host_in "$1")" != "$(lower "$one")" ] || return 0
   done
   unset GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
 }
@@ -131,9 +136,15 @@ own_git() {
   return 1
 }
 no_login() { # $1 = address: why it could not be read, and what else there is to try
-  local https=""
+  local https="" at had="${GH_ENTERPRISE_TOKEN:-}${GITHUB_ENTERPRISE_TOKEN:-}"
   case "$1" in
-    http*) ;;
+    http*)
+      at="$(goes_to "$1")"
+      # shellcheck disable=SC2030,SC2031 # to see whether it was taken away
+      [ -z "$had" ] || [ "$(host_in "$at")" = github.com ] \
+        || had="$(only_for "$at"; echo "${GH_ENTERPRISE_TOKEN:-}${GITHUB_ENTERPRISE_TOKEN:-}none")"
+      [ "$had" != none ] || echo "(${OWN_ERR% }). GH_ENTERPRISE_TOKEN was not used: say whose it is with GITHUB_HOST=$(host_in "$at") in deploy/.env"
+      [ "$had" != none ] || return 0 ;;
     *) ! command -v gh > /dev/null || https="$(web_of "$1")" ;;
   esac
   [ -z "$https" ] || https=". The login of gh reads https addresses alone: $https.git"
