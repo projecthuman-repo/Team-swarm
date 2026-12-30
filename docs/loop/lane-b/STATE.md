@@ -7,7 +7,7 @@ reading: `make lane-b-check` decides every row from artifacts.
 |---|---|---|---|
 | B0 | Orient, and the lane's check | DONE, `902471b` | `scripts/lane_b_check.sh`, `tests/test_lane_b_check.py`; its result is recorded on the commit |
 | B1 | Packs are read exactly | COMMITTED, the check of its last repair is under way | `tests/test_lane_b_packs_{read,exact,registry,good}.py` |
-| B2 | Packs are run | OPEN | |
+| B2 | Packs are run | COMMITTED, live proofs to do | `tests/test_lane_b_packs_run.py`, `test_lane_b_contract.py`, `docs/loop/lane-b/proofs/` |
 | B3 | Acceptance is checked | OPEN | |
 | B4 | Packs are written | OPEN | |
 | B5 | Engine lanes | OPEN | |

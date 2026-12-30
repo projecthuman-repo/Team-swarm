@@ -61,3 +61,62 @@ Two readings by fresh readers found fifty ways to lose a test, a gate, a rule or
 word. What came of them, beyond the single repairs: a line of more than 10,000 characters is a problem
 (patterns stay linear); an unknown label does not end a list of tests, since a name too many makes a
 prompt red and one too few checks nothing; a gate is a name, never what is left of a sentence.
+
+## LB-7 — running a pack: rows, a runner of its own, and the pull request as the only truth
+
+`make pack` writes rows; a service (`pack-runner`, `deploy/compose.packs.yaml`) releases prompts. A
+prompt goes out when Forgejo says that the pull request before it is **merged into `integration`**:
+`done` in `tasks` means only that one was opened. The file's text is stored and read again for every
+release, so what runs is what was checked, and constraints take their text from `integration` at that
+moment. The task row and its outbox row go in together; the issue is found again by a mark in its text
+when a run was cut short. The issue does not have `swarm-ready`: the ingester would make a second task
+of it.
+
+- **A prompt that is tried again is a new issue and a new task.** Budget, attempts and wall clock are
+  counted per task: the old one would start spent.
+- **`REPO=` is the active repository or refused.** One repository is active at a time (lane C changes
+  that); the header's owner may differ, the name may not.
+- **An existing test file.** The swarm undoes edits of existing tests unless the issue says
+  `swarm-tests-change`. A pack that names a new test in an old file asks for exactly that, so its issue
+  gets the label, unless the test is surely in the file already; `PACK_TESTS_CHANGE=0` does not give it.
+- **Decisions are written under a lock of the table,** after a look at whether pack and prompt are still
+  what they were when Forgejo or the checks were asked: that takes seconds to minutes, and the runner or
+  another person may have gone on meanwhile. Then nothing is written and the command says so.
+- **Length.** A message of more than 1 MiB would block the relay for everybody: NATS refuses it, and
+  the relay sends it again. All rules of a prompt together get 40,000 characters, the longest cut
+  first and saying so; a text of more than 600,000 bytes is red before it is sent.
+- **The checklist** is evaluated by the machine where it names tests, gates or files, and an item is met
+  only when it matches a small, closed form of what was looked at; an unusual wording goes to a person, even
+  where a reader would call it met. What is not met, or could not be looked at,
+  holds the gate until it is or a person types `ANYWAY=1`.
+- **One pack of a program at a time,** in whatever order they are given, and several packs in one command
+  only as one program: else each would be built on work that does not exist yet.
+- **A red prompt can be left out** by a person (`ANYWAY=1`, or `FROM=` beyond it): somebody who did the
+  work by hand in another pull request had no way on.
+- **`TO=` stays** until it is typed anew or lifted by `make pack-continue`, as `ENGINE=` does: a file given
+  again changes no more than the file says.
+- **A prompt is known by its text, then by its title, then by its number,** not by its place in the file. A
+  pack that is given again with a prompt put in, taken out or moved keeps the pull request of each prompt with
+  the prompt it was made for; the first version counted places, and an inserted prompt inherited its
+  neighbour's merge.
+- **Up to the last prompt that is released or merged, the file says what it said,** left-out prompts
+  included. Another text, prompt or number there is refused as a whole; behind it the pack follows the file,
+  and what a command leaves out or holds back is said.
+- **`FROM=` names the first prompt to run behind what is out.** It is "the same again" only where it names the
+  first one that ran.
+  `pack_prompts.sent` holds the digest of the text that went out: a merge of a text that has been changed
+  since stops the pack and says so, instead of counting for the new one.
+- **What is no longer wanted is closed by its mark.** Every issue of a pack carries `<!-- pack:<name>/… -->`;
+  the runner closes whatever is open under that name beside the one it waits for. So a run that was cut
+  short between Forgejo and the database leaves nothing open for long.
+- **`make dlq-replay` asks the pack.** A task of a prompt that has been given up, or of a pack that has gone
+  on, is not sent again: it would open a second pull request for work that is done.
+- **`depends_on:` of a header is a condition,** not a remark: a pack that names another one of this machine
+  starts when that one is done. It is asked each time until the first prompt is out. A pack nobody gave to
+  this machine is a note, because it may have been run by hand.
+- **What a waiting pack waits for is worked out when it is shown,** not stored: a stored reason went on naming
+  a pack that was done.
+- **The runner is down while `make add-repo` switches:** a prompt released then would be taken by the
+  agents of the other repository. It comes back however the switch ends.
+- **An issue is asked for once.** The helper of 4.4 repeats a call three times, which makes two issues of
+  one when only the answer was lost; the next look finds the first by its mark.

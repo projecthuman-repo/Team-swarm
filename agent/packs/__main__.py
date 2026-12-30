@@ -6,7 +6,10 @@ import importlib
 import sys
 
 # command -> module here : function(argv) -> exit code
-COMMANDS = {"check": "check:main"}
+COMMANDS = {
+    "check": "check:main", "start": "start:main", "continue": "start:continue_main",
+    "status": "status:main", "run": "runner:main",
+}  # fmt: skip
 
 
 def main(argv: list[str]) -> int:
