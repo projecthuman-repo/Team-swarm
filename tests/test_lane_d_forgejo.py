@@ -2,6 +2,7 @@
 series starts, the setting, and what the scripts tell it. Both versions at work, with
 accounts, a pull request and the runner: scripts/lane_d_proofs.sh carried|eleven."""
 
+import json
 import os
 import re
 import subprocess
@@ -519,3 +520,35 @@ def test_the_servers_container_is_this_projects():
     """Another product's container may have the name too, and one of an own project beside it."""
     text = read("scripts/forgejo_provision.sh")
     assert "name=forgejo" not in text and text.count("com.docker.compose.project=") == 1
+
+
+JQ = """#!{python}
+import json, sys
+said = json.loads(sys.stdin.read() or "[]")
+print("\\n".join([said["name"]] if sys.argv[2] == ".name" else said))
+"""
+
+
+@pytest.mark.parametrize("pages", [[["swarm-ready", "x"], ["role:backend"], []], [["x"]] * 9])
+def test_the_labels_are_read_to_the_last_page_and_no_further(tmp_path, pages):
+    """A page that came again and again held an older test for up to a minute (its server's
+    stand-in knows one answer): it is the end too."""
+    (tmp_path / "pages").write_text("".join(json.dumps(p) + "\n" for p in pages))
+    curl = f"""#!/bin/sh
+        cat > /dev/null
+        echo "$3 $4" >> {tmp_path}/calls
+        case "$4" in */labels\\?*) sed -n "${{4##*page=}}p" {tmp_path}/pages ;; esac"""
+    for name, text in (("curl", curl), ("jq", JQ.format(python=sys.executable))):
+        (tmp_path / name).write_text(text)
+        (tmp_path / name).chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "FORGEJO_TOKEN": "t"}
+    done = subprocess.run(["bash", os.path.join(ROOT, "scripts/forgejo_setup.sh")], env=env,
+                          capture_output=True, text=True, timeout=30)  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    asked = [c for c in (tmp_path / "calls").read_text().splitlines() if "page=" in c]
+    made = [w for w in ("swarm-ready", "role:backend", "needs-human")
+            if f"created the label {w}\n" in done.stdout]  # fmt: skip
+    if pages[-1]:
+        assert len(asked) == 2 and made == ["swarm-ready", "role:backend", "needs-human"]
+    else:
+        assert len(asked) == 3 and made == ["needs-human"]

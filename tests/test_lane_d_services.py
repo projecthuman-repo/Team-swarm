@@ -1033,3 +1033,23 @@ def test_the_service_is_another_user_than_what_guards_it(tmp_path):
     it, me, caps = json.loads(done.stdout)
     assert it == [[10001] * 3, [10001] * 3, []] and me == [[10002] * 3, [10002] * 3, []]
     assert int(caps, 16) == 0
+
+
+def test_a_repository_without_services_after_one_with_some_leaves_none_chosen(tmp_path):
+    """`CHECK_SERVICES= # make start` is the value "# make start" for compose, and the next
+    `make start` ended there (seen)."""
+    for name in ("product_lib.sh", "services_lib.sh", "dotenv_value.sh"):
+        (tmp_path / "scripts").mkdir(exist_ok=True)
+        shutil.copy(os.path.join(ROOT, "scripts", name), tmp_path / "scripts")
+    (tmp_path / "deploy").mkdir()
+    keep = """. scripts/product_lib.sh; . scripts/services_lib.sh
+        CHECK_SERVICES="$1"; keep_services; unset CHECK_SERVICES
+        echo "$(chosen CHECK_SERVICES)|$(ours CHECK_SERVICES && echo ours)"; cat deploy/.env"""
+    said = []
+    for chosen in ("", "postgres,nats", "", ""):
+        run = ["bash", "-c", keep, "_", chosen]
+        done = subprocess.run(run, cwd=tmp_path, capture_output=True, text=True)
+        said.append(done.stdout.splitlines())
+    assert said[0][0] == "|ours"  # a machine that never had any gets no line
+    assert said[1] == ["postgres,nats|ours", "CHECK_SERVICES=postgres,nats # make start"]
+    assert said[2] == said[3] == ["|ours", 'CHECK_SERVICES="" # make start']

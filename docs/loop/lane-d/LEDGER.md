@@ -57,6 +57,7 @@ Every file, command, variable or default this lane touched. Nothing is removed.
 | `scripts/help.sh` | extended | D7 — `make help` shows the targets of `mk/*.mk` too |
 | `scripts/escalation_lane.sh` | extended | D7 — `SWARM_CANON` of `deploy/.env` reaches the escalation lane's gate |
 | `scripts/lane_d_proofs.sh on15`, `rights`; `tests/fixtures/toolchains/{managers,older}/`, `tests/fixtures/toolchains/tools/yarn4/`, `tests/fixtures/stacks/_with/worker-supabase/unsafe.patch`, `tests/fixtures/canon/shipped.toml`, `lane_d_proofs.sh suite` | new | D7 — what the completeness reading missed |
+| `scripts/product_lib.sh`, `scripts/forgejo_setup.sh` | repaired | D7 — `put_setting` writes an empty value with quotes (`NAME= # …` is the value `# …` for compose); the labels are read until a page comes again, not only until an empty one |
 | `docs/REFERENCE.md`, `docs/TROUBLESHOOTING.md` | extended | D7 — the three switches; `./scripts/services.sh down` before the project is taken away |
 | `deploy/k8s/install.sh` | extended | D6 — it had never run. Every chart and image fixed, k3s's installer by checksum; it can run again; `KUBECONFIG=<file>` takes a cluster that is there. Its steps for a cluster of several machines are the default as before |
 | `SINGLE_NODE=1`, `IPV6=0` (of `install.sh`) | new | D6 — one machine; a kernel without IPv6. **Unset = as before** |

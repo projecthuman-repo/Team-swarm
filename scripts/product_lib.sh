@@ -45,7 +45,8 @@ put_setting() { # $1 = name, $2 = value: replaces the name's lines, unless they 
   if in_env_file "$1" && [ "$(env_value "$1")" = "$2" ]; then return 0; fi
   rest="$(grep -vE "^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=" deploy/.env 2> /dev/null || true)"
   # written into the file that is there: it keeps its owner and mode
-  { [ -z "$rest" ] || printf '%s\n' "$rest"; echo "$1=$2 # make start"; } > deploy/.env
+  # with quotes where the value is empty: compose takes `NAME= # …` for the value "# …"
+  { [ -z "$rest" ] || printf '%s\n' "$rest"; echo "$1=${2:-\"\"} # make start"; } > deploy/.env
 }
 keep_setting() { # $1 = name: what the shell or the make command line says is remembered,
   # unless deploy/.env has a line of the user's own

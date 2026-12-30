@@ -32,9 +32,9 @@ create() { # $1 = what, $2 = path, $3 = body
 }
 
 echo "==> labels (swarm-ready, role:*, needs-human)"
-labels="" page=1
-while more="$(api GET "/repos/$OWNER/$REPO/labels?limit=50&page=$page" | jq -r '.[].name')" && [ -n "$more" ]; do
-  labels="$labels$more"$'\n' page=$((page + 1))
+labels="" page=1 last="" # lane D: a page that comes again is the end too
+while more="$(api GET "/repos/$OWNER/$REPO/labels?limit=50&page=$page" | jq -r '.[].name')" && [ -n "$more" ] && [ "$more" != "$last" ]; do
+  labels="$labels$more"$'\n' page=$((page + 1)) last="$more"
 done
 for label in \
   '{"name":"swarm-ready","color":"#00aa00","description":"queue for the swarm"}' \
