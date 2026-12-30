@@ -293,15 +293,35 @@ def test_a_conftest_that_leaves_the_test_out_is_seen(tmp_path):
 
 
 def test_tests_under_other_names_are_told_to_the_model_that_repairs(tmp_path):
-    """A small model writes six good tests and none with the name that was asked for."""
-    nine = "".join(f"def test_slugify_{i}():\n    pass\n\n\n" for i in range(9))
-    repo, base = changed_repo(tmp_path, {"tests/test_slug.py": nine.rstrip() + "\n"})
+    """A small model writes nine good tests and none with the name that was asked for."""
+    tests = "".join(f"def test_slugify_{i}():\n    pass\n\n\n" for i in range(9))
+    repo, base = changed_repo(tmp_path, {"tests/test_slug.py": tests.rstrip() + "\n"})
     found, why = stage(repo, base, names([TEST, f"{TEST}_twice"]), tmp_path)
     assert found[TEST] == (False, "the test runner finds no test of this name")
-    told = "`tests/test_slug.py` holds only tests with other names: `test_slugify_0`, "
-    assert why.count(told) == 1 and "`test_slugify_7` and 1 more. They do not count" in why
-    repo, base = changed_repo(tmp_path / "2", {"tests/test_slug.py": "X = 1\n"})
-    assert "other names" not in stage(repo, base, names([TEST]), tmp_path / "2")[1]
+    told = ("In `tests/test_slug.py` the test runner reports tests that the task does not name: "
+            "`test_slugify_0`, `test_slugify_1`, ")  # fmt: skip
+    assert why.startswith(told) and why.count("the test runner reports") == 1
+    assert "`test_slugify_7` and 1 more. A missing test has to be called exactly as" in why
+
+
+@pytest.mark.parametrize("names_there, protected, said", [
+    (["test_slugify", "test_other"], (), "does not name: `test_other`. A missing"),
+    (["test_slugify"], (), ""),  # the one there is asked for too
+    (["test_other"], (TEST.split("::")[0],), ""),  # known: what is changed there is put back
+])  # fmt: skip
+def test_only_what_no_name_of_the_task_means_is_told(tmp_path, names_there, protected, said):
+    text = "\n\n\n".join(f"def {n}():\n    pass" for n in names_there) + "\n"
+    repo, base = changed_repo(tmp_path, {"tests/test_slug.py": text})
+    wanted = names([*([TEST] if "test_slugify" in names_there else []), f"{TEST}_twice"])
+    _, why = stage(repo, base, wanted, tmp_path, protected)
+    assert f"{TEST}_twice" in why and (said in why if said else "does not name" not in why)
+
+
+def test_the_other_names_take_no_room_from_what_a_runner_said():
+    one = {"kind": "test", "name": TEST, "ok": False, "said": "fails"}
+    words = "x" * acceptance.MAX_WORDS
+    assert acceptance.red([one], [words], "In `a` …").startswith("In `a` …\n\nxxx")
+    assert acceptance.red([one], [words], "y" * 3000) == acceptance.red([one], [words])
 
 
 def test_an_existing_test_file_is_named_as_what_a_change_cannot_touch(tmp_path):

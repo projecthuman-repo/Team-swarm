@@ -165,7 +165,8 @@ writing() {
   fi
   # an Ollama of this machine's own is not started with that setting
   [ "$(chosen MODEL_SERVER)" = host ] || window="$(chosen OLLAMA_CONTEXT_LENGTH)"
-  IN_ENV=(-e PACK_FILES -e PACK_REPO_NAME -e "AIDER_MODEL=$(agents_model)"
+  # --init: a Python that is the first process of its container does not end when it is told to
+  IN_ENV=(--init -e PACK_FILES -e PACK_REPO_NAME -e "AIDER_MODEL=$(agents_model)"
     -e OLLAMA_API_BASE=http://ollama:11434 -e "OLLAMA_CONTEXT_LENGTH=$window"
     -e GATEWAY_URL=http://litellm:4000/v1
     -e "HEADROOM_ENABLED=$(chosen HEADROOM_ENABLED)" -e "FORGEJO_BASE_BRANCH=$(base_branch)")

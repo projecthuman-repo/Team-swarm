@@ -168,6 +168,20 @@ def test_the_local_model_is_asked_for_the_form(monkeypatch, model):
     assert model.asked[0]["response_format"]["json_schema"]["schema"] == write.OUTLINE
 
 
+def test_ollamas_model_answers_without_thinking_aloud_first(monkeypatch, model):
+    """Ollama holds an answer to its form only behind the thoughts, and those had no end.
+    Another server is not told: what it makes of the word is its own."""
+    monkeypatch.setenv("OLLAMA_API_BASE", model.url)
+    monkeypatch.setenv("OPENAI_API_BASE", f"{model.url}/v1")
+    monkeypatch.delenv("HEADROOM_ENABLED", raising=False)
+    model.answers = [{"x": 1}, {"x": 1}, {"x": 1}]
+    for name in ("ollama/m", "openai/m"):
+        monkeypatch.setenv("AIDER_MODEL", name)
+        assert write.local()[1]("q", {}) == {"x": 1}
+    write._chat(f"{model.url}/v1", "m", "key", hosted=True)("q", {})
+    assert [asked.get("reasoning_effort") for asked in model.asked] == ["none", None, None]
+
+
 # --- who writes ------------------------------------------------------------------------
 
 

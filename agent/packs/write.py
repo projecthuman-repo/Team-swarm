@@ -698,9 +698,9 @@ def _plain(schema):
 
 
 def _chat(base: str, model: str, key: str = "", hosted: bool = False,
-          window: Callable[[], int] = lambda: 0) -> Ask:  # fmt: skip
+          window: Callable[[], int] = lambda: 0, more: dict | None = None) -> Ask:  # fmt: skip
     """`window`: how many tokens the model has for question and answer together, asked when
-    it has answered; 0: not known."""
+    it has answered; 0: not known. `more`: what else its server is told."""
     headers = {"Authorization": f"Bearer {key}"} if key not in ("", "none") else {}
     larger = "" if hosted else "a larger window (OLLAMA_CONTEXT_LENGTH in deploy/.env) or "
 
@@ -710,7 +710,7 @@ def _chat(base: str, model: str, key: str = "", hosted: bool = False,
             resp = requests.post(f"{base.rstrip('/')}/chat/completions", headers=headers, json={
                 "model": model, "messages": [{"role": "user", "content": prompt}],
                 "response_format": {"type": "json_schema", "json_schema": form},
-                **({} if hosted else {"temperature": 0.2}),
+                **({} if hosted else {"temperature": 0.2}), **(more or {}),
             }, timeout=TIMEOUT_S)  # fmt: skip
             if not resp.ok:
                 raise NoDraft(f"{model} did not answer ({resp.status_code}): {resp.text[:300]}")
@@ -764,8 +764,11 @@ def local() -> tuple[str, Ask]:
 
     base, model = verifier.agent_endpoint()
     ollama = (os.environ.get("AIDER_MODEL") or verifier.AGENT_MODEL_DEFAULT).startswith("ollama")
+    # Ollama holds an answer to its form only after the model has thought aloud, and a small
+    # one thinks in circles for an hour (measured: 32 minutes without an end, 59 seconds so)
     return model, _chat(base, model, os.environ.get("OPENAI_API_KEY", ""),
-                        window=lambda: _window(model) if ollama else 0)  # fmt: skip
+                        window=lambda: _window(model) if ollama else 0,
+                        more={"reasoning_effort": "none"} if ollama else None)  # fmt: skip
 
 
 def gateway() -> tuple[str, Ask] | None:
