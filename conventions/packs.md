@@ -71,8 +71,12 @@ Pack 2 starts only when a person says so.
   need not begin at 1 (a program may count through). A prompt may stand in one fenced block, ready to
   be copied.
 - **`Engine:`, `Model:`, `Repository:`, `Role:`** stand right under the heading. One that stands in
-  it, lower, in a table, a quote or a fence, and says otherwise than what holds is a problem; a
-  sentence that begins like one (`Model: gpt-5 is what we try first`) is a note, but for the engine.
+  it, lower, in a table, a quote or a fence, and says otherwise than what holds is a problem, also
+  with words beside it (`Engine: local only`). What may be the work itself is a note: a sentence
+  that begins like one (`Model: gpt-5 is what we try first`; not of an engine), one in brackets, a
+  repository of one word. A choice (`claude` or `codex`), a table of several engines and a fence
+  below a sentence like `The default becomes:` are the work. **A wish without the word (`This must
+  run locally`) sets nothing, and nothing says so.**
 - **Sections** are named by a heading, in bold, or as `Name:` at the start of a line, with or
   without a number (`### 5. Acceptance Criteria`). Another heading of the same level ends one, and
   so does the label of another part (`Rollback:`, `Out of scope:`).
@@ -88,14 +92,17 @@ Pack 2 starts only when a person says so.
 - **Acceptance Criteria** name exact tests and the CI gates. A prompt without either says so:
   `Tests: none`. `CI gates: all` are those of the header.
 - **Lists of tests and gates** stand behind `Tests:` or `CI gates:`, or below, as a list or a table.
-  With names on its own line a label has these and what is nested below it. What follows a dash
-  explains. An entry that is no name is a problem: so is `all but e2e` (name the gates that count),
-  a test that is removed or left out, a range of tests, and a gate of several words without
-  backticks. A test outside such a list counts too when it stands in backticks, alone or in the
-  command that runs it (`cd api && pytest tests/test_a.py::test_b`), is named with its file, or
-  begins a list item. A gate named elsewhere in the acceptance is a problem, and so are tests under
-  another heading (`### Verification`) when the prompt has none; of a test that only the steps name
-  a note says so then.
+  With names on its own line a label has these and what is nested below it. Between gates in
+  backticks `/`, `+`, `|`, `→`, `then` and `or` do as well as commas. What follows a dash or a verb
+  (`lint` runs `ruff`) explains. An entry that is no name is a problem: so is `all but e2e` (name
+  the gates that count), a test that is removed or left out, a range of tests, and a gate of several
+  words without backticks. A test outside such a list counts too when it stands in backticks, alone
+  or in the command that runs it (`cd api && pytest tests/test_a.py::test_b`), is named with its
+  file, or begins a list item; so does a gate in "the gate `x` is green". Any other gate that has to
+  pass ("the lint gate is green") is a problem when its name is in backticks, in the header or a
+  usual one (`lint`, `unit`, `e2e`, …); one that is only spoken of ("the gate `x` comes later") is a
+  note. Tests under another heading (`### Verification`) are a problem when the prompt has none; of
+  a test that only the steps name a note says so then.
 - **Checklist items** and the **STOP gate** come after the last prompt, each once, the gate last. It
   is a heading at the prompts' level, or without one a line that begins with STOP below the
   checklist.
@@ -151,7 +158,7 @@ or of the active repository's `integration`. An ID is defined by
 
 - its own file: an ADR's by its name (`docs/adr/0041-….md`, `0041-…/README.md`, `ADR-0041.md`) or
   its title, an invariant's or a `D-` decision's by its name in a directory of them
-  (`docs/invariants/INV-027-….md`), any by `id:` in the front matter;
+  (`docs/invariants/INV-027-….md`, `INV_027.md`), any by `id:` in the front matter;
 - a heading, a list item, a paragraph or a table row that begins with it and says something, on that
   line or the next; before it a heading may have a number or a word (`## 3. Invariant INV-027: …`);
 - in a registry also a heading that ends with it, `## No float (INV-027)`, and a row that has it in
@@ -164,27 +171,28 @@ is about them and is none); then `docs/`, `conventions/`, `architecture/` and th
 the top. An own file outside a registry is compared with what the registry says. What an own file
 says of other IDs counts only where nothing else defines them.
 
-The registry's own words bind. Only where they are a bare title (a heading or a row without a
-sentence) does the one other document that begins with that title and says more bind instead. Of
-several definitions in one place the one that holds the words of all the others binds: an index, a
-table of tests or a copy may repeat a rule or its beginning. A note names who says more than what
-binds, less in the same place, or takes something back (`except`, `no longer`). Two that contradict
-each other in one place are a problem that names both, and so is a single word (`INV-027:
-Immutability`) beside a sentence elsewhere. What to do: give the other a number of its own, let no
-line that only speaks of the rule begin with its ID, or name the registry (below). A table row of
-single words (`| INV-027 | ledger | high |`) is a list of labels, and a `README` in a registry's
-directory that points to the file with the rule is its index.
+The registry's own words bind. Only where they are a bare title (a heading or a row without a verb
+or a full stop) does the one other document bind instead that begins with that title, says more and
+takes nothing back; a note names the registry. Of several definitions in one place the one that
+holds the words of all the others binds: an index, a table of tests or a copy may repeat a rule or
+its beginning. A note names who says more than what binds, less in the same place, or takes
+something back (`except`, `no longer`). Two that contradict each other in one place are a problem
+that names both, and so is a single word (`INV-027: Immutability`) beside a sentence elsewhere. What
+to do: give the other a number of its own, let no line that only speaks of the rule begin with its
+ID, or name the registry (below). A table row of single words (`| INV-027 | ledger | high |`) is a
+list of labels, and a `README` in a registry's directory that points to the file with the rule is
+its index.
 
-A registry that holds the ID in a line that is not understood, or that cannot be parsed, never loses
-to a line elsewhere in silence: a problem names both. When nothing defines an ID, the problem names
+A registry that cannot be parsed, or holds the ID in a line that is not understood, never loses to a
+line elsewhere in silence: a problem names both where that line looks like the rule (`No float —
+INV-027`, `slug: INV-027`), a note where it may be. When nothing defines an ID, the problem names
 the lines that hold it.
 
 These define nothing: an ID in a sentence, one with nothing but a path, a test or a state
-(`covered`, `accepted`, `ok`) beside it, a list of bare IDs, what stands between `<!--` and `-->`,
-what an entry holds of another ID that has an entry of its own in the file, a template
-(`adr-template.md`, `templates/`), the translation of a file that is there (`0002-queue.de.md`,
-`de/0002-queue.md`), a change log and a pack. A file in the folder of a decision
-(`0003-cache/01-benchmark.md`) takes no ADR number from its name.
+(`covered`, `accepted`, `ok`) beside it, a list of bare IDs, what an entry holds of another ID that
+has an entry of its own in the file, a template (`adr-template.md`, `templates/`), the translation
+of a file that is there (`0002-queue.de.md`, `de/0002-queue.md`), a change log and a pack. A file in
+the folder of a decision (`0003-cache/01-benchmark.md`) takes no ADR number from its name.
 
 The task gets the text as it is written, a table's row with the head of its table, an own file with
 its front matter. Of a rule longer than 6,000 characters it gets the path, the status, the beginning
