@@ -3,7 +3,7 @@
 One entry per unit, newest last. "Core hours" = 4 processors times the hours since
 2026-12-30T02:14:07Z.
 
-- 2026-12-30T02:28Z · G0 · the machine recorded (`STATE.md`); `make doctor` as it stood; Docker's and containerd's data moved to `/tmp`; the lane's files and check; seven defects found before or by the first start and fixed (F-1 to F-7), each read by reviewers with fresh context before its commit; sixteen more written up for lane A · core hours 2.6 · 0 USD
+- 2026-12-30T02:28Z · G0 · the machine recorded (`STATE.md`); `make doctor` as it stood; Docker's and containerd's data moved to `/tmp`; the lane's files and check; seven defects found before or by the first start and fixed (F-1 to F-7), each read by reviewers with fresh context before its commit; seventeen more written up for lane A · core hours 2.6 · 0 USD
 
 ## Findings of part one
 
@@ -19,6 +19,7 @@ The commit that fixes F-1 to F-7 is the one named `lane-g(G0)`.
 - **F-5 · The escalation lane worked on `sandbox-repo` whatever repository was active**, because it read only `AGENT_IMAGE` from `deploy/.env`. `tests/test_lane_g_escalation.py`
 - **F-6 · A blank Claude key was replaced by the machine's own Claude login without a word, and the cost of a run was thrown away.** The lane refuses a blank key, logs the model, where the key came from and the cost, and no longer hands the machine user's settings and this repository's `AGENTS.md` to the model. `tests/test_lane_g_escalation.py`
 - **F-7 · `make ci-local` hung and failed in a terminal of VS Code.** `$BROWSER` leads to the editor there; aider, started by six tests, opens a page of its documentation and waits for a click until the test's 180 s are over. `scripts/ci_local.sh` gives the gates a browser that does nothing. `tests/test_lane_g_ci.py`
+- **F-8 · Without `jq` on the machine `make start` failed at the schemas** when the checkout's directories are closed to others (umask 077, or below this `/tmp`): `scripts/jq.sh` mounts `proto/` into the agent image, whose user cannot enter it. It runs as root in there now, as `forgejo_gates.sh` does. Shown by the second run of the walkthrough. `tests/test_lane_g_jq.py`
 
 **For lane A** (found by reading and small experiments, no proof of this lane needs them; the first is the gravest)
 
@@ -34,12 +35,14 @@ The commit that fixes F-1 to F-7 is the one named `lane-g(G0)`.
 - **A-10 · The developer targets `dlq-replay` and `target-image` call the `python` of the PATH,** not `.venv`'s: they fail after the documented `uv sync`.
 - **A-11 · `lsof -i :<port>`, which doctor prints, shows an ordinary user nothing** for a program of root: `sudo lsof`.
 - **A-12 · `make add-repo` of a checkout another user owns** says "not a git repository: git init", git's own message (`safe.directory`) is thrown away.
-- **A-13 · A checkout made under umask 077 has `db/schema.sql` as 600,** which Postgres reads through a mount as another user (by reading only, not run).
+- **A-13 · A checkout made under umask 077 still stops Postgres at its first start:** `db/schema.sql` is 600 and mounted as a single file (`deploy/compose.yaml:186`), which the user `postgres` cannot read. The same with `deploy/model_forward.py` (`compose.ollama-host.yaml:23`, user 65534) where the machine's own Ollama is used. `chmod a+r` of the two before the first `make up` would do. By reading only, not run.
 - **A-14 · `make finish-up` never chooses the SSH port;** on a codespace `make start` has to run once first (said in the runbook, step 5).
 
 - **A-15 · The escalation prompt still carries this user's Claude memory** (`~/.claude/projects/<checkout>/memory/MEMORY.md`), and an `ANTHROPIC_AUTH_TOKEN` of the shell would be sent beside the leased key. Both end with two more names in the call's `env=`, but `tests/test_r11_flow.py` compares that dictionary exactly, and a lane does not edit an existing test.
 
 - **A-16 · An agent run on the host from a VS Code terminal** (`make agent`) would hang on the same page as F-7; aider has `--no-show-model-warnings`.
+
+- **A-17 · No document says how a codespace gets the disk it needs.** Doctor reports 18 GB free of 38 and stops there. What works is in `STATE.md`, "Docker's data on /tmp": both daemons move, and the new roots must not inherit `/tmp`'s default ACL.
 
 ## Corrections of the post
 

@@ -1,0 +1,55 @@
+== commit 1e823cdba4807a39d7ef91514c373661caf628ce
+== Linux 6.8.0-1073-azure x86_64, 4 processors, Docker version 29.9.2-2, build a82e528901260c8df6073311379eac65f92db204
+== Docker is empty: no container, no image, no volume
+== the product is unpacked from git archive; the PATH holds no python3, node, jq, psql or uv
+== a sample repository, a small Python project, in ../numbers; its task in ../task.md
+
+$ make doctor
+ok       git
+ok       make
+ok       curl
+ok       Docker version 29.9.2-2, build a82e528901260c8df6073311379eac65f92db204
+ok       compose 5.6.1
+ok       buildx
+ok       memory: 16 GB for containers, 12 needed
+ok       disk: 107 GB free, about 38 needed
+ok       port 2222 is another program's: Forgejo's SSH goes to 2223
+ok       ports: none that is needed is taken
+ok       outside sources: 9 of 9 answer
+
+model: container — neither a usable GPU nor an Ollama here: the processor; fits: cpu-only (a 9B model on the processor: a small task takes 10 to 25 minutes)
+settings:
+  MODEL_SERVER=container
+  AGENT_IMAGE=swarm-agent:dev
+  FORGEJO_SSH_PORT=2223
+  (make start writes these and its time limits to deploy/.env; what you set there stays)
+
+doctor: nothing missing — make start
+   (1 s, exit 0)
+
+$ make start
+start: the model runs in mode container — neither a usable GPU nor an Ollama here: the processor
+start: made deploy/.env
+start: Forgejo's SSH goes to port 2223: another program has the one before
+start: building the images (the first time takes some minutes; deploy/.local/logs/build-*.log)
+ Container deploy-seaweedfs-1 Starting 
+ Container deploy-postgres-1 Starting 
+ Container deploy-openbao-1 Starting 
+ Container deploy-valkey-1 Starting 
+ Container deploy-nats-1 Starting 
+ Container deploy-ollama-1 Started 
+ Container deploy-seaweedfs-1 Started 
+ Container deploy-postgres-1 Started 
+ Container deploy-postgres-1 Waiting 
+ Container deploy-openbao-1 Started 
+ Container deploy-valkey-1 Started 
+ Container deploy-postgres-1 Error dependency postgres failed to start
+ Container deploy-nats-1 Started 
+dependency failed to start: container deploy-postgres-1 exited (1)
+make[1]: *** [Makefile:109: up] Error 1
+start: failed: make --no-print-directory up HOSTPORTS=0 — deploy/.local/logs/up.log
+make: *** [Makefile:80: start] Error 1
+   (101 s, exit 2)
+!! start failed
+== left as it is: /tmp/tmp.ln5tx6CvLu
+WALKTHROUGH: FAIL

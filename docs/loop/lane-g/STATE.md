@@ -24,15 +24,24 @@ Facts of the machine and the running account. What is done is not read from here
 
 ## Docker's data on /tmp
 
-`dockerd` and its `containerd` were stopped and started again with their roots on `/tmp`:
+`dockerd` and its `containerd` were stopped and started again with their roots on `/tmp`.
+`/tmp` has a default ACL here that takes `x` from others; a root that inherits it gives every
+container a `/` its ordinary users cannot enter (Postgres: `stat …docker-entrypoint.sh:
+permission denied`). So the two directories are made without it first:
 
+    sudo python3 -c 'import os
+    for d in ("/tmp/lane-g-docker", "/tmp/lane-g-containerd"):
+        os.mkdir(d)
+        for a in os.listxattr(d): os.removexattr(d, a)
+        os.chmod(d, 0o711)'
     sudo setsid containerd --config /etc/containerd/config.toml --root /tmp/lane-g-containerd
     sudo setsid dockerd --containerd /run/containerd/containerd.sock --dns 168.63.129.16 \
       --data-root /tmp/lane-g-docker
 
-`docker info`: root `/tmp/lane-g-docker`, driver overlayfs, no image, no container. After a
-stop of the codespace all of it is gone and the codespace's own daemon runs again: do the
-two lines above, then begin at `make start`.
+To begin again: stop both, `sudo umount /tmp/lane-g-docker` (dockerd mounts it onto itself),
+then remove the directories. `docker info`: root `/tmp/lane-g-docker`, driver overlayfs.
+After a stop of the codespace all of it is gone and the codespace's own daemon runs again:
+the lines above, then `make start`.
 
 ## Tools for the tests
 
