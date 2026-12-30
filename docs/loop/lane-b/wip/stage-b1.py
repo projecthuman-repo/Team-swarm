@@ -10,9 +10,9 @@ def put(p, s, x=False):
     if x: os.chmod(f"{OUT}/{p}", 0o755)
 def once(s, a, b=""):
     assert s.count(a) == 1, (s.count(a), a[:80]); return s.replace(a, b)
-for p in ["__init__", "markdown", "acceptance", "forms", "header", "registry", "migrations", "program", "check", "model"]:
+for p in ["__init__", "markdown", "acceptance", "forms", "header", "registry", "migrations", "program", "check", "model", "leftover"]:
     put(f"agent/packs/{p}.py", text(f"agent/packs/{p}.py"))
-for p in ["conventions/packs.md", "conventions/extensions.d/lane-b.toml", *(f"tests/test_lane_b_packs_{n}.py" for n in ("read", "exact", "registry"))]:
+for p in ["conventions/packs.md", "conventions/extensions.d/lane-b.toml", *(f"tests/test_lane_b_packs_{n}.py" for n in ("read", "exact", "registry", "good"))]:
     put(p, text(p))
 shutil.copytree(f"{R}/tests/fixtures/packs", f"{OUT}/tests/fixtures/packs")
 s = text("agent/packs/__main__.py")
