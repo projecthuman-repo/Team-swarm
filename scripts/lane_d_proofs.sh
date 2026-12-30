@@ -21,6 +21,7 @@
 # Those of D5 have servers of their own, on 127.0.0.9, and need nothing that runs:
 #   lane_d_proofs.sh carried         D5: accounts, tokens, rules, a pull request, the hook and
 #                                    the runner of a Forgejo 11 are there on 15; a copy is kept
+#   lane_d_proofs.sh pushed          D5: F4's proof of the bot's rights, on a new server
 #   lane_d_proofs.sh eleven          D5: with FORGEJO_SERIES=11 it is 11 again, with what it had
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -454,7 +455,7 @@ E
     echo "the check had $(($(served postgres) - before)) new database(s)"
     ./scripts/product_proofs.sh red || die "a failing test did not stay open"
     ;;
-  carried | eleven)
+  carried | eleven | pushed)
     # a copy of the tree of before and of this one, as a user has them before and after a
     # pull; the swarm's own Forgejo keeps running
     P=lane-d-forgejo at=127.0.0.9
@@ -486,6 +487,18 @@ E
         --scope swarm/sandbox-repo --name local --labels swarm-gates > /dev/null || die "the runner is not registered"
       row "name || ' ' || owner_id || ' ' || repo_id from action_runner"
     }
+    if [ "$1" = pushed ]; then
+      # F4's own proof, unchanged: it pushes main's tip to `integration` too, so it is for a
+      # server whose local check is not set up (that is a commit there). It asks localhost
+      mkdir -p "$work/new/deploy/.secrets" "$work/home"
+      provision new 15
+      printf 'connect-to = "localhost:%s:'"$at"':%s"\n' 3000 3000 8200 8200 > "$work/home/.curlrc"
+      git config -f "$work/home/git" "url.$FORGEJO_URL/.insteadOf" http://localhost:3000/
+      CURL_HOME="$work/home" GIT_CONFIG_GLOBAL="$work/home/git" NO_PROXY="localhost,$at" no_proxy="localhost,$at" \
+        "$work/new/scripts/finish_proofs.sh" forgejo-push || die "the bot's rights are not what they were"
+      say "on 15 the bot pushes to a feature branch, and to main and integration it may not"
+      exit 0
+    fi
     mkdir -p "$work/old/deploy/.secrets"
     provision old 11
     cp -R "$work/old/deploy/.secrets" "$work/new/deploy/"
@@ -544,5 +557,5 @@ E
     grep 'the password of swarm-admin is' "$work/said" || die "the password is still 11's"
     say "11 can be chosen, with what it had and from nothing"
     ;;
-  *) echo "usage: lane_d_proofs.sh tools|checksum|containerfile|unchanged|gate|services|sealed|canon|alone|pull|carried|eleven" >&2; exit 2 ;;
+  *) echo "usage: lane_d_proofs.sh tools|checksum|containerfile|unchanged|gate|services|sealed|canon|alone|pull|pushed|carried|eleven" >&2; exit 2 ;;
 esac

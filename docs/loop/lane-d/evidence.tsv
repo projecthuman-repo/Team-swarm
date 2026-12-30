@@ -12,3 +12,15 @@ D2 the gate is green beside Postgres and a stream	PASS	59b37ecbaef80ee362501c4af
 D2 every service answers and starts fresh for each run	PASS	59b37ecbaef80ee362501c4afd16dd566545febd	37	2026-12-30T02:17:27Z
 D2 no public address answers from inside a service	PASS	59b37ecbaef80ee362501c4afd16dd566545febd	11	2026-12-30T02:17:38Z
 D2 a profile without services is judged as before	PASS	59b37ecbaef80ee362501c4afd16dd566545febd	26	2026-12-30T02:18:05Z
+D5 Forgejo is provisioned again without a change	PASS	3130e5ed2e6f1be51a739b0304f31a5ed4d7b237	3	2026-12-30T02:47:26Z
+D5 a bot's push to a feature branch	FAIL	3130e5ed2e6f1be51a739b0304f31a5ed4d7b237	1	2026-12-30T02:47:27Z
+D5 a green pull request is merged by Forgejo	PASS	3130e5ed2e6f1be51a739b0304f31a5ed4d7b237	7	2026-12-30T02:47:44Z
+D5 a failing test stays open and status names the stage	PASS	3130e5ed2e6f1be51a739b0304f31a5ed4d7b237	24	2026-12-30T02:48:08Z
+D5 a weakened workflow or profile is not merged	PASS	3130e5ed2e6f1be51a739b0304f31a5ed4d7b237	110	2026-12-30T02:49:58Z
+D5 the bot's push to main is refused	PASS	3130e5ed2e6f1be51a739b0304f31a5ed4d7b237	1	2026-12-30T02:49:59Z
+D5 no public address answers from inside a job	PASS	3130e5ed2e6f1be51a739b0304f31a5ed4d7b237	31	2026-12-30T02:50:30Z
+D5 a job reads no token and leaves nothing to the next	PASS	3130e5ed2e6f1be51a739b0304f31a5ed4d7b237	29	2026-12-30T02:50:59Z
+D5 data made on 11 is carried over	PASS	3130e5ed2e6f1be51a739b0304f31a5ed4d7b237	28	2026-12-30T02:51:27Z
+D5 11 can still be chosen	PASS	3130e5ed2e6f1be51a739b0304f31a5ed4d7b237	70	2026-12-30T02:52:37Z
+D5 tests	PASS	3130e5ed2e6f1be51a739b0304f31a5ed4d7b237	24	2026-12-30T02:53:01Z
+D2 the pull request's check is green beside them	PASS	3130e5ed2e6f1be51a739b0304f31a5ed4d7b237	65	2026-12-30T02:54:06Z
