@@ -1,8 +1,5 @@
 # name	result	commit	seconds	utc
 Q13 the baseline on the smoke pack, one run: the environment record (capacity, ollama show, engine versions) and the smoke runner under today's defaults	PASS	6f06a253ab2680730878c9e86e869825809e78f3	17730	2026-12-22T17:43:05Z
-R7 v4.2 Codex offline-egress audit (the lane image on the internal network; needs the spine's Ollama with a model)	PASS	7924c3c33b4708cda6be4348e3dfbe0e4d3847d2	265	2026-12-29T20:06:33Z
-R15 the escalation lane's sealed gate: a patch whose test opens a socket and looks for a host process is red (container mode; builds swarm-agent:dev when absent)	PASS	7924c3c33b4708cda6be4348e3dfbe0e4d3847d2	9	2026-12-29T20:06:42Z
-R11/R15 v4.2 real escalation run, the gate sealed in a container: staged hand-off -> lane -> gate -> feature/* branch (SKIP unless ROUTE_API_FALLBACK=1 and the Claude key lease succeeds; needs the spine with the relay and Forgejo)	SKIP	7924c3c33b4708cda6be4348e3dfbe0e4d3847d2	0	2026-12-29T20:06:42Z
 Q8 target image for the TypeScript fixture builds; a scripted task passes fast, types (tsc --noEmit) and full (node --test) inside it with --network none	PASS	7924c3c33b4708cda6be4348e3dfbe0e4d3847d2	13	2026-12-29T20:06:55Z
 Q12 engine image for mini-swe-agent builds; inside it (--network none, read-only) the swarm's invocation completes a task against a scripted model on loopback; ENGINE=openhands refuses to build	PASS	7924c3c33b4708cda6be4348e3dfbe0e4d3847d2	36	2026-12-29T20:07:31Z
 L0.1 footprint (wheels + images + disk + SLA latency)	PASS	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	133	2026-12-30T00:11:10Z
@@ -20,3 +17,6 @@ L3.2 observability: gauges scraped, task span in Jaeger, Perses dashboard	PASS	c
 L3.2 percli lint of the Perses dashboard (needs percli)	PASS	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	0	2026-12-30T01:11:10Z
 R13 triage on the running spine: a task with verify_cmd false ends failed with a reason, its MSG_TERMINATED advisory is published, make dlq opens a needs-human issue for it	PASS	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	2650	2026-12-30T01:55:20Z
 R7 v4.2 Codex lane image builds (the build itself runs codex --version)	PASS	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	2	2026-12-30T01:55:22Z
+R7 v4.2 Codex offline-egress audit (the lane image on the internal network; needs the spine's Ollama with a model)	PASS	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	258	2026-12-30T01:59:40Z
+R15 the escalation lane's sealed gate: a patch whose test opens a socket and looks for a host process is red (container mode; builds swarm-agent:dev when absent)	PASS	af0d665f250e842117122b6f2a197faddddcb1f1	3	2026-12-30T01:59:43Z
+R11/R15 v4.2 real escalation run, the gate sealed in a container: staged hand-off -> lane -> gate -> feature/* branch (SKIP unless ROUTE_API_FALLBACK=1 and the Claude key lease succeeds; needs the spine with the relay and Forgejo)	SKIP	af0d665f250e842117122b6f2a197faddddcb1f1	0	2026-12-30T01:59:43Z
