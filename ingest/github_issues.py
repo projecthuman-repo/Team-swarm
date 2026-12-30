@@ -280,7 +280,8 @@ def outcome(row, forgejo, parts=()) -> tuple[str, bool]:
         said = "**The swarm is done with this**, without a pull request."
     elif pull["merged"]:
         said = (f"**Merged** into the swarm's `{pull['base']['ref']}`: {pull['html_url']} "
-                f"({where}). `make publish` there brings it here.")  # fmt: skip
+                f"({where}). `make publish REPO={row['repo'].rpartition('/')[2]}` there "
+                "brings it here.")  # fmt: skip
     elif pull["state"] != "open":
         closed = datetime.fromisoformat(pull.get("closed_at") or datetime.now(UTC).isoformat())
         settled = datetime.now(UTC) - closed > timedelta(days=REOPENED_DAYS)

@@ -461,6 +461,7 @@ async def test_the_result_is_one_comment_that_follows_the_outcome(swarm, host):
     await passed()
     (said,) = host.comments
     assert "**Merged** into the swarm's `integration`" in said["body"]
+    assert "`make publish REPO=app` there brings it here" in said["body"]
     assert "http://localhost:3000/swarm/app/pulls/7" in said["body"]
 
 
