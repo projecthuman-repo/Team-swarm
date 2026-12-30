@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import replace
 
-from . import again, leftover, migrations
+from . import leftover, migrations
 from .acceptance import ids_in
 from .model import Named, Pack, id_key
 from .registry import OVER, SETTINGS, Repository, Rule, is_decision, own_of, words
@@ -22,9 +22,8 @@ def in_order(packs: list[Pack]) -> list[Pack]:
     return packs
 
 
-def check(packs: list[Pack], repository: Repository | None, every: bool = False) -> None:
-    """Problems go to the pack they are in. The packs come in the program's order. With `every`,
-    as the commands ask for it, a note names each registry that gave way to a text elsewhere."""
+def check(packs: list[Pack], repository: Repository | None) -> None:
+    """Problems go to the pack they are in. The packs come in the program's order."""
     readable = [p for p in packs if p.form not in ("", "design tool")]
     _numbers(readable)
     _depends(readable)
@@ -33,9 +32,6 @@ def check(packs: list[Pack], repository: Repository | None, every: bool = False)
     _migrations(readable, repository)
     for pack in readable:
         leftover.look(pack, repository)
-        again.look(pack)
-        if repository:
-            again.registries(pack, repository, every)
 
 
 def _numbers(packs: list[Pack]) -> None:
