@@ -5,16 +5,20 @@ LANE-C: OPEN 8
 Rewritten every turn, under 60 lines. The post is `CHARTER.md`; the verdict is
 `make lane-c-check 2>/dev/null`, whose last line is the first of this file.
 
-**Now:** the code and tests of C0 and C1 are committed, each read by reviewers with fresh
-context; the design is in `DECISIONS.md` (LC-2 to LC-8). C2 is next. Any change of the code makes a recorded result stale, so the results are
-recorded once, on the last commit: until then every row reads open.
+**Now:** C1 to C6 are committed and pushed, one commit a row, each read by readers with fresh
+context before it. Next: the live proofs (`scripts/lane_c_proofs.sh record <name>…`) and the tests,
+recorded on the last commit, because any change of the code makes a result stale.
 
-**Waits for the network:** six hosts are refused in this session (`STATE.md`). Code and
-tests that need no running swarm come first, then one request for the hosts, then the proofs.
+**The network** has every host that the rows need since 2026-12-30 (`STATE.md`).
 
 **Resume:** `git checkout feature/repos`; `UV_PYTHON=3.12 uv sync --frozen --group agent
---group dev --extra orchestration`; then the row the last line of `JOURNAL.md` names.
+--group dev --extra orchestration`; `make finish-up` where the machine came back empty, `make
+start`; then the row the last line of `JOURNAL.md` names.
+
+**For the other lanes:** the last section of `LEDGER.md` says what lanes A, B, D and G need to know,
+with the steps for the real GitHub.
 
 **Not verified:**
-- anything on a running swarm in this round
-- the run against the real GitHub: lane M's
+- the run against the real GitHub: lane G's, with the steps in `LEDGER.md`
+- a Mac: all scripts parse under bash 3.2.57, which was built here for that; none has run on a Mac
+- Podman: everything here ran with Docker
