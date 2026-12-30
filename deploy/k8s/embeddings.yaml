@@ -9,10 +9,12 @@
 # the namespace's default-deny egress policy blocks it. Pull it once, while
 # no agent pod runs (install.sh applies this file before the agents: pull
 # between the two, or scale the agent deployments to 0), with the temporary
-# policy that lets only this pod reach the registry over HTTPS, and remove
-# that policy again:
+# policies that let only this pod look up the registry's name and reach it
+# over HTTPS, and remove those policies again:
 #   kubectl apply  -f deploy/k8s/embeddings-model-pull.yaml
+#   kubectl apply  -f deploy/k8s/embeddings-model-pull-dns.yaml
 #   kubectl exec -n swarm deploy/embeddings -- ollama pull all-minilm
+#   kubectl delete -f deploy/k8s/embeddings-model-pull-dns.yaml
 #   kubectl delete -f deploy/k8s/embeddings-model-pull.yaml
 # The model stays on the PVC. Until it is there, agents log the embedding
 # error and retrieval is text-only.
@@ -28,6 +30,11 @@ spec:
   template:
     metadata:
       labels: { app: embeddings }
+      annotations:
+        # the mesh answers for the cluster's names alone (coredns-custom.yaml); this pod asks for
+        # none of them, and for a public one while the model is pulled. The namespace's policy
+        # closes the cluster's DNS to it at every other time
+        ambient.istio.io/dns-capture: "false"
     spec:
       containers:
         - name: ollama

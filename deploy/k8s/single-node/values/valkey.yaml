@@ -1,0 +1,6 @@
+architecture: standalone # the primary alone; its Service keeps its name
+primary:
+  persistence: { size: 1Gi }
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 256Mi }

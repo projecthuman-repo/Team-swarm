@@ -1,0 +1,13 @@
+# The address of the swarm's name server (coredns-custom.yaml), which knows the cluster's names
+# and no others. Istio's ztunnel asks it for the pods of the mesh (values/ztunnel.yaml), and
+# networkpolicy-default-deny.yaml lets them reach nothing else of the cluster's DNS.
+apiVersion: v1
+kind: Service
+metadata:
+  name: swarm-dns
+  namespace: kube-system
+spec:
+  selector: { k8s-app: kube-dns } # CoreDNS, in k3s under this name too
+  ports:
+    - { name: dns, protocol: UDP, port: 53, targetPort: 5353 }
+    - { name: dns-tcp, protocol: TCP, port: 53, targetPort: 5353 }

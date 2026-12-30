@@ -1,0 +1,8 @@
+# Development mode: in memory, unsealed, and empty again after a restart (run install.sh
+# again then). Its root token is made at the first installation, kept in the cluster's
+# Secret openbao-dev and handed to helm on standard input. The chart puts it into the pod's
+# environment, and OpenBao writes it to that pod's log: it is as secret as those two are.
+server:
+  dev: { enabled: true }
+injector:
+  agentDefaults: { cpuRequest: 10m, memRequest: 32Mi }

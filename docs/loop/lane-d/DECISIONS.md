@@ -214,3 +214,58 @@ push, on 11 as on 15. The older proof is not edited: `lane_d_proofs.sh pushed` r
 against a new Forgejo 15, and `rights` asks the running server from `integration`'s own tip,
 where only the rule can refuse: `main` and `integration` closed, `feature/*` open, the bot no
 administrator. It reads the bot's token from `deploy/.secrets`, not from OpenBao.
+
+## LD-022 — The cluster's task has a scripted model (D6)
+
+The row is about the path: outbox, relay, stream, agent, gate, push. A model server on one node
+of this machine would have proved less for more: a small model's failure looks like a broken
+path. So `scripts/k8s_task.sh` gives one fixed edit, says so in its first and last line, and
+asks git, the database and the network what became of it. What a model does on these shapes is
+proved elsewhere.
+
+## LD-023 — A name is a way out (D6)
+
+The namespace's policy let every pod ask the cluster's DNS, which hands public names on, and a
+name carries data (`<data>.example.com`). In compose the agents' network resolves nothing. So
+the swarm's pods ask a second server of k3s's CoreDNS that knows the cluster's names alone.
+The price: the installer refuses a cluster whose CoreDNS does not read `coredns-custom`. The
+path was written for k3s, and a cluster where agents may ask any name would not be this swarm.
+
+## LD-024 — No policy of a chart, and the proof asks through the neighbours (D6)
+
+Network policies add up. The charts of PostgreSQL and Valkey each brought one with `egress: - {}`;
+an agent is a superuser of the one (`COPY … FROM PROGRAM`) and may tell the other to connect
+(`MIGRATE`), so it reached the internet through both while its own connections were refused. A
+reader found it, not the proof. Their policies are off, the installer stops when any chart
+brings one with a way out, and the proof asks through both, beside a pod outside the namespace
+that does get answers.
+
+## LD-025 — What a policy leaves open, the pod closes itself (D6)
+
+A second reader found two more ways, by reading k3s's rules and then trying them: its network
+policies accept every ping request, with any text in it, and a new pod is open until the policy
+is in force, for about 50 ms. Neither can be closed by a policy. A cluster with another network
+plugin would close them, but the charter asks for one node to run once, and Calico or Cilium in
+its place would leave the owner of a k3s without either. So the pods in which an agent's code can
+run (the agents, and PostgreSQL, whose superuser they are) have no group that may open a ping
+socket, and a first container that waits until the policy holds and fails where none is enforced.
+That container is worth more than its reason: until now a cluster that ignores policies would
+have run the swarm without a word. Valkey, NATS and the relay run nothing an agent wrote.
+
+A third reader restarted the node and saw that container pass where there is no policy at all:
+while the mesh starts it carries nobody, and silence was all the container asked for. It now
+wants a neighbour's answer beside the API server's silence. The same reader found that k3s opens
+the ports of NodePort services on the node to every pod. k3s does not start with a range of one
+port, so it is two ports wide in a k3s that the installer makes, and the RUNBOOK says what to do
+about one that was there. The template for skills had neither the container nor the setting
+against pings and has both now; under gVisor the setting has no effect, which its source says and
+the RUNBOOK too. The proof asks one port by UDP and TCP now, of another namespace and of the node.
+Each of its probes was tried with the policy opened by hand first: two of them had been deaf.
+
+A fourth reader ran a skill under gVisor, where a pod resolves no name of the mesh, and none
+started any more: that container asks by number now. It also froze k3s for 15 seconds on a
+cluster without the policy: the API server is part of k3s, was silent, and five pods passed. So
+two servers have to be silent, the second one CoreDNS, which runs on while k3s restarts; the
+same freeze lets the script of before through and not this one. The range of node ports is in a
+file of k3s's settings and no longer a flag, which would have won over what the machine's owner
+writes there, and a k3s that had the wide range keeps its rules until the machine restarts.

@@ -58,3 +58,16 @@ Every file, command, variable or default this lane touched. Nothing is removed.
 | `scripts/escalation_lane.sh` | extended | D7 — `SWARM_CANON` of `deploy/.env` reaches the escalation lane's gate |
 | `scripts/lane_d_proofs.sh on15`, `rights`; `tests/fixtures/toolchains/{managers,older}/`, `tests/fixtures/toolchains/tools/yarn4/`, `tests/fixtures/stacks/_with/worker-supabase/unsafe.patch`, `tests/fixtures/canon/shipped.toml`, `lane_d_proofs.sh suite` | new | D7 — what the completeness reading missed |
 | `docs/REFERENCE.md`, `docs/TROUBLESHOOTING.md` | extended | D7 — the three switches; `./scripts/services.sh down` before the project is taken away |
+| `deploy/k8s/install.sh` | extended | D6 — it had never run. Every chart and image fixed, k3s's installer by checksum; it can run again; `KUBECONFIG=<file>` takes a cluster that is there. Its steps for a cluster of several machines are the default as before |
+| `SINGLE_NODE=1`, `IPV6=0` (of `install.sh`) | new | D6 — one machine; a kernel without IPv6. **Unset = as before** |
+| `deploy/k8s/values/`, `deploy/k8s/single-node/`, `deploy/k8s/openbao.sh`, `deploy/k8s/streams.yaml`, `deploy/k8s/networkpolicy-apiserver.yaml`, `deploy/k8s/node/` | new | D6 |
+| `deploy/k8s/networkpolicy-default-deny.yaml`, `deploy/k8s/coredns-custom.yaml`, `deploy/k8s/swarm-dns.yaml` | extended, new | D6 — the namespace's pods ask a name server that knows the cluster's names alone; the policy named the cluster's own before. **There is no switch: agents have no way out.** `install.sh` refuses a cluster whose CoreDNS is not k3s's |
+| `deploy/k8s/embeddings.yaml`, `embeddings-model-pull.yaml`, `embeddings-model-pull-dns.yaml` | extended, new | D6 — the one-time pull of the model needs the registry's name too |
+| `deploy/k8s/no_way_out.sh` and the ConfigMap `no-way-out`; `NO_WAY_OUT_LIMIT` (seconds), `NO_WAY_OUT_NEIGHBOUR` (who has to answer), `NO_WAY_OUT_NAMES` (who must not, beside the API server; all three in the script) | new | D6 — the first container of the agents', PostgreSQL's and a skill's pods: nothing of them starts before the network policy holds. **There is no switch, for the same reason** |
+| `deploy/k8s/skill-runner.yaml` | extended | D6 — that container, and no ping |
+| k3s's range of node ports, 32766 and 32767 in a k3s that `install.sh` makes (30000 to 32767 before) | changed | D6 — a policy does not close them. It stands in `/etc/rancher/k3s/config.yaml.d/00-swarm.yaml` (`deploy/k8s/node/k3s.yaml`): **another range there, and a restart of the machine, change it back**; where the owner's settings name a range already, or a k3s is there, nothing is written |
+| `deploy/k8s/agent-backend.yaml`, `agent-roles.yaml`, `litellm.yaml` | extended | D6 — the injector's annotations (`vault.hashicorp.com/*`), a key for the client of a local model, `FORGEJO_URL`, dead processes are reaped |
+| `scripts/k8s_node.sh`, `scripts/k8s_forward.py`, `scripts/k8s_task.sh`, `scripts/k8s_ways_out.py`; `make k8s-node`, `make k8s-task`; `K8S_NEED_DISK` | new | D6 — a node in a container, and one task through it |
+| `deploy/images.lock`, `conventions/licensing.md` | extended | D6 — the images of the cluster |
+| `docs/RUNBOOK.md` (§7, §14), `docs/REFERENCE.md`, `docs/TROUBLESHOOTING.md` | extended | D6 |
+| `tests/test_lane_d_k8s.py` | new | D6 |

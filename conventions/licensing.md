@@ -96,6 +96,20 @@ image cells are the references themselves: `make images-update` rewrites them.
 | OpenObserve | `public.ecr.aws/zinclabs/openobserve:v1.3.0@sha256:8a7a4e2ea1b7e5ca8b38291e16921ac6c141c2f7370ce45b00e0eb8225c048b9` | AGPL-3.0 | A | `--profile openobserve`; optional swap, unmodified, over HTTP |
 | Grafana | `grafana/grafana` (operator-run) | AGPL-3.0 | A | option: import `deploy/observability/grafana-sla.json`; unmodified, over HTTP |
 | Strix sandbox | `ghcr.io/usestrix/strix-sandbox:1.3.0` | Apache-2.0 (Strix) + the licenses of the security tools inside the image | A | started by the Strix CLI on the security-lane host (`make strix`, `STRIX_IMAGE`; v4.2 T8, review R10) — the tag is the default the locked strix-agent 1.7.0 declares. Pulled and run unmodified, never built or redistributed by the swarm, in no compose file |
+| k3s | `rancher/k3s:v1.36.8-k3s1@sha256:be6b5f16c4979560eb7a6450470bff646e84e7c1f00d6cfc473c6c0894b2a834` | Apache-2.0 | A | Tier B (lane D, D6): the node of `scripts/k8s_node.sh`; a machine with systemd gets the same version by k3s's own installer |
+| Helm | `alpine/helm:4.3.3@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba` | Apache-2.0 (Helm), MIT (the image's recipe) | A | `scripts/k8s_node.sh` copies the program out of it; it runs on the machine, in no pod |
+| Istio's control plane | `istio/pilot:1.32.2-distroless@sha256:7cb5829019fb2deca57842492375d535e8b1167a2885e9de56c63b061f7d1e5c` | Apache-2.0 | A | Tier B: the ambient mesh; the tag follows the version of its chart |
+| Istio's CNI | `istio/install-cni:1.32.2-distroless@sha256:b0bd3cd19a21eddb8c776d7a7f79d00eec00c71a78e4b996d7f6147f4e01e419` | Apache-2.0 | A | the same, on every node |
+| Istio's ztunnel | `istio/ztunnel:1.32.2@sha256:eb7b0c68a2697bf5f95736e3a08271b26d56469e6116f47ebd3a4c4b85b5d114` | Apache-2.0 | A | the same: what encrypts between pods, on every node |
+| OpenBao's injector | `hashicorp/vault-k8s:1.7.6@sha256:55e27b080c9b0469fd420dfb3631243488c6319504b779423caa46c529a95490` | MPL-2.0 | A | Tier B: the one OpenBao's chart brings; Vault itself, under the BUSL, is not used |
+| NATS config reloader | `natsio/nats-server-config-reloader:0.25.0@sha256:24bacde6b844f8875f93424ed153d33b3d9e9367fcccc14b683eb71fab3a4d8c` | Apache-2.0 | A | Tier B with more than one NATS server |
+| nats-box | `natsio/nats-box:0.20.2@sha256:5162fca0f56ebe6f78e612e1ded143ce978e088393476033020e6251358dba6f` | Apache-2.0 | A | Tier B: the `nats` program of the Job that makes the streams (`deploy/k8s/streams.yaml`) |
+| OpenSearch, Tier B | `opensearchproject/opensearch:3.10.1@sha256:e4376b22e50c281676aba06a35eefcb28c6481d956ac751c71f2a4551eb4a108` | Apache-2.0 | A | the version of its chart (3.11.0); not with `SINGLE_NODE=1` |
+
+k3s starts pods of its own, whose versions it chooses by tag (no digest): CoreDNS,
+`rancher/local-path-provisioner`, Kubernetes' pause and metrics-server, each Apache-2.0.
+The Helm charts of `deploy/k8s/install.sh` are fetched at the version on their line and put
+into no image: Istio's, NATS's, OpenSearch's and Bitnami's are Apache-2.0, OpenBao's MPL-2.0.
 
 ## Built images (Zone C contents)
 

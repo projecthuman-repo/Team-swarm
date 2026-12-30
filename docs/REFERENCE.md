@@ -400,10 +400,12 @@ its own offline target on a separate GPU host.
 ## Tier B (production: k3s + Istio ambient)
 
 Same repo, same contracts, same code. `deploy/k8s/install.sh` brings up
-k3s (no Traefik) + Istio ambient (mind the `global.platform=k3s` CNI
-overrides), the platform services via Helm (JetStream `Replicas: 3`),
-default-deny egress, gVisor `RuntimeClass` for skills, the OpenBao
-injector for secrets, and vLLM for inference.
+k3s (no Traefik) + Istio ambient (mind `global.platform=k3s`), the platform
+services via Helm (JetStream `Replicas: 3`), default-deny egress (public names
+included), gVisor `RuntimeClass` for skills, the OpenBao injector for secrets, and vLLM for
+inference. `SINGLE_NODE=1` makes it fit one machine, `scripts/k8s_node.sh up`
+gives a node in a container, `scripts/k8s_task.sh` takes one task through both
+with a scripted model. What has run and what has not: [runbook, §14](RUNBOOK.md#14-kubernetes-tier-b).
 
 ## Qualification gates (pass before unattended overnight runs)
 

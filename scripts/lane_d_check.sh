@@ -191,7 +191,7 @@ done
 close_row
 
 row D6
-scope deploy/k8s deploy/k8s/install.sh
+scope deploy/k8s deploy/k8s/install.sh deploy/images.lock scripts/k8s_{task.sh,node.sh,forward.py,ways_out.py}
 # a chart that floats: an install or an upgrade without one full version. Comments go
 # first, then lines that go on are joined, then each command stands alone
 floats="$(git ls-files -z 'deploy/k8s/*.sh' | xargs -0 cat -- /dev/null | sed -E 's/(^|[[:space:]])#.*//' \

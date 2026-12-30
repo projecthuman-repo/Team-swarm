@@ -1,0 +1,11 @@
+# Bitnami's chart around the image the swarm knows (compose.yaml). Bitnami publishes
+# its own only as `latest`.
+global:
+  security:
+    allowInsecureImages: true # the chart refuses any image but Bitnami's without it
+auth:
+  enabled: false # VALKEY_URL of the agents has no password, as in compose
+# The chart's own policy lets this pod out to every address, and policies add up: an agent
+# could leave through it (MIGRATE). The namespace's default-deny-egress is the one that holds.
+# It would also close the mesh's port, 15008
+networkPolicy: { enabled: false }

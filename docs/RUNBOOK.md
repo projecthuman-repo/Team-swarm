@@ -14,7 +14,7 @@ ends with its **Verify** step. Tier A (Podman) is the dev path; Tier B
 | OpenBao | 2.5.0 |
 | Valkey | 9.0 |
 | SeaweedFS | 4.59 |
-| k3s / Istio | 1.36.x / 1.30.x (ambient GA since 1.24) |
+| k3s / Istio / Helm | 1.36.8 / 1.32.2 (ambient) / 4.3.3 (§14) |
 | Node / Python | 22 / 3.12 |
 | uv | 0.11 (lock written by 0.11.32) |
 | Jaeger / Prometheus / Perses | 2.22.0 / v3.15.1 / v0.55.1 |
@@ -34,8 +34,9 @@ them ran here; `deploy/models.lock` has the models as they ran.
   version. Then bring the machine up and run the suites: a new digest is not
   proven by being written down.
 
-Helm charts of `deploy/k8s/install.sh`: Bitnami's and OpenBao's have a version;
-Istio's, NATS's and OpenSearch's do not yet.
+The Helm charts of `deploy/k8s/install.sh` each have a full version on their line, and
+the installer gives every one its images by digest. A new chart version usually wants
+other images: change both (Istio's image tags are its chart version).
 
 ## Bringing a machine up
 
@@ -128,7 +129,9 @@ so the one-time pull goes through a temporary policy for that pod alone —
 applied only while no agent pod runs, because agents can call that pod:
 `kubectl apply -f deploy/k8s/embeddings-model-pull.yaml`, then
 `kubectl exec -n swarm deploy/embeddings -- ollama pull all-minilm`, then
-`kubectl delete -f deploy/k8s/embeddings-model-pull.yaml`.
+`kubectl delete -f deploy/k8s/embeddings-model-pull.yaml`. The registry's
+name takes a second one, `deploy/k8s/embeddings-model-pull-dns.yaml`, applied
+and deleted with the first.
 A failed call or a vector of the wrong length logs an error and that
 lesson is stored or searched text-only — it never fails a task.
 
@@ -450,18 +453,18 @@ curl -X POST http://localhost:8200/v1/secret/data/swarm/forgejo \
   -H "X-Vault-Token: dev-root" -d '{"data":{"token":"<bot token>"}}'
 ```
 
-Tier B: enable Kubernetes auth and the injector:
+Tier B: once OpenBao is initialised and unsealed (§14),
 
 ```bash
-bao policy write swarm-agent - <<'EOF'
-path "secret/data/swarm/forgejo" { capabilities = ["read"] }
-EOF
-bao auth enable kubernetes
-bao write auth/kubernetes/role/swarm-agent \
-  bound_service_account_names=swarm-agent \
-  bound_service_account_namespaces=swarm \
-  policies=swarm-agent ttl=15m
+deploy/k8s/openbao.sh < <file with the root token>
 ```
+
+makes the store at `secret/`, the Kubernetes login with its configuration, and the policy:
+the service account `swarm-agent` may read `secret/swarm/forgejo` and nothing else, for 15
+minutes at a time. Then put the bot's token there, on standard input as well and without its
+line end: `tr -d '\n' < <file> | bao kv put -mount=secret swarm/forgejo token=-`. The
+chart's injector is HashiCorp's `vault-k8s`: it reads annotations `vault.hashicorp.com/*` and
+passes over `openbao.org/*` without a word.
 
 **Verify:** token TTL ≤ 15m; revoke the lease and the agent's next Forgejo
 call 401s.
@@ -636,6 +639,125 @@ Stage-4 operational tooling: `make dlq` (one pass: drain `SWARM_DLQ`, then
 one `needs-human` Forgejo issue per `failed` task not yet triaged — whatever
 failed it; review R13), `make sla` (completion rate, publish→claim latency, p95 pickup),
 `make seed` (Appendix C knowledge packs into vector memory).
+
+## 14. Kubernetes (Tier B)
+
+`deploy/k8s/install.sh` brings up k3s, Istio's ambient mesh, NATS, PostgreSQL, Valkey,
+OpenBao, OpenSearch and the swarm. Run it again at any time: it changes only what differs.
+It installs k3s where the machine has systemd or openrc and no cluster; `KUBECONFIG=<file>`
+gives it a k3s cluster that is there. `IPV6=0` is for machines whose kernel has IPv6 switched off:
+ztunnel does not start on them otherwise (`scripts/k8s_node.sh env` says so by itself).
+
+**What has run, and what has not.** On 2026-12-30 one task went through a cluster of one
+node, in a container of this machine, to a pushed `feature/…` branch: `scripts/k8s_task.sh`,
+with a **scripted model** that gives one fixed edit. That proves the path (outbox, relay,
+stream, agent, its checks, the bot's push, no way out for the agent, no push to `main`), and
+nothing about a model's work.
+
+Without `SINGLE_NODE=1` the installer came to its end that day on the same node: three NATS
+servers, Valkey with replicas, OpenSearch, and an OpenBao initialised and unsealed by hand,
+which then gave an agent's pod its token. The embeddings server and litellm were left out
+for want of disk, and no task ran there: the swarm's images need a registry. After the last
+ways out were closed (below) it came to its end once more; that time nobody unsealed OpenBao.
+
+One skill ran under gVisor (release-20261230.0) on that node by hand, with
+`deploy/k8s/skill-runner.yaml` as it is; gVisor's shim had to be told to write its OOM score
+elsewhere, which this machine forbids. The installer does not bring gVisor.
+
+Not run here at all: more than one node, k3s's own installer under systemd, a GPU and vLLM,
+a registry, Kata, Podman, a proxy that is not on the machine's loopback, and the
+embeddings server, litellm and headroom on the cluster.
+
+| Command | What it does |
+|---|---|
+| `scripts/k8s_task.sh` (target `k8s-task`) | everything from nothing: node, installer (twice), one task, the checks, and all of it taken away; about 5 minutes here. `KEEP=1` leaves the cluster |
+| `scripts/k8s_node.sh up` (target `k8s-node`) | only the node, in the **privileged** container `swarm-k8s`; `down` (`DOWN=1`) takes it away. It says what it needs: rootful Docker or Podman, 5 GiB of memory, 10 GiB of disk, the images of `make start` |
+| `SINGLE_NODE=1 deploy/k8s/install.sh` | the swarm on one machine: one pod of each, small requests, this machine's images, a Forgejo, OpenBao in **development mode** (in memory: after a restart of its pod run the installer again; the agents get the new token by themselves). No vLLM, OpenSearch, embeddings, litellm or headroom |
+
+**No way out of the namespace `swarm`.** `networkpolicy-default-deny.yaml` lets its pods reach
+each other and one name server, `swarm-dns`, which knows the cluster's names and no others: the
+cluster's own passes a public name on to the internet, and a name can carry anything out. It
+is a second port of k3s's CoreDNS (`coredns-custom.yaml`: one key in the ConfigMap of that name,
+which other clusters do not read, so the installer refuses them); other namespaces notice
+nothing but one restart of CoreDNS, and keys of yours in that ConfigMap stay.
+`openbao-to-apiserver` is the one exception, for OpenBao and its injector. Policies add up, and
+an agent can act through every pod it may call: PostgreSQL's (`COPY … FROM PROGRAM`) and
+Valkey's (`MIGRATE`) had a way out by their charts' own policies, which are switched off
+(`deploy/k8s/values/`); the installer stops when a chart brings another one, and the proof
+asks through both. A pod that does need a public address gets a policy of its own, while no
+agent runs or where none can call it; for its name also the two parts of
+`deploy/k8s/embeddings.yaml` and `embeddings-model-pull-dns.yaml`.
+
+Three things a policy does not do on k3s:
+
+- It lets a **ping** out whatever the policies say, and a ping carries text. The pods in which an
+  agent's code can run (the agents, PostgreSQL, a skill) may not send any
+  (`net.ipv4.ping_group_range`).
+- It puts a policy into force a moment **after** a pod has started (about 50 ms were seen). The
+  first container of those pods, `no-way-out`, lets nothing else of them start before NATS
+  answers and two servers that the policy closes, the API server and the cluster's name server,
+  do not, three times in a row. On a cluster whose network enforces no policies that does not
+  happen, also not while k3s restarts and its API server is away; the pods then stay in `Init`,
+  and the container's log says so.
+- It opens the **node's own ports for NodePort services** to every pod, both ways: whatever listens
+  there on the node itself, an agent reaches. The installer gives a new k3s the smallest range
+  it takes, 32766 to 32767, in `/etc/rancher/k3s/config.yaml.d/00-swarm.yaml`
+  (`deploy/k8s/node/k3s.yaml`), unless your settings there name a range already; so let nothing
+  on the machine listen on those two. To change it later, change that file: k3s reads it after
+  `config.yaml`, and the last word counts. A k3s that was there before has 30000 to 32767: put
+  the file there and **restart the machine** (each one, where the cluster has several), or let
+  nothing listen on any of them. A restart of k3s
+  alone leaves the old rules in force; `iptables -S KUBE-ROUTER-INPUT | grep 'node ports'` has
+  to name `32766:32767` and no other range. A service of your own of the kind NodePort or
+  LoadBalancer takes a port of that range: for more of them write another range into the file,
+  and restart the machine.
+
+The other pods of the namespace run no code of an agent. A skill under gVisor
+(`skill-runner.yaml`) can still ping: gVisor has a network stack of its own, which asks for no
+group. `[runsc_config] network = "none"` in its `runsc.toml` gives it no network at all, as Tier A
+has; take `no-way-out` out of the pod then, for NATS would not answer it either. That setting
+was not tried here.
+
+In development mode (`SINGLE_NODE=1`) OpenBao's root token, made at random, is in the Secret
+`openbao-dev`, in Helm's Secret of the release, and in the environment and **the log** of the
+pod `openbao-0`: who may read those may read every secret of the swarm. The agents' account
+has no rights in the cluster's API, and their policy no way to it.
+
+By hand, on that node:
+
+```bash
+scripts/k8s_node.sh up && eval "$(scripts/k8s_node.sh env)"
+SINGLE_NODE=1 deploy/k8s/install.sh
+kubectl apply -f deploy/k8s/single-node/front-door.yaml          # what `make task` is
+kubectl wait -n swarm --for=condition=Ready pod/front-door
+kubectl exec -i -n swarm front-door -c ingest -- \
+  env TASK_TITLE="…" python -m ingest.new_task < <file with the task>
+```
+
+The agents ask for their model at `http://vllm:8000/v1`; without a service of that name in
+the namespace `swarm` the task fails.
+
+Without `SINGLE_NODE=1` the installer ends with what is left for a person; until then the
+pods named do not start:
+
+1. **A registry** at `localhost:5000` that every node resolves, with `swarm-agent`,
+   `swarm-relay` and `swarm-headroom` in it. The streams wait for it too: their Job runs in
+   the agent image, and by itself once that is there.
+2. **OpenBao**: `bao operator init`, unseal, then §7. The agents wait for it.
+3. **Forgejo** as the service `forgejo:3000` in the namespace `swarm`, or another
+   `FORGEJO_URL` in the agents' manifests (§8). That takes two things in the namespace: a
+   network policy that lets the agents reach its address, and an Istio `ServiceEntry` with its
+   host name and that address, because no other public name resolves there.
+4. **A GPU** for vLLM (`nvidia.com/gpu`), and the models (`deploy/k8s/embeddings.yaml`,
+   `scripts/seed_headroom_assets.sh`).
+
+PostgreSQL and Valkey are Bitnami's charts around the images compose uses: Bitnami publishes
+its own only as `latest`, which nothing here may name.
+
+**Verify:** `scripts/k8s_task.sh` ends with `K8S-TASK: PASS …`. On a cluster of your own:
+`istioctl ztunnel-config workloads` lists the agents with HBONE, the page the installer
+names at its end does not answer from an agent's pod, and
+`kubectl logs -n swarm deploy/agent-backend -c no-way-out` says `closed after …`.
 
 ## Code-quality round operations (v4.3)
 
@@ -951,9 +1073,8 @@ still blocks non-OSI look-alike releases.
 
 ## Known gotchas
 
-- **k3s + Istio-CNI paths:** some k3s versions (>1.31.6, esp. k3d) broke
-  Istio-CNI defaults — keep `global.platform=k3s` +
-  `cniConfDir=/var/lib/rancher/k3s/agent/etc/cni/net.d`, pin versions.
+- **k3s + Istio-CNI paths:** k3s keeps its CNI files in places of its own. The charts'
+  `global.platform=k3s` sets both (`cniConfDir`, `cniBinDir`): keep it.
 - **Forgejo is GPLv3:** fine as an isolated network service; never link it
   into a shipped artifact.
 - **Benchmarks are directional:** re-measure Ollama vs vLLM on your own

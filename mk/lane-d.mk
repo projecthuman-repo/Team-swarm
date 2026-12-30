@@ -30,3 +30,11 @@ $(error FORGEJO_SERIES=$(FORGEJO_SERIES): there is no deploy/forgejo/series-$(st
 endif
 COMPOSE += -f deploy/forgejo/series-$(strip $(FORGEJO_SERIES)).yaml
 endif
+
+# D6: the Kubernetes path (deploy/k8s), on a node in a container of this machine
+.PHONY: k8s-node k8s-task
+k8s-node: ## a Kubernetes node in a container (needs the images of make start); DOWN=1 takes it away
+	@./scripts/k8s_node.sh $(if $(DOWN),down,up)
+
+k8s-task: ## one task through a cluster made for it, to a pushed branch, with a scripted model; KEEP=1 leaves the cluster
+	@./scripts/k8s_task.sh

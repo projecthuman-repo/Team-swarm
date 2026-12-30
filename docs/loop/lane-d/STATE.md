@@ -11,7 +11,7 @@ The verdict is `make lane-d-check`, never this table. Branch `feature/stack`, fr
 | D3 | PHC's eight stack shapes | done |
 | D4 | the stack canon as data | done |
 | D5 | a supported Forgejo | done |
-| D6 | the Kubernetes path, once | open |
+| D6 | the Kubernetes path, once | done |
 | D7 | close | open |
 
 ## This machine

@@ -50,3 +50,14 @@ data.forgejo.org/forgejo/runner:13.3.0	sha256:99467ac759767c1e47088d766dc452d70a
 
 # Beside the checks (lane D, D2): Apache AGE's files for the Postgres of deploy/Containerfile.services.
 apache/age:release_PG16_1.6.0	sha256:16aa423d20a31aed36a3313244bf7aa00731325862f20ed584510e381f2feaed
+
+# The cluster of deploy/k8s (lane D, D6); ran here on 2026-12-30 (scripts/k8s_task.sh).
+rancher/k3s:v1.36.8-k3s1	sha256:be6b5f16c4979560eb7a6450470bff646e84e7c1f00d6cfc473c6c0894b2a834
+alpine/helm:4.3.3	sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba
+istio/pilot:1.32.2-distroless	sha256:7cb5829019fb2deca57842492375d535e8b1167a2885e9de56c63b061f7d1e5c
+istio/install-cni:1.32.2-distroless	sha256:b0bd3cd19a21eddb8c776d7a7f79d00eec00c71a78e4b996d7f6147f4e01e419
+istio/ztunnel:1.32.2	sha256:eb7b0c68a2697bf5f95736e3a08271b26d56469e6116f47ebd3a4c4b85b5d114
+hashicorp/vault-k8s:1.7.6	sha256:55e27b080c9b0469fd420dfb3631243488c6319504b779423caa46c529a95490
+# The same without SINGLE_NODE=1; ran here on 2026-12-30, on one node.
+natsio/nats-server-config-reloader:0.25.0	sha256:24bacde6b844f8875f93424ed153d33b3d9e9367fcccc14b683eb71fab3a4d8c
+opensearchproject/opensearch:3.10.1	sha256:e4376b22e50c281676aba06a35eefcb28c6481d956ac751c71f2a4551eb4a108

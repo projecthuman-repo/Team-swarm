@@ -112,7 +112,8 @@ SCOPES = {
     "D3": {*BUILD, *BESIDE, *GATE, *SERVER, *CANON, *SHAPED, *PROOFS},
     "D4": {*CANON, *GATE, *PROOFS},
     "D5": {*SERVER, *GATE, *PROOFS, "scripts/status.sh", "tests/fixtures/forgejo/x"},
-    "D6": {"deploy/k8s/install.sh"},
+    "D6": {"deploy/k8s/install.sh", "deploy/images.lock",
+           *(f"scripts/k8s_{x}" for x in ("task.sh", "node.sh", "forward.py", "ways_out.py"))},
 }  # fmt: skip
 # the proofs a block can cover, each with its key; every other cannot be blocked
 KEYS = {

@@ -1,5 +1,10 @@
-# Hard Rule 1: agents have no internet egress. Default-deny for the swarm
-# namespace; agents reach only in-mesh services (DNS + in-namespace).
+# Hard Rule 1: agents have no internet egress. Default-deny for the swarm namespace: its pods
+# reach each other, and the one name server that knows the cluster's names alone
+# (coredns-custom.yaml). The cluster's own, at port 53, is closed to them: it hands a question for a
+# public name on to the internet, and a name can carry anything out.
+# Policies add up: another one in this namespace can only open more, and what one pod may
+# reach, all who may call that pod can reach through it. install.sh stops when a chart brings
+# one. A pod that needs a public name gets a policy of its own (embeddings-model-pull-dns.yaml).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -11,12 +16,12 @@ spec:
   egress:
     - to:
         - podSelector: {} # in-namespace services only
-    - to: # cluster DNS
+    - to: # swarm-dns
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
       ports:
-        - protocol: UDP
-          port: 53
-        - protocol: TCP
-          port: 53
+        - { protocol: UDP, port: 5353 }
+        - { protocol: TCP, port: 5353 }

@@ -1,0 +1,21 @@
+# The chart's own registry for these two is quay.io; Docker Hub has the same images.
+# Its injector is HashiCorp's vault-k8s, which reads annotations vault.hashicorp.com/*.
+server:
+  image: { registry: docker.io, repository: openbao/openbao }
+  standalone:
+    # the chart's own text but for the storage: it is made for OpenBao 2.7, and its
+    # "pebbledb" is unknown to 2.5, which compose runs too. raft is what both recommend
+    config: |
+      ui = true
+      listener "tcp" {
+        tls_disable = 1
+        address = "[::]:8200"
+        cluster_address = "[::]:8201"
+      }
+      storage "raft" {
+        path = "/openbao/data"
+      }
+injector:
+  enabled: true
+  image: { registry: docker.io, repository: hashicorp/vault-k8s }
+  agentImage: { registry: docker.io, repository: openbao/openbao }

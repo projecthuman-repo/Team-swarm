@@ -97,7 +97,9 @@ These concern the targets behind the seven commands. Most need the developer too
 | tests miss packages after `make verify-integration` | one step adds the embeddings extra to `.venv` | the `uv sync` line above |
 | a step passes in seconds where minutes were expected | it may have done nothing | read its output before you believe it |
 | the escalation lane's gate refuses to start | it does not run as root | run it as an ordinary user |
-| k3s: pods get no network after Istio is installed | some k3s versions moved the CNI paths | keep `global.platform=k3s` and `cniConfDir=/var/lib/rancher/k3s/agent/etc/cni/net.d`, and fix the versions |
+| k3s: pods get no network after Istio is installed | k3s keeps its CNI files in places of its own | keep `global.platform=k3s` on Istio's charts (`deploy/k8s/install.sh`), and the versions fixed |
+| k3s: a pod of the swarm finds no public name | it may not: the namespace has no way out, and a name would be one | [runbook, §14](RUNBOOK.md#14-kubernetes-tier-b): a policy of its own for the pod that needs one |
+| k3s: every pod is `Evicted` | below 5 % of free disk k3s evicts, on a large disk with gigabytes left | make room; the node of `scripts/k8s_node.sh` counts 1 GiB instead |
 
 Forgejo is GPL: call it over the network, never link it into something you ship. Numbers
 from benchmarks give a direction; measure Ollama and vLLM on your own hardware before you

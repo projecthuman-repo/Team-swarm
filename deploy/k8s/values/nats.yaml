@@ -1,0 +1,4 @@
+# JetStream on three servers, so that a stream can have three replicas (REPLICAS=3)
+config:
+  jetstream: { enabled: true }
+  cluster: { enabled: true, replicas: 3 }

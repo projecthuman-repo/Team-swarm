@@ -1,0 +1,22 @@
+# TEMPORARY, the other half of embeddings-model-pull.yaml: that one opens HTTPS for the
+# embeddings pod, this one the cluster's DNS, without which it does not find the registry.
+# Apply and delete the two together, and ONLY WHILE NO AGENT POD RUNS: whoever may call that
+# pod can have it look up any name. The commands are in the header of embeddings.yaml;
+# install.sh does not apply it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: embeddings-model-pull-dns
+  namespace: swarm
+spec:
+  podSelector:
+    matchLabels: { app: embeddings }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
