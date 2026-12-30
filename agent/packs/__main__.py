@@ -5,20 +5,17 @@ from __future__ import annotations
 import importlib
 import sys
 
-# command -> module here : function(argv) -> exit code
-COMMANDS = {
-    "check": "check:main", "start": "start:main", "continue": "start:continue_main",
-    "status": "status:main", "run": "runner:main", "write": "write:main",
-}  # fmt: skip
+# command -> its module here, which has main(argv) -> exit code
+COMMANDS = {"check": "check"}
 
 
 def main(argv: list[str]) -> int:
     if not argv or argv[0] not in COMMANDS:
         print(f"usage: python -m agent.packs {'|'.join(COMMANDS)} …", file=sys.stderr)
         return 2
-    module, _, function = COMMANDS[argv[0]].partition(":")
+    module = importlib.import_module(f"agent.packs.{COMMANDS[argv[0]]}")
     try:
-        return getattr(importlib.import_module(f"agent.packs.{module}"), function)(argv[1:])
+        return module.main(argv[1:])
     except (OSError, ValueError) as err:
         print(f"pack: {err}", file=sys.stderr)
         return 2

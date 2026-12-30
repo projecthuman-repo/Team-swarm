@@ -5,25 +5,17 @@ A pack is one Markdown file of numbered prompts. One prompt is one task and one 
 FILE=<pack>` reads a pack and starts nothing; `make pack FILE=<pack>` reads it the same way first and
 starts nothing that has a problem. Running packs: `docs/PACKS.md`.
 
-What cannot be read is a problem with its line, never a guess: the command names it and fails. What
-looks like something the reader knows — an engine, a test, a gate, an ID, a header — and stands
-where it is not read is a problem when it would change what a prompt does, else a note, which stops
-nothing. A line of more than 10,000 characters and a fence that nothing closes are problems. What
-stands between `<!--` and `-->` is not read, not even a prompt; a note says so.
+What cannot be read is a problem with its line, never a guess: the command names it and exits 1. A
+note says what is there and not used; it stops nothing.
 
 ## The forms
 
-The first form that recognises a file reads it, in this order. A header's `form:` decides it
-instead. Any form may have the header of a chained pack: it is where `engine:`, `model:` and
-`repository:` stand. A fenced `yaml` block is the header when it has a key only a pack has (`pack`,
-`form`, `program`, `adrs`, `gates`, …); any other is text, and a problem above the first prompt when
-it sets an engine, a model or a repository. A name, a number or an engine is one value, no list.
+The first form that recognises a file reads it, in this order. A header's `form:` decides it instead.
 
 ### `chained` — a header, chained prompts, a checklist, a STOP gate
 
-A YAML header (between two `---` at the top, or a fenced `yaml` block above the first second-level
-heading), then the prompts, the checklist and the gate. Every part is needed. The text between the
-header and the first prompt goes to every prompt.
+A YAML header (between two `---` at the top, or the first fenced `yaml` block above the first
+second-level heading), then the prompts, the checklist and the gate. Every part is needed.
 
 ```markdown
 ---
@@ -44,7 +36,7 @@ migrations: [db/migrations/0004_ledger.sql]  # optional; otherwise read from the
 
 ## Prompt 1 — The ledger table
 
-Engine: codex             (optional, as are Model:, Repository: and Role:; in any form)
+Engine: codex             (optional, as are Model:, Repository: and Role:)
 
 ### Context
 ### Objective
@@ -70,50 +62,20 @@ Pack 2 starts only when a person says so.
 - **Prompts** begin with a heading `Prompt <n>` or `P<n>` and a title. The numbers rise by one; they
   need not begin at 1 (a program may count through). A prompt may stand in one fenced block, ready to
   be copied.
-- **`Engine:`, `Model:`, `Repository:`, `Role:`** stand right under the heading. One that stands in
-  it, lower, in a table, a quote or a fence, and says otherwise than what holds is a problem, also
-  with words beside it (`Engine: local only`). What may be the work itself is a note: a sentence
-  that begins like one (`Model: gpt-5 is what we try first`; not of an engine), one in brackets, a
-  repository of one word. A choice (`claude` or `codex`), a table of several engines and a fence
-  below a sentence like `The default becomes:` are the work. **A wish without the word (`This must
-  run locally`) sets nothing, and nothing says so.**
-- **Sections** are named by a heading, in bold, or as `Name:` at the start of a line, with or
-  without a number (`### 5. Acceptance Criteria`). Another heading of the same level ends one, and
-  so does the label of another part (`Rollback:`, `Out of scope:`).
+- **Sections** are named by a heading, in bold, or as `Name:` alone at the start of a line.
 - **Constraints** are IDs only. Their text comes from the repository's registries and travels with
   the task; prose without an ID is a problem, words beside an ID are a note. `INV-001 to INV-004`
-  names four (also `INV-001–004`, `INV-002 - 004`), `INV-001/002` two; a range holds at most 200.
-  Any other (`INV-001 ff.`, `INV-00x`) is a problem, and so is an ID that is left out (`except
-  INV-003`).
-- **In every form** a list under a heading or behind a label that speaks of constraints or
-  invariants binds: in a prompt that prompt, above the prompts all of them. An ID that stands
-  elsewhere above the prompts, under such a heading that is no list, or in an order (`Respect
-  INV-003.`), and binds nobody is a note.
+  names four.
 - **Acceptance Criteria** name exact tests and the CI gates. A prompt without either says so:
-  `Tests: none`. `CI gates: all` are those of the header.
-- **Lists of tests and gates** stand behind `Tests:` or `CI gates:`, or below, as a list or a table.
-  With names on its own line a label has these and what is nested below it. Between gates in
-  backticks `/`, `+`, `|`, `→`, `then` and `or` do as well as commas. What follows a dash or a verb
-  (`lint` runs `ruff`) explains. An entry that is no name is a problem: so is `all but e2e` (name
-  the gates that count), a test that is removed or left out, a range of tests, and a gate of several
-  words without backticks. A test outside such a list counts too when it stands in backticks, alone
-  or in the command that runs it (`cd api && pytest tests/test_a.py::test_b`), is named with its
-  file, or begins a list item; so does a gate in "the gate `x` is green". Any other gate that has to
-  pass ("the lint gate is green") is a problem when its name is in backticks, in the header or a
-  usual one (`lint`, `unit`, `e2e`, …); one that is only spoken of ("the gate `x` comes later") is a
-  note. Tests under another heading (`### Verification`) are a problem when the prompt has none; of
-  a test that only the steps name a note says so then.
-- **Checklist items** and the **STOP gate** come after the last prompt, each once, the gate last. It
-  is a heading at the prompts' level, or without one a line that begins with STOP below the
-  checklist.
+  `Tests: none`.
+- **Checklist items** and the **STOP gate** come after the last prompt, the gate last.
 
 ### `charter` — one prompt per row
 
 `**P3 · title.** … *Accept:* …`: one to four letters and a number, the title in bold up to its full
-stop; it may be an item of a list. Rows of several letters come in the order of the file. A row
-reaches to the next row or heading. The text above the first row and under the headings between them
-goes to every prompt. The numbers of a letter rise; gaps are allowed. A row without *Accept:* is a
-note: only the repository's own checks judge it.
+stop. A row reaches to the next row or heading. The text above the first row goes to every prompt.
+Numbers rise; gaps are allowed. A row without *Accept:* is a note: only the repository's own checks
+judge it.
 
 ### `six-part` — a task in six parts
 
@@ -122,18 +84,14 @@ a heading of its own. All six are needed.
 
 ### `plain` — any other Markdown
 
-Every second-level heading starts one prompt; the text above the first goes to all of them, the text
-under a later first-level heading to the prompts below it. One that is no task (`## Constraints`,
-`## Acceptance`, `## STOP gate`, a checklist) is a problem. The sections `Acceptance` and
-`Constraints` in a prompt are read as above; the ADRs and invariants its text names elsewhere bind
-it as well. A prompt without `### Acceptance` is a note.
+Every second-level heading starts one prompt; the text above the first goes to all of them. A section
+`Acceptance` in it is read as above.
 
 ## Refused: packs for a design tool
 
 A pack written for Claude Design, Figma or Lovable is no code work. It is recognised by its header
 (`engine: Figma`), its title (`… — prompts for Lovable`) or its instructions (`paste each prompt into
-Claude Design`), not by a mention. `engine: local`, `claude` or `codex` in the header says that it is
-code work all the same.
+Claude Design`), not by a mention.
 
 ## Exact names
 
@@ -145,67 +103,17 @@ code work all the same.
 | `test_b`, `TestA`, `TestA::test_b`, `testAddsUp` | the test of this name, wherever it is |
 | `"adds up"` in a code span | the test with this title |
 
-A file is one of tests by its own name or directory (`test_a.py`, `a_test.go`, `ATest.java`,
-`__tests__/a.js`), not by the word in it: `latest.ts` is none. `tests/test_a*.py`, `test_…` and
-`<name>` are not exact: a problem. Gates are the stages of the
+`tests/test_a*.py`, `test_…` and `<name>` are not exact: a problem. Gates are the stages of the
 repository's profile (`fast`, `types`, `full`) or its checks; `conventions/checks-profile.md`.
 
 ## IDs and where they resolve
 
-An ID is upper case, a dash and a number: `INV-027`, `ADR-0041`, `SEC-API-3`, or with its year
-`ADR-2024-003`; leading zeros do not count. It is looked up in the last commit of `REPO=<checkout>`,
-or of the active repository's `integration`. An ID is defined by
-
-- its own file: an ADR's by its name (`docs/adr/0041-….md`, `0041-…/README.md`, `ADR-0041.md`) or
-  its title, an invariant's or a `D-` decision's by its name in a directory of them
-  (`docs/invariants/INV-027-….md`, `INV_027.md`), any by `id:` in the front matter;
-- a heading, a list item, a paragraph or a table row that begins with it and says something, on that
-  line or the next; before it a heading may have a number or a word (`## 3. Invariant INV-027: …`);
-- in a registry also a heading that ends with it, `## No float (INV-027)`, and a row that has it in
-  the column headed `ID`;
-- an entry of a YAML, TOML or JSON file, `id: INV-027` or `INV-027: …`.
-
-The best place counts: an own file in a registry; then files and directories named after the kind of
-ID (invariants for `INV-`, ADRs or decisions for `ADR-`, `D-` and `DEC-`; `invariants-coverage.md`
-is about them and is none); then `docs/`, `conventions/`, `architecture/` and the Markdown files at
-the top. An own file outside a registry is compared with what the registry says. What an own file
-says of other IDs counts only where nothing else defines them.
-
-The registry's own words bind. Only where they are a bare title (a heading or a row without a verb
-or a full stop) does the one other document bind instead that begins with that title, says more and
-takes nothing back; a note names the registry. Of several definitions in one place the one that
-holds the words of all the others binds: an index, a table of tests or a copy may repeat a rule or
-its beginning. A note names who says more than what binds, less in the same place, or takes
-something back (`except`, `no longer`). Two that contradict each other in one place are a problem
-that names both, and so is a single word (`INV-027: Immutability`) beside a sentence elsewhere. What
-to do: give the other a number of its own, let no line that only speaks of the rule begin with its
-ID, or name the registry (below). A table row of single words (`| INV-027 | ledger | high |`) is a
-list of labels, and a `README` in a registry's directory that points to the file with the rule is
-its index.
-
-A registry that cannot be parsed, or holds the ID in a line that is not understood, never loses to a
-line elsewhere in silence: a problem names both where that line looks like the rule (`No float —
-INV-027`, `slug: INV-027`), a note where it may be. When nothing defines an ID, the problem names
-the lines that hold it.
-
-These define nothing: an ID in a sentence, one with nothing but a path, a test or a state
-(`covered`, `accepted`, `ok`) beside it, a list of bare IDs, what an entry holds of another ID that
-has an entry of its own in the file, a template (`adr-template.md`, `templates/`), the translation
-of a file that is there (`0002-queue.de.md`, `de/0002-queue.md`), a change log and a pack. A file in
-the folder of a decision (`0003-cache/01-benchmark.md`) takes no ADR number from its name.
-
-The task gets the text as it is written, a table's row with the head of its table, an own file with
-its front matter. Of a rule longer than 6,000 characters it gets the path, the status, the beginning
-and the beginning of every part; of a decision only the beginning, what is decided (the parts under
-`Decision`, `Decision outcome`, `Solution`, `Resolution`, `Chosen option`, `Entscheidung`, …) and
-its `Consequences`. A note says so, and says when what binds is not whole in it or no heading says
-where the decision is. A decision that is superseded, deprecated or rejected is a note: by its
-status in a line, a part or a table, by its title (`# 2. Use Postgres (superseded)`), or by a line
-that begins with the word.
-
-Other registries are named in the repository's `.swarm/packs.toml`. They come before all others, an
-ADR's own file included, so they also say which of two definitions binds. An entry that names no
-readable file, and any other key, is an error:
+An ID is upper case, a dash and a number: `INV-027`, `ADR-0041`, `SEC-API-3`; leading zeros do not
+count. It is looked up in the last commit of `REPO=<checkout>`, or of the active repository's
+`integration`: ADR files (`docs/adr/0041-….md` defines ADR-0041), files and directories named after
+invariants, ADRs or decisions, then `docs/`, `conventions/` and the Markdown files at the top. A
+heading, a list item, a table row or an `id:` entry that begins with the ID defines it; a mention does
+not. Other places are named in the repository's `.swarm/packs.toml`:
 
 ```toml
 registries = ["architecture/rules/**"]
@@ -213,28 +121,14 @@ registries = ["architecture/rules/**"]
 
 ## Several packs of one program
 
-`FILE=` takes several packs or their directory; a `README` or an `index.md` in it is left out, and the
-command says so. They are read in the order of `number:`.
+`FILE=` takes several packs or their directory. They are read in the order of `number:`.
 
-- `depends_on:` names a pack that comes before; one that is not among them is a note.
 - An ADR number is assigned once — in the program and in the repository — and never orphaned: the
-  pack that assigns it has a prompt that uses it, by its ID or its path. One that exists under the
-  title the pack gives it is the pack's own, from a run. It is a note when one title only holds the
-  other, when an invariant has the pack's title in its text, or when the pack gives none; an ADR
-  without a readable title is a problem.
+  pack that assigns it has a prompt that uses it.
 - Every invariant and ADR named anywhere exists: in the repository, or assigned by this pack or one
   before it.
 - The gate list only grows: a later pack leaves out no gate of an earlier one.
-- Migration numbers rise, each used once, none below the repository's last; every directory of
-  migrations counts for itself, and an `.up.sql` with its `.down.sql` is one. The header's list
-  counts, and what the prompts name, by path or in backticks by the file alone. One without a
-  directory is, in the header, the migration of that name or number in the prompts, else the one in
-  the repository's only directory of them, or in the one that holds all the others (`db/migrations/`
-  with `db/migrations/archive/`), or in the one its prompt names; else it is a problem, as is
-  `0004-0006`. A bare number that the prompts give to a migration which exists is a note: the pack
-  has run, or its own migration needs another number.
-
-A pack for another repository than the one its IDs were looked up in is a note.
+- Migration numbers rise, each used once, none below the repository's last.
 
 ## Another form
 
