@@ -4,11 +4,12 @@ Rewritten every turn, under 40 lines. The charter is `PRODUCT.md` (P0–P8); the
 finish round before it is closed (`FINISH.md`), and `make finish-check` must still
 end `FINISH-CHECK: OWNER 3`, rows F5, F8, F9, when P6 is recorded.
 
-**Now:** the owner had the bot's token taken off every command line (D-113, 2026-12-30), so
-every recording is done again on that commit: `docs/loop/logs/recall.sh` (ci-local, P1 to P5,
-the suite, the short steps), then `rec4.sh`, the walkthrough. **Q13 is lane Q's** (D-112): do
-not start it before P7 is recorded. Then the side-by-side report, `make start`, both checks,
-P8. After P8: `docs/loop/lane-a/CHARTER.md`, branch `feature/phc-fit` from the closing commit.
+**Now:** P1 to P7 are recorded on the code of `b59679f` (D-113). The ten tasks (Q13) run here
+since 2026-12-30 06:20 UTC as job `rec6` (`docs/loop/logs/rec6.sh`), about five hours, because
+lane Q had pushed nothing (D-112): the first of the two to finish counts. Then: the report
+into `eval/reports/smoke/<day>/`, the side-by-side report, the release notes' numbers,
+`make start`, both checks, P8 (STATE, OWNER_STOP, pull request #4's description). After P8:
+`docs/loop/lane-a/CHARTER.md`, branch `feature/phc-fit` from the closing commit.
 
 **To lanes B and C:** where to store the hosted key and the GitHub token: `lane-a/HANDOFF.md`.
 
