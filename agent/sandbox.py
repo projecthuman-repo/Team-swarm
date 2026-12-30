@@ -21,7 +21,6 @@ Executable *skills* remain a separate, stricter boundary
 from __future__ import annotations
 
 import asyncio
-import base64
 import contextlib
 import contextvars
 import errno
@@ -37,7 +36,7 @@ import time
 import tomllib
 from dataclasses import dataclass, field
 
-from agent import acceptance, checks_profile, engines, model_turns, sealed_gate
+from agent import checks_profile, engines, model_turns, sealed_gate
 from agent.budget import ValkeyBudget
 
 log = logging.getLogger("sandbox")
@@ -318,16 +317,6 @@ class PoisonError(Exception):
 class BlockedError(PoisonError):
     """Q7: the engine said the task cannot be done as specified
     (SWARM_BLOCKED.md). Failed with `blocked: <reason>`; never handed off."""
-
-
-class RedPatch(PoisonError):  # lane B: an engine lane's repair begins with it
-    """run_escalated_patch: the gate said no. `check_output` is what it said, whole;
-    `result` what was measured on the way. Without a repair loop it fails the task."""
-
-    def __init__(self, reason: str, check_output: str, result: RunResult):
-        super().__init__(reason)
-        self.check_output = check_output
-        self.result = result
 
 
 class EscalationHandoff(PoisonError):
@@ -856,10 +845,10 @@ def is_bug_task(task) -> bool:
 async def blocked_reason(repo: str, env: dict, base: str) -> str | None:
     """The text of SWARM_BLOCKED.md when the run wrote (or changed) it."""
     path = os.path.join(repo, BLOCKED_FILE)
-    if os.path.islink(path) or not os.path.isfile(path):  # lane B: a link shows another file
+    if not os.path.isfile(path):
         return None
     with open(path, errors="replace") as f:
-        text = f.read().replace("\0", "").strip()  # lane B: a row cannot hold a NUL
+        text = f.read().strip()
     code, at_base = await _run(["git", "show", f"{base}:{BLOCKED_FILE}"], repo, env, 60,
                                check=False)  # fmt: skip
     if code == 0 and at_base.strip() == text:
@@ -1769,19 +1758,6 @@ def _remote(secret: str) -> str:
     )
 
 
-def lane_remote(secret: str) -> tuple[str, dict]:
-    """lane B: (the repository's address without the token, what git's environment needs to
-    be let in). For a lane that runs on its owner's machine: a command line there can be read
-    by every process, the environment only by the owner's own."""
-    remote = _remote(secret)
-    parts = re.match(r"(https?://)([^/@]*)@(.*)", remote)
-    if not secret or not parts:  # a repository on this machine asks nobody
-        return remote, {}
-    address, login = parts[1] + parts[3], base64.b64encode(parts[2].encode()).decode()
-    return address, {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"http.{address}.extraHeader",
-                     "GIT_CONFIG_VALUE_0": f"Authorization: Basic {login}"}  # fmt: skip
-
-
 async def workspace_diff(repo: str, env: dict, base: str) -> str:
     """Everything the task changed since `base`: committed, uncommitted and
     new files (byte-code caches excluded).
@@ -1873,9 +1849,6 @@ async def run_sandboxed_aider(
         allow_tests = tests_change_allowed(task)
         if protect_tests_on():
             guard = await protection(repo, env, base, allow_tests)
-        held_to = acceptance.wanted(task)  # lane B: B3, the tests and gates its prompt names
-        if why := acceptance.hopeless(await acceptance.prepare(repo, env, base, held_to)):
-            raise PoisonError(why)  # lane B: B3, before the engine spends anything
         restored_all: list[str] = []
         before: dict = {}  # Q16 (C07): the existing tests' outcomes on the base, run once
         uncounted: list[str] = []  # P3: the last gate's test files without a verdict
@@ -1943,9 +1916,6 @@ async def run_sandboxed_aider(
                 else:
                     if tests_must_collect_on():
                         tests = await changed_test_files(repo, env, base)
-                    # lane B: B3, what the names mean, before the gate runs the change's code
-                    kept = guard[0] if guard else ()
-                    held = await acceptance.prepare(repo, env, base, held_to, kept)
                     failed_token = _FAILED_CHECKS.set([])
                     try:
                         green, check_out = await check_workspace(
@@ -1971,10 +1941,6 @@ async def run_sandboxed_aider(
                     green, check_out = await fail_to_pass_step(green, check_out)
                     if not green:
                         failed_checks = ["fail-to-pass: the new tests on the base commit"]
-                if green and held:  # lane B: B3
-                    if why := await acceptance.after_gate(held, repo, env, workdir, result):
-                        green, check_out = False, why
-                        failed_checks = ["the tests and gates the task's prompt names"]
                 if not green and cycle == 0 and first and outcome_lessons_on():  # Q15
                     check = "no change" if empty["last"] else (failed_checks or ["the gate"])[0]
                     result.extra["first_red"] = {
@@ -2170,24 +2136,22 @@ def _lane_git() -> str:
 
 
 async def _patched_clone(
-    workdir: str, name: str, remote: str, branch: str, patch: str, git: list[str], env: dict,
-    let_in: dict | None = None,
-) -> tuple[str, str, str]:  # fmt: skip
+    workdir: str, name: str, remote: str, branch: str, patch: str, git: list[str], env: dict
+) -> tuple[str, str, str]:
     """A fresh clone on `branch` with the patch applied to its index.
 
     Returns (repo, base commit, tree of the patched index). The stored
     remote carries no token. The patch is written to a new file each time:
-    nothing the gate could have touched is read back. `let_in` (lane_remote) is in the
-    environment of the clone alone.
+    nothing the gate could have touched is read back.
     """
-    await _clone([*git, "clone", "--depth", "1"], remote, name, workdir, {**env, **(let_in or {})})
+    await _clone([*git, "clone", "--depth", "1"], remote, name, workdir, env)
     repo = os.path.join(workdir, name)
     await _run([*git, "remote", "set-url", "origin", _remote("")], repo, env, 60)
     await _run([*git, "checkout", "-b", branch], repo, env, 60)
     _, base = await _run([*git, "rev-parse", "HEAD"], repo, env, 60)
     fd, patch_file = tempfile.mkstemp(prefix=f"{name}-", suffix=".patch", dir=workdir)
-    with os.fdopen(fd, "wb") as f:  # lane B: a file that is not UTF-8 keeps its bytes
-        f.write(patch.encode(errors="surrogateescape"))
+    with os.fdopen(fd, "w") as f:
+        f.write(patch)
     code, out = await _run([*git, "apply", "--index", patch_file], repo, env, 60, check=False)
     if code:
         raise PoisonError(f"escalation patch does not apply; not pushing.\n{out[-1500:]}")
@@ -2366,9 +2330,7 @@ def lane_rules(title: str) -> str:
     return "\n\n".join(rules)
 
 
-async def run_escalated_patch(
-    task, secret: str, patch: str, *, label: str = "escalated", source: str = "", before_push=None
-) -> RunResult:
+async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
     """Escalation lane (review R11; v4.2 T7.7): one patch, the same gate.
 
     Applies `patch` to a fresh clone of the base branch, runs the two-stage
@@ -2390,18 +2352,11 @@ async def run_escalated_patch(
       every git call run with lane_gate_env(), git with user and system
       config and hooks switched off;
     - git is an absolute system path (_lane_git), not a PATH lookup;
-    - the token is only ever in the environment of that git's clone and push (lane_remote);
+    - the token is only ever an argument of that git's clone and push;
     - two clones: code the gate ran can write a hook or `.git/config` in its
       clone, so the commit and the push happen in a second, untouched one,
       and only when its base commit and patched tree are the ones that were
       gated. The patch is held in memory, not re-read from disk.
-
-    Lane B: the engine lanes (agent/hosted/flow.py) send their change through here too.
-    `label` is the word for it in the commit and in the messages. `source`, a repository
-    of the lane's own on this machine, is cloned instead of the remote, so that gate and
-    push start from the commit the change was made on, however far the base has moved.
-    `before_push(repo, base, result)` is awaited after a green gate with a third clone that
-    holds what will be pushed and with what the gate measured; it stops the push by raising.
     """
     branch = task.branch or f"feature/{task.task_id}"
     if not branch.startswith("feature/"):
@@ -2410,9 +2365,18 @@ async def run_escalated_patch(
         raise PoisonError("escalation returned no patch; nothing to apply")
     os.makedirs(SANDBOX_WORKDIR, exist_ok=True)
     workdir = tempfile.mkdtemp(prefix=f"task-{task.task_id[:8]}-esc-", dir=SANDBOX_WORKDIR)
-    git, git_env, gate_env = lane_git_setup()
-    pushed_to, push_env = lane_remote(secret)
-    remote, let_in = (source, {}) if source else (pushed_to, push_env)
+    gate_env = lane_gate_env(build_env())
+    git_env = {**gate_env, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    git = [
+        _lane_git(),
+        "-c",
+        f"core.hooksPath={os.devnull}",
+        "-c",
+        f"user.name={FORGEJO_BOT_USER}",
+        "-c",
+        f"user.email={FORGEJO_BOT_USER}@swarm",
+    ]
+    remote = _remote(secret)
     result = RunResult(branch=branch, first_pass_green=False)
     try:
         sealed = sealed_gate.mode() == "container"
@@ -2421,7 +2385,7 @@ async def run_escalated_patch(
             if why:
                 raise sealed_gate.GateUnavailable(why)
         repo, base, tree = await _patched_clone(
-            workdir, "gate", remote, branch, patch, git, git_env, let_in
+            workdir, "gate", remote, branch, patch, git, git_env
         )
         if blocked_exit_on():  # Q16 (C11): Q7's blocked exit — no gate, no push
             with lane_git_calls(git):
@@ -2438,14 +2402,11 @@ async def run_escalated_patch(
             if restored:
                 tree = await _lane_restore(repo, base, restored, git, git_env)
                 result.protected_restored = len(restored)
-                result.extra["restored"] = restored  # lane B: named in its pull request
         after = (guard is not None and bool(guard[0]), lane_fail_to_pass(task),
                  tests_must_collect_on())  # fmt: skip
         _, base_tree = await _run([*git, "rev-parse", f"{base}^{{tree}}"], repo, git_env, 60)
         if tree == base_tree.strip() and not allow_empty_change():  # Q3
-            said = f"{restored_note(restored)}\n\n" if restored else ""
-            raise RedPatch(f"{NO_CHANGE}: the {label} patch changes nothing; not pushing.",
-                           said + NO_CHANGE_OUTPUT, result)  # fmt: skip
+            raise PoisonError(f"{NO_CHANGE}: the escalated patch changes nothing; not pushing.")
         if change_measured():  # Q16 (C48)
             _, numstat = await _run([*git, "diff", "--cached", "--numstat", base], repo, git_env,
                                     60, check=False)  # fmt: skip
@@ -2455,18 +2416,13 @@ async def run_escalated_patch(
 
         timings: dict = {}
         plan, uncounted = None, []
-        held_to = acceptance.wanted(task)  # lane B: B3
         if not sealed and after != (False, "off", False):  # Q16 (C11): git before the gate's code
             with lane_git_calls(git):
                 plan = await prepare_after_gate(repo, git_env, base, workdir, *after)
-        with lane_git_calls(git):  # lane B: B3
-            held = await acceptance.prepare(repo, git_env, base, None if sealed else held_to,
-                                            guard[0] if guard else ())  # fmt: skip
         if sealed:  # R15: model-written code runs only inside the container
             green, check_out, timings = await sealed_gate.run_gate(
-                _run, repo, base, task.verify_cmd, gate_env, after=after, accept=held_to
+                _run, repo, base, task.verify_cmd, gate_env, after=after
             )
-            acceptance.section(result, timings.pop("acceptance", []))  # lane B: B3
             result.new_tests_fail_on_base = timings.pop("new_tests_fail_on_base", None)
             uncounted = timings.pop("uncounted_tests", [])
         else:
@@ -2480,12 +2436,8 @@ async def run_escalated_patch(
                 uncounted = plan.uncounted
                 if reason:
                     green, check_out = False, reason
-            if green and held:  # lane B: B3
-                with own_process_groups():
-                    why = await acceptance.after_gate(held, repo, gate_env, workdir, result)
-                green, check_out = (False, why) if why else (green, check_out)
         if uncounted:  # P3: the pull request says so, as in the worker
-            result.extra.setdefault("pr_sections", {})[UNCOUNTED] = uncounted
+            result.extra["pr_sections"] = {UNCOUNTED: uncounted}
         if restored:  # Q6: the gate output says so, as in the worker
             check_out = f"{restored_note(restored)}\n\n{check_out}"
         result.gate_stage1_ms = timings["stage1_ms"]
@@ -2493,22 +2445,13 @@ async def run_escalated_patch(
         result.gate_types_ms = timings.get("types_ms")
         result.check_output = check_out[-4000:]
         if not green:
-            raise RedPatch(
-                f"{label} patch is red; not pushing. Last check output:\n{check_out[-1500:]}",
-                check_out, result,
-            )  # fmt: skip
+            raise PoisonError(
+                f"escalated patch is red; not pushing. Last check output:\n{check_out[-1500:]}"
+            )
 
         # From here on, never the gate's clone (see the docstring).
-        if before_push is not None:  # lane B: the reviewers, in a clone of their own
-            seen, its_base, its_tree = await _patched_clone(
-                workdir, "review", remote, branch, patch, git, git_env, let_in
-            )
-            if restored:
-                its_tree = await _lane_restore(seen, its_base, restored, git, git_env)
-            if (its_base, its_tree) == (base, tree):  # else the check below says so
-                await before_push(seen, base, result)
         push_repo, push_base, push_tree = await _patched_clone(
-            workdir, "push", remote, branch, patch, git, git_env, let_in
+            workdir, "push", remote, branch, patch, git, git_env
         )
         if restored:  # Q16 (C11): the same restore, with the lane's git only
             push_tree = await _lane_restore(push_repo, push_base, restored, git, git_env)
@@ -2518,11 +2461,11 @@ async def run_escalated_patch(
                 "the patched tree differs); not pushing"
             )
         title = (task.title or f"task {task.task_id}").splitlines()[0][:72]
-        await _run([*git, "commit", "-m", f"{label}: {title}"], push_repo, git_env, 60)
+        await _run([*git, "commit", "-m", f"escalated: {title}"], push_repo, git_env, 60)
         # Q4: a redelivered escalation replaces its own branch (see the worker's push)
         force = ["--force"] if push_force_on() else []
-        await _run([*git, "push", *force, pushed_to, f"HEAD:refs/heads/{branch}"], push_repo,
-                   {**git_env, **push_env}, 300)  # fmt: skip
+        await _run([*git, "push", *force, remote, f"HEAD:refs/heads/{branch}"], push_repo,
+                   git_env, 300)  # fmt: skip
         return result
     except sealed_gate.GateUnavailable as err:
         raise PoisonError(
@@ -2533,19 +2476,3 @@ async def run_escalated_patch(
         raise PoisonError(str(err).replace(secret, "***") if secret else str(err)) from err
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
-
-
-def lane_git_setup() -> tuple[list[str], dict, dict]:
-    """(git, its environment, the gate's) of a host-run lane: see run_escalated_patch."""
-    gate_env = lane_gate_env(build_env())
-    git_env = {**gate_env, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-    git = [
-        _lane_git(),
-        "-c",
-        f"core.hooksPath={os.devnull}",
-        "-c",
-        f"user.name={FORGEJO_BOT_USER}",
-        "-c",
-        f"user.email={FORGEJO_BOT_USER}@swarm",
-    ]
-    return git, git_env, gate_env

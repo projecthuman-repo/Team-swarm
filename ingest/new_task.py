@@ -8,8 +8,7 @@ The issue gets `swarm-ready` and `role:<role>`; the pass is the one of
 ingest/forgejo_issue_sync.py, which reads every open issue labelled so. Prints
 the task's id and the issue's address. Refuses, before it opens anything, what
 could not become a task that ends: a role without a worker, a label the
-repository does not have, a `tier:` label no worker of this machine listens to
-(the one there can be is `tier:api`, whose label comes with its agents).
+repository does not have, a `tier:` label no worker of this machine listens to.
 """
 
 from __future__ import annotations
@@ -55,8 +54,7 @@ def label_ids(token: str, names: list[str]) -> list[int]:
     if absent:
         raise Refused(
             f"{sync.OWNER}/{sync.REPO} has no label {', '.join(absent)}; it has "
-            f"{', '.join(sorted(ids)) or 'none'} (make add-repo makes the swarm's own"
-            f"{', make api-tier makes tier:api' if 'tier:api' in absent else ''})"
+            f"{', '.join(sorted(ids)) or 'none'} (make add-repo makes the swarm's own)"
         )
     return [ids[n] for n in names]
 
@@ -74,7 +72,7 @@ def request() -> tuple[str, str, list[str]]:
     for label in extra:
         if label.startswith("role:"):
             raise Refused(f"{label}: the role is ROLE=")
-        if label.startswith("tier:") and label != "tier:api":  # lane B: `make api-tier`
+        if label.startswith("tier:"):
             raise Refused(
                 f"{label}: no worker here listens to a tier; the task would wait for ever"
             )
