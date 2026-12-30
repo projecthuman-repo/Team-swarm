@@ -38,6 +38,7 @@ import tomllib
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 
+from agent import checks_profile  # noqa: E402
 from agent import toolchain as tools  # noqa: E402
 from agent.checks_profile import PATH as PROFILE  # noqa: E402
 from agent.checks_profile import TOOLCHAIN_LISTS  # noqa: E402
@@ -61,7 +62,14 @@ def toolchain(target: str) -> dict[str, str | list[str]]:
             chain = tomllib.load(f).get("toolchain", {})
     except FileNotFoundError:
         raise TargetError(f"target-image: {target} has no {PROFILE} (make profile-init)") from None
-    ours = {"tools", "containerfile", "python_skip", *tools.recorded()}  # agent/toolchain.py
+    ours = {
+        "tools",
+        "containerfile",
+        "python_skip",
+        "node_writes",
+        "ignore",
+        *tools.recorded(),
+    }  # agent/toolchain.py
     unknown = sorted(set(chain) - SUPPORTED - set(TOOLCHAIN_LISTS) - ours)
     if unknown:
         raise TargetError(
@@ -101,6 +109,18 @@ def named_kind(chain: dict, path: str) -> str | None:
     return kind if kind in chain else None
 
 
+def ignored(chain: dict, path: str) -> bool:
+    """The profile says that this lockfile is not the project's (`ignore`)."""
+    return checks_profile.matches(path, chain.get("ignore", []))
+
+
+def write_writes(chain: dict, home: str) -> None:
+    """The folders of its node_modules a tool writes to, read by the build."""
+    if chain.get("node_writes"):
+        with open(os.path.join(home, "writes"), "w") as f:
+            f.writelines(n + "\n" for n in chain["node_writes"])
+
+
 def write_tools(chain: dict, target: str, context: str) -> list[tuple[str, str, str]]:
     """The build's plan for the tools, and the caches of the kinds they bring."""
     plan = tools.resolve(chain)
@@ -132,7 +152,7 @@ def write_tools(chain: dict, target: str, context: str) -> list[tuple[str, str, 
                              check=True).stdout  # fmt: skip
     for path in listing.splitlines():
         kind = named_kind(chain, path)
-        if kind is None or "node_modules/" in path:
+        if kind is None or "node_modules/" in path or ignored(chain, path):
             continue
         if kind == "poetry" and chain.get("python_skip"):
             raise TargetError("target-image: python_skip works with uv.lock and requirements.txt")
@@ -166,6 +186,8 @@ def write_tools(chain: dict, target: str, context: str) -> list[tuple[str, str, 
                         f"target-image: {path} has workspaces, whose packages a cache cannot "
                         "hold: give a containerfile; nothing built"
                     )
+        if kind in ("bun", "deno"):
+            write_writes(chain, home)
         with open(os.path.join(home, "kind"), "w") as f:
             f.write(kind + "\n")
         caches.append((path, kind, digest))
@@ -196,7 +218,7 @@ def key(target: str, path: str) -> str:
 def write_context(target: str, context: str) -> tuple[dict, list[tuple[str, str, str]]]:
     chain = toolchain(target)
     caches = []
-    locks = tracked_lockfiles(target)
+    locks = [p for p in tracked_lockfiles(target) if not ignored(chain, p)]
     uv = [p for p in locks if LOCKFILES[os.path.basename(p)] == "uv"]
     first = min(uv, key=lambda p: (p.count("/"), p), default=None)  # its venv leads on PATH
     for path in locks:
@@ -222,6 +244,8 @@ def write_context(target: str, context: str) -> tuple[dict, list[tuple[str, str,
             words += [f"--no-install-package={n}" for n in chain.get("python_skip", [])]  # lane D
             with open(os.path.join(out, "sync-args"), "w") as f:
                 f.writelines(w + "\n" for w in words)
+        if kind in ("npm", "pnpm", "yarn"):  # lane D
+            write_writes(chain, out)
         if kind == "pip" and chain.get("python_skip"):  # lane D: read by `uv pip install`
             with open(os.path.join(out, "excludes.txt"), "w") as f:
                 f.writelines(n + "\n" for n in chain["python_skip"])

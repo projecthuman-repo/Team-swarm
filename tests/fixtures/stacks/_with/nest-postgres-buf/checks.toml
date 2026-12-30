@@ -1,0 +1,39 @@
+# Proposed by `make profile-init` (scripts/profile_init.py) — review, then
+# commit as .swarm/checks.toml. Format: conventions/checks-profile.md.
+
+[[fast]]
+run = ["node", "node_modules/oxlint/bin/oxlint", "--no-error-on-unmatched-pattern"]
+files = ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.mjs", "**/*.cjs"]
+
+[[types]]
+run = ["node", "node_modules/typescript/bin/tsc", "--noEmit"]
+
+[[full]]
+run = ["node", "node_modules/vitest/vitest.mjs", "run"]
+
+[[full]]
+run = ["node", "node_modules/vitest/vitest.mjs", "run", "--config", "./vitest.config.e2e.ts"]
+
+[[full]]
+run = ["buf", "lint"]
+
+[[full]]
+run = ["buf", "build", "-o", "/dev/null"]
+
+[tests]
+paths = ["test/**", "tests/**", "**/__tests__/**", "**/*.test.*", "**/*.spec.*"]
+run = ["node", "node_modules/vitest/vitest.mjs", "run"]
+also = ["test/**/*.e2e-spec.ts"]
+
+[protected]
+paths = [".forgejo/**", ".github/**"]
+
+[toolchain]
+node = "22"
+node_writes = [".tmp", ".vite", ".vite-temp"]
+buf = "1"
+
+# Beside the tests, new for each run (docs/STACKS.md).
+[services]
+postgres = {}
+nats = {}

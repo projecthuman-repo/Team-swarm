@@ -3,6 +3,7 @@ files the build fetches, the caches of bun, deno and poetry, a Containerfile of 
 repository's own, and what `make profile-init` proposes. The images themselves are built
 by scripts/lane_d_proofs.sh (tools, checksum, containerfile, unchanged)."""
 
+import asyncio
 import bz2
 import gzip
 import hashlib
@@ -928,6 +929,28 @@ def test_bun_and_vite(tmp_path):
     assert "bun test" in runs(got) and "node --test" not in runs(got)
 
 
+REFERS = '{"files": [], "references": [{"path": "./tsconfig.app.json"}, {"path": "./e2e"}]}'
+
+
+@pytest.mark.parametrize(
+    "files, checks",
+    [
+        ({"tsconfig.json": REFERS, "tsconfig.app.json": '{/* x */ "include": ["src"],}',
+          "e2e/tsconfig.json": "{}"}, ["--noEmit -p tsconfig.app.json", "--noEmit -p e2e"]),
+        ({"tsconfig.json": REFERS, "tsconfig.app.json": "{}",
+          "e2e/tsconfig.json": '{"references": [{"path": "../tsconfig.app.json"}]}'}, ["-b"]),
+        # this one checks files of its own
+        ({"tsconfig.json": REFERS.replace('"files": []', '"include": ["src"]')}, ["--noEmit"]),
+        ({"tsconfig.json": '{"files": []}'}, ["--noEmit"]),
+        ({}, ["--noEmit"]),
+    ],
+)  # fmt: skip
+def test_the_projects_a_tsconfig_refers_to_are_checked(tmp_path, files, checks):
+    got, _ = proposed(tmp_path, {"package.json": '{"devDependencies": {"typescript": "6"}}',
+                                 **files})  # fmt: skip
+    assert runs(got, "types") == [f"node node_modules/typescript/bin/tsc {c}" for c in checks]
+
+
 def test_deno(tmp_path):
     got, _ = proposed(tmp_path, {
         "deno.jsonc": '{"tasks": {"test": "deno test --allow-read tests/"}, }',
@@ -990,6 +1013,62 @@ def test_gpu_packages_are_skipped_and_listed(tmp_path):
     assert "python_skip" not in got["toolchain"]
 
 
+def test_what_only_a_gpu_library_brings_is_skipped_too(tmp_path):
+    lock = "".join(f'[[package]]\nname = "{n}"\nversion = "1"\n' for n in
+                   ("numpy", "cupy-cuda13x", "cuda-core", "nvmath-python"))  # fmt: skip
+    got, text = proposed(tmp_path, {"uv.lock": lock, "pyproject.toml": """
+        [project]
+        name = "x"
+        [project.optional-dependencies]
+        cupy = ["cupy-cuda13x"]
+    """})  # fmt: skip
+    assert got["toolchain"]["python_skip"] == ["cuda-core", "cupy-cuda13x", "nvmath-python"]
+    assert "for want of a GPU: cupy-cuda13x.\n" in text  # the one the project names
+
+
+@pytest.mark.parametrize(
+    ("code", "more", "run"),
+    [  # the image holds a project's packages, and not the project
+        ("src/x/__init__.py", {}, "pytest -q -o pythonpath=src"),
+        ("src/x.py", {}, "pytest -q -o pythonpath=src"),
+        ("x/__init__.py", {}, "pytest -q -o pythonpath=."),
+        ("tests/__init__.py", {}, "pytest -q"),  # there is no package
+        ("src/x/__init__.py", {"pytest.ini": "[pytest]\npythonpath = src\n"}, "pytest -q"),
+        ("src/x/__init__.py", {"pyproject.toml": "[tool.pytest.ini_options]\n"}, "pytest -q"),
+        ("src/x/__init__.py", {"pyproject.toml": """
+            [build-system]
+            [tool.uv]
+            package = false
+            [tool.pytest.ini_options]
+        """}, "pytest -q"),
+    ],
+)  # fmt: skip
+def test_the_project_itself_is_found_without_being_installed(tmp_path, code, more, run):
+    built = "[build-system]\n[tool.pytest.ini_options]\n"
+    got, _ = proposed(tmp_path, {code: "", "pyproject.toml": built, **more})
+    assert runs(got) == [run] and " ".join(got["tests"]["run"]) == run
+
+
+def test_a_torch_that_brings_its_own_cuda_and_what_goes_with_it(tmp_path):
+    lock = '[[package]]\nname = "torch"\nversion = "2.7.1{}"\n'
+    for build, skipped in (("+cu118", True), ("+rocm6.3", True), ("+cpu", False), ("", False)):
+        got, text = proposed(tmp_path, {"uv.lock": lock.format(build), "pyproject.toml": """
+            [tool.mypy]
+            [tool.pytest]
+            markers = ["gpu: needs one"]
+        """})  # fmt: skip
+        assert (got["toolchain"].get("python_skip") == ["torch"]) is skipped
+        assert ("needs `ignore_missing_imports`" in text) is skipped
+        assert runs(got)[-1].endswith("-m not gpu")
+    for name, section in (("pytest.ini", "pytest"), ("setup.cfg", "tool:pytest")):
+        got, _ = proposed(tmp_path / section[:4], {name: f"[{section}]\nmarkers =\n    gpu: x\n",
+                                                   "requirements.txt": "pytest\n"})  # fmt: skip
+        assert runs(got)[-1] == "pytest -q -m not gpu", name
+    (tmp_path / "mypy.ini").write_text("[mypy-torch.*]\nignore_missing_imports = True\n")
+    _, text = proposed(tmp_path, {"uv.lock": lock.format("+cu118")})
+    assert "Not installed" in text and "`ignore_missing_imports`" not in text
+
+
 def test_a_choice_of_tests_the_repository_made_stays(tmp_path):
     got, _ = proposed(tmp_path, {"pyproject.toml": """
         [tool.pytest.ini_options]
@@ -1024,12 +1103,385 @@ def test_policies_rules_and_protobuf(tmp_path):
                                 "supabase": "3", "squawk": "2"}  # fmt: skip
     assert set(runs(got)) == {
         "opa check --strict policy", "opa test policy",
+        "semgrep scan --metrics=off --config rules /media",  # --test is green over a broken rule
         "semgrep scan --test rules", "kyverno test k",
         "protoc --proto_path=proto --descriptor_set_out=/dev/null proto/a.proto"}  # fmt: skip
     # the change's own migrations: the older ones have run and stay as they are
-    assert got["fast"] == [{"run": ["squawk"], "files": ["supabase/migrations/*.sql"]}]
+    assert got["fast"] == [{"run": ["squawk", "--exclude=prefer-robust-stmts"],
+                            "files": ["supabase/migrations/*.sql"]}]  # fmt: skip
+    # the tests its runner does not know are kept as they are too
+    assert got["tests"]["also"] == ["**/kyverno-test.yaml", "rules/**/*.py"]
     # a new test file is appended to it, and is nothing without the policies
     assert got["tests"]["run"] == ["opa", "test", "policy"]
+
+
+def test_rules_between_other_yaml_are_named_one_by_one(tmp_path):
+    rule = "rules:\n  - id: x\n    languages: [yaml]\n"
+    got, _ = proposed(tmp_path, {
+        "rules/a.yaml": rule, "rules/a.test.yaml": "a: 1\n",  # a rule and its example
+        "ops/b.yml": rule, "ops/values.yaml": "a: 1\n"})  # fmt: skip
+    assert "semgrep scan --metrics=off --config ops/b.yml --config rules /media" in runs(got)
+    assert got["tests"]["also"] == ["rules/**/*.test.yaml"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ['node_writes = ".vite"', 'node_writes = ["vite"]', 'node_writes = [".bin"]',
+     'node_writes = [".pnpm"]', 'node_writes = [".a/../b"]', 'node_writes = [".."]',
+     'node_writes = [3]', 'ignore = "a"', 'ignore = [""]', 'ignore = [1]'],
+)  # fmt: skip
+def test_what_node_writes_and_ignore_may_say(text):
+    with pytest.raises(checks_profile.ProfileError, match=text.split()[0]):
+        checks_profile.parse(f"[toolchain]\n{text}\n")
+
+
+def test_node_writes_leads_out_of_the_image_and_is_there_for_the_gate(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    lock = '{"lockfileVersion": 3}\n'
+    for name, text in {"package.json": "{}", "package-lock.json": lock, "bun.lock": "{}\n",
+                       ".swarm/checks.toml": '[toolchain]\nnode = "22"\nbun = "1"\n'
+                       'node_writes = [".vite-temp", ".tmp"]\n'}.items():  # fmt: skip
+        (repo / name).parent.mkdir(exist_ok=True)
+        (repo / name).write_text(text)
+    for args in (["init", "-q"], ["add", "-A"]):
+        subprocess.run(["git", *args], cwd=repo, check=True)
+    target_image.write_context(str(repo), str(tmp_path / "out"))
+    deps = tmp_path / "out/deploy/target/deps"
+    for text in (lock, "{}\n"):
+        assert (deps / key(text) / "writes").read_text() == ".vite-temp\n.tmp\n"
+    # the build turns each into a link, and the gate makes what it leads to
+    assert read("deploy/Containerfile.target").count('ln -s "/tmp/swarm-deps/$key/$name"') == 2
+    monkeypatch.setattr(toolchain, "SCRATCH", str(tmp_path / "scratch"))
+    modules = tmp_path / "deps/k/node_modules"
+    (modules / "vite").mkdir(parents=True)
+    (modules / ".vite-temp").symlink_to(tmp_path / "scratch/k/.vite-temp")
+    (modules / ".other").symlink_to(tmp_path / "elsewhere")
+    toolchain.fresh(str(tmp_path / "deps"))
+    (modules / ".vite-temp/x").write_text("x")
+    assert not (tmp_path / "elsewhere").exists()
+
+
+@pytest.mark.parametrize("left", ["file", "closed", "closed all", "link", "links", "a file for it"])
+async def test_no_gate_reads_what_the_one_before_left(left, tmp_path, monkeypatch):
+    """Vitest keeps translated modules, and its key does not know tsconfig.json: with that
+    changed, the second gate of a task was green and one of its own red. The code under test
+    may also put there what it likes, and close it."""
+    scratch, keep = tmp_path / "scratch", tmp_path / "keep"
+    modules = tmp_path / "deps/k/node_modules"
+    modules.mkdir(parents=True)
+    keep.mkdir()
+    (keep / "x").write_text("x")
+    (modules / ".vite").symlink_to(scratch / "k/.vite")
+    monkeypatch.setattr(toolchain, "SCRATCH", str(scratch))
+    monkeypatch.setenv("SWARM_DEPS_ROOT", str(tmp_path / "deps"))
+    toolchain.fresh(str(tmp_path / "deps"))
+    there = scratch / "k/.vite"
+    (there / "sub").mkdir()
+    (there / "sub/x").write_text("x")
+    if left.startswith("closed"):
+        for path in (there / "sub", there, scratch / "k", scratch)[: 4 if "all" in left else 2]:
+            path.chmod(0o500)
+    elif left == "link":
+        shutil.rmtree(there)
+        there.symlink_to(keep)
+    elif left == "links":
+        scratch.rename(tmp_path / "moved")
+        scratch.symlink_to(tmp_path / "moved")
+    elif left == "a file for it":
+        shutil.rmtree(scratch)
+        scratch.write_text("x")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for args in (["init", "-q"], ["config", "user.name", "x"], ["config", "user.email", "x@y.z"]):
+        subprocess.run(["git", *args], cwd=repo, check=True)
+    (repo / ".swarm").mkdir()
+    (repo / ".swarm/checks.toml").write_text(
+        f'[[full]]\nrun = ["sh", "-c", "test -z \\"$(ls -A {modules}/.vite)\\" && echo x > {modules}/.vite/y"]\n')  # fmt: skip # noqa: E501
+    for args in (["add", "-A"], ["commit", "-qm", "x"]):
+        subprocess.run(["git", *args], cwd=repo, check=True)
+    for _ in range(2):  # and the second one of these does not see the first one's either
+        green, said = await sandbox.check_workspace(str(repo), dict(os.environ), base="HEAD")
+        assert green, said
+    assert (keep / "x").read_text() == "x"
+    assert not list(tmp_path.glob("swarm-deps-*"))
+
+
+def test_lockfiles_that_are_not_the_projects_are_ignored(tmp_path, monkeypatch):
+    """`ignore`: neither the image nor the gate asks for what a fixture's lockfile names."""
+    repo = tmp_path / "repo"
+    files = {
+        "package.json": "{}",
+        "package-lock.json": "{}\n",
+        "fix/a/package.json": "{}",
+        "fix/a/package-lock.json": '{"a": 1}\n',
+        "fix/a/bun.lock": "{}",
+        ".swarm/checks.toml": '[toolchain]\nnode = "22"\nbun = "1"\nignore = ["fix/**"]\n',
+    }
+    for name, text in files.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(text)
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "x"]):
+        subprocess.run([*git, *args], cwd=repo, check=True)
+    _, caches = target_image.write_context(str(repo), str(tmp_path / "out"))
+    assert [path for path, *_ in caches] == ["package-lock.json"]
+    env = dict(os.environ)
+    assert asyncio.run(sandbox.lockfiles_at(str(repo), env, "HEAD")) == ["package-lock.json"]
+    for name in ("package-lock.json", "fix/a/package-lock.json", "fix/a/package.json"):
+        (repo / name).write_text('{"dependencies": {"x": "1"}}\n')
+    changed = asyncio.run(sandbox.dependency_changes(str(repo), env, "HEAD"))
+    assert changed == ["package-lock.json"]
+
+
+def test_tests_another_check_runs_are_protected_too(tmp_path):
+    repo = tmp_path / "repo"
+    files = {
+        "a_test.rego": "",
+        "rules/x.py": "",
+        "src/x.py": "",
+        ".swarm/checks.toml": '[tests]\npaths = ["*_test.rego"]\nrun = ["opa", "test"]\n'
+        'also = ["rules/*.py"]\n',
+    }
+    for name, text in files.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(text)
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "x"]):
+        subprocess.run([*git, *args], cwd=repo, check=True)
+    tests, _ = asyncio.run(sandbox.protection(str(repo), dict(os.environ), "HEAD", False))
+    assert tests == {"a_test.rego", "rules/x.py"}
+    # and none of them is given to the runner, whose exit code would say nothing about it
+    (repo / "rules/y.py").write_text("")
+    (repo / "rules/y_test.rego").write_text("")
+    (repo / ".swarm/checks.toml").write_text(
+        '[tests]\npaths = ["**/*_test.rego"]\nrun = ["opa", "test"]\nalso = ["rules/**"]\n'
+    )
+    subprocess.run([*git, "commit", "-qm", "y", ".swarm"], cwd=repo, check=True)
+    env = dict(os.environ)
+    files = asyncio.run(sandbox.changed_test_files(str(repo), env, "HEAD"))
+    also = asyncio.run(sandbox._tests_also(str(repo), env, "HEAD"))
+    said = asyncio.run(sandbox.tests_collected(files, ["pytest"], str(repo), env, also))
+    assert said == (
+        None,
+        ["rules/y.py", "rules/y_test.rego"],
+    )  # a person is told that nobody counted them
+    assert asyncio.run(sandbox.new_test_files(str(repo), dict(os.environ), "HEAD")) == []
+
+
+def test_an_example_between_other_code_is_named_by_itself(tmp_path):
+    rule = "rules:\n  - id: x\n    languages: [python]\n"
+    got, _ = proposed(tmp_path, {"r/x.yaml": rule, "r/x.py": "", "r/tool.py": "", "y.yaml": rule,
+                                 "y.py": "", "p/.kyverno-test/kyverno-test.yaml": "",
+                                 "p/.kyverno-test/pods.yaml": ""})  # fmt: skip
+    assert got["tests"]["also"] == ["**/.kyverno-test/**", "r/x.py", "y.py"]
+
+
+def test_the_repositorys_own_settings_of_squawk_have_the_say(tmp_path):
+    got, _ = proposed(tmp_path, {"supabase/migrations/1.sql": "", ".squawk.toml": ""})
+    assert runs(got, "fast") == ["squawk"]
+
+
+@pytest.mark.parametrize(
+    ("package", "full", "fast"),
+    [
+        ({"mocha": "11"}, "node_modules/mocha/bin/mocha.js", ""),
+        ({"jest-expo": "58"}, "node_modules/jest/bin/jest.js", ""),
+        ({"jest": "30", "mocha": "11"}, "node_modules/jest/bin/jest.js", ""),
+        (
+            {"oxlint": "1"},
+            "--test",
+            "node_modules/oxlint/bin/oxlint --no-error-on-unmatched-pattern",
+        ),
+    ],
+)
+def test_the_runners_and_linters_of_node(tmp_path, package, full, fast):
+    text = json.dumps({"scripts": {"test": "x"}, "devDependencies": package})
+    got, _ = proposed(tmp_path, {"package.json": text})
+    assert runs(got) == [f"node {full}"] == [" ".join(got["tests"]["run"])]
+    assert runs(got, "fast") == ([f"node {fast}"] if fast else [])
+
+
+@pytest.mark.parametrize(
+    ("files", "named"),
+    [
+        ({"package.json": {"test": "vitest run", "test:e2e": "playwright test"}}, "`test:e2e`"),
+        ({"package.json": {"test": "vitest run", "test:db": "supabase test db"}}, "`test:db`"),
+        ({"package.json": {"test": "bun run --filter frontend test"}}, "`test`"),
+        ({"package.json": {"test": "npx turbo run test && echo ok"}}, "`test`"),
+        ({"package.json": {"test": "vitest run"}, "web/package.json": {"test": "jest"},
+          "api/pyproject.toml": '[tool.pytest]\nx = 1\n'}, "api/pyproject.toml, web/package.json"),
+        ({"package.json": {"test": "vitest run", "test:e2e": "cd e2e && vitest run"}}, "test:e2e"),
+        ({"package.json": {"test": "vitest run", "test:e2e": "vitest --root e2e"}}, "`test:e2e`"),
+        ({"package.json": {"test": "vitest run", "e2e": "playwright test"}}, "`e2e`"),
+        ({"package.json": {"test": "vitest run", "test_e2e": "cypress run"}}, "`test_e2e`"),
+        ({"package.json": {"test": "vitest run", "web-e2e": "cypress run"}}, "`web-e2e`"),
+        ({"package.json": {"test": "vitest", "test:docker": "docker compose run app pytest"}},
+         "`test:docker`"),
+        ({"package.json": {"test": "vitest", "test:e2e:open": "cypress open"}}, "`test:e2e:open`"),
+        ({"package.json": {"test": "vitest", "test:e2e":
+                           "vitest run --workspace vitest.workspace.e2e.ts"}}, "`test:e2e`"),
+        ({"package.json": {}, "my-[app]/requirements.txt": "pytest\n", "my-[app]/test_a.py": ""},
+         "my-[app]/requirements.txt"),
+        ({"package.json": {}, "api/requirements-dev.txt": "pytest\n", "api/pytest.ini": ""},
+         ": api/pytest.ini."),
+        ({"package.json": {}, "api/requirements.txt": "pytest==9\n", "api/t/test_a.py": ""},
+         ": api/requirements.txt."),
+        # one of these, or another way to run one, or nobody's test
+        ({"package.json": {"test": "cd . && vitest", "test:ci": "npm test -- --reporter=junit",
+                           "contest": "x", "latest": "y"}, "api/requirements.txt": "flask\n"}, ""),
+        ({"package.json": {"test": "vitest run --root .", "build:test": "webpack",
+                           "start:test": "next start", "docker:test": "docker compose up",
+                           "e2e:install": "playwright install", "db:reset:test": "prisma x"},
+          "requirements/requirements-dev.txt": "pytest\n", "tests/test_a.py": ""}, ""),
+        ({"package.json": {"test": "vitest run --workspace vitest.workspace.ts"}}, ""),
+        ({"package.json": {"test": "tsc --noEmit && vitest", "test:watch": "vitest --watch",
+                           "test:unit": "npm run test -- src", "test:cov": "c8 vitest run"}}, ""),
+        ({"package.json": {"test": "NODE_ENV=test vitest", "pretest": "docker compose up"},
+          "web/package.json": {"test": "vitest run"}, "tests/x/package.json": {"test": "jest"},
+          "docs/package.json": {"test": 'echo "Error: no test specified" && exit 1'}}, ""),
+    ],
+)  # fmt: skip
+def test_tests_that_nothing_runs_are_named(tmp_path, files, named):
+    there = {p: v if isinstance(v, str) else json.dumps({"scripts": v}) for p, v in files.items()}
+    root = {"scripts": files["package.json"], "devDependencies": {"vitest": "5", "typescript": "6"}}
+    got, text = proposed(tmp_path, {**there, "package.json": json.dumps(root)})
+    notes = [x for x in text.splitlines() if "none of these commands" in x or "Not run by" in x]
+    assert (named in " ".join(notes)) if named else not notes, notes
+
+
+@pytest.mark.parametrize(
+    ("example", "services", "env"),
+    [
+        # FastAPI's own template says it like this
+        ("POSTGRES_SERVER=localhost\nPOSTGRES_PORT=5432\nPOSTGRES_DB=app\nPOSTGRES_USER=postgres\n"
+         "POSTGRES_PASSWORD=changethis\nPOSTGRES_POOL=3\n", {"postgres"},
+         {"POSTGRES_SERVER": "{host}", "POSTGRES_PORT": "{port}", "POSTGRES_DB": "{database}",
+          "POSTGRES_USER": "{user}", "POSTGRES_PASSWORD": "{password}"}),
+        ("DB_HOST=db\nDB_PORT=5432\nDB_NAME=app\nDB_USERNAME=x\nDB_PASS=x\n", {"postgres"},
+         {"DB_HOST": "{host}", "DB_PORT": "{port}", "DB_NAME": "{database}",
+          "DB_USERNAME": "{user}", "DB_PASS": "{password}"}),
+        ("APP_REDIS_HOST=localhost\nAPP_REDIS_PORT=6379\nAPP_REDIS_PASSWORD=\n", {"valkey"},
+         {"APP_REDIS_HOST": "{host}", "APP_REDIS_PORT": "{port}"}),
+        # another database, the server's own address, and a part without the others
+        ("DB_HOST=db\nDB_PORT=3306\nDB_NAME=app\n", set(), {}),
+        ("APP_HOST=0.0.0.0\nAPP_PORT=8080\nHOST=x\nPORT=5432\n", set(), {}),
+        ("POSTGRES_PASSWORD=x\n", set(), {}),
+    ],
+)  # fmt: skip
+def test_an_address_in_parts_is_an_address(tmp_path, example, services, env):
+    got, text = proposed(tmp_path, {"pyproject.toml": "", "a.py": "", ".env.example": example})
+    assert set(got.get("services", {})) == services
+    for name in services:
+        assert env.items() <= got["services"][name]["env"].items()
+        assert not {"POSTGRES_POOL", "APP_REDIS_PASSWORD"} & set(got["services"][name]["env"])
+    checks_profile.parse(text)
+
+
+@pytest.mark.parametrize(
+    ("scripts", "files", "more", "note"),
+    [
+        # a new Nest project, of version 12 and of 11
+        ({"test:e2e": "vitest run --config ./vitest.config.e2e.ts"}, ["vitest.config.e2e.ts"],
+         ["vitest.mjs run --config ./vitest.config.e2e.ts"], ""),
+        ({"test:e2e": "jest --config ./test/jest-e2e.json"}, ["test/jest-e2e.json"],
+         ["jest.js --config ./test/jest-e2e.json"], ""),
+        ({"test:db:watch": "jest --watch -c db.js", "test:db": "jest --runInBand -c db.js",
+          "test:db:slow": "jest -c db.js"}, ["db.js"], ["jest.js --runInBand -c db.js"], ""),
+        # the runner's usual settings, another form of the first suite, and no file at all
+        ({"test:unit": "vitest run --config vitest.config.ts", "test:cov": "vitest --coverage",
+          "test:x": "jest --config x.json"}, ["vitest.config.ts"], [], ""),
+        ({"lint:e2e": "jest --config x.json"}, ["x.json"], [], ""),
+        # the one that writes the snapshots anew is green whatever the code does
+        ({"test:visual:update": "vitest run --config v.ts -u", "test:visual": "vitest run -c v.ts"},
+         ["v.ts"], ["vitest.mjs run -c v.ts"], ""),
+        ({"test:v": "vitest run --config v.ts --update"}, ["v.ts"], [], "`test:v`"),
+        # by any name of a test, and with any word that leaves nothing out
+        ({"e2e": "vitest --run --config v.ts --bail=1 --retry=2 --mode test"}, ["v.ts"],
+         ["vitest.mjs run --config v.ts --bail=1 --retry=2 --mode test"], ""),
+        ({"test:docker": "jest -c x.json"}, ["x.json"], ["jest.js -c x.json"], ""),
+        ({"test_e2e": "jest --config x.json --watchAll=false --rootDir ."}, ["x.json"],
+         ["jest.js --config x.json --watchAll=false --rootDir ."], ""),
+        # nor does the one that takes some of them
+        ({"test:e:smoke": "vitest run --config v.ts -t smoke", "test:e:1": "vitest -c v.ts a.ts",
+          "test:e": "vitest run --config=v.ts --reporter dot"}, ["v.ts"],
+         ["vitest.mjs run --config=v.ts --reporter dot"], ""),
+        ({"test:e:1": "vitest run --config v.ts --shard=1/2",
+          "test:e:2": "vitest run --config v.ts --shard=2/2"}, ["v.ts"], [], "`test:e:1`"),
+        # what it cannot take over it names
+        ({"test:e2e": "NODE_ENV=test jest --config x.json"}, ["x.json"], [], "`test:e2e`"),
+        ({"test:e2e": "jest --config x.json && rm -r y"}, ["x.json"], [], "`test:e2e`"),
+    ],
+)  # fmt: skip
+def test_a_suite_with_settings_of_its_own_is_run_too(tmp_path, scripts, files, more, note):
+    runner = "vitest" if "vitest" in str(scripts) else "jest"
+    package = {"scripts": {"test": runner, **scripts}, "devDependencies": {runner: "1"}}
+    there = {"package.json": json.dumps(package), **dict.fromkeys(files, "")}
+    got, text = proposed(tmp_path, there)
+    first, *further = runs(got)
+    home = first[: first.rindex("/") + 1]
+    assert [r.removeprefix(home) for r in further] == more
+    assert "--config" not in got["tests"]["run"]
+    assert note in text and ("none of these commands" in text) == bool(note)
+
+
+@pytest.mark.parametrize(
+    ("usual", "suite", "also"),
+    [
+        ({"vitest.config.ts": "include: ['src/**/*.spec.ts']"},
+         "test: { include: ['test/**/*.e2e-spec.{ts,js}'] }", ["test/**/*.e2e-spec.ts"]),
+        ({"vitest.config.ts": ""}, "{ \"testRegex\": \".e2e-spec.ts$\" }", ["**/*.e2e-spec.ts"]),
+        # the usual command runs them too, or nobody can tell: they stay its own
+        ({"vitest.config.ts": "include: ['**/*.ts']"}, "include: ['test/**/*.e2e-spec.ts']", None),
+        ({"vitest.config.ts": ""}, "include: ['src/**/*.spec.ts']", None),
+        ({"vitest.config.ts": ""}, "include: [folder + '/x', `${y}/*.ts`]", None),
+        ({"vitest.config.ts": ""}, "include: ['none/**/*.ts']", None),
+        # what is measured or bundled is no test
+        ({"vitest.config.ts": "coverage: { include: ['src/**/*.ts'], x: {} }"},
+         "include: ['src/**/*.spec.ts']", None),
+        ({"vitest.config.ts": ""}, "coverage: {include: ['test/**/*.e2e-spec.ts'], thresholds: "
+         "{ lines: 80, 'src/**.ts': { statements: 95 } } }", None),
+        ({"vitest.config.ts": ""}, "coverage: { // was {\n x: '}', /* { */ include: "
+         "['test/**/*.e2e-spec.ts'] }", None),
+        ({"vitest.config.ts": ""}, "deps: { x: '{' }, include: ['test/**/*.e2e-spec.ts']",
+         ["test/**/*.e2e-spec.ts"]),
+        ({"vitest.config.ts": ""}, "optimizeDeps: {include: ['test/**/*.e2e-spec.ts']}", None),
+    ],
+)  # fmt: skip
+def test_the_files_of_such_a_suite_are_not_the_usual_commands(tmp_path, usual, suite, also):
+    """A new one, handed to a runner that does not find it, "failed" on the base: exit 1."""
+    package = {"scripts": {"test": "vitest", "test:e2e": "vitest run --config e2e.ts"},
+               "devDependencies": {"vitest": "5"}}  # fmt: skip
+    got, _ = proposed(tmp_path, {"package.json": json.dumps(package), **usual, "e2e.ts": suite,
+                                 "src/a.spec.ts": "", "test/b.e2e-spec.ts": ""})  # fmt: skip
+    assert got["tests"].get("also") == also
+
+
+def test_what_vite_writes_into_node_modules_leads_out_of_the_image(tmp_path):
+    for name in ("vite", "vitest"):
+        got, _ = proposed(tmp_path, {"package.json": json.dumps({"devDependencies": {name: "8"}})})
+        assert got["toolchain"]["node_writes"] == [".tmp", ".vite", ".vite-temp"]
+    got, _ = proposed(tmp_path, {"package.json": '{"devDependencies": {"jest": "8"}}'})
+    assert "node_writes" not in got["toolchain"]
+
+
+@pytest.mark.parametrize("name", ["config.toml", "config.jsonc", "config.json"])
+def test_a_supabase_project(tmp_path, name):
+    got, _ = proposed(tmp_path, {f"supabase/{name}": ""})
+    assert got["toolchain"] == {"supabase": "3"} and "fast" not in got
+
+
+def test_the_first_test_of_a_react_native_app_may_take_its_time(tmp_path):
+    jest = "node node_modules/jest/bin/jest.js"
+    app = {"dependencies": {"react-native": "1"}, "devDependencies": {"jest": "30"}}
+    got, _ = proposed(tmp_path, {"package.json": json.dumps(app)})
+    assert runs(got) == [f"{jest} --testTimeout=30000"]
+    assert " ".join(got["tests"]["run"]) == f"{jest} --testTimeout=30000"
+    got, _ = proposed(tmp_path, {"jest.config.js": "module.exports = { testTimeout: 60000 };\n"})
+    assert runs(got) == [jest]  # its own; a flag would take the place of it
+    (tmp_path / "jest.config.js").unlink()
+    got, _ = proposed(tmp_path, {"package.json": '{"devDependencies": {"jest": "30"}}'})
+    assert runs(got) == [jest]
 
 
 def test_at_the_root_the_other_yaml_and_json_is_no_policy_and_no_rule(tmp_path):

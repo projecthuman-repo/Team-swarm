@@ -1,0 +1,42 @@
+Fails: publishes once when the relay dies between publishing and marking
+
+diff --git a/src/outbox/outbox-relay.ts b/src/outbox/outbox-relay.ts
+index a35f0c9..2700449 100644
+--- a/src/outbox/outbox-relay.ts
++++ b/src/outbox/outbox-relay.ts
+@@ -19,11 +19,15 @@ export class OutboxRelay {
+     return count;
+   }
+
+-  /**
+-   * A message is marked only once the stream has it. Whoever dies in between leaves it to
+-   * the next, and the stream drops the second one by its id.
+-   */
+-  private publishNext(): Promise<boolean> {
++  /** Claims before it publishes, so that no transaction is open while NATS answers. */
++  private async publishNext(): Promise<boolean> {
++    const message = await this.claimNext();
++    if (!message) return false;
++    await this.stream.publish(message);
++    return true;
++  }
++
++  private claimNext(): Promise<OutboxMessage | null> {
+     return this.dataSource.transaction(async (tx) => {
+       // one relay at a time keeps the order; the lock ends with the transaction
+       await tx.query('SELECT pg_advisory_xact_lock($1)', [RELAY_LOCK]);
+@@ -31,10 +35,10 @@ export class OutboxRelay {
+         where: { sentAt: IsNull() },
+         order: { position: 'ASC' },
+       });
+-      if (!message) return false;
+-      await this.stream.publish(message);
+-      await tx.update(OutboxMessage, message.id, { sentAt: new Date() });
+-      return true;
++      if (message) {
++        await tx.update(OutboxMessage, message.id, { sentAt: new Date() });
++      }
++      return message;
+     });
+   }
+ }

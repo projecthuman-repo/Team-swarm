@@ -9,6 +9,7 @@ comment at the head of the profile: nothing is left out in silence.
 
 from __future__ import annotations
 
+import configparser
 import contextlib
 import fnmatch
 import json
@@ -25,9 +26,10 @@ SKIPPED = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "buil
 # Python packages that need a GPU's own libraries: some GB each, and no GPU is there
 GPU = ("cupy*", "nvidia-*", "cuda-*", "cudf*", "cuml*", "cugraph*", "pylibcudf*", "rmm-cu*",
        "dask-cudf*", "jax-cuda*", "jaxlib-cuda*", "tensorrt*", "triton", "flash-attn", "vllm",
-       "bitsandbytes", "deepspeed", "onnxruntime-gpu", "faiss-gpu*")  # fmt: skip
+       "bitsandbytes", "deepspeed", "onnxruntime-gpu", "faiss-gpu*", "nvmath-*")  # fmt: skip
 TORCH = ("torch", "torchvision", "torchaudio")  # with nvidia-* beside them they are CUDA builds
 ENV_FILES = (".env.example", ".env.sample", ".env.template", ".env.dist", ".env.test")
+JS_FILES = ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.mjs", "**/*.cjs"]
 FAST_FILES = {"python": ["**/*.py"], "proto": ["**/*.proto"]}
 
 
@@ -122,10 +124,138 @@ def bun(tree: Tree, out: dict) -> None:
         out["tests"] = {**out["tests"], "run": ["bun", "test"]}
 
 
+def runners(tree: Tree, out: dict) -> None:
+    """What `make profile-init` knew before is Vitest, Jest by its own name, and ESLint."""
+    names_, was = tree.npm, ["node", "--test"]
+    instead = (
+        ["node", "node_modules/jest/bin/jest.js"] if "jest-expo" in names_ else
+        ["node", "node_modules/mocha/bin/mocha.js"] if "mocha" in names_ else was
+    )  # fmt: skip
+    for one in (*out["full"], out["tests"]):
+        if one.get("run") == was:
+            one["run"] = instead
+    if "oxlint" in names_:
+        check(out, "fast", ["node", "node_modules/oxlint/bin/oxlint",
+                            "--no-error-on-unmatched-pattern"], files=JS_FILES)  # fmt: skip
+
+
+_BRACES = re.compile(  # a brace in a string or a comment is none
+    r""""(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|//[^\n]*|/\*.*?\*/|[{}]""", re.S
+)
+
+
+def _without(text: str, keys: str) -> str:
+    """`text` without the blocks of `keys`, however deep they are."""
+    while m := re.search(rf"\b({keys})\b[\"']?\s*:\s*\{{", text):
+        depth, end = 1, len(text)
+        for one in _BRACES.finditer(text, m.end()):
+            depth += {"{": 1, "}": -1}.get(one[0], 0)
+            if not depth:
+                end = one.end()
+                break
+        text = text[: m.start()] + text[end:]
+    return text
+
+
+def _patterns(text: str) -> list[str]:
+    """The test files a runner's settings name, as globs; what is no plain glob is left out."""
+    found = []
+    # settings with an `include` of another kind: the files to measure, to check, to bundle
+    text = _without(text, "coverage|typecheck|benchmark|optimizeDeps|deps")
+    for listed in re.findall(r"\b(?:include|testMatch)\b[\"']?\s*:\s*\[([^\]]*)\]", text):
+        for glob in re.findall(r"[\"'`]([^\"'`]+)[\"'`]", listed):
+            m = re.search(r"\{([^{}]*)\}", glob)
+            ends = m.group(1).split(",") if m else [""]
+            found += [glob.replace(m.group(0), e) if m else glob for e in ends]
+    for said in re.findall(r"\btestRegex\b[\"']?\s*:\s*[\"']([^\"']+)\$[\"']", text):
+        found.append("**/*" + said.removeprefix(".*").replace("\\", ""))
+    return [g.removeprefix("./") for g in found if re.fullmatch(r"[\w./*-]+", g)]
+
+
+# a script that runs all of a suite has only these words; one more may leave a part of it out
+WHOLE = re.compile(
+    r"(\s+(run|--run|(--config|-c)(=|\s+)\S+|--runInBand|-i|--passWithNoTests|--forceExit|--verbose"
+    r"|--silent(=\S+)?|--detectOpenHandles|--no-file-parallelism|--no-cache|--no-coverage|--ci"
+    r"|--no-isolate|--logHeapUsage|--bail(=\d+)?|--(watch|watchAll|coverage)=false"
+    r"|--poolOptions\.[\w.]+(=\S+)?|--root(Dir)?(=|\s+)\."
+    r"|--(reporters?|pool|environment|testTimeout|hookTimeout|maxWorkers|retry|mode)"
+    r"(=|\s+)[\w./@%-]+))+"
+)
+A_TEST = re.compile(  # the name of a script that tests, and does not only prepare for it
+    r"(test|e2e)s?([\W_](?!install$)|$)"
+    r"|(?!.*\b(build|start|serve|dev|up|down|install|setup|reset|migrate|seed|docker|open|report|lint)\b)"
+    r".*[\W_](test|e2e)s?$"
+)
+ANOTHER_WAY = re.compile(r"\s(--(watch|ui|inspect|coverage|update)|-[uw]\b)", re.IGNORECASE)
+
+
+def suites(tree: Tree, out: dict) -> None:
+    """Further suites, each a script with settings of its own: `test:e2e` of a new Nest project
+    is `vitest run --config ./vitest.config.e2e.ts` (`jest --config ./test/jest-e2e.json` before
+    its version 12). The runner by itself leaves their files out, and is green."""
+    runs = {"vitest": ["node", "node_modules/vitest/vitest.mjs", "run"],
+            "jest": ["node", "node_modules/jest/bin/jest.js"]}  # fmt: skip
+    seen = {p for p in tree.paths if re.fullmatch(r"(vite|vitest|jest)\.config\.\w+", p)}
+    usual = [g for p in sorted(seen) for g in _patterns(tree.read(p))]
+    usual += _patterns(json.dumps(tree.json("package.json").get("jest") or {}))
+    usual = usual or ["**/*.test.*", "**/*.spec.*", "**/__tests__/**"]
+    scripts = {n: str(s) for n, s in (tree.json("package.json").get("scripts") or {}).items()}
+    by_file: dict[str, list[str]] = {}
+    for name, said in scripts.items():
+        m = re.search(r"\b(vitest|jest)\b.*\s(?:--config|-c)(?:=|\s+)(\S+)", said)
+        file = os.path.normpath(m.group(2)) if m else ""
+        if name != "test" and A_TEST.match(name) and file in tree.paths and file not in seen:
+            by_file.setdefault(file, []).append(name)
+    for file, those in by_file.items():
+        # one that watches, measures, writes the snapshots anew or takes some of the tests
+        # (`-t smoke`, `--shard=1/2`) does not stand for the suite
+        plain = [n for n in those if re.fullmatch(r"[\w./,:=@* -]+", scripts[n])
+                 and {"run": runs.get(scripts[n].split()[0])} in out["full"]
+                 and WHOLE.fullmatch(" " + " ".join(scripts[n].split()[1:]))]  # fmt: skip
+        name = (plain or those)[0]
+        runner, *words = scripts[name].split()
+        if plain:
+            check(out, "full", [*runs[runner], *(w for w in words if w not in ("run", "--run"))])
+            for glob in _patterns(tree.read(file)):  # its tests are not `[tests] run`'s
+                mine = [p for p in tree.paths if checks_profile.matches(p, [glob])]
+                if mine and not any(checks_profile.matches(p, usual) for p in mine):
+                    out["tests"]["also"] = sorted({*out["tests"].get("also", []), glob})
+        else:
+            out["notes"].append(f"Tests that none of these commands runs: `{name}` in package.json."
+                                " Add its command by hand.")  # fmt: skip
+
+
 def vite(tree: Tree, out: dict) -> None:
+    if tree.npm & {"vite", "vitest"}:
+        # it bundles its settings into .vite-temp, and keeps what it learnt in .vite;
+        # TypeScript's notes go to .tmp where Vite's templates have them. Vitest's cache of
+        # translated modules stays read only: its key does not know tsconfig.json
+        out["toolchain"]["node_writes"] = [".tmp", ".vite", ".vite-temp"]
     if "vite" in tree.npm and tree.has("index.html"):  # an application: it has to build
         check(out, "full", ["node", "node_modules/vite/bin/vite.js", "build",
                             "--outDir", "/tmp/vite-build", "--emptyOutDir"])  # fmt: skip
+
+
+def projects(tree: Tree, out: dict) -> None:
+    """A tsconfig.json that only refers to others, as Vite's templates have it: `tsc --noEmit`
+    checks nothing there and is green. `tsc -b` alone reads references, but writes its notes
+    where they say, for those templates into node_modules: each project by itself, unless one
+    builds on another."""
+    plain = ["node", "node_modules/typescript/bin/tsc", "--noEmit"]
+    config = tree.json("tsconfig.json")
+    paths = [os.path.normpath(r["path"]) for r in config.get("references") or []]
+    if not paths or config.get("files") != [] or config.get("include"):
+        return
+    those = [tree.json(p if p.endswith(".json") else f"{p}/tsconfig.json") for p in paths]
+    each = [[*plain, "-p", p] for p in paths]
+    if any(one.get("references") for one in those):
+        each = [[*plain[:2], "-b"]]
+        if "tsbuildinfo" not in tree.read(".gitignore"):
+            out["notes"].append("`tsc -b` writes *.tsbuildinfo files: name them in .gitignore, or "
+                                "a change brings them along.")  # fmt: skip
+    if {"run": plain} in out["types"]:
+        out["types"].remove({"run": plain})
+        out["types"] += [{"run": run} for run in each]
 
 
 def deno(tree: Tree, out: dict) -> None:
@@ -195,6 +325,28 @@ def uv_groups(tree: Tree, out: dict) -> None:
         out["toolchain"]["uv_extras"] = found
 
 
+def uninstalled(tree: Tree, out: dict) -> None:
+    """Where uv or Poetry installs the project itself beside its packages, its tests import it.
+    A target image holds the packages alone: pytest is told the folder, unless its settings do."""
+    data = tree.toml("pyproject.toml")
+    settings = ("pyproject.toml", "pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini",
+                "tox.ini", "setup.cfg")  # fmt: skip
+    if (
+        "build-system" not in data
+        or table(data, "tool", "uv").get("package") is False
+        or any(re.search(r"(?m)^\s*pythonpath\s*=", tree.read(p)) for p in settings)
+    ):
+        return
+    code = [p for p in tree.paths if re.fullmatch(r"(src/.+|[^/]+/__init__)\.py", p)]
+    folders = {"src" if p.startswith("src/") else "." for p in code
+               if p.split("/")[0] not in ("tests", "test")}  # fmt: skip
+    if folders:
+        where = "src" if "src" in folders else "."
+        for one in (*out["full"], out["tests"]):
+            if one.get("run", [])[:1] == ["pytest"]:
+                one["run"] = [*one["run"], "-o", f"pythonpath={where}"]
+
+
 def gpu(tree: Tree, out: dict) -> None:
     """GPU libraries are not installed, their tests not run, and the profile says which."""
     locked = tree.has("uv.lock")
@@ -208,13 +360,32 @@ def gpu(tree: Tree, out: dict) -> None:
         names = {}
     found = {n for n in names if any(fnmatch.fnmatch(n, g) for g in GPU)}
     cuda = any(n.startswith("nvidia-") for n in found) or not locked
-    found |= {n for n in TORCH if n in names and cuda and "+cpu" not in names[n]}
+    found |= {n for n in TORCH if n in names and cuda and "+cpu" not in names[n]
+              or re.search(r"\+(cu|rocm)\d", names.get(n, ""))}  # fmt: skip
     if found:
         out["toolchain"]["python_skip"] = sorted(found)
         own = sorted(found & (tree.pypi | set(TORCH))) or sorted(found)
         out["notes"].append("Not installed and not tested here, for want of a GPU: "
                             + ", ".join(own) + ".")  # fmt: skip
-    options = table(tree.toml("pyproject.toml"), "tool", "pytest", "ini_options")
+        mypy = "".join(
+            tree.read(p) for p in ("pyproject.toml", "mypy.ini", ".mypy.ini", "setup.cfg")
+        )
+        if {"run": ["mypy", "."]} in out["types"] and "ignore_missing_imports" not in mypy:
+            out["notes"].append("mypy does not find them either: it needs `ignore_missing_imports` "
+                                "for each that the code imports.")  # fmt: skip
+    # pytest 9 reads [tool.pytest] itself, those before it only the table below it
+    pytest = table(tree.toml("pyproject.toml"), "tool", "pytest")
+    options = {**pytest, **table(pytest, "ini_options")}
+    if own_file := tree.has("pytest.toml", ".pytest.toml"):  # pytest 9: it goes first
+        options = table(tree.toml(own_file), "pytest")
+    for path, section in (("pytest.ini", "pytest"), (".pytest.ini", "pytest"),
+                          ("tox.ini", "pytest"), ("setup.cfg", "tool:pytest")):  # fmt: skip
+        own = configparser.RawConfigParser()
+        with contextlib.suppress(configparser.Error):
+            own.read_string(tree.read(path))
+        if own.has_section(section) and not own_file:
+            options = dict(own[section])
+            break
     given = options.get("markers", [])
     lines = (
         given.splitlines() if isinstance(given, str) else given if isinstance(given, list) else []
@@ -234,11 +405,18 @@ def gpu(tree: Tree, out: dict) -> None:
 
 
 def expo(tree: Tree, out: dict) -> None:
-    if tree.npm & {"expo", "react-native"}:
-        out["notes"].append(
-            "Only the JavaScript tests run here. Native iOS and Android builds need Xcode or "
-            "the Android SDK and stay outside the swarm's checks."
-        )
+    if not tree.npm & {"expo", "react-native"}:
+        return
+    out["notes"].append(
+        "Only the JavaScript tests run here. Native iOS and Android builds need Xcode or "
+        "the Android SDK and stay outside the swarm's checks."
+    )
+    # Jest's cache is empty in each run: the first test that renders also compiles React
+    # Native, and on a busy machine that alone takes longer than Jest's 5 seconds for a test
+    if not any("testTimeout" in tree.read(p) for p in tree.like("package.json", "jest.config.*")):
+        for one in (*out["full"], out["tests"]):
+            if one.get("run") == ["node", "node_modules/jest/bin/jest.js"]:
+                one["run"] = [*one["run"], "--testTimeout=30000"]
 
 
 def protobuf(tree: Tree, out: dict) -> None:
@@ -279,23 +457,44 @@ def rego(tree: Tree, out: dict) -> None:
                                             "run": ["opa", "test", *where]}  # fmt: skip
 
 
+def also(tree: Tree, out: dict, tests: list[str]) -> None:
+    """[tests] also: tests another check runs. One pattern for a folder's files of one kind,
+    where all of them are tests; else each by its name."""
+    found = []
+    for path in tests:
+        top, name = tops([path])[0], os.path.basename(path)
+        kind = "*.test" + os.path.splitext(name)[1] if ".test." in name else (
+            "*" + os.path.splitext(name)[1])  # fmt: skip
+        pattern = f"{top}/**/{kind}"
+        all_ = [p for p in tree.paths if checks_profile.matches(p, [pattern])]
+        found.append(pattern if top != "." and set(all_) <= set(tests) else path)
+    out["tests"]["also"] = sorted({*out["tests"].get("also", []), *found})
+
+
 def semgrep(tree: Tree, out: dict) -> None:
-    rules = [p for p in tree.like("*.yml", "*.yaml") if re.search(r"(?m)^rules:\s*$", tree.read(p))
+    files = tree.like("*.yml", "*.yaml")
+    rules = [p for p in files if re.search(r"(?m)^rules:\s*$", tree.read(p))
              and re.search(r"(?m)^\s+languages:", tree.read(p))]  # fmt: skip
     if not rules:
         return
     tool(out, "semgrep")
+    # the rules are read and must be valid, also where they have tests: a rule that cannot be
+    # read has none that fail. /media is an empty folder. Where other YAML files lie between
+    # them, as in the root, the rules are named one by one
+    configs: list[str] = []
+    for top in tops(rules):
+        there = [p for p in files if top == "." or p.startswith(f"{top}/")]
+        only = top != "." and all(p in rules or ".test." in p for p in there)
+        configs += [top] if only else [p for p in there if p in rules]
+    check(out, "full", ["semgrep", "scan", "--metrics=off",
+                        *(w for c in configs for w in ("--config", c)), "/media"])  # fmt: skip
     stems = {os.path.splitext(p)[0].removesuffix(".test") for p in rules}
     tested = {os.path.splitext(p)[0].removesuffix(".test") for p in tree.paths if p not in rules}
     if stems & tested:  # each rule's own examples, `ruleid:` and `ok:`
         for top in tops(rules):
             check(out, "full", ["semgrep", "scan", "--test", top])
-        return
-    # the rules are read and must be valid; /media is an empty folder. In the root's own are
-    # other YAML files, which are no rules
-    where = tops(rules)
-    configs = [w for top in (rules if where == ["."] else where) for w in ("--config", top)]
-    check(out, "full", ["semgrep", "scan", "--metrics=off", *configs, "/media"])
+        also(tree, out, [p for p in tree.paths if p not in rules
+                         and os.path.splitext(p)[0].removesuffix(".test") in stems])  # fmt: skip
 
 
 def kyverno(tree: Tree, out: dict) -> None:
@@ -307,14 +506,23 @@ def kyverno(tree: Tree, out: dict) -> None:
         tool(out, "kyverno", "1.19" if old else "")
         for top in tops(tests):
             check(out, "full", ["kyverno", "test", top])
+        out["tests"]["also"] = sorted({*out["tests"].get("also", []), *(
+            "**/.kyverno-test/**" if ".kyverno-test/" in p else f"**/{os.path.basename(p)}"
+            for p in tests)})  # fmt: skip
 
 
 def supabase(tree: Tree, out: dict) -> None:
-    if tree.has("supabase/config.toml"):
+    # `supabase init` makes a config.jsonc by now, and the CLI reads all of these
+    if tree.has(*(f"supabase/config.{kind}" for kind in ("toml", "jsonc", "json"))):
         tool(out, "supabase")  # `supabase migration new`; most of it needs Docker or a network
     if any(p.startswith("supabase/migrations/") and p.endswith(".sql") for p in tree.paths):
         tool(out, "squawk")  # a change's own: those before it have run, and stay as they are
-        check(out, "fast", ["squawk"], files=["supabase/migrations/*.sql"])
+        # the CLI runs a file whole or not at all: no statement has to stand a second run.
+        # Settings of the repository's own have the say
+        run = (
+            ["squawk"] if tree.has(".squawk.toml") else ["squawk", "--exclude=prefer-robust-stmts"]
+        )
+        check(out, "fast", run, files=["supabase/migrations/*.sql"])
 
 
 def worker(tree: Tree, out: dict) -> None:
@@ -345,6 +553,35 @@ def query(address: str) -> str:
     return "?" + "&".join(kept) if kept else ""
 
 
+PARTS = {  # a connection said in parts, as POSTGRES_SERVER, POSTGRES_PORT, … do: what each is
+    "host": ("HOST", "HOSTNAME", "SERVER"),
+    "port": ("PORT",),
+    "user": ("USER", "USERNAME"),
+    "password": ("PASSWORD", "PASS"),
+    "database": ("DB", "DATABASE", "DBNAME", "DB_NAME", "NAME"),
+}
+
+
+def in_parts(settings: dict[str, str], known: dict) -> dict[str, str]:
+    """The settings that name one part of the service's address each. Whose they are says the
+    name before them (POSTGRES_…, REDIS_…) or, for a database, its usual port (DB_PORT=5432)."""
+    env, there = {}, {"host", "port", *known.get("values", {})}
+    words = {s.upper() for s in known.get("signs", {}).get("schemes", [])}
+    for key in settings:
+        whose = next(
+            (key.removesuffix("_" + w) for w in PARTS["host"] if key.endswith("_" + w)), ""
+        )
+        if not whose:
+            continue
+        port = settings.get(f"{whose}_PORT", "")
+        if words & set(whose.split("_")) or (
+            "database" in there and port == str(known.get("port"))
+        ):
+            env |= {f"{whose}_{w}": f"{{{part}}}" for part, said in PARTS.items() for w in said
+                    if part in there and f"{whose}_{w}" in settings}  # fmt: skip
+    return env
+
+
 def beside(tree: Tree, out: dict) -> None:
     """[services]: by the packages, the settings' example and the compose files. What is a
     sign of which service is deploy/services/services.toml's (`signs`)."""
@@ -360,7 +597,7 @@ def beside(tree: Tree, out: dict) -> None:
     images = {n for p in composed for w, n in names(p, tree.read(p)) if w == "images"}
     for name, known in services.catalog().items():
         signs, default = known.get("signs", {}), known.get("env", {})
-        env = {}
+        env = in_parts(settings, known)
         for key, value in settings.items():
             scheme, there, rest = value.partition("://")
             if there and scheme.split("+")[0] in signs.get("schemes", []):
@@ -381,6 +618,84 @@ def beside(tree: Tree, out: dict) -> None:
             out["services"][name] = {} if env == default else {"env": env}
 
 
+LAUNCHERS = {"npx", "bunx", "c8", "nyc", "cross-env", "dotenv", "env", "--"}
+AROUND = {"echo", "exit", "true", "rm", "rimraf", "mkdir", "cp", "sleep", "wait-on"}
+ELSEWHERE = {"--filter", "-F", "-r", "--recursive", "--workspaces", "--workspace", "-w", "-ws",
+             "--prefix", "-C", "--cwd"}  # fmt: skip
+ASIDE = {"test", "tests", "fixtures", "examples", "example", "testdata", "templates"}
+
+
+def _left(said: str, runs: list[list[str]]) -> str:
+    """The part of a package.json script that none of `runs` stands for, or ""."""
+    known = {os.path.basename(w).split(".")[0] for run in runs for w in run[:2]} - {"node"}
+    # the same place, said once more
+    same = r"--root(Dir)?(=|\s+)\.|--workspace(=|\s+)(\./)?vitest\.workspace\.\w+"
+    said = re.sub(rf"\s({same})(?=\s|$)", "", said)
+    for part in re.split(r"&&|\|\||;", said):
+        words = part.split()
+        if words[:1] == ["dotenv"] and "--" in words:
+            words = words[words.index("--") + 1 :]
+        while words and ("=" in words[0] or words[0] in LAUNCHERS):
+            words.pop(0)
+        name = os.path.basename(words[0]) if words else "true"
+        if name in ("npm", "pnpm", "yarn", "bun") and words[:2] != ["bun", "test"]:
+            if words[1:2] and words[1] in ("exec", "dlx", "x"):
+                name = os.path.basename(next((w for w in words[2:] if w != "--"), "true"))
+            elif not ELSEWHERE & {w.split("=")[0] for w in words}:
+                continue  # another script, which is looked at by itself
+        elif {"--root", "--rootDir", "--workspace"} & {w.split("=")[0] for w in words} or (
+            name == "cd" and words[1:2] not in ([], ["."], ["./"])
+        ):
+            return said  # the runner, in another folder
+        elif name == "cd":
+            continue
+        if name == "node":
+            inside = [w for w in words[1:] if "node_modules/" in w]
+            name = os.path.basename(inside[0]).split(".")[0] if inside else name
+            if "--test" in words and any(run[:2] == ["node", "--test"] for run in runs):
+                continue
+        if name not in known | AROUND or name in ("npm", "pnpm", "yarn"):
+            return " ".join(words)
+    return ""
+
+
+def unrun(tree: Tree, out: dict) -> None:
+    """Tests somebody wrote a script or a project for, and none of the commands runs: said."""
+    runs = [c["run"] for stage in ("fast", "types", "full") for c in out[stage]]
+    said = " ".join(out["notes"])
+    for name, script in (tree.json("package.json").get("scripts") or {}).items():
+        left = _left(str(script), runs) if A_TEST.match(name) else ""
+        if left and f"`{name}`" not in said and not ANOTHER_WAY.search(f" {left}"):
+            out["notes"].append(f"Not run by any of these commands: `{name}` of package.json "
+                                f"({left[:80]}). Add what works without a network.")  # fmt: skip
+    below: list[str] = []
+    for path in tree.like("package.json", "pyproject.toml", "pytest.ini", "requirements*.txt"):
+        folder = os.path.dirname(path)
+        if not folder or ASIDE & set(folder.split("/")):
+            continue
+        if path.endswith(".json"):
+            test = str(table(tree.json(path), "scripts").get("test", ""))
+            if test and "no test specified" not in test and _left(test, runs):
+                below.append(path)
+        elif not any(run[0] == "pytest" for run in runs):
+            wants = {n for w, n in names(path, tree.read(path)) if w == "pypi"}
+            if path.endswith(".txt") and not any(
+                re.search(r"(^|/)(test_\w+|\w+_test)\.py$", p)
+                for p in tree.paths
+                if p.startswith(f"{folder}/")
+            ):
+                continue
+            settings = path.endswith(".toml") and table(tree.toml(path), "tool", "pytest")
+            if (path.endswith(".ini") or settings or "pytest" in wants) and not any(
+                os.path.dirname(p) == folder for p in below
+            ):
+                below.append(path)
+    if below:
+        out["notes"].append("Projects of their own with tests that none of these commands runs: "
+                            + ", ".join(below[:5]) + (" and more" if below[5:] else "") + ". Add "
+                            'each by hand, as `["sh", "-c", "cd <folder> && …"]`.')  # fmt: skip
+
+
 def used(tree: Tree, out: dict) -> None:
     """[canon]: what the repository already stands on is not what a change brings in."""
     try:
@@ -397,8 +712,8 @@ def used(tree: Tree, out: dict) -> None:
 
 
 DETECTORS: tuple[Callable[[Tree, dict], None], ...] = (
-    python, uv_groups, gpu, bun, vite, deno, expo, worker, supabase, protobuf, rego, semgrep,
-    kyverno, beside, used,
+    python, uv_groups, uninstalled, gpu, runners, suites, bun, vite, projects, deno, expo, worker,
+    supabase, protobuf, rego, semgrep, kyverno, beside, used, unrun,
 )  # fmt: skip
 
 

@@ -1,0 +1,27 @@
+Fails: parseAmount
+
+diff --git a/src/__tests__/money-test.ts b/src/__tests__/money-test.ts
+index 620a022..c59bfa6 100644
+--- a/src/__tests__/money-test.ts
++++ b/src/__tests__/money-test.ts
+@@ -6,6 +6,7 @@ describe('parseAmount', () => {
+     ['12.5', 1250],
+     ['12,50', 1250],
+     [' 0.07 ', 7],
++    ['1,234.50', 123450],
+   ])('reads %j as %d cents', (text, cents) => {
+     expect(parseAmount(text)).toBe(cents);
+   });
+diff --git a/src/money.ts b/src/money.ts
+index e3f3dbc..b6eaae6 100644
+--- a/src/money.ts
++++ b/src/money.ts
+@@ -1,6 +1,6 @@
+-/** The cents of an amount as people type it ("12", "12.5", "12,50"), or null if it is none. */
++/** The cents of an amount as people type or paste it ("12", "12.5", "1,234.50"), or null. */
+ export function parseAmount(text: string): number | null {
+-  const match = /^(\d{1,6})(?:[.,](\d{1,2}))?$/.exec(text.trim());
++  const match = /^(\d{1,6})(?:[.,](\d{1,2}))?$/.exec(text.trim().replaceAll(',', ''));
+   if (!match) return null;
+   const [, whole, fraction = ''] = match;
+   return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));

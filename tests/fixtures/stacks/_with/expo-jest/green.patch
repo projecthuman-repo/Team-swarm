@@ -1,0 +1,83 @@
+diff --git a/src/SharesScreen.tsx b/src/SharesScreen.tsx
+index 16077ba..0e25dfd 100644
+--- a/src/SharesScreen.tsx
++++ b/src/SharesScreen.tsx
+@@ -1,6 +1,7 @@
+-import { FlatList, StyleSheet, Text, View } from 'react-native';
++import { FlatList, Share, StyleSheet, Text, View } from 'react-native';
+
+ import { Button } from './Button';
++import { describeSplit } from './message';
+ import { formatAmount } from './money';
+ import { split, type Bill } from './split';
+
+@@ -10,7 +11,8 @@ type Props = {
+ };
+
+ export function SharesScreen({ bill, onBack }: Props) {
+-  const { total, shares } = split(bill);
++  const result = split(bill);
++  const { total, shares } = result;
+
+   return (
+     <View style={styles.screen}>
+@@ -26,6 +28,7 @@ export function SharesScreen({ bill, onBack }: Props) {
+           </Text>
+         )}
+       />
++      <Button label="Send" onPress={() => Share.share({ message: describeSplit(result) })} />
+       <Button label="Back" onPress={onBack} />
+     </View>
+   );
+diff --git a/src/__tests__/SharesScreen-test.tsx b/src/__tests__/SharesScreen-test.tsx
+new file mode 100644
+index 0000000..3e4ed2c
+--- /dev/null
++++ b/src/__tests__/SharesScreen-test.tsx
+@@ -0,0 +1,26 @@
++import { render, screen, userEvent } from '@testing-library/react-native';
++import { Share } from 'react-native';
++
++import { describeSplit } from '../message';
++import { SharesScreen } from '../SharesScreen';
++
++it('names each different share once', () => {
++  expect(describeSplit({ total: 1000, shares: [334, 333, 333] })).toBe(
++    'Total 10.00\n1 x 3.34\n2 x 3.33',
++  );
++  expect(describeSplit({ total: 900, shares: [450, 450] })).toBe('Total 9.00\n2 x 4.50');
++});
++
++it('hands the split to the share sheet', async () => {
++  const share = jest
++    .spyOn(Share, 'share')
++    .mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
++  const user = userEvent.setup();
++  await render(
++    <SharesScreen bill={{ cents: 2000, tipPercent: 10, people: 4 }} onBack={jest.fn()} />,
++  );
++
++  await user.press(screen.getByRole('button', { name: 'Send' }));
++
++  expect(share).toHaveBeenCalledWith({ message: 'Total 22.00\n4 x 5.50' });
++});
+diff --git a/src/message.ts b/src/message.ts
+new file mode 100644
+index 0000000..09c909d
+--- /dev/null
++++ b/src/message.ts
+@@ -0,0 +1,14 @@
++import { formatAmount } from './money';
++import type { Split } from './split';
++
++/** The split as a text to send: one line for each different share, not one for each person. */
++export function describeSplit({ total, shares }: Split): string {
++  const payers = new Map<number, number>();
++  for (const share of shares) {
++    payers.set(share, (payers.get(share) ?? 0) + 1);
++  }
++  return [
++    `Total ${formatAmount(total)}`,
++    ...Array.from(payers, ([share, count]) => `${count} x ${formatAmount(share)}`),
++  ].join('\n');
++}

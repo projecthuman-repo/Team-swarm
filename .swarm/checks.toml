@@ -52,7 +52,8 @@ paths = ["tests/**"]
 run = ["pytest", "-q"]
 
 [protected]
-paths = [".forgejo/**", ".github/**"]
+# deploy/tools: what target images are built with (lane D); a person updates it
+paths = [".forgejo/**", ".github/**", "deploy/tools/**"]
 
 [timeouts]
 fast = 300
@@ -62,6 +63,9 @@ full = 1800
 [toolchain]
 python = "3.12"
 node = "22" # relay/, deploy/codex/ and a fixture have npm lockfiles
+# lockfiles of projects that are test data, and of tools with an image of their own: this
+# project's image has no cache for them
+ignore = ["tests/fixtures/stacks/**", "tests/fixtures/services/**", "tests/fixtures/toolchains/**", "deploy/tools/**"]
 # what the tests need beside the default groups (they skip or fail without)
 uv_groups = ["agent"]
 uv_extras = ["orchestration"]

@@ -1,0 +1,24 @@
+rules:
+  - id: request-without-timeout
+    languages: [python]
+    severity: ERROR
+    message: >-
+      requests waits forever unless it is told otherwise: one slow neighbour then holds every
+      worker. Give `timeout=`, in seconds.
+    metadata:
+      category: reliability
+    patterns:
+      - pattern-either:
+          - pattern: requests.$METHOD(...)
+          - patterns:
+              - pattern-inside: |
+                  $SESSION = requests.Session()
+                  ...
+              - pattern: $SESSION.$METHOD(...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(get|post|put|patch|delete|head|options|request)$
+      - pattern-not: requests.$METHOD(..., timeout=$SECONDS, ...)
+      - pattern-not: $SESSION.$METHOD(..., timeout=$SECONDS, ...)
+      - pattern-not: requests.$METHOD(..., **$OPTIONS)
+      - pattern-not: $SESSION.$METHOD(..., **$OPTIONS)

@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "short-links",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  // Neither is a secret: what the publishable key may do is what the policies in
+  // supabase/migrations allow.
+  "vars": {
+    "SUPABASE_URL": "https://example.supabase.co",
+    "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_example"
+  }
+}

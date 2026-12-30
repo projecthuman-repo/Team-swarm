@@ -43,3 +43,10 @@ Every file, command, variable or default this lane touched. Nothing is removed.
 | `scripts/forgejo_provision.sh`, `scripts/forgejo_gates.sh`, `scripts/start.sh` | extended | D5 — says whose data the server has; `<name>.password` is the running server's, and `<name>.password.<series>` keeps each; `--secret-stdin=true`; the runner starts again with a new server; the setting is kept |
 | `docs/STACKS.md`, `docs/TROUBLESHOOTING.md` | extended | D5 |
 | `tests/test_lane_d_forgejo.py`, `tests/fixtures/forgejo/` | new | D5 |
+| `tests/fixtures/stacks/<name>/`, `tests/fixtures/stacks/_with/<name>/`, `tests/test_lane_d_stacks.py` | new | D3 — eight small projects, the profile proposed for each, a good change and a failing one |
+| `scripts/lane_d_shapes.sh`, `scripts/lane_d_proofs.sh shape <name>` | new | D3 — one shape on the running swarm; one without a server |
+| `scripts/profile_stack.py` | extended | D3 — proposes further runners, suites, linters, services said in parts, GPU packages and markers; `make profile-init` only proposes |
+| `[toolchain] node_writes`, `[toolchain] ignore`, `[tests] also` | new | D3 — **unset = as before** |
+| `agent/toolchain.py`, `agent/checks_profile.py`, `agent/sandbox.py`, `scripts/target_image.py`, `deploy/Containerfile.target` | extended | D3 — the three keys |
+| `.swarm/checks.toml` | extended | D3 — `ignore`: the lockfiles of the fixtures and of `deploy/tools/` are not this repository's own |
+| `docs/STACKS.md`, `conventions/checks-profile.md` | extended | D3 |

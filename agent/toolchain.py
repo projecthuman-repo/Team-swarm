@@ -29,10 +29,13 @@ repository whose profile does not name the tool is handled as before.
 
 from __future__ import annotations
 
+import glob
 import json
 import os
 import re
 import shlex
+import shutil
+import tempfile
 import tomllib
 from typing import Any
 
@@ -45,6 +48,7 @@ ARCHES = ("amd64", "arm64")
 LOCKFILES = {"bun.lock": "bun", "bun.lockb": "bun", "deno.lock": "deno", "poetry.lock": "poetry"}
 MANIFESTS = {"bun": ("package.json",), "deno": ("deno.json", "deno.jsonc"),
              "poetry": ("pyproject.toml",)}  # fmt: skip
+SCRATCH = "/tmp/swarm-deps"  # deploy/Containerfile.target leads `node_writes` there
 # commands the agent itself runs: a further tool may not stand in front of them
 RESERVED = re.compile(r"(python|pip|pytest|node|uv|git|sh|bash|env|aider|codex|jq)[\d.]*\Z")
 _NAME = r"[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?"
@@ -138,6 +142,16 @@ def parse(chain: dict) -> list[str]:
         isinstance(n, str) and re.fullmatch(_NAME, n) for n in skip
     ):
         raise ToolchainError("python_skip is a list of Python packages, in lower case")
+    writes = chain.get("node_writes", [])
+    if not isinstance(writes, list) or not all(
+        isinstance(n, str) and re.fullmatch(rf"\.{_NAME}", n) and n not in (".bin", ".pnpm")
+        for n in writes
+    ):
+        raise ToolchainError("node_writes is a list of folders of node_modules that a tool "
+                             'writes to, such as ".vite-temp"')  # fmt: skip
+    ignored = chain.get("ignore", [])
+    if not isinstance(ignored, list) or not all(isinstance(p, str) and p for p in ignored):
+        raise ToolchainError("ignore is a list of paths whose lockfiles are not this project's")
     if "containerfile" not in chain:
         return []
     path = chain["containerfile"]
@@ -258,6 +272,29 @@ def deno_workspace(folder: str) -> bool:
         except (OSError, ValueError):
             continue
     return False
+
+
+def fresh(root: str) -> None:
+    """The folders the profile's `node_writes` names are links out of the read-only
+    `node_modules` of the caches in `root`. What they lead to is empty before every gate and
+    every scratch worktree: what a tool kept there, or the code under test put there, was made
+    of another state of the repository. One gate runs at a time in a container."""
+    if os.path.lexists(SCRATCH):
+        old = tempfile.mkdtemp(prefix="swarm-deps-", dir=os.path.dirname(SCRATCH))
+        if os.path.isdir(SCRATCH) and not os.path.islink(SCRATCH):
+            os.chmod(SCRATCH, 0o700)  # whatever the code under test made of it
+        os.rename(SCRATCH, os.path.join(old, "x"))
+        for here, folders, _ in os.walk(old):
+            for name in folders:
+                if not os.path.islink(os.path.join(here, name)):
+                    os.chmod(os.path.join(here, name), 0o700)
+        shutil.rmtree(old, ignore_errors=True)
+    for modules in glob.glob(os.path.join(glob.escape(root), "*", "node_modules")):
+        with os.scandir(modules) as entries:
+            links = [os.readlink(e.path) for e in entries if e.name[0] == "." and e.is_symlink()]
+        for path in links:
+            if path.startswith(SCRATCH + "/"):
+                os.makedirs(path, mode=0o700, exist_ok=True)
 
 
 def deno_env(cache: str) -> dict[str, str]:

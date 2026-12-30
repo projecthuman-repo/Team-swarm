@@ -53,6 +53,15 @@ RUN set -eu; [ ! -s /etc/fetch_ca.pem ] || export NODE_EXTRA_CA_CERTS=/etc/fetch
       if [ -d "$dir/node_modules" ]; then \
         key="$(basename "$dir")"; mkdir -p "/out/$key"; mv "$dir/node_modules" "/out/$key/"; \
       fi; \
+    done; \
+    # what a tool writes into node_modules leads out of the read-only image (`node_writes`)
+    for list in /opt/swarm-deps/*/writes; do \
+      [ -f "$list" ] || continue; key="$(basename "$(dirname "$list")")"; \
+      [ -d "/out/$key/node_modules" ] || continue; \
+      while read -r name; do \
+        rm -rf "/out/$key/node_modules/$name"; \
+        ln -s "/tmp/swarm-deps/$key/$name" "/out/$key/node_modules/$name"; \
+      done < "$list"; \
     done
 
 # --- Python dependency caches: the target's own lock, in its own venv --------
@@ -133,6 +142,10 @@ RUN set -eu; mkdir -p /out; export PATH="/opt/swarm-tools/bin:$PATH"; \
              mkdir -p "/out/$key"; mv "$venv" "/out/$key/venv" ;; \
         *) ;; \
       esac; \
+      [ ! -f "$dir/writes" ] || [ ! -d "/out/$key/node_modules" ] || while read -r name; do \
+        rm -rf "/out/$key/node_modules/$name"; \
+        ln -s "/tmp/swarm-deps/$key/$name" "/out/$key/node_modules/$name"; \
+      done < "$dir/writes"; \
     done; \
     [ ! -f /opt/swarm-deps/kinds ] || cp /opt/swarm-deps/kinds /out/kinds
 

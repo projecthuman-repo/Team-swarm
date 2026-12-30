@@ -1,0 +1,6 @@
+# data.kubernetes.registries
+trusted:
+  - registry.acme.example
+  - ghcr.io
+exempt_namespaces:
+  - kube-system

@@ -37,6 +37,9 @@ ok = [0, 5]                      # exit codes that count as green; default [0]
 [tests]
 paths = ["tests/**", "**/test_*.py", "**/*.test.*"]   # globs that identify test files
 run = ["pytest", "-q"]                                # runs a given list of test files (appended)
+also = ["rules/**/*.py"]         # optional: tests that `run` does not run, but a check above
+                                 #   (Semgrep's examples, an end-to-end suite); protected
+                                 #   like those of `paths`, and never given to `run`
 
 [protected]
 paths = [".forgejo/**"]          # never changed by the agent (Q6), beside the tests and this file
@@ -64,6 +67,8 @@ uv_groups = ["agent"]            # optional, for the uv.lock nearest the root: g
 uv_extras = ["postgres"]         #   extras the checks need beside the default ones
 apt = ["make", "jq"]             # optional: Debian packages the checks need
 python_skip = ["cupy-cuda12x"]   # optional: locked packages not to install (no GPU here)
+node_writes = [".vite-temp"]     # optional: folders of node_modules a tool writes to
+ignore = ["examples/**"]         # optional: where lockfiles are not this project's
 containerfile = ".swarm/Containerfile"   # optional: anything else, on the agent image
 
 [[toolchain.tools]]              # optional: a further tool, by name, version and checksum

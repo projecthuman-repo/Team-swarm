@@ -106,6 +106,8 @@ runs without a network.
 | `buf`, `protoc`, `opa`, `semgrep`, `supabase`, `wrangler`, `kyverno`, `squawk` | the tool |
 | `apt = ["jq"]` | Debian packages |
 | `python_skip = ["cupy-cuda12x"]` | locked Python packages that are left out: they need a GPU, which no check has (`uv.lock` and requirements files) |
+| `node_writes = [".vite-temp"]` | folders of `node_modules` that a tool writes to. The image is read-only; these lead to a folder under `/tmp` that is empty before every gate. Never name a cache of code there that one gate could read from another (`.vitest-cache`) |
+| `ignore = ["examples/**"]` | nothing: lockfiles there are not the project's (test data, examples), so the image has no cache for them and a change to them needs none. A manifest there that a lockfile of the project follows counts as ever |
 | `[[toolchain.tools]]` | a further tool by name, version, licence, address and SHA-256 per architecture |
 | `containerfile = ".swarm/Containerfile"` | anything else: built on the agent image, with `.swarm/` as its context |
 
@@ -133,6 +135,9 @@ runs without a network.
   cannot point. They need a Containerfile.
 - **Kyverno 1.20** no longer runs the `kyverno.io` policies (`ClusterPolicy`), only those of
   `policies.kyverno.io`; 1.19 is recorded beside it for the older ones.
+- **The project itself is not installed**, only what its lockfile names. Tests find its code
+  through `pythonpath` or an import from the root, and `importlib.metadata.version("<project>")`,
+  its console scripts and entry points are not there.
 - A profile that names none of this gives the image it gave before.
 
 `make profile-init TARGET=<checkout>` proposes the tools, and the commands that use them, from
@@ -144,7 +149,8 @@ the head of the profile.
 
 `[services]` of a profile names them; each comes with its usual settings, or with those `env`
 gives. `make profile-init` proposes them from the packages, the settings' example
-(`.env.example`) and the compose files.
+(`.env.example`) and the compose files. A connection said in parts (`POSTGRES_SERVER`,
+`POSTGRES_PORT`, or `DB_HOST` beside `DB_PORT=5432`) is taken as well as an address.
 
 | name | what | its settings, when the profile gives none |
 |---|---|---|
@@ -190,6 +196,46 @@ DB_URL = "postgresql://{user}:{password}@{host}:{port}/{database}?sslmode=disabl
 explains each key), a stage of the same name in `deploy/Containerfile.services` with its image
 in `deploy/images.lock` and its licence in `conventions/licensing.md`, and `check-<name>` in
 `deploy/compose.services.yaml`. `tests/test_lane_d_services.py` says what is missing.
+
+## The shapes: eight projects that show it
+
+`tests/fixtures/stacks/<name>` holds a small project of each kind, as somebody would bring it,
+without a profile. Beside each, under `_with/<name>/`, are the profile `make profile-init`
+proposes for it, unedited, and two changes: `green.patch`, and `failing.patch`, whose test
+fails.
+
+| shape | what it is | what runs in the gate |
+|---|---|---|
+| `nest-postgres-buf` | NestJS on Node 22, Protobuf with buf, an outbox from Postgres to NATS | oxlint, tsc, buf, Vitest and its end-to-end suite beside PostgreSQL and JetStream |
+| `fastapi-pgvector` | FastAPI on Python 3.12, search by vectors | ruff, mypy, pytest beside PostgreSQL with pgvector |
+| `vite-react-bun` | Vite, React 19, TypeScript, Tailwind, bun | eslint, tsc for each project, Vitest, the build |
+| `worker-supabase` | a Cloudflare Worker and Supabase migrations | squawk on the change's migrations, tsc, Vitest inside workerd, `wrangler deploy --dry-run` |
+| `express-jsonschema` | an Express service with JSON Schema | eslint, Node's own test runner |
+| `expo-jest` | an Expo app | eslint, tsc, Jest. Native builds need Xcode or the Android SDK: they are not run, and the profile says so |
+| `python-scientific` | numpy, scipy, pandas, with CuPy and PyTorch as further backends | ruff, mypy, pytest without the tests marked `gpu`. The GPU packages are left out, and the profile lists them |
+| `policy-opa-semgrep` | OPA policies, Semgrep rules, a Kyverno policy | `opa check`, `opa test`, Semgrep's rules and their examples, `kyverno test` |
+
+- `./scripts/lane_d_proofs.sh shape <name>` proposes, builds and judges one without a server.
+- `./scripts/lane_d_shapes.sh <name>` brings one to the running swarm with `make add-repo` and
+  opens the two changes as pull requests: the failing one stays open until the script closes it at
+  its end, the other is merged. The copy is the active repository afterwards.
+
+What the proposals do not reach:
+
+- `[tests] run` is one command. In a repository with several kinds of tests (OPA and Semgrep) it
+  is the first one's; the others' files are under `also`, protected like the rest, and run by
+  the full stage. A bug fix has to bring a test that `run` runs.
+- **A further suite** (`"test:e2e": "vitest run --config …"`) becomes a check of its own, and its
+  files go under `also` where the usual command surely does not run them. What it cannot take
+  over (`playwright test`, `turbo run test`, a script with more in it than the runner and its
+  words) and projects of their own below the root are named at the head of the profile.
+- Generated code is not compared with what `buf generate` gives today.
+- A linter of JavaScript is asked about the files of a change, not about the whole repository.
+- No check runs Supabase's migrations: squawk reads them. A repository's own settings
+  (`.squawk.toml`) have the say over the one rule the proposal leaves out.
+- A package installed after the image was built is not in it: a change of dependencies needs
+  `make add-repo` again (`docs/RUNBOOK.md`).
+- A browser, a simulator, a GPU, Cloudflare's or Supabase's own servers: none of them is there.
 
 ## The local Forgejo: which version, and whose data
 

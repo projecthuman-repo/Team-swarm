@@ -1,0 +1,117 @@
+diff --git a/src/index.ts b/src/index.ts
+index 2404d9e..46b1934 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -1,4 +1,4 @@
+-import { InvalidLink, isSlug, parseNewLink } from "./links";
++import { InvalidLink, isSlug, normalSlug, parseNewLink } from "./links";
+ import { Supabase, SupabaseError } from "./supabase";
+
+ const UNIQUE_VIOLATION = "23505";
+@@ -45,7 +45,9 @@ export default {
+         if (request.method === "POST") return await createLink(request, env);
+         return new Response(null, { status: 405, headers: { Allow: "POST" } });
+       }
+-      if (request.method === "GET") return await follow(pathname.slice(1), request, env);
++      if (request.method === "GET") {
++        return await follow(normalSlug(pathname.slice(1)), request, env);
++      }
+       return new Response(null, { status: 405, headers: { Allow: "GET" } });
+     } catch (error) {
+       if (error instanceof InvalidLink) return refused(422, error.message);
+diff --git a/src/links.ts b/src/links.ts
+index 75d2b1c..fad59eb 100644
+--- a/src/links.ts
++++ b/src/links.ts
+@@ -15,6 +15,11 @@ export function isSlug(slug: string): boolean {
+   return SLUG.test(slug) && !RESERVED.has(slug);
+ }
+
++/** People type a slug from paper: capitals mean the same as small letters. */
++export function normalSlug(slug: string): string {
++  return slug.toLowerCase();
++}
++
+ export function randomSlug(length = 7): string {
+   let slug = "";
+   while (slug.length < length) {
+@@ -37,8 +42,8 @@ export function parseNewLink(body: unknown, ownHost: string): NewLink {
+   if (target.host === ownHost) {
+     throw new InvalidLink("url leads back to this service");
+   }
+-  if (slug !== undefined && (typeof slug !== "string" || !isSlug(slug))) {
++  if (slug !== undefined && (typeof slug !== "string" || !isSlug(normalSlug(slug)))) {
+     throw new InvalidLink("slug has to be 3 to 32 of a-z, 0-9 and -, and not a reserved word");
+   }
+-  return { slug: slug ?? randomSlug(), target_url: target.href };
++  return { slug: slug === undefined ? randomSlug() : normalSlug(slug), target_url: target.href };
+ }
+diff --git a/supabase/migrations/20261210083000_slugs_without_capitals.sql b/supabase/migrations/20261210083000_slugs_without_capitals.sql
+new file mode 100644
+index 0000000..b90c422
+--- /dev/null
++++ b/supabase/migrations/20261210083000_slugs_without_capitals.sql
+@@ -0,0 +1,21 @@
++begin;
++set local lock_timeout = '2s';
++set local statement_timeout = '30s';
++
++-- links_slug_shape allows no capitals; whoever calls the function with some means the same
++create or replace function public.follow_link(p_slug text, p_country text default null)
++returns text
++language sql
++volatile
++security definer
++set search_path = ''
++as $$
++  with link as (
++    select id, target_url from public.links where slug = pg_catalog.lower(p_slug)
++  ), visit as (
++    insert into public.visits (link_id, country) select id, p_country from link
++  )
++  select target_url from link;
++$$;
++
++commit;
+diff --git a/test/capitals.test.ts b/test/capitals.test.ts
+new file mode 100644
+index 0000000..39c21fb
+--- /dev/null
++++ b/test/capitals.test.ts
+@@ -0,0 +1,36 @@
++import { exports } from "cloudflare:workers";
++import { afterEach, describe, expect, it, vi } from "vitest";
++import { parseNewLink } from "../src/links";
++
++/** What Supabase is asked for; it always knows the link. */
++function asked() {
++  const bodies: unknown[] = [];
++  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
++    bodies.push(await new Request(input, init).json());
++    return Response.json("https://example.org/a");
++  });
++  return bodies;
++}
++
++afterEach(() => {
++  vi.restoreAllMocks();
++});
++
++describe("capitals in a slug", () => {
++  it("are written as small letters", () => {
++    expect(parseNewLink({ url: "https://example.org", slug: "Docs-2026" }, "sho.rt").slug).toBe(
++      "docs-2026",
++    );
++  });
++
++  it("do not make a reserved word a slug", () => {
++    expect(() => parseNewLink({ url: "https://example.org", slug: "Links" }, "sho.rt")).toThrow();
++  });
++
++  it("lead to the same place", async () => {
++    const bodies = asked();
++    const response = await exports.default.fetch("https://sho.rt/DOCS", { redirect: "manual" });
++    expect(response.status).toBe(302);
++    expect(bodies).toMatchObject([{ p_slug: "docs" }]);
++  });
++});

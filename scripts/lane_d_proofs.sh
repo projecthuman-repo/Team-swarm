@@ -18,6 +18,7 @@
 #                                    repository
 #   lane_d_proofs.sh canon           D4: the gate over changes that add what the canon avoids,
 #                                    with and without the repository's answer
+#   lane_d_proofs.sh shape <name>    D3: one of tests/fixtures/stacks, without a server
 # Those of D5 have servers of their own, on 127.0.0.9, and need nothing that runs:
 #   lane_d_proofs.sh carried         D5: accounts, tokens, rules, a pull request, the hook and
 #                                    the runner of a Forgejo 11 are there on 15; a copy is kept
@@ -408,6 +409,43 @@ E
     red "the same once canon.toml has an entry for it" "Use the mail gateway"
     say "the canon turns the gate red, the repository's answer turns it green, and an entry in the file is enough"
     ;;
+  shape)
+    # D3 without a server: what profile-init proposes, the image, and the gate over the
+    # repository, a good change and one with a failing test. With Forgejo: scripts/lane_d_shapes.sh
+    name="${2:-}"
+    with="$FIXTURES/stacks/_with/$name"
+    [ -n "$name" ] && [ -d "$with" ] || die "usage: lane_d_proofs.sh shape <a folder of $FIXTURES/stacks>"
+    repo "$FIXTURES/stacks/$name"
+    tree="$work/$name"
+    [ ! -e "$tree/.swarm" ] || die "the fixture brings a profile: profile-init has nothing to propose"
+    # shellcheck disable=SC2016 # expanded inside the container
+    git -C "$tree" archive HEAD | "$RUNTIME" run --rm -i --network none -v "$PWD:/app:ro" -e SWARM_DOTENV_IGNORE=/app/deploy/.env \
+      -e PYTHONDONTWRITEBYTECODE=1 "$AGENT_TAG" sh -c 'mkdir /tmp/repo && tar -xf - -C /tmp/repo && python scripts/profile_init.py /tmp/repo' \
+      > "$work/profile" || die "profile-init proposes nothing"
+    diff "$with/checks.toml" "$work/profile" || die "profile-init proposes another profile than $with/checks.toml"
+    mkdir "$tree/.swarm" && cp "$work/profile" "$tree/.swarm/checks.toml" && commit "$tree"
+    build "$tree" "lane-d-$name:proof" || die "the image was not built"
+    names="$(python3 -c 'import sys, tomllib; print(*tomllib.load(open(sys.argv[1], "rb")).get("services", {}))' "$work/profile")"
+    # shellcheck disable=SC2086 # one service a word
+    [ -z "$names" ] || beside $names
+    gate "$tree" "lane-d-$name:proof" || die "the untouched repository is red"
+    echo "green: $name as it is"
+    for change in green failing; do
+      git -C "$tree" checkout -q -B change integration && git -C "$tree" apply --index "$PWD/$with/$change.patch" && commit "$tree" \
+        || die "$change.patch does not apply"
+      git -C "$tree" checkout -q -B integration change # what gate() takes
+      gate "$tree" "lane-d-$name:proof" HEAD~1 --pass-to-pass > "$work/$change" && said=green || said=red
+      git -C "$tree" reset -q --hard HEAD~1
+      case "$change $said" in
+        "green green") echo "green: a change with its test" ;;
+        "failing red") test="$(sed -n '1s/^Fails: //p' "$with/failing.patch")"
+          grep -m 2 -E '×|✖|●|FAIL|not ok' <<< "$(grep -F "$test" "$work/$change")" || { cat "$work/$change"; die "red for another reason than '$test'"; }
+          echo "red: a change with a failing test" ;;
+        *) cat "$work/$change"; die "$change.patch is $said" ;;
+      esac
+    done
+    say "$name: the proposed profile as it is, green without a network, a good change green and a failing test red"
+    ;;
   alone)
     git worktree add -q --detach "$work/before" "$BEFORE" || die "no worktree of $BEFORE"
     trap 'git worktree remove --force "$work/before"; rm -rf "${work:?}"; "$RUNTIME" rmi -f $images > /dev/null 2>&1' EXIT
@@ -557,5 +595,5 @@ E
     grep 'the password of swarm-admin is' "$work/said" || die "the password is still 11's"
     say "11 can be chosen, with what it had and from nothing"
     ;;
-  *) echo "usage: lane_d_proofs.sh tools|checksum|containerfile|unchanged|gate|services|sealed|canon|alone|pull|pushed|carried|eleven" >&2; exit 2 ;;
+  *) echo "usage: lane_d_proofs.sh tools|checksum|containerfile|unchanged|gate|services|sealed|canon|shape <name>|alone|pull|pushed|carried|eleven" >&2; exit 2 ;;
 esac

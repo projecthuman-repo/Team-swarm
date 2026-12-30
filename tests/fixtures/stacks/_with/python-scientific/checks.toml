@@ -1,0 +1,30 @@
+# Proposed by `make profile-init` (scripts/profile_init.py) — review, then
+# commit as .swarm/checks.toml. Format: conventions/checks-profile.md.
+
+# Not installed and not tested here, for want of a GPU: cupy-cuda13x, torch.
+# Tests marked gpu are not run: there is no GPU.
+
+[[fast]]
+run = ["ruff", "check", "--force-exclude"]
+files = ["**/*.py"]
+
+[[types]]
+run = ["mypy", "."]
+
+[[full]]
+run = ["ruff", "check", "."]
+
+[[full]]
+run = ["pytest", "-q", "-o", "pythonpath=src", "-m", "not gpu"]
+ok = [0, 5]
+
+[tests]
+paths = ["tests/**", "test/**", "**/test_*.py", "**/*_test.py"]
+run = ["pytest", "-q", "-o", "pythonpath=src", "-m", "not gpu"]
+
+[protected]
+paths = [".forgejo/**", ".github/**"]
+
+[toolchain]
+python = "3.12"
+python_skip = ["cuda-bindings", "cuda-core", "cuda-pathfinder", "cuda-toolkit", "cupy-cuda13x", "nvidia-cublas", "nvidia-cuda-cccl", "nvidia-cuda-cupti", "nvidia-cuda-nvrtc", "nvidia-cuda-runtime", "nvidia-cudnn-cu13", "nvidia-cufft", "nvidia-cufile", "nvidia-cusolver", "nvidia-cusparse", "nvidia-cusparselt-cu13", "nvidia-nccl-cu13", "nvidia-nvjitlink", "nvidia-nvshmem-cu13", "nvidia-nvtx", "nvmath-python", "torch", "triton"]

@@ -127,3 +127,34 @@ for each series, and that work made on one is not on the other.
 A runner that was registered on 11 stops when 15 answers, and stays stopped after it has
 been registered again until it is restarted. `scripts/forgejo_gates.sh` therefore remembers
 which container it registered with and restarts the runner when that is another.
+
+## LD-016 — A tool that writes into `node_modules` writes to a folder of the run (D3)
+
+Vite and Vitest put a bundled configuration and their caches under `node_modules`, which in a
+target image is read-only and shared. The agents that built the first shapes went around it with
+`--configLoader runner`, which cannot load every configuration. `node_writes` names those folders
+instead; the image has links there to folders under `/tmp`. `.bin` and `.pnpm` cannot be
+named: what is run comes from the image only.
+
+A reader then showed a red change turn green: Vitest 5 keeps translated modules in
+`.vitest-cache`, its key does not know `tsconfig.json`, and the second gate of a task read what
+the first had left. So these folders are empty before every gate and every scratch worktree,
+whatever is named, and `.vitest-cache` is not proposed: Vitest goes without it.
+
+## LD-017 — Tests that `[tests] run` does not run are named (D3)
+
+A profile has one command that is handed test files. A new file it cannot find makes it end with
+an error, which on the base read as "the new test fails without the change". So the profile
+names the others under `also`: protected like every test, run by a check of the full stage,
+never handed to `run`. The price: a bug fix whose only new test is an end-to-end one is asked
+for a test that `run` runs.
+
+## LD-018 — The shapes are written for this and not copied (D3)
+
+Each is a small service somebody could have brought, with real versions in its lockfile and
+nothing of any project of the owner's. Their manifests say MIT, as such projects do.
+
+## LD-019 — What a proposal does not know, it says (D3)
+
+Native builds, GPU packages, a script it cannot take apart: each is a comment at the head of the
+proposed profile. A detector never leaves tests out without a word.

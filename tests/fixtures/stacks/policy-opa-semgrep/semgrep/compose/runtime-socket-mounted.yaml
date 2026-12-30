@@ -1,0 +1,20 @@
+rules:
+  - id: runtime-socket-mounted
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      Whoever reaches the container runtime's socket is root on the host. Read-only does not
+      help: the file is not written to, it is spoken to.
+    metadata:
+      category: security
+    patterns:
+      - pattern-inside: |
+          services:
+            ...
+            $SERVICE:
+              ...
+              volumes: [...]
+      - pattern: $VOLUME
+      - metavariable-regex:
+          metavariable: $VOLUME
+          regex: ^/(var/)?run/(docker|podman/podman)\.sock(:|$)

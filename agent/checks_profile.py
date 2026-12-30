@@ -78,6 +78,7 @@ class Profile:
     types: list[Check] = field(default_factory=list)
     full: list[Check] = field(default_factory=list)
     tests_paths: list[str] = field(default_factory=list)
+    tests_also: list[str] = field(default_factory=list)  # tests that `run` cannot run
     tests_run: list[str] = field(default_factory=list)
     protected_paths: list[str] = field(default_factory=list)
     timeouts: dict[str, int] = field(default_factory=dict)
@@ -129,6 +130,7 @@ def parse(text: str) -> Profile:
             )
     tests = data.get("tests", {})
     profile.tests_paths = _strings(tests.get("paths", []), "[tests] paths")
+    profile.tests_also = _strings(tests.get("also", []), "[tests] also")  # lane D
     if "run" in tests:
         profile.tests_run = _argv(tests["run"], "[tests]")
     profile.protected_paths = _strings(data.get("protected", {}).get("paths", []),
@@ -138,7 +140,7 @@ def parse(text: str) -> Profile:
             raise ProfileError(f"[timeouts] {stage}: a stage name and a positive number of seconds")
         profile.timeouts[stage] = seconds
     toolchain = data.get("toolchain", {})
-    lists = (*TOOLCHAIN_LISTS, "tools", "python_skip")
+    lists = (*TOOLCHAIN_LISTS, "tools", "python_skip", "node_writes", "ignore")
     if not all(isinstance(v, str) for k, v in toolchain.items() if k not in lists):
         raise ProfileError("[toolchain] values are version strings")
     for name in TOOLCHAIN_LISTS:

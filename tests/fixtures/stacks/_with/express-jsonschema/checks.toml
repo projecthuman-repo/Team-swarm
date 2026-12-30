@@ -1,0 +1,23 @@
+# Proposed by `make profile-init` (scripts/profile_init.py) — review, then
+# commit as .swarm/checks.toml. Format: conventions/checks-profile.md.
+
+[[fast]]
+run = ["node", "node_modules/eslint/bin/eslint.js"]
+files = ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.mjs", "**/*.cjs"]
+
+[[full]]
+run = ["node", "--test"]
+
+[tests]
+paths = ["test/**", "tests/**", "**/__tests__/**", "**/*.test.*", "**/*.spec.*"]
+run = ["node", "--test"]
+
+[protected]
+paths = [".forgejo/**", ".github/**"]
+
+[toolchain]
+node = "22"
+
+# It already uses these, against conventions/canon.toml: a change may add more.
+[canon]
+allow = ["Express"]

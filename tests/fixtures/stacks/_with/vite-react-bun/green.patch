@@ -1,0 +1,91 @@
+diff --git a/src/App.tsx b/src/App.tsx
+index 84f43fa..4dc2255 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -2,6 +2,7 @@ import { useEffect, useReducer, useState } from 'react'
+ import { NO_FILTER, visible, type Filter } from './board/filter.ts'
+ import { load, save } from './board/storage.ts'
+ import { STATUSES, tasksReducer } from './board/tasks.ts'
++import { BoardProgress } from './components/BoardProgress.tsx'
+ import { TaskColumn } from './components/TaskColumn.tsx'
+ import { TaskFilter } from './components/TaskFilter.tsx'
+ import { TaskForm } from './components/TaskForm.tsx'
+@@ -25,6 +26,7 @@ export default function App() {
+         }}
+       />
+       <TaskFilter filter={filter} shown={shown.length} total={tasks.length} onChange={setFilter} />
++      <BoardProgress tasks={tasks} />
+       <div className="grid gap-4 md:grid-cols-3">
+         {STATUSES.map((status) => (
+           <TaskColumn
+diff --git a/src/board/progress.ts b/src/board/progress.ts
+new file mode 100644
+index 0000000..92c8f71
+--- /dev/null
++++ b/src/board/progress.ts
+@@ -0,0 +1,8 @@
++import type { Task } from './tasks.ts'
++
++/** How much of the board is done, in whole percent. It says 100 only when nothing is left. */
++export function percentDone(tasks: readonly Task[]): number {
++  if (tasks.length === 0) return 0
++  const done = tasks.filter((task) => task.status === 'done').length
++  return Math.floor((done / tasks.length) * 100)
++}
+diff --git a/src/components/BoardProgress.test.tsx b/src/components/BoardProgress.test.tsx
+new file mode 100644
+index 0000000..fce67e0
+--- /dev/null
++++ b/src/components/BoardProgress.test.tsx
+@@ -0,0 +1,28 @@
++import { render, screen } from '@testing-library/react'
++import { expect, it } from 'vitest'
++import type { Status, Task } from '@/board/tasks.ts'
++import { BoardProgress } from './BoardProgress.tsx'
++
++const board = (...states: Status[]): Task[] =>
++  states.map((status, n) => ({
++    id: String(n),
++    title: `Task ${String(n)}`,
++    status,
++    priority: 'normal',
++  }))
++
++it('says how much is done', () => {
++  render(<BoardProgress tasks={board('done', 'doing', 'todo')} />)
++  expect(screen.getByRole('progressbar', { name: 'Done' })).toHaveAttribute('value', '33')
++  expect(screen.getByText('33%')).toBeInTheDocument()
++})
++
++it('does not say 100% while a task is open', () => {
++  render(<BoardProgress tasks={board('todo', ...Array<Status>(299).fill('done'))} />)
++  expect(screen.getByText('99%')).toBeInTheDocument()
++})
++
++it('is not there on an empty board', () => {
++  const { container } = render(<BoardProgress tasks={[]} />)
++  expect(container).toBeEmptyDOMElement()
++})
+diff --git a/src/components/BoardProgress.tsx b/src/components/BoardProgress.tsx
+new file mode 100644
+index 0000000..e2c16a2
+--- /dev/null
++++ b/src/components/BoardProgress.tsx
+@@ -0,0 +1,17 @@
++import { useId } from 'react'
++import { percentDone } from '@/board/progress.ts'
++import type { Task } from '@/board/tasks.ts'
++
++export function BoardProgress({ tasks }: { tasks: readonly Task[] }) {
++  const id = useId()
++  if (tasks.length === 0) return null
++  const percent = percentDone(tasks)
++
++  return (
++    <div className="flex items-center gap-3 text-sm text-slate-600">
++      <label htmlFor={id}>Done</label>
++      <progress id={id} max={100} value={percent} className="h-2 flex-1 accent-brand" />
++      <span>{percent}%</span>
++    </div>
++  )
++}
