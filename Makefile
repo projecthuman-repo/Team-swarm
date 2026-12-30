@@ -31,19 +31,21 @@ ifneq ($(AGENT_MEM_LIMIT),)
 COMPOSE += -f deploy/compose.agent-mem-limit.yaml
 endif
 # F3: where the model server runs (container | container-nvidia | host), the
-# context window it loads a model with (OLLAMA_CONTEXT_LENGTH) and what a machine
+# context window it loads a model with (OLLAMA_CONTEXT_LENGTH), whether the agents
+# name that window too (MODEL_ONE_WINDOW) and what a machine
 # behind a proxy hands to image builds and model pulls — each on the make command
 # line, in the environment or in deploy/.env; scripts/runtime_inputs.sh says what
 # they mean. Unset, every command is what it was. Before AGENT_IMAGE's override,
 # which takes the agents' build away again.
 MODEL_SERVER ?= $(shell ./scripts/dotenv_value.sh MODEL_SERVER)
 OLLAMA_CONTEXT_LENGTH ?= $(shell ./scripts/dotenv_value.sh OLLAMA_CONTEXT_LENGTH)
+MODEL_ONE_WINDOW ?= $(shell ./scripts/dotenv_value.sh MODEL_ONE_WINDOW)
 FETCH_PROXY ?= $(shell ./scripts/dotenv_value.sh FETCH_PROXY)
 FETCH_CA ?= $(shell ./scripts/dotenv_value.sh FETCH_CA)
 FETCH_NETWORK ?= $(shell ./scripts/dotenv_value.sh FETCH_NETWORK)
 ifneq ($(MODEL_SERVER)$(OLLAMA_CONTEXT_LENGTH)$(FETCH_PROXY)$(FETCH_CA)$(FETCH_NETWORK),)
 RUNTIME_INPUTS = $(shell MODEL_SERVER='$(MODEL_SERVER)' \
-  OLLAMA_CONTEXT_LENGTH='$(OLLAMA_CONTEXT_LENGTH)' FETCH_PROXY='$(FETCH_PROXY)' \
+  OLLAMA_CONTEXT_LENGTH='$(OLLAMA_CONTEXT_LENGTH)' MODEL_ONE_WINDOW='$(MODEL_ONE_WINDOW)' FETCH_PROXY='$(FETCH_PROXY)' \
   FETCH_CA='$(FETCH_CA)' FETCH_NETWORK='$(FETCH_NETWORK)' \
   ./scripts/runtime_inputs.sh $(1) || echo refused-by-runtime_inputs.sh)
 BUILD_INPUTS := $(call RUNTIME_INPUTS,build)
@@ -200,11 +202,13 @@ relay: ## run the outbox relay on the host (needs node 22: cd relay && npm insta
 relay-cdc: ## CDC relay option: tail logical replication instead of polling
 	cd relay && npm run start:cdc
 
+# an agent on the host names the window under the same switch as one in a container
+ONE_WINDOW = OLLAMA_CONTEXT_LENGTH='$(if $(filter 1,$(MODEL_ONE_WINDOW)),$(OLLAMA_CONTEXT_LENGTH))'
 agent: ## run one agent worker on the host (AGENT_ROLE=backend|frontend|review|triage)
-	AGENT_ROLE=$(or $(ROLE),backend) python -m agent.agent_worker
+	$(ONE_WINDOW) AGENT_ROLE=$(or $(ROLE),backend) python -m agent.agent_worker
 
 graph: ## LangGraph orchestration option (HIL=1 to pause before work)
-	AGENT_ROLE=$(or $(ROLE),backend) python -m agent.orchestrator_langgraph
+	$(ONE_WINDOW) AGENT_ROLE=$(or $(ROLE),backend) python -m agent.orchestrator_langgraph
 
 crew: ## CrewAI role-modeling option (declarative planning crew)
 	python -m agent.crew_roles "$(or $(TITLE),demo: add a /healthz endpoint)"

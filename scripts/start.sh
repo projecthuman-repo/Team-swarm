@@ -9,6 +9,7 @@
 # remembered there:
 #   MODEL_SERVER   what doctor found        MODEL_TURNS=1   tasks take turns at the model
 #   AGENT_IMAGE    swarm-agent:dev          SWARM_LOCAL_CI=1
+#   MODEL_ONE_WINDOW=1  every request names OLLAMA_CONTEXT_LENGTH, if there is one
 #   FORGEJO_SSH_PORT  only where another program has 2222: the next free one
 #   HOSTPORTS      what this runtime needs  OLLAMA_CONTEXT_LENGTH=16384 (container mode)
 #   TASK_TIMEOUT_S, MAX_TASK_WALL_S, QUALITY_CHECK_TIMEOUT_S, AIDER_TIMEOUT
@@ -33,7 +34,7 @@ chmod go= deploy/.env # a directory with a default ACL (every GitHub codespace's
 [ -n "${FORGEJO_SSH_PORT:-}" ] || unset FORGEJO_SSH_PORT # empty is no choice, but compose would take it for one
 # given in the shell or on the command line: later commands must see the same
 for name in FETCH_PROXY FETCH_CA FETCH_NETWORK MODEL_SERVER MODEL_SERVER_HOST MODEL_SERVER_PORT \
-  OLLAMA_API_BASE OLLAMA_CONTEXT_LENGTH HOSTPORTS SWARM_BIND_ADDR FORGEJO_SSH_PORT SWARM_LOCAL_CI MODEL_TURNS \
+  OLLAMA_API_BASE OLLAMA_CONTEXT_LENGTH HOSTPORTS SWARM_BIND_ADDR FORGEJO_SSH_PORT SWARM_LOCAL_CI MODEL_TURNS MODEL_ONE_WINDOW \
   TASK_TIMEOUT_S MAX_TASK_WALL_S AIDER_TIMEOUT QUALITY_CHECK_TIMEOUT_S SANDBOX_TMPFS_SIZE; do
   keep_setting "$name"
 done
@@ -45,6 +46,8 @@ ssh_port="$(sed -n 's/^  FORGEJO_SSH_PORT=\([0-9]*\)$/\1/p' <<< "$found")" # onl
 [ -n "$(chosen SWARM_LOCAL_CI)" ] || add_setting SWARM_LOCAL_CI 1
 # Codex cannot work in the 4096 tokens Ollama gives a model on the processor
 [ "$mode" != container ] || [ -n "$(chosen OLLAMA_CONTEXT_LENGTH)" ] || add_setting OLLAMA_CONTEXT_LENGTH 16384
+# for a request that names another window Ollama loads the model anew
+[ -n "$(chosen MODEL_ONE_WINDOW)" ] || add_setting MODEL_ONE_WINDOW 1
 
 # --- the images ----------------------------------------------------------------------
 fetch_flags

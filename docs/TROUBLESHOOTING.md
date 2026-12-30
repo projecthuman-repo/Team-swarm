@@ -83,6 +83,7 @@ These concern the targets behind the seven commands. Most need the developer too
 | the full stack is down after the lite smoke | `make verify-integration` and the lite smoke take it down on the way | `make start` or `make finish-up` |
 | a failed task should run again | it ended, nothing repeats it | `make dlq-replay TASK=<the whole id>`; tasks from before migration 013 cannot be replayed |
 | Codex: `exceeds the available context size (4096)` | Ollama's window on a processor or a small GPU | `OLLAMA_CONTEXT_LENGTH=16384`; with `MODEL_SERVER=host`, where that Ollama is started |
+| `truncating input prompt` in the log of `ollama`, or an answer about a long file that loses its thread | the prompt and its answer do not fit into `OLLAMA_CONTEXT_LENGTH`, the window every request names with `MODEL_ONE_WINDOW=1` | a larger `OLLAMA_CONTEXT_LENGTH` in `deploy/.env`, then `make start` (32768 takes about 0.5 GB more than 16384); or `MODEL_ONE_WINDOW=0` there: aider names a window for each request |
 | the Strix scan ends without an answer | its first request has about 62,000 tokens, and the gateway gives up after 600 seconds | a GPU and `OLLAMA_CONTEXT_LENGTH=131072`; on a processor a scan takes a day or more |
 | the model gateway answers 401 | it needs a key | `scripts/gateway_key.sh` prints it |
 | agents end early when a memory limit is set | the workspace in `/tmp` counts against `AGENT_MEM_LIMIT` | a limit above `SANDBOX_TMPFS_SIZE` plus what the processes need |

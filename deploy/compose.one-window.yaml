@@ -1,0 +1,13 @@
+# MODEL_ONE_WINDOW=1 with OLLAMA_CONTEXT_LENGTH=<tokens> (lane G, F-10): the agents
+# name that window in every request for an Ornith model. Without this file aider names
+# another for each request, and for each other window Ollama loads the model anew (15 s
+# on a processor) and forgets what it has read. The prompt and its answer share the
+# window: of a longer prompt Ollama leaves the middle out.
+services:
+  agent-backend: &window
+    environment:
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:?tokens}
+  agent-frontend: *window
+  agent-review: *window
+  agent-triage: *window
+  mini-engine: *window

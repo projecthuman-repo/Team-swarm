@@ -109,6 +109,23 @@ def model_settings_on() -> bool:
     return os.environ.get("SWARM_MODEL_SETTINGS", "1") != "0"
 
 
+def model_num_ctx() -> int:
+    """F-10: the one window (tokens) every request of an engine names to Ollama.
+    aider names another for each request, and Ollama then loads the model anew and
+    forgets what it read. Compose and `make agent` give an agent OLLAMA_CONTEXT_LENGTH
+    only with MODEL_ONE_WINDOW=1; not there (0): aider's own, as before."""
+    return int(os.environ.get("OLLAMA_CONTEXT_LENGTH") or 0)
+
+
+def engine_env(env: dict) -> dict:
+    """The engine's environment. For aider with one window (F-10) also a fixed hash
+    seed: it keeps its read-only files in a set, so without one each repair names
+    them in another order and Ollama reads all of it again."""
+    if ENGINE != "aider" or not model_num_ctx():
+        return env
+    return {**env, "PYTHONHASHSEED": "0"}
+
+
 def model_settings(names: list[str]) -> list[dict]:
     """aider model-settings entries (its ModelSettings fields) for each Ornith
     model among `names`: the maker's sampling and reasoning tag. The edit
@@ -123,6 +140,8 @@ def model_settings(names: list[str]) -> list[dict]:
         extra: dict = {"top_p": ORNITH_TOP_P}
         if name.split("/", 1)[0] in ("ollama", "ollama_chat"):
             extra["top_k"] = ORNITH_TOP_K
+            if model_num_ctx():
+                extra["num_ctx"] = model_num_ctx()
         else:
             extra["extra_body"] = {"top_k": ORNITH_TOP_K}
         entries.append({
@@ -1854,6 +1873,11 @@ async def run_sandboxed_aider(
         before: dict = {}  # Q16 (C07): the existing tests' outcomes on the base, run once
         uncounted: list[str] = []  # P3: the last gate's test files without a verdict
 
+        async def engine_run(cmd: list[str], env: dict, check: bool) -> tuple[int, str]:
+            async with model_turns.turn(task.task_id, lambda: _heartbeat(workdir)):  # P1
+                _heartbeat(workdir)
+                return await _run(cmd, repo, env, TASK_TIMEOUT_S, check=check)
+
         async def engine_until_green(original: str, first: bool) -> tuple[bool, str]:
             """The engine run plus the grounded repair loop (T2.1/T2.6)."""
             prompt = original
@@ -1868,9 +1892,7 @@ async def run_sandboxed_aider(
                 # time) is charged what it spent before it fails the task as before
                 sealed = ENGINE in engines.SEALED and not ENGINE_CMD
                 try:
-                    async with model_turns.turn(task.task_id, lambda: _heartbeat(workdir)):  # P1
-                        _heartbeat(workdir)
-                        code, out = await _run(cmd, repo, env, TASK_TIMEOUT_S, check=not sealed)
+                    code, out = await engine_run(cmd, engine_env(env), check=not sealed)
                 except RuntimeError as err:  # D-102: what it spent before it failed counts
                     result.tokens_spent += parse_tokens(getattr(err, "output", ""))
                     raise

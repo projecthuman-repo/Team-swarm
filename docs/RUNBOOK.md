@@ -49,8 +49,8 @@ Istio's, NATS's and OpenSearch's do not yet.
    or `host` (Ollama on the machine itself; the service `ollama` becomes a
    forwarder of that one port, `deploy/model_forward.py`). Agents reach
    `http://ollama:11434` in every mode and have no way out in any.
-   `OLLAMA_CONTEXT_LENGTH` (tokens) is the window for requests that name none;
-   the Codex engine needs 16384.
+   `OLLAMA_CONTEXT_LENGTH` (tokens) is the window for requests that name none,
+   and with `MODEL_ONE_WINDOW=1` for aider's; the Codex engine needs 16384.
 3. **Behind a proxy**, also in `deploy/.env`: `FETCH_PROXY` (its URL, no
    credentials), `FETCH_CA` (absolute path of a PEM bundle to trust besides
    the public roots) and `FETCH_NETWORK=host` when the proxy listens on this

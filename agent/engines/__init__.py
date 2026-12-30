@@ -193,6 +193,8 @@ def setup(
         return ["-c", mini_builtin_config(), "-c", path, "-o", trajectory]
     args = ["--model", model, "--max-iterations", str(steps), "--timeout", str(seconds)]
     for key, value in sampling(model).items():
+        if key == "num_ctx":  # F-10: the runner has no such option; the server's is the same
+            continue
         if key == "extra_body":
             value = value.get("top_k")
             key = "top_k"
