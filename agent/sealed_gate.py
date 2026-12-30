@@ -40,8 +40,6 @@ import os
 import secrets
 import shutil
 
-from agent import acceptance
-
 MARKER = "SWARM-GATE-RESULT"
 DEFAULT_IMAGE = "swarm-agent:dev"
 IMAGE_CODE = "/app"  # where deploy/Containerfile.agent copies agent/
@@ -118,12 +116,10 @@ def container_env(env: dict) -> dict:
 
 
 def command(rt: str, name: str, workspace: str, base: str, verify_cmd: str, env: dict,
-            after: tuple[bool, str, bool] = (False, "off", False),
-            accept: dict | None = None) -> list[str]:  # fmt: skip
+            after: tuple[bool, str, bool] = (False, "off", False)) -> list[str]:  # fmt: skip
     """The full `run` command line for one gate. Carries no secret. `after`
     (Q16 C11): (pass-to-pass on, fail-to-pass mode, P3: the change's test files
-    must hold tests) for the gate's own checks after green, as the worker runs them.
-    `accept` (lane B, B3): the change is held to names, which come on stdin."""
+    must hold tests) for the gate's own checks after green, as the worker runs them."""
     pids, memory = limits()
     uid, gid = os.getuid(), os.getgid()
     cmd = [rt, "run", "--rm", "--name", name, "--network", "none", "--read-only",
@@ -149,7 +145,7 @@ def command(rt: str, name: str, workspace: str, base: str, verify_cmd: str, env:
         cmd += ["--pass-to-pass"]
     if after[1] != "off":
         cmd += ["--fail-to-pass", after[1]]
-    return cmd + (["--accept"] if accept else [])  # lane B: B3
+    return cmd
 
 
 async def ready(run) -> str | None:
@@ -179,10 +175,9 @@ async def ready(run) -> str | None:
     return None
 
 
-def parse(out: str, nonce: str, accept: dict | None = None) -> tuple[bool, str, dict]:
+def parse(out: str, nonce: str) -> tuple[bool, str, dict]:
     """(green, output, timings) from the container's output. Only the line
-    carrying this run's nonce counts; anything else is red — with `accept` (lane B,
-    B3) also a green one that does not say what became of each name."""
+    carrying this run's nonce counts; anything else is red."""
     prefix = f"{MARKER} {nonce} "
     lines = [line[len(prefix) :] for line in out.splitlines() if line.startswith(prefix)]
     red = {"stage1_ms": None, "stage2_ms": None}
@@ -204,8 +199,6 @@ def parse(out: str, nonce: str, accept: dict | None = None) -> tuple[bool, str, 
             timings["new_tests_fail_on_base"] = result["new_tests_fail_on_base"]
         if result.get("uncounted_tests"):  # P3
             timings["uncounted_tests"] = [str(p) for p in result["uncounted_tests"]]
-        if accept and (green or result.get("acceptance")):  # lane B: B3
-            timings["acceptance"] = acceptance.checked(result.get("acceptance"), accept)
     except (ValueError, KeyError, TypeError) as err:
         return (
             False,
@@ -217,20 +210,18 @@ def parse(out: str, nonce: str, accept: dict | None = None) -> tuple[bool, str, 
 
 async def run_gate(run, repo: str, base: str, verify_cmd: str, env: dict,
                    after: tuple[bool, str, bool] = (False, "off", False),
-                   accept: dict | None = None) -> tuple[bool, str, dict]:  # fmt: skip
+                   ) -> tuple[bool, str, dict]:  # fmt: skip
     """Run the gate over `repo` in a sealed container. -> (green, output,
-    timings; with `after`, new_tests_fail_on_base among them when known; with
-    `accept`, the tests and gates the change is held to: acceptance, their results)"""
+    timings; with `after`, new_tests_fail_on_base among them when known)"""
     rt = runtime()
     if rt is None:
         raise GateUnavailable("no container runtime (podman or docker, or RUNTIME) on this host")
     nonce = secrets.token_hex(16)
     name = f"swarm-gate-{secrets.token_hex(6)}"
-    cmd = command(rt, name, repo, base, verify_cmd, env, after, accept)
-    names = f"{json.dumps(accept)}\n" if accept else ""  # lane B: B3
+    cmd = command(rt, name, repo, base, verify_cmd, env, after)
     try:
         _, out = await run(cmd, repo, dict(os.environ), timeout_s(), check=False,
-                           stdin_data=f"{nonce}\n{names}".encode())  # fmt: skip
+                           stdin_data=f"{nonce}\n".encode())  # fmt: skip
     except TimeoutError:
         await run([rt, "rm", "-f", name], "/", dict(os.environ), 60, check=False)
         raise
@@ -240,4 +231,4 @@ async def run_gate(run, repo: str, base: str, verify_cmd: str, env: dict,
         raise
     except FileNotFoundError as err:
         raise GateUnavailable(f"{rt} is not runnable: {err}") from err
-    return parse(out, nonce, accept)
+    return parse(out, nonce)

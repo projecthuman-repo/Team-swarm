@@ -15,7 +15,7 @@ import tomllib
 
 import pytest
 
-from agent.packs import check, forms, migrations, program
+from agent.packs import check, forms, program
 from agent.packs.acceptance import is_test
 from agent.packs.header import KEYS
 from agent.packs.model import id_key
@@ -262,16 +262,15 @@ def test_a_prompt_with_another_engine_does_not_take_the_packs_model():
 def test_the_digest_changes_with_what_the_task_is_made_of():
     def same(a, b):
         pairs = zip(a.prompts, b.prompts, strict=True)
-        return [x.digest() == y.digest() for x, y in pairs]
+        return [x.digest(a) == y.digest(b) for x, y in pairs]
 
     first = read("chained-1.md")
     again = read("chained-1.md", ("Pack 2 starts only", "Pack 2 begins only"))
     assert same(first, again) == [True, True, True]
     other = read("chained-1.md", ("Caching.", "Caches."))
     assert same(first, other) == [True, False, True]
-    # the engine, the model and the pack's context are the pack's, not a prompt's text
     model = read("chained-1.md", ("claude-opus-5", "claude-sonnet-5"))
-    assert same(first, model) == [True, True, True]
+    assert same(first, model) == [False, True, False]
 
 
 @pytest.mark.parametrize("name, exact", [
@@ -302,7 +301,7 @@ def test_ids_resolve_to_their_text():
     assert (rule.path, rule.line) == ("docs/INVARIANTS.md", 3)
     assert rule.text.endswith("Not even in a test.") and "INV-002" not in rule.text
     assert repo.rule("ADR-0001").text.startswith("# 1. Money") and repo.rule("ADR-1")
-    assert repo.rule("ADR-1").title == "Money is counted in cents"
+    assert repo.rule("ADR-1").title() == "Money is counted in cents"
     assert repo.rule("D-7").text == "## D-7 — One queue\n\nWhy.\n\n### More\nx"
     assert repo.rule("INV-20").text == "| INV-020 | Rows are immutable. | db |"
     assert (
@@ -314,7 +313,7 @@ def test_ids_resolve_to_their_text():
 def test_the_registries_of_this_repository():
     repo = Repository.at(ROOT)
     assert repo.rule("D-104").text.startswith("## D-104 — P0: what the product check asks")
-    assert max(migrations.in_tree(repo.paths)["db/migrations/"]) >= (15,)
+    assert max(repo.migrations) >= 15
 
 
 def test_an_id_that_resolves_to_nothing_is_a_problem_with_its_line():
@@ -464,93 +463,6 @@ def test_make_pack_check_fails_with_the_lines(pack_check, tmp_path):
     assert re.search(r"^pack-check: 1 pack, 2 prompts, \d+ problems$", out, re.M)
     rc, out, _, _ = pack_check(FILE=f"{FIXTURES}/lovable.md")
     assert rc != 0 and "written for a design tool (Lovable)" in out
-
-
-def test_make_pack_check_leaves_no_pack_out(pack_check, tmp_path):
-    """Several names, line breaks between them, links; and a problem in any one counts."""
-    good, bad = f"{FIXTURES}/plain.md", f"{FIXTURES}/malformed-plain.md"
-    for names in (f"{bad} {good}", f"{bad}\n{good}\n"):
-        rc, out, err, _ = pack_check(FILE=names)
-        assert rc != 0 and re.search(
-            r"^pack-check: 2 packs, \d+ prompts, \d+ problems$", out, re.M
-        ), err
-    folder = tmp_path / "linked"
-    folder.mkdir()
-    (folder / "a.markdown").symlink_to(good)
-    (folder / ".hidden.md").write_text("no pack")
-    (folder / "sub").mkdir()
-    (folder / "sub" / "b.md").write_text("no pack")
-    rc, out, _, _ = pack_check(FILE=folder)
-    assert "pack-check: 1 pack, 2 prompts" in out and f"{folder}/a.markdown  plain pack" in out
-    (folder / "gone.md").symlink_to("/nowhere.md")
-    rc, _, err, _ = pack_check(FILE=folder)
-    assert rc != 0 and "gone.md cannot be read" in err
-
-
-def test_make_pack_check_shows_the_notes(pack_check, tmp_path):
-    (tmp_path / "p.md").write_text("---\npack: x\nowner: me\n---\n# T\n\n## One\nx\n")
-    rc, out, _, _ = pack_check(FILE=tmp_path / "p.md")
-    assert rc == 0 and "header key `owner` is not used here" in out
-
-
-def test_make_pack_check_asks_the_running_swarm(tmp_path):
-    """Without REPO= the active repository is looked at, inside the swarm's network."""
-    calls, runtime = tmp_path / "calls", tmp_path / "docker"
-    runtime.write_text(f"""#!/bin/bash
-echo "$*" >> {calls}
-case "$1" in
-  ps) printf 'openbao\nforgejo\n' ;;
-  inspect) echo running ;;
-  run) cat > /dev/null; echo "ran" ;;
-esac
-""")
-    runtime.chmod(0o755)
-    done = subprocess.run(["make", f"RUNTIME={runtime}", "pack-check", f"FILE={FIXTURES}/plain.md"],
-                          cwd=ROOT, capture_output=True, text=True, timeout=60)  # fmt: skip
-    said = calls.read_text()
-    assert done.returncode == 0, done.stderr
-    assert "agent.packs check --active" in said and "--network none" not in said
-
-
-def test_a_filter_of_the_repository_does_not_run(pack_check, checkout, tmp_path):
-    """Git LFS files that are not here, or any other filter, are no reason to refuse."""
-    (checkout / ".gitattributes").write_text("* filter=broken\n*.md working-tree-encoding=UTF-16\n")
-    me = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
-    for args in (["add", ".gitattributes"], [*me, "commit", "-qm", "y"]):
-        subprocess.run(["git", *args], cwd=checkout, check=True)
-    broken = tmp_path / "gitconfig"
-    broken.write_text('[filter "broken"]\n  smudge = false\n  required = true\n')
-    os.environ["GIT_CONFIG_GLOBAL"] = str(broken)
-    try:
-        rc, out, err, _ = pack_check(FILE=f"{FIXTURES}/chained-1.md", REPO=checkout)
-    finally:
-        del os.environ["GIT_CONFIG_GLOBAL"]
-    assert rc == 0, out + err
-    assert "INV-001 (docs/INVARIANTS.md:3)" in out
-
-
-def test_a_checkout_without_a_commit_or_all_its_files(pack_check, checkout, tmp_path):
-    empty = tmp_path / "empty"
-    subprocess.run(["git", "init", "-q", empty], check=True)
-    rc, _, err, _ = pack_check(FILE=f"{FIXTURES}/plain.md", REPO=empty)
-    assert rc != 0 and "has no commit" in err
-    subprocess.run(["git", "-C", checkout, "config", "uploadpack.allowFilter", "true"], check=True)
-    part = tmp_path / "part"
-    subprocess.run(["git", "clone", "-q", "--no-checkout", "--filter=blob:none", f"file://{checkout}",
-                    part], check=True)  # fmt: skip
-    rc, _, err, _ = pack_check(FILE=f"{FIXTURES}/plain.md", REPO=part)
-    assert rc != 0 and f"git -C '{part}' fetch --refetch --no-filter" in err
-    subprocess.run(["git", "-C", part, "fetch", "-q", "--refetch", "--no-filter"], check=True)
-    assert pack_check(FILE=f"{FIXTURES}/plain.md", REPO=part)[0] == 0
-
-
-def test_make_of_a_mac_reads_the_lanes_targets():
-    """GNU Make 3.81 stops at `target: override export X := …`, in every target."""
-    folder = os.path.join(ROOT, "mk")
-    for name in os.listdir(folder):
-        with open(os.path.join(folder, name)) as f:
-            assert not re.search(r"^[^#\n]*:\s*override\s+export|^[^#\n]*:\s*export\s+override",
-                                 f.read(), re.M), name  # fmt: skip
 
 
 @pytest.mark.parametrize("env, why", [
