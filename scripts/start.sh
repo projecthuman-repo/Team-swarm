@@ -132,5 +132,6 @@ for name in relay agent-backend agent-frontend agent-review agent-triage; do
   running "$name" || die "$name does not run — $LOGS/swarm.log, $RUNTIME logs deploy-$name-1"
 done
 say "the relay and the four agents are up"
+./scripts/pack.sh runner # lane B: the pack runner again, where a pack was started before
 echo
 ./scripts/status.sh

@@ -1,0 +1,159 @@
+"""`make pack-check`: what a pack holds, and everything about it that cannot be read.
+
+Prints the prompts in order — each with its line, its named tests and gates, what binds
+it, its engine, model and repository — then the problems, one a line, as
+`<file>:<line>: <what>`. The last line sums up. Exit 0: every pack can be run.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+from ingest.engine_route import LOCAL
+
+from . import forms, program
+from .model import Pack, id_key
+from .registry import Repository, unpacked
+
+REPO = "@repo/"  # the prefix of the repository's files in the archive on standard input
+
+
+def read_all(files: list[tuple[str, bytes]]) -> list[Pack]:
+    """Every pack, in the program's order."""
+    packs = []
+    for path, data in files:
+        try:
+            packs.append(forms.read(path, data.decode()))
+        except UnicodeDecodeError:
+            pack = Pack(path=path, form="")
+            pack.problem(0, "not a text file (UTF-8)")
+            packs.append(pack)
+    return program.in_order(packs)
+
+
+def report(pack: Pack, repository: Repository | None, more: tuple[Pack, ...] = ()) -> list[str]:
+    """What was found in one pack."""
+    head = f"{pack.path}  {pack.form} pack"
+    if pack.name:
+        head += f" `{pack.name}`"
+    if pack.program:
+        head += f", program {pack.program}"
+    if pack.number is not None:
+        head += f", number {pack.number}"
+    out = [f"{head}: {len(pack.prompts)} prompt{'' if len(pack.prompts) == 1 else 's'}"]
+    if pack.title:
+        out.append(f"  {pack.title}")
+    assigned = {id_key(n): p for p in (*more, pack) for n in (*p.adrs, *p.invariants)}
+    for name, (title, line) in {**pack.adrs, **pack.invariants}.items():
+        out.append(f"  assigns {name}{f' — {title}' if title else ''} (line {line})")
+    if pack.gates:
+        out.append("  gates   " + ", ".join(g.name for g in pack.gates)
+                   + (f"; may be missing: {', '.join(pack.allow_missing_gates)}"
+                      if pack.allow_missing_gates else ""))  # fmt: skip
+    for prompt in pack.prompts:
+        out.append(f"  {prompt.number:<4} {prompt.title}  (line {prompt.line})")
+        rows = [("tests", ", ".join(t.name for t in prompt.tests) or "none named"),
+                ("gates", ", ".join(g.name for g in prompt.gates) or "none named")]  # fmt: skip
+        if prompt.constraints:
+            where = []
+            for c in prompt.constraints:
+                rule = repository.rule(c.name) if repository else None
+                own = assigned.get(id_key(c.name))
+                place = f"{rule.path}:{rule.line}" if rule else own.path if own else "nowhere"
+                where.append(f"{c.name} ({place})")
+            rows.append(("bound", ", ".join(where)))
+        repo = prompt.repository or pack.repository or (repository.name if repository else "")
+        rows.append(("runs", f"engine {pack.engine_of(prompt) or LOCAL}, "
+                             f"model {pack.model_of(prompt) or 'the engine’s own'}, "
+                             f"repository {repo or 'the active one'}"))  # fmt: skip
+        out += [f"         {name:<6} {text}" for name, text in rows]
+    if pack.checklist:
+        out.append(
+            f"  checklist  {len(pack.checklist)} item"
+            f"{'' if len(pack.checklist) == 1 else 's'} (line {pack.checklist[0].line})"
+        )
+    if pack.stop:
+        out.append(f"  STOP gate  line {pack.stop.line}")
+    return out
+
+
+def elsewhere(packs: list[Pack], repository: Repository) -> None:
+    """A pack for another repository than the one its IDs are looked up in."""
+    here = repository.name.rsplit("/", 1)[-1].lower()
+    for pack in packs:
+        named = {r for r in (pack.repository, *(p.repository for p in pack.prompts)) if r}
+        for name in sorted(n for n in named if n.rsplit("/", 1)[-1].lower() != here):
+            pack.note(0, f"it is for {name}, and its IDs were looked up in {repository.name}")
+
+
+def summary(packs: list[Pack]) -> str:
+    prompts, problems = sum(len(p.prompts) for p in packs), sum(len(p.problems) for p in packs)
+
+    def count(n: int, what: str) -> str:
+        return f"{n} {what}{'' if n == 1 else 's'}"
+
+    return (f"pack-check: {count(len(packs), 'pack')}, {count(prompts, 'prompt')}, "
+            f"{count(problems, 'problem') if problems else 'no problem'}")  # fmt: skip
+
+
+def show(packs: list[Pack], repository: Repository | None) -> int:
+    for i, pack in enumerate(packs):
+        print("\n".join(report(pack, repository, tuple(packs[:i]))))
+    for pack in packs:
+        for note in pack.notes:
+            print(f"note: {note}")
+    for pack in packs:
+        for problem in sorted(pack.problems, key=lambda p: p.line):
+            print(problem)
+    print(summary(packs))
+    return 1 if any(p.problems for p in packs) else 0
+
+
+def add_input(parser: argparse.ArgumentParser) -> None:
+    """The packs and the repository, as every command of packs takes them."""
+    parser.add_argument("files", nargs="*", help="packs; none: a tar archive on standard input")
+    parser.add_argument("--repo", default="", help="a local clone to look the IDs up in")
+    parser.add_argument("--ref", default="HEAD")
+    parser.add_argument("--active", action="store_true",
+                        help="look the IDs up in the swarm's active repository")  # fmt: skip
+
+
+def taken(args: argparse.Namespace) -> tuple[list[tuple[str, bytes]], Repository | None]:
+    """(the packs' files, the repository) the arguments and standard input give. On
+    standard input the packs come in the order of the names in PACK_FILES."""
+    files: list[tuple[str, bytes]] = []
+    repository = None
+    if args.files:
+        for path in args.files:
+            with open(path, "rb") as f:
+                files.append((path, f.read()))
+    else:
+        packs, inside = unpacked(sys.stdin.buffer, REPO)
+        names = [n for n in os.environ.get("PACK_FILES", "").splitlines() if n]
+        if len(names) != len(packs):
+            raise ValueError(f"{len(names)} names in PACK_FILES for {len(packs)} packs")
+        files = list(zip(names, packs, strict=True))
+        if inside:
+            repository = Repository.archived(inside, os.environ.get("PACK_REPO_NAME", "REPO"))
+    if args.repo:
+        repository = Repository.at(args.repo, args.ref)
+    elif args.active and repository is None:
+        repository = Repository.active(getattr(args, "checkout", ""))
+    return files, repository
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="pack-check", description=__doc__)
+    add_input(parser)
+    files, repository = taken(parser.parse_args(argv))
+    if not files:
+        print("pack-check: no pack given", file=sys.stderr)
+        return 2
+    packs = read_all(files)
+    if repository:
+        repository.without(data.decode(errors="replace") for _, data in files)
+        elsewhere(packs, repository)
+    program.check(packs, repository)
+    return show(packs, repository)

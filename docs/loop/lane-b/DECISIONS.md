@@ -27,3 +27,103 @@ those tests, and a test of this lane checks their targets instead.
 The `Makefile` already sets `ENGINE ?= mini` and `PACK ?= …` for the evaluation. The lane's targets
 therefore will take these two only when they were typed (`$(origin …)`), so `make pack FILE=x` without
 `ENGINE=` never means `mini`.
+
+## LB-4 — a pack is read by its form, and what is not understood is a problem
+
+`agent/packs/` reads packs in the agent image; the host passes them in as an archive on standard
+input (D-105: Python runs in the product's images). Four forms, recognised in the order chained,
+charter, six-part, plain; `form:` in a header decides. The names of the header's keys are this
+repository's, with the usual spellings as aliases: no pack of PHC's was in reach of this round, so
+that PHC's own packs read without a change is **not verified**. An unknown key is a note, one that
+looks like a known key is a problem.
+
+A chained prompt has to name a test and a gate or say `none`: the charter wants exact names, and a
+forgotten list would otherwise read like a decision.
+
+## LB-5 — an ID resolves to its definition, not to a mention
+
+Where a definition stands decides, not its form: a registry the repository names, an ID's own file in
+one, files named after the kind of ID, other documents (the order is in `conventions/packs.md`). Two in
+equally good places that say different things are a problem that names both. An earlier version ranked by
+form as well, a heading above a list item: it took `## SEC-3 — how it is tested` for the rule and said
+nothing. A wrong rule that travels with a task costs a pull request; a problem costs one line in
+`.swarm/packs.toml`. Without a repository (no `REPO=`, the swarm not running) every constraint is a problem: a prompt
+whose rules nobody can read is not checked. `REPO=` is read at its last commit, `.gitattributes`
+`export-ignore` notwithstanding: repositories keep their documents out of archives, and the rules are
+in the documents.
+
+`INV-027`, which the charter names, is defined nowhere in this repository's registries, only
+mentioned: a pack that binds a prompt to it here is refused until somebody writes it down.
+
+## LB-6 — the reader gives up early rather than guess
+
+Two readings by fresh readers found fifty ways to lose a test, a gate, a rule or a prompt without a
+word. What came of them, beyond the single repairs: a line of more than 10,000 characters is a problem
+(patterns stay linear); an unknown label does not end a list of tests, since a name too many makes a
+prompt red and one too few checks nothing; a gate is a name, never what is left of a sentence.
+
+## LB-7 — running a pack: rows, a runner of its own, and the pull request as the only truth
+
+`make pack` writes rows; a service (`pack-runner`, `deploy/compose.packs.yaml`) releases prompts. A
+prompt goes out when Forgejo says that the pull request before it is **merged into `integration`**:
+`done` in `tasks` means only that one was opened. The file's text is stored and read again for every
+release, so what runs is what was checked, and constraints take their text from `integration` at that
+moment. The task row and its outbox row go in together; the issue is found again by a mark in its text
+when a run was cut short. The issue does not have `swarm-ready`: the ingester would make a second task
+of it.
+
+- **A prompt that is tried again is a new issue and a new task.** Budget, attempts and wall clock are
+  counted per task: the old one would start spent.
+- **`REPO=` is the active repository or refused.** One repository is active at a time (lane C changes
+  that); the header's owner may differ, the name may not.
+- **An existing test file.** The swarm undoes edits of existing tests unless the issue says
+  `swarm-tests-change`. A pack that names a new test in an old file asks for exactly that, so its issue
+  gets the label; `PACK_TESTS_CHANGE=0` does not give it.
+- **Decisions are written under a lock of the table,** after a look at whether pack and prompt are still
+  what they were when Forgejo or the checks were asked: that takes seconds to minutes, and the runner or
+  another person may have gone on meanwhile. Then nothing is written and the command says so.
+- **Length.** A message of more than 1 MiB would block the relay for everybody: NATS refuses it, and
+  the relay sends it again. All rules of a prompt together get 40,000 characters, the longest cut
+  first and saying so; a text of more than 600,000 bytes is red before it is sent.
+- **The checklist** is evaluated by the machine where it names tests, gates or files, and an item is met
+  only when that is all it says; the rest is for a person. What is not met, or could not be looked at,
+  holds the gate until it is or a person types `ANYWAY=1`.
+- **One pack of a program at a time,** in whatever order they are given, and several packs in one command
+  only as one program: else each would be built on work that does not exist yet.
+- **A red prompt can be left out** by a person (`ANYWAY=1`, or `FROM=` beyond it): somebody who did the
+  work by hand in another pull request had no way on.
+- **`TO=` stays** until it is typed anew or lifted by `make pack-continue`, as `ENGINE=` does: a file given
+  again changes no more than the file says.
+- **A prompt is known by its text, then by its number,** not by its place in the file. A pack that is given
+  again with a prompt put in, taken out or moved keeps the pull request of each prompt with the prompt it was
+  made for; the first version counted places, and an inserted prompt inherited its neighbour's merge.
+  `pack_prompts.sent` holds the digest of the text that went out: a merge of a text that has been changed
+  since stops the pack and says so, instead of counting for the new one.
+- **What is no longer wanted is closed by its mark.** Every issue of a pack carries `<!-- pack:<name>/… -->`;
+  the runner closes whatever is open under that name beside the one it waits for. So a run that was cut
+  short between Forgejo and the database leaves nothing open for long.
+- **`make dlq-replay` asks the pack.** A task of a prompt that has been given up, or of a pack that has gone
+  on, is not sent again: it would open a second pull request for work that is done.
+- **`depends_on:` of a header is a condition,** not a remark: a pack that names another one of this machine
+  starts when that one is done. A pack nobody gave to this machine is a note, because it may have been run
+  by hand.
+- **The runner is down while `make add-repo` switches:** a prompt released then would be taken by the
+  agents of the other repository. It comes back however the switch ends.
+- **An issue is asked for once.** The helper of 4.4 repeats a call three times, which makes two issues of
+  one when only the answer was lost; the next look finds the first by its mark.
+
+## LB-8 — the writer gives parts, the pack is put together here
+
+A small model asked for a whole pack gets its form wrong before its content. So the writer answers in
+JSON of a given form, first the decisions and the list of prompts, then every prompt's sections, and
+`agent/packs/write.py` makes the chained pack of it: the ADR numbers are assigned between the two, and
+nothing the writer says can open or close a section. What was given is compared with what the reader
+reads back; a difference goes to the writer like any other finding of the check.
+
+- **Three rounds,** then the last draft is written with what is wrong with it in a comment. A draft with
+  that comment counts for no pack: else each failed try would take a number and be told to the next
+  writer as work that exists.
+- **`ENGINE=` that names no engine is refused.** "The strongest" may be a hosted one, and a typing error
+  must not send a plan off the machine.
+- **A draft names a test for every prompt.** The reader accepts `none` from a person; from a model it is
+  the easy way out, and a prompt without a test is accepted unseen.

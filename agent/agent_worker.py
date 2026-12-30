@@ -76,6 +76,7 @@ from agent.sandbox import (  # noqa: E402
     run_sandboxed_aider,
 )
 from agent.tracing import emit_trace  # noqa: E402
+from ingest import engine_route  # noqa: E402 - lane B
 
 log = logging.getLogger("agent")
 
@@ -666,6 +667,7 @@ async def give_back(pool: asyncpg.Pool, m, task: task_pb2.Task, delivered: int) 
     if not model_turns.turns() or delivered < delivery.MAX_DELIVER:
         return
     subject = f"swarm.tasks.{task.role or ROLE}" + (f".{task.tier}" if task.tier else "")
+    subject = engine_route.routed(subject, task)  # lane B: an engine lane's task stays there
     try:
         async with pool.acquire() as conn, conn.transaction():
             waits = await conn.fetchval(
