@@ -1,0 +1,132 @@
+# The stack canon: what this organization builds on, and what it builds that instead of.
+# This file is the rule. Changing the stack is editing it (and `make start`, which puts it
+# into the agents' image); no code knows any of these names. docs/STACKS.md explains it.
+#
+# [[entry]]            one decision
+#   name               how a repository's profile refers to it
+#   use                what to use
+#   why                one line, given to the model beside it (optional)
+# [entry.avoid.<X>]    what not to add. Its keys say where a change would add it; the gate
+#                      is red when a change does and the repository has not allowed it:
+#   npm, pypi, go, crates   names of packages in a manifest (not in a lockfile)
+#   images                  container images, without registry, `library/` and tag
+#   charts                  Helm charts
+#   actions                 what a workflow `uses`, without its version
+#   files                   paths of files that a change may not create
+#                      `*` stands for anything. Without a key it is guidance: the model
+#                      reads it, nothing checks it, and the gate's canon stage says so.
+#
+# A repository answers in its .swarm/checks.toml:
+#   [canon]
+#   allow = ["Express"]          # it may add this one
+#   [[canon.entry]]              # or an entry of its own: one of the same name is replaced
+
+[[entry]]
+name = "web-framework"
+use = "NestJS"
+why = "modules, dependency injection and one structure for every service"
+[entry.avoid.Express]
+npm = ["express", "express-*"] # not @types/express: NestJS runs on it
+
+[[entry]]
+name = "graph"
+use = "Postgres with Apache AGE"
+why = "graphs live beside the rows they describe, in one database and one backup"
+[entry.avoid.Neo4j]
+npm = ["neo4j-driver", "neo4j-driver-*", "@neo4j/*"]
+pypi = ["neo4j", "neo4j-*", "neomodel", "py2neo", "graphdatascience"]
+go = ["github.com/neo4j/*"]
+crates = ["neo4rs"]
+images = ["neo4j", "neo4j/*", "bitnami/neo4j"]
+charts = ["neo4j", "neo4j-*"]
+
+[[entry]]
+name = "cache"
+use = "Valkey"
+why = "the open source successor, with its own clients (iovalkey, valkey)"
+[entry.avoid.Redis]
+npm = ["redis", "ioredis", "@redis/*", "@types/redis", "@types/ioredis"]
+pypi = ["redis", "aioredis", "hiredis"]
+go = ["github.com/redis/*", "github.com/go-redis/*", "github.com/gomodule/redigo"]
+crates = ["redis"]
+images = ["redis", "redis/*", "bitnami/redis", "bitnami/redis-*"]
+charts = ["redis", "redis-*"]
+
+[[entry]]
+name = "secrets"
+use = "OpenBao"
+why = "the same interface under an open source licence"
+[entry.avoid.Vault]
+npm = ["node-vault"]
+go = ["github.com/hashicorp/vault", "github.com/hashicorp/vault/*"]
+images = ["vault", "hashicorp/vault", "hashicorp/vault-*", "bitnami/vault"]
+charts = ["vault", "vault-*"]
+actions = ["hashicorp/vault-action"]
+
+[[entry]]
+name = "objects"
+use = "SeaweedFS"
+why = "spoken to over S3, with the S3 client of the language"
+[entry.avoid.MinIO]
+npm = ["minio"]
+pypi = ["minio"]
+go = ["github.com/minio/minio", "github.com/minio/minio-go", "github.com/minio/minio-go/*",
+  "github.com/minio/madmin-go", "github.com/minio/madmin-go/*"]
+crates = ["minio"]
+images = ["minio/*", "bitnami/minio"]
+charts = ["minio", "minio-operator"]
+
+[[entry]]
+name = "search"
+use = "OpenSearch"
+[entry.avoid.Elasticsearch]
+npm = ["elasticsearch", "@elastic/elasticsearch"]
+pypi = ["elasticsearch", "elasticsearch-dsl", "elasticsearch[0-9]"]
+go = ["github.com/elastic/go-elasticsearch", "github.com/elastic/go-elasticsearch/*",
+  "github.com/olivere/elastic", "github.com/olivere/elastic/*"]
+crates = ["elasticsearch"]
+images = ["elasticsearch", "elasticsearch/*", "kibana", "kibana/*", "logstash", "logstash/*",
+  "bitnami/elasticsearch"]
+charts = ["elasticsearch", "kibana", "logstash", "eck-*"]
+
+[[entry]]
+name = "observability"
+use = "Perses for dashboards, OpenSearch for logs, Jaeger for traces"
+why = "OpenTelemetry in, open source licences throughout"
+[entry.avoid.Grafana]
+npm = ["@grafana/*"]
+images = ["grafana/grafana", "grafana/grafana-*", "bitnami/grafana"]
+charts = ["grafana", "grafana-operator"]
+[entry.avoid.Loki]
+images = ["grafana/loki", "grafana/loki-*", "grafana/promtail"]
+charts = ["loki", "loki-*", "promtail"]
+[entry.avoid.Tempo]
+images = ["grafana/tempo", "grafana/tempo-*"]
+charts = ["tempo", "tempo-*"]
+
+[[entry]]
+name = "ci"
+use = "Forgejo Actions (.forgejo/workflows)"
+[entry.avoid.Woodpecker]
+images = ["woodpeckerci/*"]
+files = [".woodpecker.yml", ".woodpecker.yaml", ".woodpecker/**"]
+[entry.avoid."GitHub Actions"]
+files = [".github/workflows/**", ".github/actions/**"]
+
+[[entry]]
+name = "contracts"
+use = "Protobuf with buf, registered in Apicurio"
+why = "one contract for every language, and a check that breaks when it does"
+[entry.avoid.OpenAPI]
+npm = ["@nestjs/swagger", "swagger-*", "openapi-*", "@openapitools/*", "@apidevtools/swagger-*"]
+pypi = ["flasgger", "apispec", "connexion", "openapi-*"]
+images = ["swaggerapi/*", "openapitools/*"]
+files = ["**/openapi.yaml", "**/openapi.yml", "**/openapi.json", "**/swagger.yaml",
+  "**/swagger.yml", "**/swagger.json"]
+
+[[entry]]
+name = "events"
+use = "a transactional outbox: the event is a row of the same transaction, one relay publishes it"
+why = "a state change and its event happen together or not at all"
+# where a program publishes is not something a manifest shows: guidance
+[entry.avoid."publishing to the broker from a request or a job"]

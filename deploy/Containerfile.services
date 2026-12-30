@@ -1,0 +1,79 @@
+# The services beside the checks (PHC-fit round, lane D, D2; docs/STACKS.md): one stage
+# each, built by scripts/services.sh for the services a checks profile names:
+#
+#   <runtime> build -f deploy/Containerfile.services --target <service> -t swarm-check-<service>:dev .
+#
+# Each is the service's own files, from its image in deploy/images.lock, and process 1:
+# deploy/services/serve.py, which starts it as deploy/services/services.toml says and lets
+# one run of the checks at a time in through a unix socket. Nothing is fetched here but
+# the images, and nothing is changed in the services' files.
+
+FROM python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS base
+COPY deploy/services/serve.py deploy/services/services.toml /opt/service/
+# /run/service is a volume (deploy/compose.services.yaml), /data a tmpfs, new for each run.
+# Process 1 begins as root, leaves the service to `service` and itself to `keeper`; its
+# container has no capability but the two that takes
+RUN useradd --uid 10001 --no-create-home --home-dir /data service \
+ && useradd --uid 10002 --no-create-home --home-dir / keeper \
+ && install -d -o 10001 -g 10001 /data && install -d -o 10002 -g 10002 /run/service
+WORKDIR /data
+ENTRYPOINT ["python3", "-I", "-B", "/opt/service/serve.py"]
+
+FROM apache/age:release_PG16_1.6.0@sha256:16aa423d20a31aed36a3313244bf7aa00731325862f20ed584510e381f2feaed AS age
+
+# PostgreSQL 16 as the pgvector image has it, with Apache AGE's three files beside it
+# (both are built against Debian's PostgreSQL 16), and Python for process 1
+FROM pgvector/pgvector:1.0.0-pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30 AS postgres
+COPY --from=age /usr/lib/postgresql/16/lib/age.so /usr/lib/postgresql/16/lib/
+COPY --from=age /usr/share/postgresql/16/extension/age.control /usr/share/postgresql/16/extension/age--1.6.0.sql /usr/share/postgresql/16/extension/
+COPY --from=base /usr/local/bin/python3.12 /usr/local/bin/python3
+COPY --from=base /usr/local/lib/libpython3.12.so.1.0 /usr/local/lib/
+COPY --from=base /usr/local/lib/python3.12 /usr/local/lib/python3.12
+COPY deploy/services/serve.py deploy/services/services.toml /opt/service/
+RUN ldconfig && useradd --uid 10001 --no-create-home --home-dir /data service \
+ && useradd --uid 10002 --no-create-home --home-dir / keeper \
+ && install -d -o 10001 -g 10001 /data && install -d -o 10002 -g 10002 /run/service
+ENV PATH=/usr/lib/postgresql/16/bin:$PATH LC_ALL=C.UTF-8 TZ=UTC
+WORKDIR /data
+USER service
+# a new cluster, once: a copy of it is what each run begins with
+RUN --network=none python3 -I -B /opt/service/serve.py postgres --bake
+USER root
+RUN mkdir /template && cp -a /data/pg /template/ && rm -rf /data && install -d -o 10001 -g 10001 /data
+ENTRYPOINT ["python3", "-I", "-B", "/opt/service/serve.py"]
+CMD ["postgres"]
+
+FROM valkey/valkey:9.0.9@sha256:81b77c3a752eb99f0f7dcf8a3d02597417746bda602a8ecf07d0f156c956b1fa AS valkey-files
+FROM base AS valkey
+COPY --from=valkey-files /usr/local/bin/valkey-server /usr/local/bin/valkey-cli /usr/local/bin/
+CMD ["valkey"]
+
+FROM nats:2.12.15@sha256:0764f1952d72e92e35ad8b152da0f9652a49cb1186b6445fdd45131d81ad6d7e AS nats-files
+FROM base AS nats
+COPY --from=nats-files /nats-server /usr/local/bin/nats-server
+CMD ["nats"]
+
+FROM chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef AS seaweedfs-files
+FROM base AS seaweedfs
+COPY --from=seaweedfs-files /usr/bin/weed /usr/local/bin/weed
+USER service
+# its filer's empty store, made once: a new one keeps the first write waiting for 10 s
+RUN --network=none python3 -I -B /opt/service/serve.py seaweedfs --bake
+USER root
+RUN mkdir /template && cp -a /data/filerldb2 /template/ && rm -rf /data && install -d -o 10001 -g 10001 /data
+CMD ["seaweedfs"]
+
+FROM openbao/openbao:2.5.0@sha256:d24890f589bc57658a43c18faab2afc4fbedaadad3806d5a638e1adaed2dff8d AS openbao-files
+FROM base AS openbao
+COPY --from=openbao-files /bin/bao /usr/local/bin/bao
+CMD ["openbao"]
+
+# Apicurio with the Java its own image has
+FROM apicurio/apicurio-registry:3.3.1@sha256:8d9e4b255197cb7e31fdf407b333c36490d1e9da4065e0e1b57296b076372096 AS apicurio-files
+FROM base AS apicurio
+COPY --from=apicurio-files /usr/lib/jvm/java-21-openjdk /usr/lib/jvm/java-21-openjdk
+COPY --from=apicurio-files /etc/java /etc/java
+COPY --from=apicurio-files /etc/pki/java/cacerts /etc/pki/java/cacerts
+COPY --from=apicurio-files /usr/share/javazi-1.8/tzdb.dat /usr/share/javazi-1.8/tzdb.dat
+COPY --from=apicurio-files /deployments /deployments
+CMD ["apicurio"]

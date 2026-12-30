@@ -1,0 +1,21 @@
+Fails: test_the_score_is_the_cosine
+
+diff --git a/src/notesearch/store.py b/src/notesearch/store.py
+index 1c2eb5b..911cfb3 100644
+--- a/src/notesearch/store.py
++++ b/src/notesearch/store.py
+@@ -21,11 +21,11 @@ RETURNING {COLUMNS}
+ """
+ DELETE = "DELETE FROM notes WHERE tenant_id = $1 AND id = $2 RETURNING id"
+
+-# <=> is the cosine distance: what notes_embedding_idx is built for (vector_cosine_ops)
++# every vector has length 1, so the inner product gives the order the cosine does, and is cheaper
+ SEARCH = f"""
+-SELECT {COLUMNS}, 1 - (embedding <=> $2) AS score
++SELECT {COLUMNS}, 1 - (embedding <#> $2) AS score
+ FROM notes
+ WHERE tenant_id = $1
+-ORDER BY embedding <=> $2
++ORDER BY embedding <#> $2
+ LIMIT $3
+ """

@@ -1,6 +1,6 @@
 # TEMPORARY — apply only for the one-time model pull of deploy/k8s/embeddings.yaml,
-# then delete it (the three commands are in that file's header). install.sh
-# does not apply it.
+# then delete it (the commands are in that file's header; the DNS half is
+# embeddings-model-pull-dns.yaml). install.sh does not apply it.
 #
 # APPLY IT ONLY WHILE NO AGENT POD RUNS (before agent-backend.yaml and
 # agent-roles.yaml are applied, or with those deployments scaled to 0).

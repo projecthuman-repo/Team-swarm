@@ -1,0 +1,51 @@
+# What `make task` is under compose, as a pod to call: the ingest image with the bot's token
+# from OpenBao. It opens the issue and writes the task and its outbox row; the relay is the
+# one that publishes. Applied when a task is given (docs/RUNBOOK.md §14, scripts/k8s_task.sh).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: front-door
+  namespace: swarm
+  labels: { app: front-door }
+  annotations:
+    vault.hashicorp.com/agent-inject: "true"
+    vault.hashicorp.com/agent-pre-populate-only: "true"
+    vault.hashicorp.com/role: "swarm-agent"
+    vault.hashicorp.com/agent-inject-secret-forgejo: "secret/data/swarm/forgejo"
+    vault.hashicorp.com/agent-inject-template-forgejo: |
+      {{- with secret "secret/data/swarm/forgejo" -}}
+      export FORGEJO_TOKEN="{{ .Data.data.token }}"
+      {{- end -}}
+spec:
+  serviceAccountName: swarm-agent
+  restartPolicy: Never
+  activeDeadlineSeconds: 3600
+  terminationGracePeriodSeconds: 1
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    seccompProfile: { type: RuntimeDefault }
+  containers:
+    - name: ingest
+      image: swarm-ingest:dev
+      imagePullPolicy: Never
+      command: [sleep, "3600"]
+      env:
+        - { name: DATABASE_URL, value: postgres://postgres:dev@postgres:5432/swarm }
+        - { name: OPENBAO_INJECTED_DIR, value: /vault/secrets }
+        - { name: FORGEJO_URL, value: http://forgejo:3000 }
+        - { name: FORGEJO_OWNER, valueFrom: { configMapKeyRef: { name: swarm-agent-settings, key: FORGEJO_OWNER } } }
+        - { name: FORGEJO_REPO, valueFrom: { configMapKeyRef: { name: swarm-agent-settings, key: FORGEJO_REPO } } }
+        - { name: HOME, value: /tmp }
+      resources:
+        requests: { cpu: 10m, memory: 64Mi }
+        limits: { memory: 512Mi }
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
+      volumeMounts:
+        - { name: tmp, mountPath: /tmp }
+  volumes:
+    - name: tmp
+      emptyDir: { sizeLimit: 64Mi }

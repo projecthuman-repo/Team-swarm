@@ -103,7 +103,7 @@ def test_one_in_the_place_of_another_is_not_left_out(repo, before, after, name):
 
 
 @pytest.mark.parametrize("to", ["missing.txt", ".."])
-def test_a_link_with_a_lockfiles_name_is_no_lockfile(repo, to):
+def test_a_link_with_a_lockfiles_name_is_no_lockfile(repo, to, monkeypatch):
     (repo.path / "requirements.txt").symlink_to(to)
     profile = {".swarm/checks.toml": CHECK.replace("{venv}", "")}
     repo.git("add", "-A")
@@ -112,7 +112,10 @@ def test_a_link_with_a_lockfiles_name_is_no_lockfile(repo, to):
     (repo.path / "t/requirements.txt").symlink_to(to)
     repo.git("add", "-A")
     repo.git("commit", "-qm", "a link")
-    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+    # lane D's canon is red for such a link, a manifest by its name that nobody can read; this
+    # is about the lockfiles alone
+    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"} | {"SWARM_CANON": "0"}
+    monkeypatch.setenv("SWARM_CANON", "0")
     result = asyncio.run(ci_sandbox.gate(base, env, human_head=repo.git("rev-parse", "HEAD")))
     assert result["green"], result["output"]
 

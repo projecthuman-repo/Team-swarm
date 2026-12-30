@@ -26,7 +26,9 @@ list() {
     while IFS= read -r name; do
       [ -z "$only" ] || [ "$name" = "$only" ] || continue
       (on_repo "$name" && check_base && note_base "$name" "$green" "$base" \
-        && { [ "$green" = green ] || echo "$name: $gate"; }) || say "$name could not be checked"
+        && { [ "$green" = green ] || echo "$name: $gate"; } \
+        && { [ -z "$SERVICES_CHANGED" ] || say "the checks of $name name other services than before: make start gives them to its containers"; }) \
+        || say "$name could not be checked"
     done <<< "$(all_repos)"
   fi
   use_repo
@@ -111,6 +113,7 @@ remove() {
     note_first "$SAMPLE"
     rm -f "${REGISTRY:?}/${name:?}" "${HELD:?}/$name"
     out
+    services_none "$SAMPLE"
     on_repo "$SAMPLE"
     repos_compose
     (logged gates ./scripts/forgejo_gates.sh \
@@ -128,6 +131,7 @@ remove() {
     rm -f "${REGISTRY:?}/${name:?}" "${HELD:?}/$name" "${ELSEWHERE:?}/$name"
     out
     repos_compose
+    services_for "$(first_repo)" || say "warning: a service beside the checks does not run: make start"
   fi
   [ "$(cat "$USED" 2> /dev/null)" != "$name" ] || rm -f "${USED:?}"
   [ ! -f scripts/github_issues.sh ] || ./scripts/github_issues.sh again < /dev/null
@@ -154,6 +158,7 @@ S
   "$RUNTIME" image rm "$(target_tag "$name")" > /dev/null 2>&1 \
     || say "note: the image $(target_tag "$name") could not be deleted"
   rm -f "${LOCAL:?}/repos/${name:?}" "${BASES:?}/${name:?}" "${SECRETS:?}/runner-${name:?}.secret" \
+    "${SECRETS:?}/runner-${name:?}.server" "${LOCAL:?}/services/${name:?}" \
     "${LOCAL:?}/branch/${name:?}" "${LOCAL:?}/source-at/${name:?}" "${LOCAL:?}/settled/${name:?}" "${LOCAL:?}/offered/${name:?}" "${ELSEWHERE:?}/${name:?}" "${OWN_GATES:?}/${name:?}"
   say "$name is out and its copy in Forgejo is deleted${from:+; $from was not touched}"
 }

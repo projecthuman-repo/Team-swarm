@@ -1,0 +1,34 @@
+# The swarm on one machine (SINGLE_NODE=1 ./install.sh): the manifests of deploy/k8s as
+# they are, with one pod of each, small requests and the images of this machine, plus a
+# Forgejo. What is not here is not installed: vLLM, OpenSearch, the embeddings server,
+# headroom, litellm and the sandbox runtimes.
+#   kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/single-node
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - forgejo.yaml
+  - ../streams.yaml
+  - ../relay.yaml
+  - ../agent-settings.yaml
+  - ../agent-backend.yaml
+  - ../agent-roles.yaml
+images: # what `make start` builds; scripts/k8s_node.sh puts them into its node
+  - { name: "localhost:5000/swarm-agent", newName: swarm-agent, newTag: dev }
+  - { name: "localhost:5000/swarm-relay", newName: swarm-relay, newTag: dev }
+patches:
+  - target: { kind: Deployment, name: "outbox-relay|agent-.*" }
+    patch: |-
+      - { op: replace, path: /spec/replicas, value: 1 }
+      - { op: add, path: /spec/template/spec/containers/0/imagePullPolicy, value: Never }
+      - op: add
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests: { cpu: 25m, memory: 128Mi }
+          limits: { cpu: "2", memory: 2Gi }
+  - target: { kind: Deployment, name: "agent-.*" }
+    patch: |-
+      - { op: add, path: /spec/template/spec/initContainers/0/imagePullPolicy, value: Never }
+  - target: { kind: Job, name: jetstream-bootstrap }
+    patch: |-
+      - { op: add, path: /spec/template/spec/containers/0/imagePullPolicy, value: Never }
+      - { op: replace, path: /spec/template/spec/containers/0/env/1/value, value: "1" }

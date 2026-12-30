@@ -68,6 +68,11 @@ tar -C "$work/context" -xf "$work/context.tar"
 args=()
 while IFS= read -r line; do [ -z "$line" ] || args+=("$line"); done < "$work/context/args"
 fetch_flags
+if [ -s "$work/context/containerfile" ]; then # lane D: the repository's own, on the agent image
+  say "building the repository's $(cat "$work/context/containerfile") ($LOGS/build-base.log)"
+  logged build-base ./scripts/target_base.sh "$work/repo" "$(cat "$work/context/containerfile")" \
+    "$AGENT_TAG" "${tag%:*}-base:${tag##*:}"
+fi
 say "building $tag (the first time takes some minutes; $LOGS/build-target.log)"
 logged build-target "$RUNTIME" build -f deploy/Containerfile.target -t "$tag" ${args[@]+"${args[@]}"} \
   "$work/context" ${FETCH[@]+"${FETCH[@]}"}

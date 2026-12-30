@@ -1,0 +1,20 @@
+# Every service of deploy/services/services.toml (PHC-fit round, D2;
+# scripts/lane_d_proofs.sh services)
+[[full]]
+run = ["pytest", "-q"]
+
+[tests]
+paths = ["tests/**"]
+run = ["pytest", "-q"]
+
+[services]
+postgres = {}
+valkey = {}
+nats = {}
+seaweedfs = {}
+apicurio = {}
+openbao = {}
+
+[toolchain]
+python = "3.12"
+uv_groups = ["dev"]

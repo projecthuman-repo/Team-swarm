@@ -1,0 +1,16 @@
+# The package managers a target image knew before the PHC-fit round, each with a lockfile of
+# its own: scripts/lane_d_proofs.sh unchanged compares their caches with the ones of before,
+# and `tools` runs these checks in the image
+[[full]]
+run = ["node", "--test", "npm/ms.test.mjs", "pnpm/ms.test.mjs", "yarn/ms.test.mjs"]
+[[full]]
+run = ["pytest", "-q", "uv"]
+
+[tests]
+paths = ["**/test_*.py", "**/*.test.*"]
+run = ["pytest", "-q"]
+
+[toolchain]
+node = "22"
+python = "3.12"
+uv_groups = ["dev"]

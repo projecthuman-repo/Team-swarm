@@ -40,3 +40,27 @@ merge, no required check. So 4.4.0's release notes and D-113 are wrong where the
 server refuses the bot at `main`; a direct push is refused, a merge is not. The swarm's own code
 never does this; the user's checkout and GitHub are not reached. Lane C's change closes it
 (`scripts/forgejo_gates.sh`, the two hooks in `deploy/forgejo/`); A5a proves it on what 4.5.0 ships.
+
+## LA-4 — Lane D's services with lane C's several repositories (2026-12-30)
+
+Lane D wrote `CHECK_SERVICES` for one active repository; lane C serves several. The services
+are lent to one run at a time, whoever's it is, so the repositories share them:
+
+- `deploy/.local/services/<repository>` holds what each profile names. `CHECK_SERVICES` in
+  `deploy/.env` is the list of all that are served, worked out anew at every change
+  (`services_settle`, called by `repos_compose`). A line the user wrote themselves is added to
+  it and never lost; what `make add-repo` of 4.4's successor wrote for one repository becomes
+  that repository's list.
+- Each repository's containers get the sockets of its own profile and no others: a further one's
+  in `compose.repos.yaml`, the first one's in `deploy/.local/compose.first.yaml`. So a second
+  repository with a service does not make the first one's sandbox anew, which would lose a check
+  under way there.
+- A service that does not run stops the repository that names it. For the others it is a warning.
+- `make sync` that brings another list gives it to the containers. A further repository's agents
+  also get lane G's one window.
+- Lane D's canon is red for a link with a manifest's name that leads out of a folder that can be
+  read; lane C's test of lockfiles does not ask the canon.
+
+Read twice by a subagent with fresh context: nine must-fix and minor faults in the first
+version, five in the corrections (one of them: `make escalation` would have ended without a
+word), all fixed, each with a test in `tests/test_lane_a_join.py`.

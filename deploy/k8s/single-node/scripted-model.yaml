@@ -1,0 +1,55 @@
+# For scripts/k8s_task.sh alone; install.sh does not apply it. The scripted model server
+# (scripted_model.py, the ConfigMap `scripted-model`) under the name and the port at which
+# the agents look for vLLM, so that their settings are the ones of a real installation.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scripted-model
+  namespace: swarm
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: scripted-model }
+  template:
+    metadata:
+      labels: { app: scripted-model }
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: scripted-model
+          image: swarm-agent:dev # for its Python
+          imagePullPolicy: Never
+          command: [python, -I, /scripted/scripted_model.py]
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            httpGet: { path: /health, port: 8000 }
+            periodSeconds: 2
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: scripted, mountPath: /scripted, readOnly: true }
+      volumes:
+        - name: scripted
+          configMap: { name: scripted-model }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm
+  namespace: swarm
+spec:
+  selector: { app: scripted-model }
+  ports:
+    - port: 8000
+      targetPort: 8000

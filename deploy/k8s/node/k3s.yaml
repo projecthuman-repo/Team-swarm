@@ -1,0 +1,6 @@
+# /etc/rancher/k3s/config.yaml.d/00-swarm.yaml of a k3s that install.sh makes, unless its
+# owner's settings name the range already; scripts/k8s_node.sh gives its node the same file.
+# k3s opens the ports of NodePort services on the node to every pod, whatever a network policy
+# says. Two ports, for its policy controller takes no smaller range. Another range, or no such
+# file: change it and restart the machine (docs/RUNBOOK.md §14).
+service-node-port-range: 32766-32767

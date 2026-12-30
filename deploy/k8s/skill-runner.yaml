@@ -1,6 +1,9 @@
 # Skill-runner pod template (Hard Rule 6): untrusted, LLM-selected code
 # executes under gVisor (baseline). Swap runtimeClassName to `kata` for a
 # dedicated-kernel microVM when the threat model requires it.
+# gVisor has a network stack of its own, which lets any program send a ping whatever the
+# sysctl below says, and k3s's network policies let pings pass: docs/RUNBOOK.md §14 says how
+# to give this runtime no network at all. gVisor ran here once, by hand; Kata never.
 apiVersion: v1
 kind: Pod
 metadata:
@@ -14,6 +17,22 @@ spec:
     runAsNonRoot: true
     runAsUser: 10001
     seccompProfile: { type: RuntimeDefault }
+    sysctls: # no ping: k3s's network policies let its packets pass, whatever is in them
+      - { name: net.ipv4.ping_group_range, value: "1 0" }
+  initContainers:
+    # nothing of the skill starts before the namespace's network policy holds for the pod
+    - name: no-way-out
+      image: python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
+      command: [bash, /swarm/no_way_out.sh]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
+      volumeMounts:
+        - { name: no-way-out, mountPath: /swarm, readOnly: true }
+      resources:
+        requests: { cpu: 10m, memory: 16Mi }
+        limits: { memory: 64Mi }
   containers:
     - name: skill
       image: python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
@@ -28,6 +47,8 @@ spec:
       resources:
         limits: { cpu: "1", memory: 512Mi }
   volumes:
+    - name: no-way-out
+      configMap: { name: no-way-out }
     - name: skill
       configMap: { name: skill-code, defaultMode: 0555 }
     - name: work

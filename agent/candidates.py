@@ -35,7 +35,7 @@ import shutil
 import tempfile
 from dataclasses import dataclass, field
 
-from agent import checks_profile, sandbox
+from agent import checks_profile, sandbox, services, stack_gate
 from agent.budget import BudgetExceeded
 from agent.planner import should_decompose
 
@@ -109,6 +109,7 @@ async def tests_run(repo: str, env: dict, base: str) -> list[str]:
         profile = await checks_profile.load(sandbox._run, repo, env, base)
     except checks_profile.ProfileError:
         profile = None
+    stack_gate.with_services(profile)  # lane D
     return profile.tests_run if profile and profile.tests_run else sandbox.DEFAULT_TESTS_RUN
 
 
@@ -129,9 +130,10 @@ async def cross_test(green: list[Candidate], scratch: str) -> None:
                 os.makedirs(os.path.dirname(target) or work, exist_ok=True)
                 shutil.copyfile(os.path.join(other.repo, path), target)
                 try:
-                    code, _ = await sandbox._run(
-                        [*run, path], work, cand.env, sandbox.QUALITY_CHECK_TIMEOUT_S, check=False
-                    )
+                    async with services.beside(cand.env) as env:  # lane D
+                        code, _ = await sandbox._run(
+                            [*run, path], work, env, sandbox.QUALITY_CHECK_TIMEOUT_S, check=False
+                        )
                 except FileNotFoundError:
                     code = 127
                 except TimeoutError:  # Q16 (C37): a test that does not finish does not pass

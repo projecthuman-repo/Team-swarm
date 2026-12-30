@@ -1,0 +1,62 @@
+# The local git server of SINGLE_NODE=1, as compose's: an isolated service (GPL), reached
+# over HTTP by its name. seed.sh makes its accounts, the repository and the branch rules.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forgejo
+  namespace: swarm
+spec:
+  replicas: 1
+  strategy: { type: Recreate } # one server at its database
+  selector:
+    matchLabels: { app: forgejo }
+  template:
+    metadata:
+      labels: { app: forgejo }
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: forgejo
+          image: data.forgejo.org/forgejo/forgejo:15.0.15@sha256:bdd1a2a2f684d323e865dfcfa0344ce2c84a9b2a0565b7721d18b1ca79080749
+          env:
+            - { name: FORGEJO__server__ROOT_URL, value: "http://forgejo:3000/" }
+            - { name: FORGEJO__server__HTTP_PORT, value: "3000" }
+            - { name: FORGEJO__repository__ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT, value: "false" }
+            - { name: FORGEJO__security__INSTALL_LOCK, value: "true" } # no web installer
+            - { name: FORGEJO__service__DISABLE_REGISTRATION, value: "true" }
+            - name: FORGEJO__security__SECRET_KEY # install.sh makes it once
+              valueFrom: { secretKeyRef: { name: forgejo-keys, key: secret-key } }
+          ports:
+            - containerPort: 3000
+          readinessProbe:
+            httpGet: { path: /api/healthz, port: 3000 }
+            periodSeconds: 3
+          resources:
+            requests: { cpu: 50m, memory: 192Mi }
+            limits: { memory: 1Gi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: forgejo-data }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: forgejo
+  namespace: swarm
+spec:
+  selector: { app: forgejo }
+  ports:
+    - port: 3000
+      targetPort: 3000
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: forgejo-data
+  namespace: swarm
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: { storage: 2Gi }

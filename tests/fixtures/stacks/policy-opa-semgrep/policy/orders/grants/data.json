@@ -1,0 +1,11 @@
+{
+  "customer": [
+    { "actions": ["orders:read", "orders:update", "orders:cancel"], "only_own": true }
+  ],
+  "support": [
+    { "actions": ["orders:read", "orders:cancel"] }
+  ],
+  "warehouse": [
+    { "actions": ["orders:read", "orders:ship"] }
+  ]
+}

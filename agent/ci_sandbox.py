@@ -85,11 +85,13 @@ def stage_of(green: bool, timings: dict) -> str:
         return "types"
     if timings.get("stage1_ms") is not None:
         return "fast"
+    if timings.get("canon_red"):  # lane D: the stage before them (agent/canon.py)
+        return "canon"
     return "setup"
 
 
 async def gate(base: str, env: dict, human_head: str = "") -> dict:
-    from agent import sandbox
+    from agent import sandbox, services
     from agent.gate_entry import _gate
     from agent.merged_lockfiles import after_the_merge
 
@@ -103,6 +105,9 @@ async def gate(base: str, env: dict, human_head: str = "") -> dict:
         green, output = await asyncio.wait_for(_gate(args, env, timings), GATE_TIMEOUT_S)
     except TimeoutError as err:
         green, output = False, f"{err or f'{GATE_TIMEOUT_S} s are over'} (a time limit)"
+        if services.waited > 60:  # lane D: time other runs took says nothing about this one
+            timings["unavailable"] = True
+            output += f"; {services.waited:.0f} s of it waiting for services other runs had"
     except Exception as err:  # noqa: BLE001 - whatever it is, it is not green
         green, output = False, f"{type(err).__name__}: {err}"
     return {
@@ -110,6 +115,7 @@ async def gate(base: str, env: dict, human_head: str = "") -> dict:
         "stage": stage_of(green, timings),
         "failed": failed[:5],
         "output": output[-MAX_OUTPUT:],
+        "not_checked": bool(timings.get("unavailable")),  # lane D: agent/services.py
         "stages": {"fast": timings.get("stage1_ms"), "types": timings.get("types_ms"),
                    "full": timings.get("stage2_ms")},
     }  # fmt: skip

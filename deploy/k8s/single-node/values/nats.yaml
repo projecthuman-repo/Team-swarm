@@ -1,0 +1,7 @@
+config:
+  cluster: { enabled: false } # one server: the streams have one replica
+  jetstream:
+    fileStore:
+      pvc: { size: 1Gi }
+reloader: { enabled: false }
+natsBox: { enabled: false }

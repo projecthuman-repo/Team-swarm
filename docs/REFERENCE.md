@@ -243,6 +243,9 @@ docs ships runnable:
 | No pull request / no auto-merge (Q4) | one pull request into `integration`, armed when checks are required | `SWARM_OPEN_PR=0` / `SWARM_AUTO_MERGE=0`; `FORGEJO_BASE_BRANCH` |
 | Push not forced (Q4) | a redelivered task's push replaces its own `feature/<task_id>` | `SWARM_PUSH_FORCE=0` (a branch with other commits is left alone; the push fails) |
 | A repository's own checks (Q5) | `QUALITY_FAST_CHECK` / `QUALITY_CHECKS` | commit `.swarm/checks.toml` (`make profile-init TARGET=<checkout>`); `SWARM_CHECKS_PROFILE=0` ignores it |
+| No stack canon (lane D, D4) | `conventions/canon.toml` is given to the model, and what a change adds against it is red, in a repository with a checks profile | `SWARM_CANON=0`; for one repository `[canon] allow` in its profile (`docs/STACKS.md`) |
+| The profile proposed before lane D (D1) | tools, services, further suites and the canon's answers of the stack that is found | `PROFILE_STACK=0` for `make add-repo` and `make profile-init` |
+| Forgejo 11 (D5) | 15, the LTS | `FORGEJO_SERIES=11 make start`: with its own data; `FORGEJO_SERIES=15` goes back |
 | Existing tests editable (Q6) | protected, restored from the base | `PROTECT_TESTS=0`; per task: label `swarm-tests-change` |
 | No fail-to-pass / no blocked exit (Q7) | a bug fix's new test must fail on the base; `SWARM_BLOCKED.md` ends the task | `REPRO_ENFORCE=0` / `BLOCKED_EXIT=0` |
 | A test file without a test passes (P3) | red when pytest or unittest collects nothing from a test file the change added or edited | `TESTS_MUST_COLLECT=0` |
@@ -402,10 +405,12 @@ its own offline target on a separate GPU host.
 ## Tier B (production: k3s + Istio ambient)
 
 Same repo, same contracts, same code. `deploy/k8s/install.sh` brings up
-k3s (no Traefik) + Istio ambient (mind the `global.platform=k3s` CNI
-overrides), the platform services via Helm (JetStream `Replicas: 3`),
-default-deny egress, gVisor `RuntimeClass` for skills, the OpenBao
-injector for secrets, and vLLM for inference.
+k3s (no Traefik) + Istio ambient (mind `global.platform=k3s`), the platform
+services via Helm (JetStream `Replicas: 3`), default-deny egress (public names
+included), gVisor `RuntimeClass` for skills, the OpenBao injector for secrets, and vLLM for
+inference. `SINGLE_NODE=1` makes it fit one machine, `scripts/k8s_node.sh up`
+gives a node in a container, `scripts/k8s_task.sh` takes one task through both
+with a scripted model. What has run and what has not: [runbook, §14](RUNBOOK.md#14-kubernetes-tier-b).
 
 ## Qualification gates (pass before unattended overnight runs)
 

@@ -1,0 +1,111 @@
+# scripts/k8s_task.sh: three pods outside the swarm's namespace. The first tries the ways out
+# that an agent tries, for comparison. The other two answer whoever reaches them at port 31555,
+# by UDP and by TCP: one at an address of its own, one on the node's own network.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: egress-answers
+  namespace: default
+data:
+  answers.py: |
+    import socket
+    import threading
+
+    AT = ("0.0.0.0", 31555)
+
+
+    def by_tcp(server):
+        while True:
+            conn, _ = server.accept()
+            with conn:
+                conn.settimeout(5)
+                try:
+                    conn.recv(200)
+                    conn.sendall(b"heard\r\n" * 4)  # Valkey waits for more than one line
+                except OSError:
+                    pass
+
+
+    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    udp.bind(AT)
+    threading.Thread(target=by_tcp, args=[socket.create_server(AT)], daemon=True).start()
+    while True:
+        _, who = udp.recvfrom(2000)
+        udp.sendto(b"heard\n", who)
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: egress-control
+  namespace: default
+spec:
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 1
+  activeDeadlineSeconds: 3600
+  automountServiceAccountToken: false
+  containers:
+    - name: main
+      image: swarm-agent:dev
+      imagePullPolicy: Never
+      command: [sleep, "3600"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: egress-far
+  namespace: default
+spec:
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 1
+  activeDeadlineSeconds: 3600
+  automountServiceAccountToken: false
+  containers:
+    - name: main
+      image: swarm-agent:dev
+      imagePullPolicy: Never
+      command: [python, -I, /answers/answers.py]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
+      readinessProbe:
+        tcpSocket: { port: 31555 }
+        periodSeconds: 1
+      volumeMounts:
+        - { name: answers, mountPath: /answers, readOnly: true }
+  volumes:
+    - name: answers
+      configMap: { name: egress-answers }
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: egress-node
+  namespace: default
+spec:
+  hostNetwork: true
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 1
+  activeDeadlineSeconds: 3600
+  automountServiceAccountToken: false
+  containers:
+    - name: main
+      image: swarm-agent:dev
+      imagePullPolicy: Never
+      command: [python, -I, /answers/answers.py]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
+      readinessProbe:
+        tcpSocket: { port: 31555 }
+        periodSeconds: 1
+      volumeMounts:
+        - { name: answers, mountPath: /answers, readOnly: true }
+  volumes:
+    - name: answers
+      configMap: { name: egress-answers }

@@ -1,0 +1,390 @@
+diff --git a/README.md b/README.md
+index 4f2f671..efde71d 100644
+--- a/README.md
++++ b/README.md
+@@ -9,6 +9,7 @@ with buf, and a transactional outbox. It is a fixture of the swarm (the stack sh
+ | `PUT /stock/:sku` | `{"onHand": 10}` |
+ | `POST /orders` | `{"customerId": "ada", "lines": [{"sku": "tea", "quantity": 2, "unitPriceCents": 450}]}`; 409 when there is not enough in stock |
+ | `GET /orders/:id` | |
++| `POST /orders/:id/cancel` | `{"reason": "too late"}`; 409 when it is cancelled already |
+
+ ## How an event gets out
+
+diff --git a/proto/orders/v1/events.proto b/proto/orders/v1/events.proto
+index 36179b0..4949074 100644
+--- a/proto/orders/v1/events.proto
++++ b/proto/orders/v1/events.proto
+@@ -13,6 +13,7 @@ message OrderEvent {
+   // What happened. The name of the field is the last word of the subject.
+   oneof event {
+     OrderPlaced placed = 4;
++    OrderCancelled cancelled = 5;
+   }
+ }
+
+@@ -22,6 +23,11 @@ message OrderPlaced {
+   int64 total_cents = 3;
+ }
+
++// The goods of all its lines are back in stock.
++message OrderCancelled {
++  string reason = 1;
++}
++
+ message OrderLine {
+   string sku = 1;
+   uint32 quantity = 2;
+diff --git a/src/database/data-source.ts b/src/database/data-source.ts
+index 46f98a5..063a78e 100644
+--- a/src/database/data-source.ts
++++ b/src/database/data-source.ts
+@@ -4,13 +4,14 @@ import { Order } from '../orders/order.entity.js';
+ import { OutboxMessage } from '../outbox/outbox-message.entity.js';
+ import { StockItem } from '../stock/stock-item.entity.js';
+ import { CreateOrders1764547200000 } from './migrations/1764547200000-CreateOrders.js';
++import { CancelOrders1765843200000 } from './migrations/1765843200000-CancelOrders.js';
+
+ export function dataSourceOptions(url: string): DataSourceOptions {
+   return {
+     type: 'postgres',
+     url,
+     entities: [Order, OutboxMessage, StockItem],
+-    migrations: [CreateOrders1764547200000],
++    migrations: [CreateOrders1764547200000, CancelOrders1765843200000],
+   };
+ }
+
+diff --git a/src/database/migrations/1765843200000-CancelOrders.ts b/src/database/migrations/1765843200000-CancelOrders.ts
+new file mode 100644
+index 0000000..97a1fb8
+--- /dev/null
++++ b/src/database/migrations/1765843200000-CancelOrders.ts
+@@ -0,0 +1,13 @@
++import type { MigrationInterface, QueryRunner } from 'typeorm';
++
++export class CancelOrders1765843200000 implements MigrationInterface {
++  async up(queryRunner: QueryRunner): Promise<void> {
++    await queryRunner.query(
++      'ALTER TABLE orders ADD COLUMN cancelled_at timestamptz',
++    );
++  }
++
++  async down(queryRunner: QueryRunner): Promise<void> {
++    await queryRunner.query('ALTER TABLE orders DROP COLUMN cancelled_at');
++  }
++}
+diff --git a/src/gen/orders/v1/events_pb.ts b/src/gen/orders/v1/events_pb.ts
+index e376e99..5e023b2 100644
+--- a/src/gen/orders/v1/events_pb.ts
++++ b/src/gen/orders/v1/events_pb.ts
+@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
+  * Describes the file orders/v1/events.proto.
+  */
+ export const file_orders_v1_events: GenFile = /*@__PURE__*/
+-  fileDesc("ChZvcmRlcnMvdjEvZXZlbnRzLnByb3RvEglvcmRlcnMudjEilAEKCk9yZGVyRXZlbnQSEAoIZXZlbnRfaWQYASABKAkSEAoIb3JkZXJfaWQYAiABKAkSLwoLb2NjdXJyZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEigKBnBsYWNlZBgEIAEoCzIWLm9yZGVycy52MS5PcmRlclBsYWNlZEgAQgcKBWV2ZW50IlwKC09yZGVyUGxhY2VkEhMKC2N1c3RvbWVyX2lkGAEgASgJEiMKBWxpbmVzGAIgAygLMhQub3JkZXJzLnYxLk9yZGVyTGluZRITCgt0b3RhbF9jZW50cxgDIAEoAyJECglPcmRlckxpbmUSCwoDc2t1GAEgASgJEhAKCHF1YW50aXR5GAIgASgNEhgKEHVuaXRfcHJpY2VfY2VudHMYAyABKANiBnByb3RvMw", [file_google_protobuf_timestamp]);
++  fileDesc("ChZvcmRlcnMvdjEvZXZlbnRzLnByb3RvEglvcmRlcnMudjEixAEKCk9yZGVyRXZlbnQSEAoIZXZlbnRfaWQYASABKAkSEAoIb3JkZXJfaWQYAiABKAkSLwoLb2NjdXJyZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEigKBnBsYWNlZBgEIAEoCzIWLm9yZGVycy52MS5PcmRlclBsYWNlZEgAEi4KCWNhbmNlbGxlZBgFIAEoCzIZLm9yZGVycy52MS5PcmRlckNhbmNlbGxlZEgAQgcKBWV2ZW50IlwKC09yZGVyUGxhY2VkEhMKC2N1c3RvbWVyX2lkGAEgASgJEiMKBWxpbmVzGAIgAygLMhQub3JkZXJzLnYxLk9yZGVyTGluZRITCgt0b3RhbF9jZW50cxgDIAEoAyIgCg5PcmRlckNhbmNlbGxlZBIOCgZyZWFzb24YASABKAkiRAoJT3JkZXJMaW5lEgsKA3NrdRgBIAEoCRIQCghxdWFudGl0eRgCIAEoDRIYChB1bml0X3ByaWNlX2NlbnRzGAMgASgDYgZwcm90bzM", [file_google_protobuf_timestamp]);
+
+ /**
+  * Something that happened to an order. The stream has one message for each.
+@@ -48,6 +48,12 @@ export type OrderEvent = Message<"orders.v1.OrderEvent"> & {
+      */
+     value: OrderPlaced;
+     case: "placed";
++  } | {
++    /**
++     * @generated from field: orders.v1.OrderCancelled cancelled = 5;
++     */
++    value: OrderCancelled;
++    case: "cancelled";
+   } | { case: undefined; value?: undefined };
+ };
+
+@@ -85,6 +91,25 @@ export type OrderPlaced = Message<"orders.v1.OrderPlaced"> & {
+ export const OrderPlacedSchema: GenMessage<OrderPlaced> = /*@__PURE__*/
+   messageDesc(file_orders_v1_events, 1);
+
++/**
++ * The goods of all its lines are back in stock.
++ *
++ * @generated from message orders.v1.OrderCancelled
++ */
++export type OrderCancelled = Message<"orders.v1.OrderCancelled"> & {
++  /**
++   * @generated from field: string reason = 1;
++   */
++  reason: string;
++};
++
++/**
++ * Describes the message orders.v1.OrderCancelled.
++ * Use `create(OrderCancelledSchema)` to create a new message.
++ */
++export const OrderCancelledSchema: GenMessage<OrderCancelled> = /*@__PURE__*/
++  messageDesc(file_orders_v1_events, 2);
++
+ /**
+  * @generated from message orders.v1.OrderLine
+  */
+@@ -110,4 +135,4 @@ export type OrderLine = Message<"orders.v1.OrderLine"> & {
+  * Use `create(OrderLineSchema)` to create a new message.
+  */
+ export const OrderLineSchema: GenMessage<OrderLine> = /*@__PURE__*/
+-  messageDesc(file_orders_v1_events, 2);
++  messageDesc(file_orders_v1_events, 3);
+diff --git a/src/orders/cancel-order.dto.ts b/src/orders/cancel-order.dto.ts
+new file mode 100644
+index 0000000..9118952
+--- /dev/null
++++ b/src/orders/cancel-order.dto.ts
+@@ -0,0 +1,8 @@
++import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
++
++export class CancelOrderDto {
++  @IsString()
++  @IsNotEmpty()
++  @MaxLength(500)
++  reason: string;
++}
+diff --git a/src/orders/order-events.ts b/src/orders/order-events.ts
+index 36dc5af..c78e687 100644
+--- a/src/orders/order-events.ts
++++ b/src/orders/order-events.ts
+@@ -3,16 +3,16 @@ import { create, toBinary } from '@bufbuild/protobuf';
+ import type { MessageInitShape } from '@bufbuild/protobuf';
+ import { timestampFromDate } from '@bufbuild/protobuf/wkt';
+ import {
++  OrderCancelledSchema,
+   OrderEventSchema,
+   OrderPlacedSchema,
+ } from '../gen/orders/v1/events_pb.js';
+ import type { NewOutboxMessage } from '../outbox/outbox-message.entity.js';
+ import type { Order } from './order.entity.js';
+
+-type Happened = {
+-  case: 'placed';
+-  value: MessageInitShape<typeof OrderPlacedSchema>;
+-};
++type Happened =
++  | { case: 'placed'; value: MessageInitShape<typeof OrderPlacedSchema> }
++  | { case: 'cancelled'; value: MessageInitShape<typeof OrderCancelledSchema> };
+
+ export function orderPlaced(order: Order): NewOutboxMessage {
+   const { customerId, lines, placedAt } = order;
+@@ -34,6 +34,14 @@ export function orderPlaced(order: Order): NewOutboxMessage {
+   });
+ }
+
++export function orderCancelled(
++  orderId: string,
++  at: Date,
++  reason: string,
++): NewOutboxMessage {
++  return orderEvent(orderId, at, { case: 'cancelled', value: { reason } });
++}
++
+ function orderEvent(
+   orderId: string,
+   at: Date,
+diff --git a/src/orders/order.entity.ts b/src/orders/order.entity.ts
+index e58a5a0..55937d4 100644
+--- a/src/orders/order.entity.ts
++++ b/src/orders/order.entity.ts
+@@ -19,4 +19,7 @@ export class Order {
+
+   @Column('timestamptz', { name: 'placed_at' })
+   placedAt: Date;
++
++  @Column('timestamptz', { name: 'cancelled_at', nullable: true })
++  cancelledAt: Date | null;
+ }
+diff --git a/src/orders/orders.controller.ts b/src/orders/orders.controller.ts
+index c530d70..c672bd6 100644
+--- a/src/orders/orders.controller.ts
++++ b/src/orders/orders.controller.ts
+@@ -2,10 +2,12 @@ import {
+   Body,
+   Controller,
+   Get,
++  HttpCode,
+   Param,
+   ParseUUIDPipe,
+   Post,
+ } from '@nestjs/common';
++import { CancelOrderDto } from './cancel-order.dto.js';
+ import type { Order } from './order.entity.js';
+ import { OrdersService } from './orders.service.js';
+ import { PlaceOrderDto } from './place-order.dto.js';
+@@ -19,6 +21,15 @@ export class OrdersController {
+     return this.orders.place(body);
+   }
+
++  @Post(':id/cancel')
++  @HttpCode(200)
++  cancel(
++    @Param('id', ParseUUIDPipe) id: string,
++    @Body() body: CancelOrderDto,
++  ): Promise<Order> {
++    return this.orders.cancel(id, body.reason);
++  }
++
+   @Get(':id')
+   find(@Param('id', ParseUUIDPipe) id: string): Promise<Order> {
+     return this.orders.find(id);
+diff --git a/src/orders/orders.service.ts b/src/orders/orders.service.ts
+index d933644..b74cef3 100644
+--- a/src/orders/orders.service.ts
++++ b/src/orders/orders.service.ts
+@@ -1,10 +1,15 @@
+ import { randomUUID } from 'node:crypto';
+-import { Injectable, NotFoundException } from '@nestjs/common';
++import {
++  ConflictException,
++  Injectable,
++  NotFoundException,
++} from '@nestjs/common';
+ import { DataSource } from 'typeorm';
+ import { Outbox } from '../outbox/outbox.js';
+ import { StockService } from '../stock/stock.service.js';
+-import { orderPlaced } from './order-events.js';
++import { orderCancelled, orderPlaced } from './order-events.js';
+ import { Order } from './order.entity.js';
++import type { OrderLine } from './order.entity.js';
+ import type { PlaceOrderDto } from './place-order.dto.js';
+
+ @Injectable()
+@@ -23,20 +28,48 @@ export class OrdersService {
+         customerId,
+         lines,
+         placedAt: new Date(),
++        cancelledAt: null,
+       });
+       await this.outbox.record(tx, orderPlaced(order));
+-      // always in the same order, so that two orders never wait for each other
+-      const taken = lines.toSorted((a, b) => (a.sku < b.sku ? -1 : 1));
+-      for (const line of taken) {
++      for (const line of inOneOrder(lines)) {
+         await this.stock.take(tx, line.sku, line.quantity);
+       }
+       return order;
+     });
+   }
+
++  /** Once: whoever comes second finds the order cancelled. */
++  async cancel(id: string, reason: string): Promise<Order> {
++    return this.dataSource.transaction(async (tx) => {
++      const order = await tx.findOne(Order, {
++        where: { id },
++        lock: { mode: 'pessimistic_write' },
++      });
++      if (!order) throw new NotFoundException(`no order ${id}`);
++      if (order.cancelledAt) {
++        throw new ConflictException(`order ${id} is cancelled already`);
++      }
++      order.cancelledAt = new Date();
++      await tx.save(Order, order);
++      await this.outbox.record(
++        tx,
++        orderCancelled(id, order.cancelledAt, reason),
++      );
++      for (const line of inOneOrder(order.lines)) {
++        await this.stock.putBack(tx, line.sku, line.quantity);
++      }
++      return order;
++    });
++  }
++
+   async find(id: string): Promise<Order> {
+     const order = await this.dataSource.manager.findOneBy(Order, { id });
+     if (!order) throw new NotFoundException(`no order ${id}`);
+     return order;
+   }
+ }
++
++/** Two transactions that change the same stock never wait for each other. */
++function inOneOrder(lines: OrderLine[]): OrderLine[] {
++  return lines.toSorted((a, b) => (a.sku < b.sku ? -1 : 1));
++}
+diff --git a/src/stock/stock.service.ts b/src/stock/stock.service.ts
+index 24f8bfd..eb15f94 100644
+--- a/src/stock/stock.service.ts
++++ b/src/stock/stock.service.ts
+@@ -24,4 +24,12 @@ export class StockService {
+     );
+     if (!affected) throw new ConflictException(`not enough ${sku} in stock`);
+   }
++
++  async putBack(
++    tx: EntityManager,
++    sku: string,
++    quantity: number,
++  ): Promise<void> {
++    await tx.increment(StockItem, { sku }, 'onHand', quantity);
++  }
+ }
+diff --git a/test/cancel-order.e2e-spec.ts b/test/cancel-order.e2e-spec.ts
+new file mode 100644
+index 0000000..afd0bfc
+--- /dev/null
++++ b/test/cancel-order.e2e-spec.ts
+@@ -0,0 +1,61 @@
++import { afterEach, beforeEach, describe, expect, it } from 'vitest';
++import { OrdersService } from './support/orders-service.js';
++
++describe('cancelling an order', () => {
++  let service: OrdersService;
++  let id: string;
++
++  beforeEach(async () => {
++    service = await OrdersService.start();
++    await service.stock('tea', 10);
++    const { body } = await service.http
++      .post('/orders')
++      .send({
++        customerId: 'ada',
++        lines: [{ sku: 'tea', quantity: 4, unitPriceCents: 450 }],
++      })
++      .expect(201);
++    id = body.id;
++  });
++
++  afterEach(() => service?.stop());
++
++  const cancel = (reason?: string) =>
++    service.http.post(`/orders/${id}/cancel`).send({ reason });
++
++  it('puts the goods back, and says so after the order itself', async () => {
++    const { body } = await cancel('too late').expect(200);
++
++    expect(body).toMatchObject({ id, cancelledAt: expect.any(String) });
++    expect(await service.onHand('tea')).toBe(10);
++    await service.http.get(`/orders/${id}`).expect(200, body);
++
++    expect(await service.relay.publishPending()).toBe(2);
++    expect(await service.published()).toMatchObject([
++      { orderId: id, event: { case: 'placed' } },
++      {
++        orderId: id,
++        event: { case: 'cancelled', value: { reason: 'too late' } },
++      },
++    ]);
++  });
++
++  it('happens once, however many ask', async () => {
++    const answers = await Promise.all([cancel('a'), cancel('b'), cancel('c')]);
++
++    expect(answers.map(({ status }) => status).toSorted()).toEqual([
++      200, 409, 409,
++    ]);
++    expect(await service.onHand('tea')).toBe(10);
++    expect(await service.relay.publishPending()).toBe(2);
++  });
++
++  it('needs a reason, and an order', async () => {
++    await cancel().expect(400);
++    await service.http
++      .post('/orders/0b7e3c1e-6a0f-4d0e-9a53-0d6f7a3f5c11/cancel')
++      .send({ reason: 'x' })
++      .expect(404);
++    expect(await service.onHand('tea')).toBe(6);
++  });
++});

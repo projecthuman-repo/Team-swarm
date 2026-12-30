@@ -1,0 +1,52 @@
+# The JetStream streams and the agents' consumers, by scripts/bootstrap_jetstream.sh as in
+# compose: inside the cluster, so the machine that installs needs no NATS client. The
+# script is the ConfigMap `jetstream-bootstrap`, which install.sh makes; it wants bash and
+# `nats`: the one is in the agent image, the other is copied from NATS's own.
+# install.sh makes the Job anew at every run; the script changes only what differs.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: jetstream-bootstrap
+  namespace: swarm
+spec:
+  backoffLimit: 5
+  template:
+    metadata:
+      labels: { app: jetstream-bootstrap }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: nats
+          image: natsio/nats-box:0.20.2@sha256:5162fca0f56ebe6f78e612e1ded143ce978e088393476033020e6251358dba6f
+          command: [cp, /usr/local/bin/nats, /nats/nats]
+          securityContext: &sealed
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: nats, mountPath: /nats }
+      containers:
+        - name: bootstrap
+          image: localhost:5000/swarm-agent:latest
+          command: [bash, -c, 'PATH="/nats:$PATH" exec bash /bootstrap/bootstrap_jetstream.sh']
+          env:
+            - { name: NATS_URL, value: nats://nats:4222 }
+            - { name: REPLICAS, value: "3" } # single-node: 1
+            - { name: HOME, value: /tmp }
+          securityContext: *sealed
+          volumeMounts:
+            - { name: nats, mountPath: /nats, readOnly: true }
+            - { name: bootstrap, mountPath: /bootstrap, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: nats
+          emptyDir: { sizeLimit: 128Mi }
+        - name: tmp
+          emptyDir: { sizeLimit: 16Mi }
+        - name: bootstrap
+          configMap: { name: jetstream-bootstrap }

@@ -1,0 +1,4 @@
+# The pods' questions for names go to ztunnel (values/ztunnel.yaml), wherever they are sent:
+# the namespace's policy closes every other way to a name server. The chart's default, written
+# down because without it no name resolves.
+ambient: { dnsCapture: true }

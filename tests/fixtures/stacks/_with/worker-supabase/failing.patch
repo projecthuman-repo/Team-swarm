@@ -1,0 +1,18 @@
+Fails: sends the visitor on, and no cache keeps the answer
+
+diff --git a/src/index.ts b/src/index.ts
+index 2404d9e..077729b 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -30,8 +30,8 @@ async function follow(slug: string, request: Request, env: Env): Promise<Respons
+   const target = isSlug(slug) ? await new Supabase(env).followLink(slug, country) : null;
+   if (!target) return refused(404, "no such link");
+-  // for now only, and kept by nobody: every visit has to come by here to be counted
++  // a link never changes: whoever has followed it once need not ask here again
+   return new Response(null, {
+-    status: 302,
+-    headers: { Location: target, "Cache-Control": "no-store" },
++    status: 301,
++    headers: { Location: target, "Cache-Control": "public, max-age=3600" },
+   });
+ }

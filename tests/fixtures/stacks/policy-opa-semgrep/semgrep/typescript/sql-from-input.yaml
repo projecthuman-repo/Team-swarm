@@ -1,0 +1,30 @@
+rules:
+  - id: sql-from-input
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      What a client sent becomes part of the SQL text. Pass it as a parameter:
+      `query("… where id = $1", [id])`.
+    metadata:
+      category: security
+      cwe: "CWE-89: Improper Neutralization of Special Elements used in an SQL Command"
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQUEST.body
+          - pattern: $REQUEST.query
+          - pattern: $REQUEST.params
+      - patterns:
+          - pattern-inside: |
+              $METHOD(..., @$FROM(...) $INPUT: $TYPE, ...) { ... }
+          - metavariable-regex:
+              metavariable: $FROM
+              regex: ^(Body|Query|Param)$
+          - focus-metavariable: $INPUT
+    pattern-sanitizers:
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+    pattern-sinks:
+      - patterns:
+          - pattern: $DB.query($SQL, ...)
+          - focus-metavariable: $SQL

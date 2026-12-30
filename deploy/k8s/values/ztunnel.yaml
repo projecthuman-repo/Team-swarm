@@ -1,0 +1,7 @@
+# ztunnel answers its pods' questions for names it knows and passes the others on, as the pod,
+# to the name server it has itself: swarm-dns, whose address install.sh fills in.
+dnsPolicy: None
+dnsConfig:
+  searches: [istio-system.svc.cluster.local, svc.cluster.local, cluster.local]
+  options:
+    - { name: ndots, value: "5" }

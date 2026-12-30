@@ -1,0 +1,29 @@
+Fails: test_only_trusted_registries
+
+diff --git a/policy/kubernetes/admission.rego b/policy/kubernetes/admission.rego
+index 8dbde55..043ad6b 100644
+--- a/policy/kubernetes/admission.rego
++++ b/policy/kubernetes/admission.rego
+@@ -66,7 +66,11 @@ deny contains message if {
+ 	message := sprintf("%s: runAsNonRoot is not set, here or for the pod", [container.name])
+ }
+
+-trusted(image) if image.registry in registries.trusted
++# An entry is a registry or one of its folders: `ghcr.io/acme`.
++trusted(image) if {
++	some place in registries.trusted
++	startswith(concat("/", [image.registry, image.repository]), place)
++}
+
+ # The container's own word counts before the pod's.
+ runs_as_somebody(container) if {
+diff --git a/policy/kubernetes/registries/data.yaml b/policy/kubernetes/registries/data.yaml
+index 61d34e2..6f9cc8a 100644
+--- a/policy/kubernetes/registries/data.yaml
++++ b/policy/kubernetes/registries/data.yaml
+@@ -1,4 +1,4 @@
+-# data.kubernetes.registries
++# data.kubernetes.registries; a trusted one may name a folder: ghcr.io/acme
+ trusted:
+   - registry.acme.example
+   - ghcr.io

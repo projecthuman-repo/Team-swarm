@@ -1,0 +1,42 @@
+Fails: finds an accented title by café
+
+diff --git a/src/board/accents.test.ts b/src/board/accents.test.ts
+new file mode 100644
+index 0000000..3518644
+--- /dev/null
++++ b/src/board/accents.test.ts
+@@ -0,0 +1,9 @@
++import { expect, it } from 'vitest'
++import { visible } from './filter.ts'
++import type { Task } from './tasks.ts'
++
++const cafe: Task = { id: '1', title: 'Réserver le Café', status: 'todo', priority: 'normal' }
++
++it.each(['cafe', 'café', 'CAFÉ reserver'])('finds an accented title by %s', (text) => {
++  expect(visible([cafe], { text, priority: 'any' })).toEqual([cafe])
++})
+diff --git a/src/board/filter.ts b/src/board/filter.ts
+index 5687e63..64782c0 100644
+--- a/src/board/filter.ts
++++ b/src/board/filter.ts
+@@ -9,11 +9,19 @@ export const NO_FILTER: Filter = { text: '', priority: 'any' }
+
+ const WEIGHT: Record<Priority, number> = { high: 0, normal: 1, low: 2 }
+
++/** Without accents and capitals: "Café" is found by "cafe". */
++function plain(text: string): string {
++  return text
++    .normalize('NFD')
++    .replace(/\p{M}/gu, '')
++    .toLowerCase()
++}
++
+ /** The tasks a filter shows, the urgent ones first; those of one priority keep their order. */
+ export function visible(tasks: readonly Task[], filter: Filter): Task[] {
+   const words = filter.text.toLowerCase().split(/\s+/).filter(Boolean)
+   return tasks
+     .filter((task) => filter.priority === 'any' || task.priority === filter.priority)
+-    .filter((task) => words.every((word) => task.title.toLowerCase().includes(word)))
++    .filter((task) => words.every((word) => plain(task.title).includes(word)))
+     .toSorted((a, b) => WEIGHT[a.priority] - WEIGHT[b.priority])
+ }

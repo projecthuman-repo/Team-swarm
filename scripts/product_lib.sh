@@ -53,7 +53,8 @@ put_setting() { # $1 = name, $2 = value: replaces the name's lines, unless they 
   if in_env_file "$1" && [ "$(env_value "$1")" = "$2" ]; then return 0; fi
   rest="$(grep -vE "^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=" deploy/.env 2> /dev/null || true)"
   # written into the file that is there: it keeps its owner and mode
-  { [ -z "$rest" ] || printf '%s\n' "$rest"; echo "$1=$2 # make start"; } > deploy/.env
+  # with quotes where the value is empty: compose takes `NAME= # …` for the value "# …"
+  { [ -z "$rest" ] || printf '%s\n' "$rest"; echo "$1=${2:-\"\"} # make start"; } > deploy/.env
 }
 keep_setting() { # $1 = name: what the shell or the make command line says is remembered,
   # unless deploy/.env has a line of the user's own
@@ -147,6 +148,7 @@ check_base() {
     || { rm -rf "${dir:?}"; return 1; }
   base="$(git -C "$dir/base" rev-parse HEAD)"
   profile_text="$(git -C "$dir/base" show HEAD:.swarm/checks.toml 2> /dev/null)"
+  services_of "$dir/base" || { rm -rf "${dir:?}"; return 1; } # lane D: what runs beside the checks
   git -C "$dir/base" bundle create -q "$dir/bundle" HEAD refs/heads/integration
   nonce="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
   size="$(chosen SANDBOX_TMPFS_SIZE)" limit="$(chosen QUALITY_CHECK_TIMEOUT_S)"
@@ -154,7 +156,7 @@ check_base() {
   # shellcheck disable=SC2016 # expanded inside the container
   { echo "$nonce"; cat "$dir/bundle"; } | "$RUNTIME" run --rm -i --init --network none --read-only \
     --cap-drop ALL --security-opt no-new-privileges --tmpfs "/tmp:size=${size:-4g}" --tmpfs /home/swarm:size=1g \
-    -e "QUALITY_CHECK_TIMEOUT_S=${limit:-300}" "$AGENT_IMAGE" bash -c '
+    -e "QUALITY_CHECK_TIMEOUT_S=${limit:-300}" ${BESIDE[@]+"${BESIDE[@]}"} "$AGENT_IMAGE" bash -c '
       IFS= read -r nonce
       cat > /tmp/bundle && git clone -q --branch integration /tmp/bundle /tmp/repo && rm /tmp/bundle || exit 1
       exec python -m agent.gate_entry --repo /tmp/repo --base "$1" <<< "$nonce"' _ "$base" \
@@ -206,6 +208,14 @@ own_git() { # as 4.4: a public address, without a login
 note_source() { printf '%s\n' "$2" > "$LOCAL/repos/$1"; }
 note_commit() { :; }
 no_login() { echo "(${OWN_ERR% })"; }
+# without lane D's file there are no services beside the checks
+BESIDE=() SERVICES_AT="$LOCAL/services" SERVICES_CHANGED=""
+services_of() { :; }
+services_for() { :; }
+services_settle() { :; }
+services_none() { :; }
+# shellcheck source=scripts/services_lib.sh
+if [ -f scripts/services_lib.sh ]; then . scripts/services_lib.sh; fi
 # shellcheck source=scripts/repos_lib.sh
 if [ -f scripts/repos_lib.sh ]; then . scripts/repos_lib.sh; fi
 # shellcheck source=scripts/source_lib.sh

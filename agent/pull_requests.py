@@ -15,7 +15,7 @@ One helper for the worker and the escalation lane. After the push of
      `GET …/branches/{base}`) —
      otherwise the pull request stays open and its body says why.
 
-Field names as in Forgejo 11's API description (read from the client
+Field names as in the API description of Forgejo 11 and 15 (read from the client
 generated from Forgejo's swagger spec, pyforgejo 2.0.7: CreatePullRequestOption,
 MergePullRequestOption, BranchProtection, PullRequest). The token travels in
 the Authorization header only. Calls are retried a bounded number of times;

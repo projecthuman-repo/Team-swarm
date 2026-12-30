@@ -59,6 +59,7 @@ async def _gate(args, env: dict, timings: dict) -> tuple[bool, str]:
         prepare_dependencies,
         run_after_gate,
     )
+    from agent.services import ServicesUnavailable
 
     if deps_root():
         try:
@@ -72,12 +73,17 @@ async def _gate(args, env: dict, timings: dict) -> tuple[bool, str]:
         plan = None
         if p2p or f2p != "off" or collect:
             plan = await prepare_after_gate(args.repo, env, args.base, workdir, p2p, f2p, collect)
-        green, output = await check_workspace(args.repo, env, args.verify_cmd, timings, args.base)
-        if green and plan is not None:
-            reason, timings["new_tests_fail_on_base"] = await run_after_gate(plan, workdir)
-            timings["uncounted_tests"] = plan.uncounted
-            if reason:
-                return False, reason
+        try:
+            green, output = await check_workspace(args.repo, env, args.verify_cmd, timings,
+                                                  args.base)  # fmt: skip
+            if green and plan is not None:
+                reason, timings["new_tests_fail_on_base"] = await run_after_gate(plan, workdir)
+                timings["uncounted_tests"] = plan.uncounted
+                if reason:
+                    return False, reason
+        except ServicesUnavailable as err:  # lane D: nothing was judged, so nothing is green
+            timings["unavailable"] = True
+            return False, str(err)
     return green, output
 
 
@@ -89,7 +95,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tests-must-collect", action="store_true")  # P3
     p.add_argument("--pass-to-pass", action="store_true")  # Q16 (C11)
     p.add_argument("--fail-to-pass", choices=("off", "record", "enforce"), default="off")
+    p.add_argument("--services-wait", type=int, default=0)  # lane D: seconds; 0 = its own
     args = p.parse_args(argv)
+    if args.services_wait:
+        from agent import services
+
+        services.budget = args.services_wait
     nonce = sys.stdin.readline().strip()
     if not nonce:
         print("gate_entry: no nonce on stdin; nothing run", file=sys.stderr)
@@ -116,6 +127,8 @@ def main(argv: list[str] | None = None) -> int:
         "new_tests_fail_on_base": timings.get("new_tests_fail_on_base"),  # Q16 (C11)
         "uncounted_tests": timings.get("uncounted_tests") or [],  # P3
     }
+    if timings.get("unavailable"):  # lane D
+        result["unavailable"] = True
     print(f"{MARKER} {nonce} {json.dumps(result)}", flush=True)
     return 0
 

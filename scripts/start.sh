@@ -35,7 +35,8 @@ chmod go= deploy/.env # a directory with a default ACL (every GitHub codespace's
 # given in the shell or on the command line: later commands must see the same
 for name in FETCH_PROXY FETCH_CA FETCH_NETWORK MODEL_SERVER MODEL_SERVER_HOST MODEL_SERVER_PORT \
   OLLAMA_API_BASE OLLAMA_CONTEXT_LENGTH HOSTPORTS SWARM_BIND_ADDR FORGEJO_SSH_PORT SWARM_LOCAL_CI MODEL_TURNS MODEL_ONE_WINDOW \
-  TASK_TIMEOUT_S MAX_TASK_WALL_S AIDER_TIMEOUT QUALITY_CHECK_TIMEOUT_S SANDBOX_TMPFS_SIZE; do
+  TASK_TIMEOUT_S MAX_TASK_WALL_S AIDER_TIMEOUT QUALITY_CHECK_TIMEOUT_S SANDBOX_TMPFS_SIZE \
+  FORGEJO_SERIES; do
   keep_setting "$name"
 done
 [ -n "$(chosen MODEL_SERVER)" ] || add_setting MODEL_SERVER "$mode"
@@ -101,6 +102,7 @@ if [ -s "$LOCAL/repos/$FORGEJO_REPO" ]; then # a copy add-repo made: never the s
     [ "$(chosen AGENT_IMAGE)" != "$(target_tag "$FORGEJO_REPO")" ] || put_setting AGENT_IMAGE "$AGENT_TAG"
     put_setting FORGEJO_REPO sandbox-repo # first: a start cut off here must not seed the sample there
     rm -f "$LOCAL/repos/$FORGEJO_REPO"
+    services_none sandbox-repo
     export FORGEJO_REPO=sandbox-repo
     logged forgejo ./scripts/forgejo_provision.sh
   elif [ "$rc" != 0 ]; then
@@ -110,6 +112,7 @@ if [ -s "$LOCAL/repos/$FORGEJO_REPO" ]; then # a copy add-repo made: never the s
 else
   logged forgejo ./scripts/forgejo_provision.sh
 fi
+grep '^forgejo-series: ' "$LOGS/forgejo.log" || true # lane D (D5): whose data it has, when that is news
 say "Forgejo is up: http://localhost:3000 (user swarm-admin, password in $SECRETS/swarm-admin.password)"
 case "$(chosen AGENT_IMAGE)" in
   "$AGENT_TAG") ;;

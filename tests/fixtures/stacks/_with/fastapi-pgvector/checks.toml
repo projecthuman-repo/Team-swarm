@@ -1,0 +1,38 @@
+# Proposed by `make profile-init` (scripts/profile_init.py) — review, then
+# commit as .swarm/checks.toml. Format: conventions/checks-profile.md.
+
+[[fast]]
+run = ["ruff", "check", "--force-exclude"]
+files = ["**/*.py"]
+
+[[types]]
+run = ["mypy", "."]
+
+[[full]]
+run = ["ruff", "check", "."]
+
+[[full]]
+run = ["pytest", "-q", "-o", "pythonpath=src"]
+ok = [0, 5]
+
+[tests]
+paths = ["tests/**", "test/**", "**/test_*.py", "**/*_test.py"]
+run = ["pytest", "-q", "-o", "pythonpath=src"]
+
+[protected]
+paths = [".forgejo/**", ".github/**"]
+
+[toolchain]
+python = "3.12"
+
+# Beside the tests, new for each run (docs/STACKS.md).
+[services]
+
+[services.postgres.env]
+DATABASE_URL = "postgresql://{user}:{password}@{host}:{port}/{database}"
+PGHOST = "{host}"
+PGPORT = "{port}"
+PGUSER = "{user}"
+PGPASSWORD = "{password}"
+PGDATABASE = "{database}"
+NOTESEARCH_DATABASE_URL = "postgresql://{user}:{password}@{host}:{port}/{database}"

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "status-change.json",
+  "title": "The body of PATCH /orders/:id",
+  "type": "object",
+  "required": ["status"],
+  "additionalProperties": false,
+  "properties": {
+    "status": { "enum": ["paid", "shipped", "cancelled"] },
+    "trackingCode": { "type": "string", "pattern": "^[A-Z0-9]{8,20}$" }
+  },
+  "if": { "properties": { "status": { "const": "shipped" } } },
+  "then": { "required": ["trackingCode"] },
+  "else": { "properties": { "trackingCode": false } }
+}

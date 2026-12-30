@@ -14,21 +14,41 @@ spec:
     metadata:
       labels: { app: agent-backend }
       annotations:
-        # OpenBao Agent Injector (openbao-k8s): the Forgejo token is a
-        # 15m-TTL lease rendered into the pod — never in the image or env.
-        openbao.org/agent-inject: "true"
-        openbao.org/role: "swarm-agent"
-        openbao.org/agent-inject-secret-forgejo: "secret/data/swarm/forgejo"
-        openbao.org/agent-inject-template-forgejo: |
+        # OpenBao's agent, injected: the Forgejo token is a 15m-TTL lease rendered into
+        # the pod — never in the image or env. The chart's injector is vault-k8s and reads
+        # these names; it passes over openbao.org/* without a word.
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "swarm-agent"
+        vault.hashicorp.com/agent-inject-secret-forgejo: "secret/data/swarm/forgejo"
+        vault.hashicorp.com/agent-inject-template-forgejo: |
           {{- with secret "secret/data/swarm/forgejo" -}}
           export FORGEJO_TOKEN="{{ .Data.data.token }}"
           {{- end -}}
     spec:
       serviceAccountName: swarm-agent
+      # compose's `init: true`: the pod's own first process reaps what the engine's commands
+      # leave behind. OpenBao's agent beside it is another user, whom this one cannot read
+      shareProcessNamespace: true
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
         seccompProfile: { type: RuntimeDefault }
+        sysctls: # no ping: k3s's network policies let its packets pass, whatever is in them
+          - { name: net.ipv4.ping_group_range, value: "1 0" }
+      initContainers:
+        # nothing of the pod starts before the namespace's network policy holds for it
+        - name: no-way-out
+          image: localhost:5000/swarm-agent:latest
+          command: [bash, /swarm/no_way_out.sh]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: no-way-out, mountPath: /swarm, readOnly: true }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
       containers:
         - name: agent
           image: localhost:5000/swarm-agent:latest # build from deploy/Containerfile.agent
@@ -40,9 +60,12 @@ spec:
             - { name: DATABASE_URL, value: postgres://postgres:dev@postgres:5432/swarm }
             - { name: VALKEY_URL, value: valkey://valkey-primary:6379 }
             - { name: OPENBAO_INJECTED_DIR, value: /vault/secrets }
+            - { name: FORGEJO_URL, value: http://forgejo:3000 }
             - { name: OLLAMA_API_BASE, value: http://vllm:8000 }
             # Q1: the model is a setting (agent-settings.yaml); vLLM's OpenAI API:
             - { name: OPENAI_API_BASE, value: http://vllm:8000/v1 }
+            # not a secret: litellm, inside aider, sends nothing at all without a key
+            - { name: OPENAI_API_KEY, value: "none" }
             - { name: HEADROOM_STATS_URL, value: "http://headroom:8787" }
             - { name: EMBEDDING_BACKEND, value: api }
             - { name: EMBEDDING_API_BASE, value: "http://embeddings:11434/v1" }
@@ -60,6 +83,8 @@ spec:
             requests: { cpu: 250m, memory: 512Mi }
             limits: { cpu: "2", memory: 2Gi }
       volumes:
+        - name: no-way-out
+          configMap: { name: no-way-out }
         - name: tmp # L1.6: /tmp workspace cap (compose: SANDBOX_TMPFS_SIZE, default 4g)
           emptyDir: { sizeLimit: 4Gi }
         - name: home

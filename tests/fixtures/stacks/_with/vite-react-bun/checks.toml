@@ -1,0 +1,30 @@
+# Proposed by `make profile-init` (scripts/profile_init.py) — review, then
+# commit as .swarm/checks.toml. Format: conventions/checks-profile.md.
+
+[[fast]]
+run = ["node", "node_modules/eslint/bin/eslint.js"]
+files = ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.mjs", "**/*.cjs"]
+
+[[types]]
+run = ["node", "node_modules/typescript/bin/tsc", "--noEmit", "-p", "tsconfig.app.json"]
+
+[[types]]
+run = ["node", "node_modules/typescript/bin/tsc", "--noEmit", "-p", "tsconfig.node.json"]
+
+[[full]]
+run = ["node", "node_modules/vitest/vitest.mjs", "run"]
+
+[[full]]
+run = ["node", "node_modules/vite/bin/vite.js", "build", "--outDir", "/tmp/vite-build", "--emptyOutDir"]
+
+[tests]
+paths = ["test/**", "tests/**", "**/__tests__/**", "**/*.test.*", "**/*.spec.*"]
+run = ["node", "node_modules/vitest/vitest.mjs", "run"]
+
+[protected]
+paths = [".forgejo/**", ".github/**"]
+
+[toolchain]
+node = "22"
+bun = "1"
+node_writes = [".tmp", ".vite", ".vite-temp"]

@@ -282,7 +282,11 @@ note_base() { mkdir -p "$BASES"; echo "$2 $3" > "$BASES/$1"; } # $1 = name, $2 =
 
 # --- the containers of the further ones ------------------------------------------------------
 repos_compose() { # writes deploy/.local/compose.repos.yaml. One whose image is not here has none
-  local name key image owner workers yaml volumes="" new
+  local name key image owner workers yaml volumes="" new one mounts window=""
+  services_settle # lane D: what runs beside the checks of all of them
+  # lane G: one window for every request, for these agents too (deploy/compose.one-window.yaml)
+  [ "$(chosen MODEL_ONE_WINDOW)" != 1 ] || [ -z "$(chosen OLLAMA_CONTEXT_LENGTH)" ] \
+    || window=", OLLAMA_CONTEXT_LENGTH: \"$(chosen OLLAMA_CONTEXT_LENGTH)\""
   owner="$(active_owner)" workers="$(chosen SWARM_REPO_WORKERS)"
   case "${workers:=1}" in *[!0-9]* | 0) die "SWARM_REPO_WORKERS=$workers: a number from 1" ;; esac
   # the container that reads issues and chats has to know whose they are
@@ -295,6 +299,12 @@ services:
     [ -n "$name" ] || continue
     key="$(key_of "$name")" image="$(repo_image "$name")"
     [ -z "$(held "$name")" ] && "$RUNTIME" image inspect "$image" > /dev/null 2>&1 || continue
+    mounts=""
+    for one in $(cat "$SERVICES_AT/$name" 2> /dev/null | tr ',' ' '); do
+      mounts="$mounts, \"check-$one:/run/services/$one:ro\""
+      case "$volumes" in *"  check-$one: {}"*) ;; *) volumes="$volumes
+  check-$one: {}" ;; esac
+    done
     yaml="$yaml
   repo-$key-agent: # $owner/$name: one worker, the four roles
     extends: { file: compose.yaml, service: agent-backend }
@@ -304,7 +314,8 @@ services:
     scale: $workers
     mem_limit: \${AGENT_MEM_LIMIT:-0} # as the first one's (R19); 0 is none
     pids_limit: \${AGENT_PIDS_LIMIT:-0}
-    environment: { FORGEJO_OWNER: \"$owner\", FORGEJO_REPO: \"$name\", SWARM_REPO_KEY: \"$key\" }
+    environment: { FORGEJO_OWNER: \"$owner\", FORGEJO_REPO: \"$name\", SWARM_REPO_KEY: \"$key\"$window }${mounts:+
+    volumes: [${mounts#, }]}
   repo-$key-actions-runner:
     extends: { file: compose.yaml, service: actions-runner }
     volumes: !override [\"repo-$key-gates-runner:/config:ro\"]
@@ -315,7 +326,7 @@ services:
   repo-$key-gate-sandbox:
     extends: { file: compose.yaml, service: gate-sandbox }
     image: $image
-    volumes: !override [\"repo-$key-gates-socket:/run/gates\"]
+    volumes: !override [\"repo-$key-gates-socket:/run/gates\"$mounts]
 "
     volumes="$volumes
   repo-$key-gates-runner: {}

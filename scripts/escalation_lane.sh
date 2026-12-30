@@ -45,6 +45,15 @@ for name in FORGEJO_OWNER FORGEJO_REPO FORGEJO_BOT_USER FORGEJO_BASE_BRANCH; do
   value="${!name:-$(./scripts/dotenv_value.sh "$name")}"
   if [ -n "$value" ]; then export "$name=$value"; else unset "$name"; fi
 done
+# lane D: the services beside the checks, of this repository's own profile where that is noted
+# (scripts/services_lib.sh); make hands over those of every repository
+its="deploy/.local/services/${FORGEJO_REPO:-sandbox-repo}"
+if [ -e "$its" ]; then
+  CHECK_SERVICES="$({ cat "$its" "${its%/*}/.yours" 2> /dev/null || true; } | tr -s ', ' '\n\n' | sort -u | { grep . || true; } | paste -s -d , -)"
+fi
+export CHECK_SERVICES="${CHECK_SERVICES-$(./scripts/dotenv_value.sh CHECK_SERVICES)}"
+SWARM_CANON="${SWARM_CANON:-$(./scripts/dotenv_value.sh SWARM_CANON)}" # lane D: 0 = no canon here either
+if [ -n "$SWARM_CANON" ]; then export SWARM_CANON; else unset SWARM_CANON; fi
 
 ensure_gate_image() {
   [ "${ESCALATION_GATE:-container}" = container ] || return 0

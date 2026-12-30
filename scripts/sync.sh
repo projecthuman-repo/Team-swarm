@@ -413,6 +413,12 @@ arrived() { # integration has the commits: what stands on it goes on too. $1 = t
     check_base || die "$gate"
     note_base "$name" "$green" "$base"
     [ "$green" = green ] || say "warning: with the checks profile it has now, integration is red: $gate"
+    if [ -n "$SERVICES_CHANGED" ]; then # lane D: its containers get the services that profile names
+      repos_compose
+      several || services_settle
+      logged gates ./scripts/forgejo_gates.sh
+      onto_it
+    fi
   fi
 }
 settle() { # nothing is under way any more, but for a conflict with main

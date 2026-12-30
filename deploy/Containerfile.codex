@@ -87,6 +87,8 @@ COPY scripts/ scripts/
 COPY skills/ skills/
 COPY AGENTS.md identity.md user.md guardrails.md karpathy-guidelines.md .aider.conf.yml ./
 COPY conventions/ conventions/
+COPY deploy/tools.lock deploy/tools.lock
+COPY deploy/services/services.toml deploy/services/services.toml
 
 # The home is a tmpfs at run time (deploy/compose.yaml). Docker gives that mount
 # this directory's mode but root as its owner: with useradd's 0700 the user is

@@ -81,10 +81,13 @@ image cells are the references themselves: `make images-update` rewrites them.
 | vLLM | `vllm/vllm-openai:v0.36.0@sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2` | Apache-2.0 | A | `--profile vllm`, Tier B |
 | LiteLLM | `ghcr.io/berriai/litellm:v1.115.1@sha256:77a5829661ef3bcf03ba661ce9e59668ceaab6e1d1dc6dc52b14811209c43110` | MIT | A | `--profile litellm`; core only, `enterprise/` unused |
 | Qdrant | `qdrant/qdrant:v1.21.0@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23` | Apache-2.0 | A | `--profile qdrant` |
-| Forgejo | `data.forgejo.org/forgejo/forgejo:11.0.16@sha256:946243edbab116d5bb78b73ea68af6f3d69229ba1b1ed958dd82c3481167f3e0` | GPL-3.0-or-later | A | `--profile forgejo`; isolated service, API over HTTP only |
+| Forgejo | `data.forgejo.org/forgejo/forgejo:15.0.15@sha256:bdd1a2a2f684d323e865dfcfa0344ce2c84a9b2a0565b7721d18b1ca79080749` | GPL-3.0-or-later | A | `--profile forgejo`; isolated service, API over HTTP only |
+| Forgejo 11 | `data.forgejo.org/forgejo/forgejo:11.0.16@sha256:946243edbab116d5bb78b73ea68af6f3d69229ba1b1ed958dd82c3481167f3e0` | GPL-3.0-or-later | A | `FORGEJO_SERIES=11` only; isolated service, API over HTTP only |
 | Forgejo runner | `data.forgejo.org/forgejo/runner:13.3.0@sha256:99467ac759767c1e47088d766dc452d70a64cd737b077e9a374cf97927c2f015` | GPL-3.0-or-later | A | `--profile gates` (P2); the unmodified image, isolated: never copied into an image of the swarm |
 | Gate checker | `swarm-agent:dev` | the swarm's own image (Zone C) | A | `--profile gates`; listed because compose names it |
 | Gate sandbox | `${AGENT_IMAGE:-swarm-agent:dev}` | the swarm's own image, or the target's | A | `--profile gates`; the same |
+| Apache AGE | `apache/age:release_PG16_1.6.0@sha256:16aa423d20a31aed36a3313244bf7aa00731325862f20ed584510e381f2feaed` | Apache-2.0 | A | its extension's three files, copied into the service image `check-postgres` (below) |
+| Services beside the checks | `swarm-check-postgres:dev`, `swarm-check-valkey:dev`, `swarm-check-nats:dev`, `swarm-check-seaweedfs:dev`, `swarm-check-apicurio:dev`, `swarm-check-openbao:dev` | the services' own, above; Python (PSF-2.0) and the swarm's `deploy/services/serve.py`; Apicurio's Java is GPL-2.0-only WITH Classpath-exception-2.0 | A | `CHECK_SERVICES` (PHC-fit round, D2): built on this machine by `deploy/Containerfile.services` from the images of this table, unmodified programs, reached over a socket, never distributed |
 | OpenSearch | `opensearchproject/opensearch:2.19.9@sha256:a18d1ba5245830372a50c159074e35caefbd9bf8300a3183815a5b6bae181b43` | Apache-2.0 | A | `--profile observability` (logs) |
 | Langfuse | `langfuse/langfuse:2.95.11@sha256:85c278dcab96c15db94191a5c1664f85aba2d7fb6771a00e99681c902c4b7015` | MIT | A | `--profile observability` (LLM traces); `ee/` unused |
 | Jaeger | `jaegertracing/jaeger:2.22.0` | Apache-2.0 | A | `--profile observability` (traces, L3.2) |
@@ -93,6 +96,20 @@ image cells are the references themselves: `make images-update` rewrites them.
 | OpenObserve | `public.ecr.aws/zinclabs/openobserve:v1.3.0@sha256:8a7a4e2ea1b7e5ca8b38291e16921ac6c141c2f7370ce45b00e0eb8225c048b9` | AGPL-3.0 | A | `--profile openobserve`; optional swap, unmodified, over HTTP |
 | Grafana | `grafana/grafana` (operator-run) | AGPL-3.0 | A | option: import `deploy/observability/grafana-sla.json`; unmodified, over HTTP |
 | Strix sandbox | `ghcr.io/usestrix/strix-sandbox:1.3.0` | Apache-2.0 (Strix) + the licenses of the security tools inside the image | A | started by the Strix CLI on the security-lane host (`make strix`, `STRIX_IMAGE`; v4.2 T8, review R10) — the tag is the default the locked strix-agent 1.7.0 declares. Pulled and run unmodified, never built or redistributed by the swarm, in no compose file |
+| k3s | `rancher/k3s:v1.36.8-k3s1@sha256:be6b5f16c4979560eb7a6450470bff646e84e7c1f00d6cfc473c6c0894b2a834` | Apache-2.0 | A | Tier B (lane D, D6): the node of `scripts/k8s_node.sh`; a machine with systemd gets the same version by k3s's own installer |
+| Helm | `alpine/helm:4.3.3@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba` | Apache-2.0 (Helm), MIT (the image's recipe) | A | `scripts/k8s_node.sh` copies the program out of it; it runs on the machine, in no pod |
+| Istio's control plane | `istio/pilot:1.32.2-distroless@sha256:7cb5829019fb2deca57842492375d535e8b1167a2885e9de56c63b061f7d1e5c` | Apache-2.0 | A | Tier B: the ambient mesh; the tag follows the version of its chart |
+| Istio's CNI | `istio/install-cni:1.32.2-distroless@sha256:b0bd3cd19a21eddb8c776d7a7f79d00eec00c71a78e4b996d7f6147f4e01e419` | Apache-2.0 | A | the same, on every node |
+| Istio's ztunnel | `istio/ztunnel:1.32.2@sha256:eb7b0c68a2697bf5f95736e3a08271b26d56469e6116f47ebd3a4c4b85b5d114` | Apache-2.0 | A | the same: what encrypts between pods, on every node |
+| OpenBao's injector | `hashicorp/vault-k8s:1.7.6@sha256:55e27b080c9b0469fd420dfb3631243488c6319504b779423caa46c529a95490` | MPL-2.0 | A | Tier B: the one OpenBao's chart brings; Vault itself, under the BUSL, is not used |
+| NATS config reloader | `natsio/nats-server-config-reloader:0.25.0@sha256:24bacde6b844f8875f93424ed153d33b3d9e9367fcccc14b683eb71fab3a4d8c` | Apache-2.0 | A | Tier B with more than one NATS server |
+| nats-box | `natsio/nats-box:0.20.2@sha256:5162fca0f56ebe6f78e612e1ded143ce978e088393476033020e6251358dba6f` | Apache-2.0 | A | Tier B: the `nats` program of the Job that makes the streams (`deploy/k8s/streams.yaml`) |
+| OpenSearch, Tier B | `opensearchproject/opensearch:3.10.1@sha256:e4376b22e50c281676aba06a35eefcb28c6481d956ac751c71f2a4551eb4a108` | Apache-2.0 | A | the version of its chart (3.11.0); not with `SINGLE_NODE=1` |
+
+k3s starts pods of its own, whose versions it chooses by tag (no digest): CoreDNS,
+`rancher/local-path-provisioner`, Kubernetes' pause and metrics-server, each Apache-2.0.
+The Helm charts of `deploy/k8s/install.sh` are fetched at the version on their line and put
+into no image: Istio's, NATS's, OpenSearch's and Bitnami's are Apache-2.0, OpenBao's MPL-2.0.
 
 ## Built images (Zone C contents)
 
@@ -158,6 +175,31 @@ is not distributed and is in no image map of the license gate; whoever
 builds one for a repository takes on that repository's dependency licenses,
 as they would by running its tests. The swarm's own Zone C rule is unchanged
 for everything the swarm ships.
+
+### Tools a profile can name (PHC-fit round, D1)
+
+`deploy/tools.lock` records these. One is in a target image only when that
+repository's profile names it: fetched while the image is built, compared with
+its recorded checksum, installed as its publisher ships it. It is a program the
+repository's checks start; nothing of the swarm links it, and no image the swarm
+ships has it. A tool of the profile's own (`[[toolchain.tools]]`) states its
+licence there.
+
+| tool | version | license | what is in it |
+|---|---|---|---|
+| `bun` | `1.5.0` | MIT | links JavaScriptCore/WebKit (LGPL-2.0-or-later) and tinycc (LGPL-2.1) statically, by its LICENSE.md |
+| `deno` | `2.9.10` | MIT | links cssparser (MPL-2.0) |
+| `buf` | `1.76.0` | Apache-2.0 | |
+| `protoc` | `37.1` | BSD-3-Clause | |
+| `opa` | `1.23.3` | Apache-2.0 | |
+| `semgrep` | `1.190.0` | LGPL-2.1-or-later | from PyPI with its locked dependencies, in an environment of its own; the rules are the repository's: none of Semgrep's registry is fetched |
+| `supabase` | `3.8.0` | MIT | compiled with Bun: the same statically linked parts |
+| `wrangler` | `4.177.0` | MIT OR Apache-2.0 | from npm with its locked dependencies: workerd (Apache-2.0), esbuild (MIT), sharp (Apache-2.0) with libvips (LGPL-3.0-or-later) |
+| `kyverno` | `1.20.0`, `1.19.2` | Apache-2.0 | 13 MPL-2.0 packages, by its NOTICE |
+| `squawk` | `2.77.0` | Apache-2.0 OR MIT | |
+| `poetry` | `2.5.4` | MIT | from PyPI with its locked dependencies, in an environment of its own |
+| `pnpm` | the one the repository's `packageManager` names | MIT | in the builder stage only, through corepack: no image keeps it |
+| `yarn` | the same | BSD-2-Clause | the same |
 
 ## Dependencies added by Lean & Precise v4.1.1
 

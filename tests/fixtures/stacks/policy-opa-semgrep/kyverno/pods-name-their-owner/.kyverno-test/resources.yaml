@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: owned
+  labels: { acme.example/owner: team-orders }
+spec:
+  containers: [{ name: api, image: "registry.acme.example/orders/api:4.2.0" }]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nobodys
+spec:
+  containers: [{ name: api, image: "registry.acme.example/orders/api:4.2.0" }]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: somebodys
+  labels: { acme.example/owner: orders }
+spec:
+  containers: [{ name: api, image: "registry.acme.example/orders/api:4.2.0" }]

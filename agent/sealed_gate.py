@@ -40,6 +40,8 @@ import os
 import secrets
 import shutil
 
+from agent import services
+
 MARKER = "SWARM-GATE-RESULT"
 DEFAULT_IMAGE = "swarm-agent:dev"
 IMAGE_CODE = "/app"  # where deploy/Containerfile.agent copies agent/
@@ -52,6 +54,7 @@ _PASSED = (
     "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
     "QUALITY_FAST_CHECK", "QUALITY_CHECKS", "QUALITY_CHECK_TIMEOUT_S",
     "SWARM_CHECKS_PROFILE",  # Q16 (C12)
+    "SWARM_CANON",  # lane D: the stack canon's stage
     "SWARM_DEPS_Q16",  # Q16 (C18): the venv order of prepare_dependencies in the gate
     "GIT_NO_REPLACE_OBJECTS",  # Q16 (C08): the base commit itself, as in the worker
 )  # fmt: skip
@@ -121,6 +124,7 @@ def command(rt: str, name: str, workspace: str, base: str, verify_cmd: str, env:
     (Q16 C11): (pass-to-pass on, fail-to-pass mode, P3: the change's test files
     must hold tests) for the gate's own checks after green, as the worker runs them."""
     pids, memory = limits()
+    beside = services.mounts(os.environ.get("CHECK_SERVICES", ""))  # lane D
     uid, gid = os.getuid(), os.getgid()
     cmd = [rt, "run", "--rm", "--name", name, "--network", "none", "--read-only",
            "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
@@ -130,7 +134,8 @@ def command(rt: str, name: str, workspace: str, base: str, verify_cmd: str, env:
     tmpfs = os.environ.get("ESCALATION_GATE_TMPFS_SIZE", "1g")
     container_tmp = f"/tmp:rw,size={tmpfs}"  # nosec B108 - a tmpfs mounted in the container
     cmd += ["--pids-limit", pids, "--memory", memory, "--tmpfs", container_tmp,
-            "-v", f"{workspace}:/workspace:rw", "-w", IMAGE_CODE]  # fmt: skip
+            "-v", f"{workspace}:/workspace:rw", "-w", IMAGE_CODE,
+            *beside]  # fmt: skip
     for key, value in sorted(container_env(env).items()):
         cmd += ["-e", f"{key}={value}"]
     # R17: the entry point is the image's. It runs from /app with -P (no
@@ -139,6 +144,8 @@ def command(rt: str, name: str, workspace: str, base: str, verify_cmd: str, env:
     # themselves run in /workspace (check_workspace's cwd is --repo).
     cmd += ["-i", image(), "python", "-P", "-m", "agent.gate_entry", "--repo", "/workspace",
             "--base", base, "--verify-cmd", verify_cmd]  # fmt: skip
+    if beside:  # lane D: the wait for them, all in all, is within the limit
+        cmd += ["--services-wait", str(timeout_s() // 2)]
     if after[2]:
         cmd += ["--tests-must-collect"]
     if after[0]:
@@ -186,6 +193,8 @@ def parse(out: str, nonce: str) -> tuple[bool, str, dict]:
     try:
         result = json.loads(lines[-1])
         green, output = result["green"], result["output"]
+        if result.get("unavailable"):  # lane D: a service beside the checks was not there
+            raise services.ServicesUnavailable(str(output))
         timings = {k: result.get(k) for k in ("stage1_ms", "stage2_ms")}
         if result.get("types_ms") is not None:  # Q5
             timings["types_ms"] = result["types_ms"]

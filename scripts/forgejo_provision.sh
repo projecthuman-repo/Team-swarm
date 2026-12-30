@@ -45,8 +45,10 @@ api() {
 has() { api "$1" GET "$2" > /dev/null 2>&1; }
 
 # --- 1. the service, installed ---------------------------------------------------
+forgejos() { "$RUNTIME" ps "$@" --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-deploy}" \
+  --filter label=com.docker.compose.service=forgejo | head -1; }
 make --no-print-directory forgejo
-container="$("$RUNTIME" ps -qf name=forgejo | head -1)"
+container="$(forgejos -q)"
 forgejo() { "$RUNTIME" exec -u git "$container" forgejo "$@"; }
 answers() { # $1 = path, $2 = the status that means not yet; 60 s
   local code
@@ -56,7 +58,17 @@ answers() { # $1 = path, $2 = the status that means not yet; 60 s
   done
   return 1
 }
-answers / 000 || { echo "forgejo-provision: nothing answers at $FORGEJO_URL" >&2; exit 1; }
+answers / 000 || {
+  container="$(forgejos -aq)" # one that stopped at once is there too
+  [ -z "$container" ] || "$RUNTIME" logs --tail 5 "$container" >&2
+  echo "forgejo-provision: nothing answers at $FORGEJO_URL" >&2
+  exit 1
+}
+# lane D (D5): whose data these are, once for each new container (deploy/forgejo/series.sh)
+if [ "$(cat "$SECRETS/forgejo.seen" 2> /dev/null || true)" != "$container" ]; then
+  "$RUNTIME" logs "$container" 2>&1 | grep '^forgejo-series: ' || true
+  echo "$container" > "$SECRETS/forgejo.seen"
+fi
 # installed or not is what its own configuration says: an installed server that
 # asks for a sign-in refuses API calls too, and must keep its SECRET_KEY
 # shellcheck disable=SC2016 # expanded inside the container
@@ -75,24 +87,68 @@ if ! "$RUNTIME" exec -u git "$container" sh -c \
 fi
 
 # --- 2. and 4. accounts and tokens ---------------------------------------------------
+# lane D (D5): each series of Forgejo has accounts of its own, so <name>.password.<series>
+# keeps the password of each, and <name>.password is the one of the server that runs. An empty
+# <name>.password.<series> is an account whose password was not written down: the run stopped
+series="$(forgejo --version | sed -n 's/^[Ff]orgejo version \([0-9][0-9]*\).*/\1/p')"
+[ -n "$series" ] || { echo "forgejo-provision: forgejo --version tells no version" >&2; exit 1; }
+write_to() { cp "$1" "$SECRETS/new.put" && mv "$SECRETS/new.put" "$2" || { echo "forgejo-provision: cannot write $2" >&2; exit 1; }; }
+keep() { # $1 = a password file about to be written: what it has stays in another one
+  local all="${1%.password*}.password" one
+  [ -s "$1" ] || return 0
+  for one in "$all" "$all".*; do
+    if [ "$one" != "$1" ] && cmp -s "$1" "$one"; then return 0; fi
+  done
+  write_to "$1" "$all.of-$(date -u +%Y%m%dT%H%M%S)-$RANDOM"
+}
+put() { # $1 = a file with a password, $2 = where to: there whole or not at all
+  cmp -s "$1" "$2" || { keep "$2"; write_to "$1" "$2"; }
+}
+signs_in() { # $1 = name, $2 = file with the password
+  local code
+  code="$(printf 'user = "%s:%s"\n' "$1" "$(sed 's/["\\]/\\&/g' "$2")" \
+    | curl -s -o /dev/null -w '%{http_code}' -K - "$FORGEJO_URL/api/v1/user" || true)"
+  case "$code" in 200 | 403) return 0 ;; 401) return 1 ;; esac
+  echo "forgejo-provision: $FORGEJO_URL answers a sign-in with $code" >&2 # says nothing about the password
+  exit 1
+}
 account() { # $1 = name, rest = extra flags; the password goes to the secrets directory
   local name="$1" out
   shift
-  if forgejo admin user list | awk '{ print $2 }' | grep -qx "$name"; then return; fi
+  out="$(forgejo admin user list)" || exit 1 # an error does not say that there is none
+  if awk '{ print $2 }' <<< "$out" | grep -x "$name" > /dev/null; then return; fi
+  keep "$SECRETS/$name.password.$series"
+  : > "$SECRETS/$name.password.$series"
   out="$(forgejo admin user create --username "$name" --email "$name@swarm.local" \
     --random-password --random-password-length 32 --must-change-password=false "$@")"
-  sed -n "s/^generated random password is '\(.*\)'$/\1/p" <<< "$out" > "$SECRETS/$name.password"
-  [ -s "$SECRETS/$name.password" ] || { echo "forgejo-provision: no password for $name" >&2; exit 1; }
+  sed -n "s/^generated random password is '\(.*\)'$/\1/p" <<< "$out" > "$SECRETS/new.password"
+  [ -s "$SECRETS/new.password" ] || { echo "forgejo-provision: no password for $name" >&2; exit 1; }
+  put "$SECRETS/new.password" "$SECRETS/$name.password.$series"
+  put "$SECRETS/new.password" "$SECRETS/$name.password"
   say "created the account $name"
 }
-password() { # $1 = name: the secrets directory was lost, the volume was not
-  [ ! -s "$SECRETS/$1.password" ] || return 0
+password() { # $1 = name: the file has this server's, or it is found again, or a new one is set
+  local file="$SECRETS/$1.password" mine="$SECRETS/$1.password.$series" one
+  for one in "$file" "$mine" "$file".*; do
+    if [ ! -s "$one" ] || ! signs_in "$1" "$one"; then continue; fi
+    put "$one" "$mine"
+    [ "$one" != "$file" ] || return 0
+    put "$mine" "$file"
+    say "the password of $1 is the one of this server again"
+    return 0
+  done
+  if [ -s "$file" ] && { [ ! -e "$mine" ] || [ -s "$mine" ]; }; then # as before: not ours to change
+    say "the password in $file does not sign in; if $1 has another one on this server, write it there"
+    return 0
+  fi
+  # the secrets directory was lost, the volume was not
   od -An -N20 -tx1 /dev/urandom | tr -d ' \n' > "$SECRETS/new.password"
   jq -Rnc --arg n "$1" '{login_name: $n, source_id: 0, password: input, must_change_password: false}' \
     < "$SECRETS/new.password" \
     | curl -sSf -X PATCH "$FORGEJO_URL/api/v1/admin/users/$1" -H @<(header "$ADMIN.token") \
       -H 'Content-Type: application/json' -d @- > /dev/null
-  mv "$SECRETS/new.password" "$SECRETS/$1.password"
+  put "$SECRETS/new.password" "$mine"
+  put "$SECRETS/new.password" "$file"
   say "set a new password for $1"
 }
 token() { # $1 = name, $2 = scopes: a working token in deploy/.secrets/<name>.token

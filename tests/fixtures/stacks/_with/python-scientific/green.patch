@@ -1,0 +1,94 @@
+diff --git a/src/spectrakit/__init__.py b/src/spectrakit/__init__.py
+index a64e3d4..4d2a22f 100644
+--- a/src/spectrakit/__init__.py
++++ b/src/spectrakit/__init__.py
+@@ -1,7 +1,7 @@
+ """Power spectra of many-channel recordings, on the CPU or on a GPU."""
+
+ from spectrakit.backend import Backend, BackendUnavailable, choose
+-from spectrakit.bands import band_power, dominant_frequency
++from spectrakit.bands import band_power, dominant_frequency, edge_frequency
+ from spectrakit.welch import Spectrum, welch
+
+ __all__ = [
+@@ -11,5 +11,6 @@ __all__ = [
+     "band_power",
+     "choose",
+     "dominant_frequency",
++    "edge_frequency",
+     "welch",
+ ]
+diff --git a/src/spectrakit/bands.py b/src/spectrakit/bands.py
+index 41e2436..e733dbf 100644
+--- a/src/spectrakit/bands.py
++++ b/src/spectrakit/bands.py
+@@ -1,4 +1,5 @@
+-"""What is read off a spectrum: the power in named bands, and the strongest oscillation."""
++"""What is read off a spectrum: the power in named bands, how far up it reaches, and
++the strongest oscillation."""
+
+ from __future__ import annotations
+
+@@ -6,7 +7,7 @@ from collections.abc import Mapping, Sequence
+
+ import numpy as np
+ import pandas as pd
+-from scipy.integrate import trapezoid
++from scipy.integrate import cumulative_trapezoid, trapezoid
+
+ from spectrakit.backend import Host
+ from spectrakit.welch import Spectrum
+@@ -41,6 +42,17 @@ def band_power(
+     return pd.DataFrame(table, index=index)
+
+
++def edge_frequency(spectrum: Spectrum, share: float = 0.95) -> Host:
++    """How far up each channel's power reaches: its lowest frequency with at least this share
++    of the power at or below it. Zero for a channel without any power."""
++    if not 0 < share < 1:
++        raise ValueError("share is between 0 and 1")
++    rows = np.atleast_2d(spectrum.density)
++    below = cumulative_trapezoid(rows, spectrum.frequencies, axis=-1, initial=0)
++    reached = np.argmax(below >= share * below[:, -1:], axis=-1)
++    return np.asarray(spectrum.frequencies[reached], dtype=np.float64)
++
++
+ def dominant_frequency(spectrum: Spectrum) -> Host:
+     """The frequency of each channel's highest peak, finer than the resolution: the top of the
+     parabola through the logarithm of the peak and its two neighbours."""
+diff --git a/tests/test_edge.py b/tests/test_edge.py
+new file mode 100644
+index 0000000..4c4624a
+--- /dev/null
++++ b/tests/test_edge.py
+@@ -0,0 +1,30 @@
++import numpy as np
++import pytest
++from numpy.testing import assert_allclose
++
++from spectrakit import Spectrum, band_power, edge_frequency, welch
++from spectrakit.backend import Host
++
++from .conftest import RATE
++
++
++def test_the_edge_of_known_spectra() -> None:
++    f = np.linspace(0.0, 100.0, 101)
++    flat, low, silent = np.ones(101), np.where(f <= 20, 1.0, 0.0), np.zeros(101)
++    spectrum = Spectrum(f, np.stack([flat, low, silent]))
++    assert_allclose(edge_frequency(spectrum, 0.5), [50.0, 11.0, 0.0])
++
++
++def test_the_share_is_reached_at_the_edge_and_not_before(recording: Host) -> None:
++    spectrum = welch(recording, rate=RATE, backend="numpy")
++    everything = band_power(spectrum, {"all": (0.0, RATE / 2)})["all"]
++    for channel, edge in enumerate(edge_frequency(spectrum, 0.9).tolist()):
++        bands = {"below": (0.0, edge), "before": (0.0, edge - spectrum.resolution)}
++        share = band_power(spectrum, bands).loc[channel] / everything[channel]
++        assert share["before"] < 0.9 <= share["below"]
++
++
++@pytest.mark.parametrize("share", [0.0, 1.0, 95.0])
++def test_a_share_that_is_none(share: float) -> None:
++    with pytest.raises(ValueError, match="between 0 and 1"):
++        edge_frequency(Spectrum(np.arange(3.0), np.ones(3)), share)

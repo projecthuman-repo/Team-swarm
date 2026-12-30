@@ -1,0 +1,78 @@
+# The services beside the checks (PHC-fit round, lane D, D2; docs/STACKS.md). The Makefile
+# adds this file when CHECK_SERVICES (environment, `make` call or deploy/.env; `make
+# add-repo` writes it from the active repository's profile) names any, for example
+#   CHECK_SERVICES=postgres,nats
+# scripts/services.sh builds, starts and stops those containers; the others of this file
+# stay away (profile `checks`, which nothing else starts).
+#
+# No container here has a network. A service serves one run through a unix socket in its
+# volume, ends, and is started anew by its restart policy. What runs a gate has the
+# volumes read-only: a socket can be used through such a mount, nothing can be left there.
+# Nor by the service: process 1 begins as root, starts it as another user and gives up both
+# root and the two capabilities that takes (deploy/services/serve.py).
+x-check-service: &check-service
+  profiles: [checks]
+  pull_policy: never
+  network_mode: none
+  read_only: true
+  tmpfs: ["/data:size=${CHECK_SERVICES_TMPFS_SIZE:-2g},mode=1777", "/tmp:size=64m"]
+  cap_drop: [ALL]
+  cap_add: [SETGID, SETUID]
+  security_opt: ["no-new-privileges=true"]
+  pids_limit: 512
+  mem_limit: ${CHECK_SERVICES_MEM_LIMIT:-2g}
+  restart: unless-stopped
+
+x-gate: &gate
+  volumes:
+    - check-postgres:/run/services/postgres:ro
+    - check-valkey:/run/services/valkey:ro
+    - check-nats:/run/services/nats:ro
+    - check-seaweedfs:/run/services/seaweedfs:ro
+    - check-apicurio:/run/services/apicurio:ro
+    - check-openbao:/run/services/openbao:ro
+
+services:
+  check-postgres:
+    <<: *check-service
+    image: swarm-check-postgres:dev
+    # its image declares a volume, which would outlive a run: here it is an empty folder
+    tmpfs: ["/data:size=${CHECK_SERVICES_TMPFS_SIZE:-2g},mode=1777", "/tmp:size=64m", "/var/lib/postgresql/data:size=4k,mode=0555"]
+    volumes: ["check-postgres:/run/service"]
+  check-valkey:
+    <<: *check-service
+    image: swarm-check-valkey:dev
+    volumes: ["check-valkey:/run/service"]
+  check-nats:
+    <<: *check-service
+    image: swarm-check-nats:dev
+    volumes: ["check-nats:/run/service"]
+  check-seaweedfs:
+    <<: *check-service
+    image: swarm-check-seaweedfs:dev
+    volumes: ["check-seaweedfs:/run/service"]
+  check-apicurio:
+    <<: *check-service
+    image: swarm-check-apicurio:dev
+    volumes: ["check-apicurio:/run/service"]
+  check-openbao:
+    <<: *check-service
+    image: swarm-check-openbao:dev
+    volumes: ["check-openbao:/run/service"]
+
+  # everything that runs a gate
+  gate-sandbox: *gate
+  agent-backend: *gate
+  agent-frontend: *gate
+  agent-review: *gate
+  agent-triage: *gate
+  mini-engine: *gate
+  codex-engine: *gate
+
+volumes:
+  check-postgres:
+  check-valkey:
+  check-nats:
+  check-seaweedfs:
+  check-apicurio:
+  check-openbao:

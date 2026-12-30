@@ -1,0 +1,16 @@
+# What differs from the defaults of `supabase init`; the CLI fills in the rest.
+project_id = "short-links"
+
+[api]
+schemas = ["public"]
+max_rows = 200
+
+[db]
+major_version = 17
+
+[db.migrations]
+enabled = true
+
+[auth]
+site_url = "http://127.0.0.1:8787"
+enable_signup = true

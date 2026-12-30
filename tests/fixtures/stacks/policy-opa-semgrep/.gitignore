@@ -1,0 +1,5 @@
+# opa build
+/bundle.tar.gz
+# opa test --coverage > coverage.json
+/coverage.json
+.DS_Store

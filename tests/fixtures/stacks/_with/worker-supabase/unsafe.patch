@@ -1,0 +1,13 @@
+Fails: require-concurrent-index-creation
+It adds an index that locks the table of the running service
+
+diff --git a/supabase/migrations/20261215080000_index_links_by_target.sql b/supabase/migrations/20261215080000_index_links_by_target.sql
+new file mode 100644
+--- /dev/null
++++ b/supabase/migrations/20261215080000_index_links_by_target.sql
+@@ -0,0 +1,5 @@
++-- which links lead to one page
++set lock_timeout = '2s';
++set statement_timeout = '10min';
++
++create index if not exists links_target_idx on public.links (target_url);

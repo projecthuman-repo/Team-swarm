@@ -36,7 +36,17 @@ import time
 import tomllib
 from dataclasses import dataclass, field
 
-from agent import checks_profile, engines, model_turns, sealed_gate
+from agent import (
+    canon,
+    checks_profile,
+    engines,
+    model_turns,
+    sealed_gate,
+    services,
+    stack_gate,
+    strays,
+    toolchain,
+)
 from agent.budget import ValkeyBudget
 from agent.openbao import git_auth
 
@@ -480,6 +490,7 @@ async def engine_setup(repo: str, workdir: str, env: dict, base: str, task=None)
     files = rendered_guidance(guidance_files(), workdir)  # Q16 (C50)
     target_doc = None
     if files:  # SWARM_GUIDANCE_FILES empty: no guidance at all, as before
+        files += await canon.guidance(repo, env, base, workdir, _run)  # lane D: the stack canon
         code, _ = await _run(["git", "cat-file", "-e", f"{base}:AGENTS.md"], repo, env, 60,
                              check=False)  # fmt: skip
         target_doc = os.path.join(repo, "AGENTS.md") if code == 0 else None
@@ -783,6 +794,7 @@ async def protection(repo: str, env: dict, base: str, allow_tests: bool) -> tupl
     if allow_tests:
         return set(), config
     patterns = profile.tests_paths if profile and profile.tests_paths else DEFAULT_TEST_PATHS
+    patterns = [*patterns, *(profile.tests_also if profile else [])]  # lane D
     listing = await _git_paths(["ls-tree", "-r", "--name-only", base], repo, env)
     return {p for p in listing if checks_profile.matches(p, patterns)}, config
 
@@ -882,7 +894,10 @@ async def new_test_files(repo: str, env: dict, base: str) -> list[str]:
     added = await _git_paths(["diff", "--name-only", "--diff-filter=A", base], repo, env)
     untracked = await _git_paths(["ls-files", "--others", "--exclude-standard"], repo, env)
     found = dict.fromkeys(added + untracked)  # Q16 (C09): unquoted
-    return [p for p in found if checks_profile.matches(p, paths)]
+    # lane D: the runner would not find them
+    also = await stack_gate.tests_also(_run, repo, env, base)
+    return [p for p in found if checks_profile.matches(p, paths)
+            and not checks_profile.matches(p, also)]  # fmt: skip
 
 
 async def _tests_run(repo: str, env: dict, base: str) -> list[str]:
@@ -927,8 +942,9 @@ async def _run_on_base(repo: str, env: dict, base: str, files: list[str],
             os.makedirs(os.path.dirname(target) or scratch, exist_ok=True)
             shutil.copyfile(os.path.join(repo, path), target)
         try:
-            code, out = await _run([*run, *runnable], scratch, env, QUALITY_CHECK_TIMEOUT_S,
-                                   check=False)  # fmt: skip
+            async with services.beside(env) as env:  # lane D
+                code, out = await _run([*run, *runnable], scratch, env, QUALITY_CHECK_TIMEOUT_S,
+                                       check=False)  # fmt: skip
         except FileNotFoundError as err:
             return None, _not_run(run[0], err), pytest_run
         return code, f"$ {' '.join(run + runnable)}\n{out}", pytest_run
@@ -1023,6 +1039,7 @@ async def changed_test_files(repo: str, env: dict, base: str) -> list[str]:
     is surely none — package files, conftest.py, data. Which of them a verdict can be
     given on, tests_collected decides by name."""
     paths = await _tests_paths(repo, env, base)
+    paths = [*paths, *await stack_gate.tests_also(_run, repo, env, base)]  # lane D
     files = [p for p in await changed_files(repo, env, base) if checks_profile.matches(p, paths)]
     return [p for p in files if not _NO_TEST_FILE.search(os.path.basename(p))]
 
@@ -1078,6 +1095,7 @@ async def _suite(repo: str, env: dict, base: str) -> tuple[list[str], int]:
         profile = await checks_profile.load(_run, repo, env, base)
     except checks_profile.ProfileError:
         profile = None
+    stack_gate.with_services(profile)  # lane D: each run of the tests has them beside it
     run = profile.tests_run if profile and profile.tests_run else DEFAULT_TESTS_RUN
     return run, (profile.timeouts.get("full", QUALITY_CHECK_TIMEOUT_S) if profile
                  else QUALITY_CHECK_TIMEOUT_S)  # fmt: skip
@@ -1094,7 +1112,8 @@ async def junit_outcomes(cwd: str, env: dict, run: list[str], timeout: int,
     os.remove(report)
     try:
         try:
-            await _run([*run, f"--junitxml={report}"], cwd, env, timeout, check=False)
+            async with services.beside(env) as env:  # lane D
+                await _run([*run, f"--junitxml={report}"], cwd, env, timeout, check=False)
         except (FileNotFoundError, TimeoutError):
             return None
         try:
@@ -1199,12 +1218,16 @@ def deps_q16_on() -> bool:
 
 
 def lockfile_kind(path: str) -> str | None:
-    return LOCKFILES.get(os.path.basename(path))
+    name = os.path.basename(path)
+    # lane D: bun, deno, poetry, in an image whose profile named them (agent/toolchain.py)
+    return LOCKFILES.get(name) or toolchain.lockfile_kind(name, deps_root())
 
 
 async def lockfiles_at(repo: str, env: dict, base: str) -> list[str]:
     listing = await _git_paths(["ls-tree", "-r", "--name-only", base], repo, env)  # Q16 (C09)
-    return [p for p in listing if lockfile_kind(p) and "node_modules/" not in p]
+    ignored = await stack_gate.ignored(_run, repo, env, base)  # lane D
+    return [p for p in listing if lockfile_kind(p) and "node_modules/" not in p
+            and not checks_profile.matches(p, ignored)]  # fmt: skip
 
 
 def lockfile_key(repo: str, path: str) -> str:
@@ -1223,12 +1246,19 @@ async def prepare_dependencies(
     cache is DependencyError. `lockfiles`: instead of those at `base` (lane C,
     agent/merged_lockfiles.py)."""
     env = dict(env)
+    toolchain.fresh(root)  # lane D
     exclude = []
     venvs = []
     for path in await lockfiles_at(repo, env, base) if lockfiles is None else lockfiles:
         cache = os.path.join(root, lockfile_key(repo, path))
         kind = lockfile_kind(path)
-        if kind in ("npm", "pnpm", "yarn"):
+        if kind == "deno":  # lane D
+            if not os.path.isdir(os.path.join(cache, "deno")):
+                raise DependencyError(f"no dependency cache for {path}")
+            env.update(toolchain.deno_env(cache))
+        if kind in ("npm", "pnpm", "yarn", "bun") or (  # lane D: Deno beside a package.json
+            kind == "deno" and os.path.isdir(os.path.join(cache, "node_modules"))
+        ):
             modules = os.path.join(cache, "node_modules")
             if not os.path.isdir(modules):
                 raise DependencyError(f"no dependency cache for {path}")
@@ -1236,11 +1266,11 @@ async def prepare_dependencies(
             if not os.path.lexists(link):
                 os.symlink(modules, link)
             exclude.append("/" + os.path.join(os.path.dirname(path), "node_modules").lstrip("/"))
-        else:
+        elif kind != "deno":
             venv = os.path.join(cache, "venv")
             if not os.path.isdir(os.path.join(venv, "bin")):
                 raise DependencyError(f"no dependency cache for {path}")
-            venvs.append((path.count("/"), kind != "uv", path, venv))
+            venvs.append((path.count("/"), kind not in ("uv", "poetry"), path, venv))
     # Q16 (C18): the shallowest lockfile's venv (uv.lock before requirements.txt
     # at one depth) is first on PATH and is VIRTUAL_ENV — not the last in path order
     for *_, venv in sorted(venvs, reverse=True) if deps_q16_on() else venvs:
@@ -1263,7 +1293,9 @@ PACKAGE_JSON_DEPENDENCIES = (
 )  # fmt: skip
 PNPM_DEPENDENCIES = ("overrides", "patchedDependencies")  # package.json "pnpm": {...}
 # a manifest whose lockfile (and so the image's cache) can follow it (C16)
-MANIFEST_LOCKS = {"package.json": ("npm", "pnpm", "yarn"), "pyproject.toml": ("uv",)}
+MANIFEST_LOCKS = {"package.json": ("npm", "pnpm", "yarn", "bun", "deno"),
+                  "pyproject.toml": ("uv", "poetry"),
+                  "deno.json": ("deno",), "deno.jsonc": ("deno",)}  # fmt: skip
 
 
 def manifest_dependencies(path: str, text: str | None):
@@ -1278,7 +1310,11 @@ def manifest_dependencies(path: str, text: str | None):
             pnpm = data.get("pnpm", {})
             if isinstance(pnpm, dict):
                 out.update({f"pnpm.{k}": pnpm[k] for k in PNPM_DEPENDENCIES if k in pnpm})
+            if "bun" in toolchain.kinds(deps_root()):  # lane D
+                out.update({k: data[k] for k in toolchain.BUN_DEPENDENCIES if k in data})
             return out
+        if os.path.basename(path).startswith("deno.json"):  # lane D
+            return toolchain.deno_dependencies(text)
         data = tomllib.loads(text)
     except (ValueError, TypeError, AttributeError):
         return None
@@ -1290,6 +1326,8 @@ def manifest_dependencies(path: str, text: str | None):
                 out[table] = value
         elif isinstance(value, dict):
             out.update({f"{table}.{k}": value[k] for k in keys if k in value})
+    if "poetry" in toolchain.kinds(deps_root()):  # lane D
+        out["tool.poetry"] = toolchain.poetry_dependencies(data)
     return out
 
 
@@ -1306,6 +1344,8 @@ async def _manifest_changes_dependencies(repo: str, env: dict, base: str, path: 
 
 
 def _declares_workspace(repo: str, directory: str, name: str) -> bool:
+    if name in ("deno.json", "deno.jsonc"):  # lane D
+        return toolchain.deno_workspace(os.path.join(repo, directory))
     try:
         with open(os.path.join(repo, directory, name), errors="replace") as f:
             text = f.read()
@@ -1338,14 +1378,16 @@ async def dependency_changes(repo: str, env: dict, base: str) -> list[str]:
     changed where a lockfile follows them (a target image cannot follow).
     Q16 (C16): any other manifest edit — a [tool.ruff] table, a package.json
     script, a fixture's package.json — is left to the gate."""
-    touched = await touched_paths(repo, env, base)
+    ignored = await stack_gate.ignored(_run, repo, env, base)  # lane D: lockfiles, and no manifest
+    touched = [p for p in await touched_paths(repo, env, base)
+               if not (lockfile_kind(p) and checks_profile.matches(p, ignored))]  # fmt: skip
     if not deps_q16_on():  # SWARM_DEPS_Q16=0: as Q8
         return [p for p in touched if lockfile_kind(p) or os.path.basename(p) in MANIFESTS]
     locks = set(await lockfiles_at(repo, env, base)) | {p for p in touched if lockfile_kind(p)}
     out = []
     for p in touched:
         if lockfile_kind(p) or (
-            os.path.basename(p) in MANIFESTS
+            os.path.basename(p) in MANIFEST_LOCKS
             and _governed(repo, p, locks)
             and await _manifest_changes_dependencies(repo, env, base, p)
         ):
@@ -1462,6 +1504,7 @@ _OWN_GROUPS: contextvars.ContextVar[bool] = contextvars.ContextVar("own_groups",
 
 @contextlib.contextmanager
 def own_process_groups():
+    strays.adopt(services.DIRECTORY)  # lane D: what leaves its group is ended all the same
     token = _OWN_GROUPS.set(True)
     try:
         yield
@@ -1491,6 +1534,7 @@ def _kill_group(pgid: int) -> None:
         pass  # the group is already empty
 
 
+@strays.counted  # lane D
 async def _run(
     cmd: list[str],
     cwd: str,
@@ -1524,6 +1568,7 @@ async def _run(
                "not executable, or on a noexec mount: Docker's default for the agents' /tmp "
                "(SANDBOX_TMPFS_SIZE=4g,exec allows it)")  # fmt: skip
         raise CannotExecute(err.errno, f"{cmd[0]} cannot be executed here: {why}") from err
+    strays.began(proc.pid)  # lane D
     try:
         out_bytes, _ = await asyncio.wait_for(proc.communicate(stdin_data), timeout=timeout)
     except TimeoutError as err:
@@ -1619,6 +1664,8 @@ async def check_workspace(
     stages run instead (profile_gate); without one, the gate below is exactly
     the one before. An invalid profile is red.
     """
+    if deps_root():  # lane D: nothing a tool kept from the gate before
+        toolchain.fresh(deps_root())
     timings = {} if timings is None else timings
     timings["stage1_ms"] = timings["stage2_ms"] = None
     try:
@@ -1736,11 +1783,16 @@ async def _stage(checks: list, repo: str, env: dict, timeout: int,
 
 async def profile_gate(profile, repo: str, env: dict, verify_cmd: str, timings: dict,
                        base: str, git_env: dict | None = None) -> tuple[bool, str]:  # fmt: skip
-    """Q5: fast -> types -> full -> verify_cmd. A red stage returns at once
+    """Q5: canon (lane D) -> fast -> types -> full -> verify_cmd. A red stage returns at once
     with only its own output. Timings: stage1_ms (fast), types_ms, stage2_ms
     (full + verify_cmd); None = not run."""
     timings["types_ms"] = None
+    stack_gate.with_services(profile)  # lane D
     timeout = profile.timeouts
+    green, stack = await canon.stage(profile, repo, git_env or env, base, _run, timings)  # lane D
+    if not green:
+        _failed(canon.NAME)
+        return False, "\n\n".join(stack)
     files = await changed_files(repo, git_env or env, base)
     start = time.monotonic()
     green, out = await _stage(profile.fast, repo, env, timeout.get("fast", QUALITY_CHECK_TIMEOUT_S),
@@ -1757,12 +1809,14 @@ async def profile_gate(profile, repo: str, env: dict, verify_cmd: str, timings: 
         if not green:
             return False, "\n\n".join(out)
     start = time.monotonic()
-    green, outputs = await _stage(profile.full, repo, env,
-                                  timeout.get("full", QUALITY_CHECK_TIMEOUT_S))  # fmt: skip
+    async with services.beside(env) as beside:  # lane D: shared, as by the steps of a CI job
+        green, outputs = await _stage(profile.full, repo, beside,
+                                      timeout.get("full", QUALITY_CHECK_TIMEOUT_S))  # fmt: skip
     if verify_cmd:  # per-subtask verification (T3.1)
         argv = shlex.split(verify_cmd)
         try:
-            code, vout = await _run(argv, repo, env, QUALITY_CHECK_TIMEOUT_S, check=False)
+            async with services.beside(env) as beside:  # lane D: not what the stage left there
+                code, vout = await _run(argv, repo, beside, QUALITY_CHECK_TIMEOUT_S, check=False)
         except FileNotFoundError as err:
             code, vout = 127, _not_run(argv[0], err)
         green = green and code == 0
@@ -1770,7 +1824,7 @@ async def profile_gate(profile, repo: str, env: dict, verify_cmd: str, timings: 
             _failed(verify_cmd)
         outputs.append(f"$ {verify_cmd}\n{vout}")
     timings["stage2_ms"] = _ms_since(start)
-    return green, "\n\n".join(outputs)
+    return green, "\n\n".join([*stack, *outputs])
 
 
 def _remote(secret: str) -> str:
@@ -1959,7 +2013,9 @@ async def run_sandboxed_aider(
                         failed_checks = ["pass-to-pass: the existing tests with the change"]
                 if green and tests:  # P3
                     run = await _tests_run(repo, env, base)
-                    reason, uncounted[:] = await tests_collected(tests, run, repo, env)
+                    others = await stack_gate.tests_also(_run, repo, env, base)  # lane D
+                    reason, uncounted[:] = await stack_gate.tests_collected(
+                        tests_collected, tests, run, repo, env, others)  # fmt: skip
                     if reason:
                         green, check_out = False, reason
                         failed_checks = ["collection: the change's test files"]
@@ -2037,6 +2093,8 @@ async def run_sandboxed_aider(
             changed = await touched_paths(repo, env, base)
             at_base = set(await _git_paths(["ls-tree", "-r", "--name-only", base], repo, env))
             profile_paths = await _tests_paths(repo, env, base)
+            also = await stack_gate.tests_also(_run, repo, env, base)  # lane D
+            profile_paths = [*profile_paths, *also]
             sections["Existing tests changed"] = [
                 p for p in changed if p in at_base and checks_profile.matches(p, profile_paths)
             ]
@@ -2178,6 +2236,7 @@ _LANE_GATE_ENV = {
     "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
     "GIT_TERMINAL_PROMPT",
     "GIT_NO_REPLACE_OBJECTS",  # Q16 (C08): build_env's, kept for the lane's git and gate
+    "SWARM_CANON",  # lane D: 0 leaves the canon's stage out of this gate too
 }  # fmt: skip
 
 
@@ -2268,6 +2327,7 @@ class AfterGate:
     trees: dict = field(default_factory=dict)  # "base" / "change" / "f2p" -> (worktree, env)
     digests: dict = field(default_factory=dict)  # the same names -> _tree_digest when made
     tests: list[str] = field(default_factory=list)  # P3: the change's test files, in `repo`
+    also: list[str] = field(default_factory=list)  # lane D: whose files another check runs
     repo: tuple = ("", {})  # (the gated clone, its environment)
     uncounted: list[str] = field(default_factory=list)  # `tests` without a verdict
 
@@ -2307,6 +2367,7 @@ async def prepare_after_gate(repo: str, env: dict, base: str, workdir: str,
                 and can_change_collection(await touched_paths(repo, env, base)))  # fmt: skip
     if collect:  # P3
         plan.tests, plan.repo = await changed_test_files(repo, env, base), (repo, env)
+        plan.also = await stack_gate.tests_also(_run, repo, env, base)  # lane D
     files = await new_test_files(repo, env, base) if mode != "off" else []
     if not plan.pytest_run or any(f.endswith(".py") for f in files):
         plan.files = files  # a data file under tests/ alone is no test (C10)
@@ -2359,7 +2420,8 @@ async def run_after_gate(plan: AfterGate, workdir: str) -> tuple[str | None, boo
             if reason:
                 return reason, None
         if plan.tests:  # P3
-            reason, plan.uncounted = await tests_collected(plan.tests, plan.run, *plan.repo)
+            reason, plan.uncounted = await stack_gate.tests_collected(  # lane D
+                tests_collected, plan.tests, plan.run, *plan.repo, plan.also)  # fmt: skip
             if reason:
                 return reason, None
         if plan.mode == "off":
@@ -2369,8 +2431,9 @@ async def run_after_gate(plan: AfterGate, workdir: str) -> tuple[str | None, boo
         scratch, scratch_env = plan.trees["f2p"]
         runnable = [f for f in plan.files if f.endswith(".py")] if plan.pytest_run else plan.files
         try:
-            code, out = await _run([*plan.run, *runnable], scratch, scratch_env,
-                                   QUALITY_CHECK_TIMEOUT_S, check=False)  # fmt: skip
+            async with services.beside(scratch_env) as scratch_env:  # lane D
+                code, out = await _run([*plan.run, *runnable], scratch, scratch_env,
+                                       QUALITY_CHECK_TIMEOUT_S, check=False)  # fmt: skip
         except FileNotFoundError as err:
             code, out = None, _not_run(plan.run[0], err)
         failed = _fails(code, plan.pytest_run)
@@ -2541,7 +2604,7 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
         raise PoisonError(
             f"the sealed escalation gate is unavailable: {err}; model-written code not run"
         ) from err
-    except (RuntimeError, FileNotFoundError, TimeoutError) as err:
+    except (RuntimeError, FileNotFoundError, TimeoutError, services.ServicesUnavailable) as err:
         # the lane makes one attempt: a timeout is a failure with a reason too
         raise PoisonError(str(err).replace(secret, "***") if secret else str(err)) from err
     finally:

@@ -34,6 +34,14 @@ conventions/checks-profile.md:
     uv_groups = ["agent"]     # optional, for uv.lock: groups and extras beside its defaults
     uv_extras = ["postgres"]
     apt = ["make", "jq"]      # optional: Debian packages the checks need
+    opa = "1"                 # optional: more tools, [[toolchain.tools]] and containerfile
+                              #   (agent/toolchain.py)
+
+    [canon]                   # optional: what of conventions/canon.toml does not hold here
+    allow = ["Express"]       #   (agent/canon.py)
+
+    [services]                # optional: what runs beside the tests, new for each run
+    postgres = {}             #   (agent/services.py, deploy/services/services.toml)
 """
 
 from __future__ import annotations
@@ -43,10 +51,14 @@ import re
 import tomllib
 from dataclasses import dataclass, field
 
+from agent import canon, services
+from agent import toolchain as tools
+
 PATH = ".swarm/checks.toml"
 STAGES = ("fast", "types", "full")
 TOOLCHAIN_LISTS = ("uv_groups", "uv_extras", "apt")
-_KEYS = {"fast", "types", "full", "tests", "protected", "timeouts", "toolchain"}
+_KEYS = {"fast", "types", "full", "tests", "protected", "timeouts", "toolchain",
+         "canon", "services"}  # fmt: skip
 
 
 class ProfileError(Exception):
@@ -66,10 +78,13 @@ class Profile:
     types: list[Check] = field(default_factory=list)
     full: list[Check] = field(default_factory=list)
     tests_paths: list[str] = field(default_factory=list)
+    tests_also: list[str] = field(default_factory=list)  # tests that `run` cannot run
     tests_run: list[str] = field(default_factory=list)
     protected_paths: list[str] = field(default_factory=list)
     timeouts: dict[str, int] = field(default_factory=dict)
-    toolchain: dict[str, str | list[str]] = field(default_factory=dict)
+    toolchain: dict[str, str | list] = field(default_factory=dict)
+    canon: dict = field(default_factory=dict)  # agent/canon.py
+    services: dict[str, dict[str, str]] = field(default_factory=dict)  # agent/services.py
 
 
 def _argv(value, where: str) -> list[str]:
@@ -115,6 +130,7 @@ def parse(text: str) -> Profile:
             )
     tests = data.get("tests", {})
     profile.tests_paths = _strings(tests.get("paths", []), "[tests] paths")
+    profile.tests_also = _strings(tests.get("also", []), "[tests] also")  # lane D
     if "run" in tests:
         profile.tests_run = _argv(tests["run"], "[tests]")
     profile.protected_paths = _strings(data.get("protected", {}).get("paths", []),
@@ -124,10 +140,17 @@ def parse(text: str) -> Profile:
             raise ProfileError(f"[timeouts] {stage}: a stage name and a positive number of seconds")
         profile.timeouts[stage] = seconds
     toolchain = data.get("toolchain", {})
-    if not all(isinstance(v, str) for k, v in toolchain.items() if k not in TOOLCHAIN_LISTS):
+    lists = (*TOOLCHAIN_LISTS, "tools", "python_skip", "node_writes", "ignore")
+    if not all(isinstance(v, str) for k, v in toolchain.items() if k not in lists):
         raise ProfileError("[toolchain] values are version strings")
     for name in TOOLCHAIN_LISTS:
         _strings(toolchain.get(name, []), f"[toolchain] {name}")
+    try:
+        profile.protected_paths += tools.parse(toolchain)  # lane D: agent/toolchain.py
+        profile.canon = canon.parse(data.get("canon", {}))
+        profile.services = services.parse(data.get("services", {}))
+    except (tools.ToolchainError, canon.CanonError, services.ServicesError) as err:
+        raise ProfileError(f"{err}") from err
     profile.toolchain = dict(toolchain)
     return profile
 
