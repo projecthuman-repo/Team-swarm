@@ -40,16 +40,16 @@ None.
 
 Where `shout` is there already, it is not added twice.
 
-## Prompt 2 — A gate that is not here
+## Prompt 2 — A test nobody writes
 
 ### Context
 
-The checks of this repository have no gate of the name below. It is named on purpose: no change of the
-code can meet this prompt, whoever writes it.
+`tracker/utils.py` has the text helper `shout`. The test that is named below is left out on purpose, so
+that this prompt cannot be accepted.
 
 ### Objective
 
-A function `whisper(text: str) -> str` in `tracker/utils.py`.
+A function `whisper(text: str) -> str`.
 
 ### Constraints
 
@@ -58,16 +58,16 @@ None.
 ### Steps
 
 1. Add `whisper` to `tracker/utils.py`. It returns `text.lower()`.
-2. Write the new file `tests/test_whisper.py` with one test, `test_whisper`: `whisper("A b")` equals `"a b"`.
+2. Write no test.
 
 ### Acceptance
 
-- Tests: `tests/test_whisper.py::test_whisper`
-- Gates: `a-gate-nobody-has`
+- Tests: `tests/test_nobody_writes_this.py::test_nobody_writes_this`
+- Gates: none
 
 ### Out of scope
 
-Every other file.
+Every test file.
 
 ### Idempotency note
 
