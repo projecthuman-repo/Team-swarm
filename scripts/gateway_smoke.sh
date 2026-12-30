@@ -21,10 +21,14 @@ gateway_answers 5
 up=$?
 if [ "$up" != 0 ] && [ -z "$asked" ] && running litellm; then
   say "the gateway is starting; that takes half a minute"
-  gateway_answers 175
-  up=$?
+  end=$(($(date +%s) + 180))
+  while [ "$up" != 0 ] && [ "$(date +%s)" -lt "$end" ] && running litellm; do
+    gateway_answers 5
+    up=$?
+  done
+  [ "$up" = 0 ] || ! running litellm || silent="its container is there and does not answer: $(basename "$RUNTIME") logs $(service litellm)"
 fi
-check "$up" "the gateway answers at $GATEWAY" "nothing there: make litellm"
+check "$up" "the gateway answers at $GATEWAY" "${silent:-nothing there: make litellm}"
 [ "$up" = 0 ] || { echo FAIL; exit 1; }
 
 code="$(curl -s -m 10 --noproxy '*' -o /dev/null -w '%{http_code}' "$GATEWAY/v1/models")"

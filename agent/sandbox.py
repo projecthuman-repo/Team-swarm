@@ -1974,6 +1974,8 @@ async def run_sandboxed_aider(
                 if green and held:  # lane B: B3
                     if why := await acceptance.after_gate(held, repo, env, workdir, result):
                         green, check_out = False, why
+                        if restored:
+                            check_out = f"{restored_note(restored)}\n\n{why}"
                         failed_checks = ["the tests and gates the task's prompt names"]
                 if not green and cycle == 0 and first and outcome_lessons_on():  # Q15
                     check = "no change" if empty["last"] else (failed_checks or ["the gate"])[0]

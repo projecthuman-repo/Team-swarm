@@ -73,6 +73,14 @@ prompt red and one too few checks nothing; a gate is a name, never what is left 
 - **A removed or excluded test** is a problem in a list of tests and a note in prose. In a plain pack a heading
   of the second level that is no task is a problem.
 
+- **After it, the second look** (`agent/packs/again.py`) says what may still be lost: gates joined by a slash or a
+  plus, an engine in other words, gates in plain words, a registry that gave way. It may only add. Each repair
+  inside the reading modules had cost something they read before, twice without a word, so the last one was
+  taken back and this pass was held against the reader of `4964fdd` instead, input by input: some 400,000
+  of them, and no test, gate, engine, rule, problem or note was lost. What it still does not see stands in
+  `conventions/packs.md`.
+- **Known and left:** a line with thousands of blanks in a row takes seconds, for the reader's own patterns.
+
 ## LB-7 — running a pack: rows, a runner of its own, and the pull request as the only truth
 
 `make pack` writes rows; a service (`pack-runner`, `deploy/compose.packs.yaml`) releases prompts. A
@@ -161,6 +169,13 @@ reads back; a difference goes to the writer like any other finding of the check.
   says so only in its log; the command looks at the number of tokens that were read.
 - **A draft names a test for every prompt.** The reader accepts `none` from a person; from a model it is
   the easy way out, and a prompt without a test is accepted unseen.
+- **A model of Ollama's is asked without thinking** (`reasoning_effort: none`). Ollama holds an answer to
+  its form only after the thoughts, and the small model of this product thinks in circles: 32 minutes without
+  an end, 59 seconds without. Other servers and the hosted engines are not told.
+- **One prompt for each step of the plan, with its tests.** Left to itself the small model made six of three
+  steps, half of them "test what the one before wrote", and numbered them as decisions. A number that
+  nobody defines is taken off a prompt's title: the command assigns the numbers.
+- **A stopped command leaves no writer behind.** An hour of the model's work would go on for nobody.
 
 ## LB-9 — a pack's prompt is held to its names, after the repository's own checks
 
@@ -188,6 +203,9 @@ switches it off; a task without a pack is judged as in 4.4.
   For a pull request held to names the sandbox runs its own checks and those only the agents' gate has.
   Handing it `QUALITY_CHECKS` itself would have let a setting remove checks from the merge gate of 4.4.
 - **`make graph` does not split a task that is held to names:** its parts would not carry them.
+- **What a repair is told may only be what the runner reported.** A new file with tests under other names is
+  said, once, and only where it takes no room from the failures themselves: the small model wrote six good
+  tests, none under the name it was given, and did not see why that is red.
 - **The checker waits a run out when its caller has gone.** The sandbox works on regardless; a lock that
   is free too early makes the next check red for no reason of its own.
 

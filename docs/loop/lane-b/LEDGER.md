@@ -12,11 +12,11 @@ switch that restores the old one.
 | `conventions/extensions.d/lane-b.toml` | generated (new) | B0 |
 | `tests/test_lane_b_check.py` | generated (new) | B0 |
 | `scripts/finish_record.sh` calls the same things code for this lane's table as for the product round's | extended | B0 — LB-1 |
-| `agent/packs/`: the four forms, the registries, the checks across packs | generated (new) | B1 — LB-4, LB-5 |
+| `agent/packs/`: the four forms, the registries, the checks across packs, the closing look (`leftover.py`) and the second one (`again.py`), which only adds | generated (new) | B1 — LB-4, LB-5, LB-6 |
 | `ingest/engine_route.py`: the names of the engines | generated (new) | B1 |
 | `make pack-check`, `scripts/pack.sh` | generated (new) | B1 |
 | `conventions/packs.md` | generated (new) | B1 |
-| `tests/test_lane_b_packs_read.py`, `_exact.py`, `_registry.py`, `_good.py`, `tests/fixtures/packs/` | generated (new) | B1 |
+| `tests/test_lane_b_packs_read.py`, `_exact.py`, `_registry.py`, `_good.py`, `_again.py`, `tests/fixtures/packs/` | generated (new) | B1 |
 | `Task` message: `engine` 12, `model` 13, `pack` 14 (`PackPrompt`); a message without them reads as before | extended | B2 |
 | migrations 016 (`packs`, `pack_prompts`), 017 (`tasks.engine`, `tasks.model`), 018 (`hosted_runs`), in `db/schema.sql` too | generated (new) | B2 |
 | the ingester, the triage of dead letters and the worker's graph send a task that names a hosted engine to that engine's lane; one that names none goes where it went | extended | B2 — LB-7 |
@@ -36,6 +36,7 @@ switch that restores the old one.
 | pull requests of the escalation lane carry the same sections as the agents' | extended, no switch: sections only | B3 |
 | `make graph` splits `swarm-hard` tasks, but none that is held to names | kept, extended — `SWARM_ACCEPTANCE=0` | B3 |
 | `agent/test_runners/`: pytest, unittest, vitest, jest, `node --test`, go | generated (new) | B3 |
+| a repair of a task that is held to names hears which test files were put back, beside the names that are missing | extended — `SWARM_ACCEPTANCE=0`: as in 4.4 | B3 — LB-9 |
 | `tests/test_lane_b_acceptance.py`, `_acceptance_graph.py`, `_runners.py` | generated (new) | B3 |
 | `make litellm`: the local route alone, and the drill with `ROUTE_API_FALLBACK` | kept | B6 |
 | LiteLLM fetches no price list and no list of headers | extended, no switch: nothing used them, and it was a way out nobody had turned on | B6 — LB-11 |

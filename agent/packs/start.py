@@ -559,7 +559,7 @@ async def start(files, repository: Repository, typed: Typed, conn, forge) -> int
     program.check(program.in_order(before), repository)
     known = {(p.name, x.message) for p in before for x in p.problems}
     earlier = [parsed(r) for r in rows]
-    program.check(program.in_order([*earlier, *packs]), repository)
+    program.check(program.in_order([*earlier, *packs]), repository, every=True)
     # what is only wrong with these packs beside them
     new = [x for p in earlier for x in p.problems if (p.name, x.message) not in known]
     if any(p.problems for p in packs) or new:

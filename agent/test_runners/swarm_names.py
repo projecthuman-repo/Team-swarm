@@ -36,6 +36,15 @@ def _parts(names: list) -> list:
     return [part for name in names for part in _SIGNS.sub(SEP, name).split(SEP)]
 
 
+def begins(path: list, rest: str) -> bool:
+    """Whether `path` is a suite around what `rest` names: go reports TestA beside TestA/b."""
+    if title(rest):
+        return title(rest).startswith(" ".join(path) + " ")
+    text = rest.replace(" ", "_").replace("/", SEP) if _GO.match(rest) else rest
+    wanted, there = _parts([text]), _parts(path)
+    return len(there) < len(wanted) and wanted[: len(there)] == there
+
+
 def means(rest: str, path: list, file: str = "", whole: bool = False) -> bool:
     """Whether `rest` — what split() left — means the test `path`: its suites, then its
     own name, as the runner reports them. A suite's name means every test in it, a name
