@@ -94,7 +94,8 @@ go. So `make sync` does what each asker means and nothing is taken away:
 On a machine without a started swarm the plain command is 4.4's to the letter. The one
 exception in the table is for somebody who uses the swarm and does not develop it: whoever
 asks for new commits is not handed 1.2 GB of Python packages. It says so in a line, with
-the switch that asks for them: `make sync GROUPS="agent dev"`.
+the switch that asks for them: `make sync GROUPS="agent dev"`. `BRANCH=`, `SETTLED=` and
+`REWRITTEN=` are the source's as `REPO=` is.
 
 ## LC-6 — C1: how a job finds the checker of its repository
 
@@ -120,14 +121,263 @@ where a repository becomes a further one.
 ## LC-8 — C1: who says which repository a command means
 
 In this order: `REPO=` of the command line; the shell's `FORGEJO_REPO`; the one used last;
-the first. The shell's name counts as the first repository's even where `deploy/.env` says
-another, because in 4.4 somebody could run everything with it set; not where it is one of
-the further ones, and not where `make remove-repo` took it out (it leaves a note in
-`deploy/.local/removed/`; one that 4.4 only switched away from has none). `make start` gives
-the first place to the first repository whichever of them the shell names. With
-`SWARM_REPOS_AT_ONCE=0` the shell's name always wins, as in 4.4. What runs on the machine
-itself (`inject`, `ingest`, `escalation`, `dlq`, `dlq-replay`) gets the same answer from
-`mk/lane-c.mk`, which hands `REPO=` over by name: GNU make before 4.4 does not pass the
-command line's variables to `$(shell)`, and a Mac has 3.81. Only `dlq` and `dlq-replay`
-also name the repository `deploy/.env` has where the shell names another in its place: a
-task of it can be given back, but nobody reads its issues, because no worker would do them.
+the first. `REPO=` and `FORGEJO_REPO=` both on one command line are refused. What runs on the
+machine itself (`inject`, `ingest`, `escalation`, `dlq`, `dlq-replay`) gets the same answer
+from `mk/lane-c.mk`, which hands `REPO=` over by name: GNU make before 4.4 does not pass the
+command line's variables to `$(shell)`, and a Mac has 3.81. Only `dlq` and `dlq-replay` also
+name the repository `deploy/.env` has where the shell names another in its place: a task of
+it can be given back, but nobody reads its issues, because no worker would do them.
+
+**Which one is the first** is whose the four agents are, and that is noted when they are
+started (`deploy/.local/first-repo`). In 4.4 every command asked `FORGEJO_REPO` anew; with a
+queue for each repository, another word in the shell at the next command would have moved
+the tasks of one to the agents of another. The first place goes, by `make start` or `make
+swarm`, to the shell's name, else to `deploy/.env`'s, else to the sample. The shell's does not
+count where it is a further one, differs only by case, or was taken out by `make remove-repo`
+(which leaves a note in `deploy/.local/removed/`). It is not given away while tasks wait for the
+agents: the command says how many, and how to go on. `make swarm` for a further one is
+refused, and so are `engines`, `codex-engine` and `chat` for any but the first. With
+`SWARM_REPOS_AT_ONCE=0` there is no first place, and the shell's name always wins, as in 4.4.
+
+## LC-9 — C2: how the source's commits come in
+
+**The login is this machine's own, tried in this order:** none (as a public repository is
+read, so a login is not sent where none is needed), git's helpers and SSH keys, then `gh auth
+git-credential`. Nothing is asked for, printed or stored; an address with a password or a
+token in it is refused.
+
+**`main`** goes on to the source's commit, by a pull request of `sync/main` that is merged as
+a fast-forward or not at all. Where a human has merged the swarm's work into the copy's
+`main`, the two are joined in a merge commit made here; `main` is never set back and never
+forced. An issue of the copy that a message of the source closes on the way (`Fixes #7`
+means the source's 7) is opened again.
+
+**`integration`** takes the same commits by a pull request of `sync/integration`, joined
+beforehand with what the swarm has merged, so that the check judges the result. `make sync`
+merges it when the job's status and the checker's approval are there for exactly that commit,
+again as a fast-forward. If `integration` moved meanwhile, it begins again, five times at
+most. The checker does not merge it by itself, because only the swarm's own pull requests
+are its to merge; and where the source changes the files that define the checks, which the
+rule leaves to a human, the human is the one who typed `make sync`. For that case alone
+Forgejo is asked with `force_merge`, so everything the rule wants is judged here first: a
+status that the bot's token has set does not count, a dismissed approval neither, anybody's
+request for changes stops it, and each try is judged anew.
+
+**Where a pull request goes into is looked at each time it is read.** The bot can turn one of
+them to `main` through the API, before the check, during it or before the merge. `make sync`
+and the checker both ask for the branch again after the check; and the server's hook refuses
+the bot and the checker a merge into `main` whatever the pull request says. Between the last
+look and the merge is a moment in which `integration` can still move: Forgejo then refuses the
+fast-forward, and it begins again.
+
+**What is merged is made here, each time, from three commits:** the source's, `main`'s and
+`integration`'s. A `sync/…` branch in the copy is written and never read, because the bot may
+push to the copy (its hook refuses it those names besides). An earlier run's commit counts
+only where it is this very merge, tree and parents, or that with empty commits on top, and
+its check has not failed; after a failure an empty commit makes it another one, because a
+verdict stays with its commit.
+
+**The one thing a human's hands may add is a commit they name in full**,
+`make sync SETTLED=<main|integration>:<commit>`: what they made of a conflict or of a red
+check. The issue prints the commands, with the branch called after the two commits it joins, so that
+a second conflict does not meet the branch of the first. Everything that a later run needs to
+hear again (`SETTLED=`, `REWRITTEN=`) stands in the command that is printed. What is settled
+goes the same way through the same check, and the two files below are put back into it. A
+commit for `main` that has work of `integration` nobody has promoted is refused: it was made
+for the other branch.
+
+**The swarm's two files.** `.forgejo/workflows/swarm-gates.yaml` stays the swarm's. A
+`.swarm/checks.toml` does not go because the source has none, and a proposed one gives way
+to the source's own; everything else git joins as any file.
+
+**The image first.** Where the new commits change a lockfile or the profile, the target image
+is made from exactly the commit that is checked, and with the caches of `integration`'s
+lockfiles beside its own for the pull requests that are open. It is refused while tasks of
+that repository are under way, waits until no check is, and is made from `integration` again
+when the check is red. The workers, and the engines where it is the first
+repository, go onto it when the commits are in, also where somebody else merged them. An
+image of the developer's own is left alone and said so. The check
+of a pull request that the bot did not open looks for the dependencies of the merge, not of
+the base (`agent/merged_lockfiles.py`); the profile stays the base's, and the bot's own pull
+requests are checked as before.
+
+**A source whose history was written anew** stops everything before anything is changed: the
+commit that was read last is noted before anything of it arrives, and where the source no
+longer has what did arrive of it, an issue lists that. For a copy without a note (one that
+4.4 added) it is what `main` has that is neither the source's nor of an account of this
+Forgejo. `REWRITTEN=<commit>` joins the two. Without this the copy would keep a commit that was
+taken back for a reason, and `make publish` would return it. `BRANCH=` with another branch than
+the one that is followed is another line of work, and no history written anew.
+
+**A folder that 4.4 added has no note of its branch.** The one that is checked out there is
+taken when it is `main`, `master`, the default branch of its own origin or the only one;
+otherwise the command asks for `BRANCH=`, since a developer may have a try checked out.
+
+**This machine's git settings** stand where they are the developer's: how the source is
+reached. In what is joined and pushed to the copy they do not, nor do hooks. What git tells
+the commands that it calls itself (`GIT_DIR` and its like) is dropped at the start of every
+script here: from a hook or an alias it would turn each git command to that repository.
+
+**A conflict or a red check** opens one needs-human issue in the copy, for each branch and
+kind one, with the text of the last run, and closed by the run that finds it settled. A job
+that ended without the checker's word is no red check: it is made again.
+
+## LC-10 — C3: what goes out
+
+**The home** is the address the repository was added from, or the push address of `origin`
+of the checkout, read and written with the logins that this checkout is set up with. An
+address with a password or a token in it is refused, also where it stands as the user's name.
+**The branch** is `swarm/integration`; `BRANCH=` takes another one, which has to begin with
+`swarm/`. A default branch is refused by its name as the home states it, whatever it is
+called, and so is a branch that is another name for one.
+
+**Never forced, not even its own.** The post allows to force a branch that the swarm made;
+that is not needed, because `integration` only goes forward, and it is not done, because
+nothing at the home says who made a branch. One with commits of its own is refused with the
+way out, and one that moves between the look and the push is refused by git.
+
+**The pull request** is opened, or its text renewed, by `gh` where that is signed in to that
+host; one from a fork with a branch of the same name is not taken for it. Without `gh` the
+address of the page is printed and the text is kept in `deploy/.local/publish/`. The text
+lists what the home's default branch does not have, by the merge commits; so the home should
+merge it with a merge commit. Titles are written so that they call nobody and close nothing,
+and without addresses and tokens that mean something only here; only an issue of the home
+that a task came from is named with `Closes`.
+
+**Whose each commit is** is asked of every one that would go out, by who committed it and by
+which merged pull request brought it, not of the branch as a whole: commits that a developer
+had in the checkout and pushed nowhere, or that the source took back since, are named one by
+one, and nothing is pushed until `UNPUSHED=yes`. A pull request that brought them in is no
+work of the swarm's. What was merged and then taken back by a revert is not listed as new.
+
+**A hook that this machine asks before every push** (`core.hooksPath` of the user or of the
+machine; one that looks for secrets, say) is asked for this push too, and may refuse it. The
+hooks of the checkout itself are not: they stand in its files, and nothing is run from those.
+
+**The commits themselves are not touched:** the branch is `integration`, commit for commit.
+A task called `Fixes #12` has these words in its commit's message too, and GitHub closes its
+own issue 12 when that arrives in a default branch. Such messages are named, in the output
+and in the text, before anybody merges; a mention in a commit's message is not.
+
+## LC-11 — C4: issues and results on GitHub
+
+**One reader, beside the chats' one.** `ingest/github_issues.py` runs in the ingest image,
+which has a way out, as the service `github-issues` of `deploy/compose.github.yaml`; that file
+joins the compose commands only while the reader is turned on, so that every other command is
+4.4's. It refuses to run where `AGENT_ROLE` is set. It polls (60 s; `GITHUB_POLL_S`), because
+a machine of a developer's cannot be called by a webhook, and it stays away for as long as
+GitHub says when it is refused for asking too much.
+
+**The same rules as Forgejo's.** The issues go through `forgejo_issue_sync.ingest`: the row
+and its outbox row in one transaction. The key is `github:<owner/name>#<number>`, in lower case
+as GitHub's names do not differ by it; an issue of the same number and title in the same
+repository here is the same one, so that a renamed home does not run everything again.
+
+**Off until a token is there.** `make github-issues` takes it from standard input or a hidden
+prompt, tries it on each home, keeps it in `deploy/.secrets/github.token` as the other tokens
+are kept (the development OpenBao forgets on a restart) and puts it at
+`secret/data/swarm/github`, where the reader leases it for each pass. A token that was put
+there by hand turns the reader on at the next `make start`. `gh`'s own login is used only when
+somebody pipes it in, because it can do far more than write issues, and every container of the
+swarm can ask OpenBao: a fine-grained token for that repository, *Issues: read and write*, is
+what the guide asks for.
+
+**One comment for a task**, changed when the outcome changes: an edit calls nobody. It is
+written when there is a result, not when the task is taken. The address in it is the one of the
+local Forgejo and says so; the pull request at GitHub is `make publish`'s, whose `Closes #n`
+puts it on the issue. A closed pull request is looked at for seven days more, in case it is
+opened again. `task_reports` (migration 020) notes what was written, and how often GitHub did
+not take it: such a comment is tried again after a minute, two, four, a day at most, so that
+one issue that refuses comments does not keep the others waiting.
+
+**The comment has the swarm's own words and nobody else's.** Which stage failed, and why in a
+sentence of the reader's; not what a check printed, nor what the model wrote. That text is
+made by code and a model that somebody outside may have influenced through the issue itself,
+and a public issue is read by everybody. It stands in the local Forgejo, where the comment
+points. There is no switch for quoting it.
+
+**What is read** is the issue as it stands at the poll after it was labelled, without what a
+person does not see in it: HTML comments, and characters that show nothing. `swarm-ready`, the
+role's label and `swarm-hard` count; a `tier:` label does not, because it chooses what a task
+may cost, and that is said here and not there. One home belongs to one swarm: two that read
+the same one would both do its issues.
+
+**Who may give a task**: GitHub lets only people with triage rights label an issue. An issue
+form that sets `swarm-ready` by itself would open that to everybody; the guide says so.
+
+**What is left open.** In the development profile every container of the swarm can ask OpenBao,
+an agent as well, and an agent reaches no server outside, but it could read this token. So the
+guide asks for a fine-grained one that can write issues of these repositories and nothing
+else. Closing it takes a policy of OpenBao's for each kind of container, which this release
+does not have: 4.4 gives every one of them the same development token.
+
+## LC-12 — C5: the self-test is a second swarm made by renaming a copy
+
+**A copy, renamed, instead of parameters in the shared scripts.** The project name, the
+ports, the image tags and the network `swarm-host` stand in about twenty scripts, make
+files and compose files, many of which other lanes are changing now. A setting for each
+would touch all of them, and one that is forgotten would act on the running swarm. The
+self-test unpacks the commit into `deploy/.local/selftest/swarm` and writes the second
+swarm's names into that copy (`renamed`): project `swarm-selftest`, images `…:selftest`,
+every port 20000 higher. Then it reads the copy back (`left_over`): a line that would still
+mean the first swarm ends the run before anything is started, with the line. `left_over`
+knows the ways in which such names are written in this tree, and the usual others; it is no
+proof for a way that nobody thought of. The scripts that clean up, measure or prove, which
+mean this machine as a whole and which the guide's commands never run, are not in the copy.
+
+**What it runs** are the commands of the user guide's walkthrough, read from the guide.
+`scripts/walkthrough.sh` is left as it is: it clears the machine first, which is what it is
+for, and what this one must not do.
+
+**The model is the running swarm's.** Two copies of a 9B model do not fit most machines. The
+second swarm reaches it over the first one's network, as `MODEL_SERVER=host` does with an
+Ollama on the machine; nothing in the first swarm changes. Where none runs, the self-test
+starts its own on the volume with the models, which stays: `make start` pulls them otherwise.
+Because the model is shared, the self-test refuses to start while the first swarm has tasks
+that wait or run. Where nothing was ever started, `make doctor` of this tree says which model
+`make start` would take, since the copy would look for it on another port.
+
+**The task may be tried three times:** the self-test asks whether the swarm works on this
+machine, and a model that writes a wrong test is an answer about the model. Every other
+step has one try. Containers, volumes, networks and images are listed before and after, by name; if
+one that was there is gone, or a container of the first swarm that ran does not run any
+more, the self-test has failed whatever else it showed. By name and not by id, because a
+`make start` beside it makes the same ones anew.
+
+**What it takes away** is what compose labelled as the second project's, and the images and
+the one network that the product's own scripts make, under exactly the names they have in the
+copy. It does so however the run ends: a closed terminal, a broken session, a cancelled job.
+After a `kill -9`, or with `KEEP=1`, `make selftest OFF=1` or the next run does it.
+
+**What it is told of this shell** is what a new terminal has as well: the user, the runtime,
+the proxies and the certificates. A list of what not to pass on had missed five names.
+
+**The report** names the settings in `deploy/.env` that the product knows, never a value, and
+counts the others, since a line of a key over several lines looks like a name too. It leaves
+out what `deploy/.secrets` holds, every variable whose name says that it is a secret, whole
+and word by word, this machine's and the user's name, the names of the repositories, and
+every address that the product itself does not have. What stands in this repository is no
+secret and tells nobody apart, so the `ollama` that people write where a key is asked for
+stays. A secret shorter than four characters is not looked for. In the text stands `[#1]` and
+so on for what was left out: a mark that no value contains. If a secret is in it all the
+same, it is not written.
+
+## LC-13 — C6: what a piece added from outside has to show
+
+**One file for each lane, one table for each piece** (`conventions/extensions.d/<lane>.toml`):
+`kind`, `name`, `entry` (a file, or a part of one), `check` (tests, a `make` target, or a script
+of this repository). `make conformance` first runs what the kind requires and then the
+piece's own `check`; one that runs nothing has not passed, and neither has one that prints a
+secret. This lane owns three kinds and says what they require in
+`tests/test_lane_c_contracts.py`: a source of tasks refuses an agent's container, asks nobody
+without its token and leaves the stream to the outbox; a place results go adds a branch of its
+own, forces nothing and refuses a default branch; a service is off as shipped, is confined
+and has no secret written into it. The tests take the piece's `entry`, so they hold the next
+piece of that kind as well.
+
+**A kind it does not know is run by its own `check` and nothing else.** Lanes B and D register
+kinds of their own, and their rules are theirs to write; that is said in the output, so that
+nobody takes a green line for more than it is.
+
+**A piece never changes a default.** A default changes by the rule of
+`conventions/evaluation.md`: recorded runs of the pack, both ways, and a human.

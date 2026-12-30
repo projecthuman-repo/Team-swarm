@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -23,7 +24,10 @@ EXTRA = r"""
     n=0
     while read -r word name; do
       [ "$word" = busy ] || continue
-      case "$*" in *"lower('swarm/$name')"*) n=2 ;; esac
+      case "$*" in
+        *"NOT IN ("*"lower('swarm/$name')"*) ;;
+        *"NOT IN ("* | *"lower('swarm/$name')"*) n=2 ;;
+      esac
     done < "$STUB/state"
     echo "$n" ;;
   exec*psql*) cat > /dev/null 2>&1 ;;
@@ -47,9 +51,21 @@ EXTRA = r"""
 """
 
 
+def links_apart(tree):
+    """The links to this machine's own programs in a folder of their own: a stub's file that
+    has the name of one is never written through its link, into the program itself."""
+    tools = tree.tmp / "tools"
+    tools.mkdir()
+    for path in tree.stub.iterdir():
+        if path.is_symlink():
+            path.rename(tools / path.name)
+    tree.env["PATH"] = f"{tree.stub}:{tools}"
+
+
 class Several(Tree):
     def __init__(self, tmp):
         super().__init__(tmp)
+        links_apart(self)
         for name in MINE:
             shutil.copy2(f"{ROOT}/scripts/{name}.sh", self.dir / "scripts")
         (self.dir / "mk").mkdir()
@@ -321,9 +337,43 @@ def test_a_variable_of_that_name_in_the_shell_is_not_meant(tree):
     assert "swarm/app from /src/app" in r.stdout
 
 
+def lost_in_bash_3(text):
+    """What bash 3.2, a Mac's, gets wrong inside `$( )` and `<( )`, where it only looks for the
+    `)`: a `case` whose pattern has no `(` of its own, and a quote in a comment."""
+    for found in re.finditer(r"[$<>]\((?!\()", text):
+        if re.search(r"(^|\s)#.*$", text[text.rfind("\n", 0, found.start()) + 1 : found.start()]):
+            continue  # a comment speaks of one
+        depth, at = 1, found.end()
+        while depth and at < len(text):  # to its end, as bash 3.2 counts
+            depth += {"(": 1, ")": -1}.get(text[at], 0)
+            at += 1
+        inside = re.split(r"\n\}|\n\n", text[found.end() : at])[0]
+        for wrong in (r"\bcase\b[^\n]*?\bin\b\s+(?!\()[^\n]*", r"(?m)^\s*#.*['\"`)].*$"):
+            if one := re.search(wrong, inside):
+                return one[0]
+    return None
+
+
+def test_every_script_can_be_read_by_the_bash_of_a_mac():
+    assert lost_in_bash_3('x < <(\n  case "$1" in *a*) echo ;; esac\n)\n')
+    assert lost_in_bash_3('x="$(case $1 in a) echo b ;; esac)"')
+    assert not lost_in_bash_3('x < <(\n  case "$1" in (*a*) echo ;; esac\n)\n')
+    assert not lost_in_bash_3('x="$(echo in)"\ncase "$x" in a) echo ;; esac')
+    assert lost_in_bash_3("x < <(\n  # it's\n  echo\n)\n")
+    names = [f for f in subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "*.sh"],
+                                       cwd=ROOT, text=True, capture_output=True).stdout.split()
+             if os.path.exists(f"{ROOT}/{f}")]  # fmt: skip
+    assert len(names) > 40
+    for name in names:
+        assert not (at := lost_in_bash_3(Path(ROOT, name).read_text())), (name, at)
+        # there this is 3.2 itself
+        r = subprocess.run(["/bin/bash", "-n", name], cwd=ROOT, text=True, capture_output=True)
+        assert r.returncode == 0, r.stderr
+
+
 def says(tree, target, *args, env=None, **more):
     """What the script that `target` runs on this machine itself is told."""
-    names = ("FORGEJO_REPO", "SWARM_REPO_KEY", "SWARM_REPOS", "AGENT_IMAGE")
+    names = ("FORGEJO_REPO", "FORGEJO_OWNER", "SWARM_REPO_KEY", "SWARM_REPOS", "AGENT_IMAGE")
     text = "#!/bin/bash\n" + "".join(f'echo "{n}=${n}"\n' for n in names)
     for path in (tree.stub / "python", tree.dir / "scripts/escalation_lane.sh"):
         path.unlink(missing_ok=True)
@@ -352,6 +402,9 @@ def test_inject_and_the_escalation_lane_are_told_whose_they_are(tree):
     assert (said["FORGEJO_REPO"], said["SWARM_REPO_KEY"], said["AGENT_IMAGE"]) == (
         "app", "", "swarm-target-app:dev")  # fmt: skip
     assert says(tree, "escalation", AGENT_IMAGE="mine")["AGENT_IMAGE"] == "mine"
+    mine, tree.env = tree.env, tree.env | {"MAKELEVEL": "0"}  # half of each is a third thing
+    assert "give one of them" in tree.refused("escalation", "REPO=Lib.x", "FORGEJO_REPO=app")
+    tree.env = mine
     assert says(tree, "dlq-replay", "TASK=1")["SWARM_REPOS"] == both
     for target in ("inject", "escalation"):
         assert "REPO=nothing is not served here" in tree.refused(target, "REPO=nothing")
@@ -360,6 +413,220 @@ def test_inject_and_the_escalation_lane_are_told_whose_they_are(tree):
     said = says(tree, "escalation", "FORGEJO_REPO=app")
     assert (said["FORGEJO_REPO"], said["SWARM_REPO_KEY"], said["AGENT_IMAGE"]) == (
         "app", "", "swarm-target-app:dev")  # fmt: skip
+
+
+def test_another_owner_is_told_as_well(tree):
+    """scripts/inject_task.py looks its repository up among those served, with the owner."""
+    tree.two()
+    tree.setting((tree.dir / "deploy/.env").read_text() + "FORGEJO_OWNER=acme\n")
+    tree.local("used-repo", "app\n")
+    for target, *args in (
+        ["inject"],
+        ["ingest"],
+        ["escalation"],
+        ["dlq"],
+        ["dlq-replay", "TASK=1"],
+    ):
+        assert says(tree, target, *args)["FORGEJO_OWNER"] == "acme", target
+
+
+def by_old(tree, *state):
+    """4.4's user: deploy/.env has `app`, the shell that started everything named `old`."""
+    tree.two()
+    tree.adds()
+    tree.local("repos/old", "/src/old\n")
+    mine, tree.env = tree.env, tree.env | {"FORGEJO_REPO": "old"}
+    tree.bash("repos_prepare")
+    tree.env = mine
+    tree.state(SPINE + "".join(f"up agent-{r}\n" for r in ("frontend", "review", "triage")))
+    tree.also(f"up repo-{tree.key}-agent", *state)
+    return mine | {"FORGEJO_REPO": "old"}
+
+
+def test_whose_the_four_agents_are_does_not_depend_on_the_shell(tree):
+    shell = by_old(tree)
+    clean = dict(tree.env)
+    lib = f"swarm/Lib.x={tree.key}"
+    for tree.env in (
+        clean,
+        shell,
+        clean | {"FORGEJO_REPO": "Lib.x"},
+        clean | {"FORGEJO_REPO": "x"},
+    ):
+        assert tree.bash("first_repo; repos_map").split() == ["old", "swarm/old=", lib]
+    tree.env = clean
+    r = tree.make("task", "TITLE=t")  # no worker would do one of `app`
+    assert r.returncode == 0, r.stderr
+    assert "-e FORGEJO_REPO=old " in tree.calls()
+    # nor does it change under add-repo, which names another one to what it starts
+    before = tree.yaml()
+    tree.env = shell
+    assert "served beside the others: swarm/lib2" in added(tree, tree.source("lib2"))
+    assert before.split("SWARM_REPOS: ")[1].split('"')[1] in tree.yaml()
+    assert "FORGEJO_REPO=app" in (tree.dir / "deploy/.env").read_text()
+
+
+def test_the_agents_are_not_taken_from_tasks_that_wait_for_them(tree):
+    """A worker of another repository ends each of them as failed."""
+    shell = by_old(tree, "busy old")
+    clean = dict(tree.env)
+    app = tree.source("app")
+    for tree.env in (clean, shell):
+        said = tree.refused("add-repo", f"SRC={app}")  # deploy/.env's: it would take the place
+        assert "2 task(s) on old have not ended" in said
+        said = tree.refused("remove-repo", "NAME=old")
+        assert "2 task(s) on old" in said
+        assert "2 task(s) on old" in tree.refused("remove-repo", "NAME=old", "DATA=delete")
+        assert "deploy/.env, which old took" in tree.refused(
+            "remove-repo", "NAME=app", "DATA=delete")  # fmt: skip
+        assert "forgejo_admin.py delete" not in tree.calls() and "ENV" not in tree.calls()
+    tree.env = clean
+    r = subprocess.run(["bash", "-c", "ME=start; . scripts/product_lib.sh; repos_prepare"],
+                       cwd=tree.dir, env=tree.env, text=True, capture_output=True)  # fmt: skip
+    assert r.returncode == 1 and "FORGEJO_REPO=old make start, or wait" in r.stderr
+    assert tree.local("first-repo") == "old\n"
+    assert "2 task(s) on old" in tree.refused("swarm")
+    tree.also("x")  # one of a further repository holds nobody up
+    tree.state((tree.stub / "state").read_text().replace("busy old", "busy Lib.x"))
+    assert tree.make("swarm").returncode == 0 and tree.local("first-repo") == "app\n"
+
+
+def test_started_with_a_name_in_the_shell_it_works_on_its_own_image(tree):
+    shell = by_old(tree)
+    prepared = 'repos_prepare; echo "$FORGEJO_REPO ${AGENT_IMAGE:-unset}"'
+    tree.env = shell
+    assert tree.bash(prepared).split() == ["old", "swarm-target-old:dev"]
+    tree.also("no swarm-target-old:dev")  # as 4.4 did
+    assert tree.bash(prepared).split() == ["old", "unset"]
+    tree.env = shell | {"AGENT_IMAGE": "mine"}
+    assert tree.bash(prepared).split() == ["old", "mine"]
+
+
+def test_make_swarm_is_for_the_first_repository_or_for_nobody(tree):
+    """Compose takes the shell's name as it is, and the containers read the first one's queues."""
+    assert tree.make("swarm", FORGEJO_REPO="own").returncode == 0  # 4.4: whichever it names
+    assert tree.local("first-repo") == "own\n" and "ENV own" in tree.calls()
+    (tree.dir / "deploy/.local/first-repo").unlink()
+    tree.two()
+    tree.local("removed/old", "")
+    mine = dict(tree.env)
+    for name in ("Lib.x", "lib.X", "old"):
+        for target in ("swarm", "engines", "codex-engine", "chat"):
+            for words, tree.env in (
+                ([f"FORGEJO_REPO={name}"], mine),
+                ([], mine | {"FORGEJO_REPO": name}),
+            ):
+                said = tree.refused(target, *words)
+                assert (
+                    f"{target}: FORGEJO_REPO={name} is not whose agents these are, app is" in said
+                )
+                assert " up -d" not in tree.calls()
+    tree.env = mine
+    assert tree.make("swarm").returncode == 0 and tree.local("first-repo") == "app\n"
+    assert tree.make("chat").returncode == 0
+    tree.env = mine | {"FORGEJO_REPO": "own"}
+    said = tree.refused("chat")
+    assert "the four agents work on app, and this would be for own" in said
+
+
+def test_a_name_that_was_taken_out_is_none_for_any_command(tree):
+    tree.two()
+    tree.adds()
+    assert tree.make("remove-repo", "NAME=Lib.x").returncode == 0
+    tree.env = tree.env | {"FORGEJO_REPO": "lib.x"}
+    r = tree.make("status")
+    assert "swarm/app from /src/app" in r.stdout
+    assert "FORGEJO_REPO=lib.x of this shell was taken out" in r.stderr
+    assert says(tree, "escalation")["FORGEJO_REPO"] == "app"
+    assert "sandbox-repo" not in tree.bash("repos_map 2> /dev/null")
+    tree.make("repos")
+    assert "Lib.x" not in tree.make("repos").stdout
+
+
+def test_one_repository_is_not_served_twice_under_two_spellings(tree):
+    by_old(tree)
+    tree.git(tree.tmp, "init", "-q", "--bare", str(tree.tmp / "forgejo/swarm/app.git"))
+    said = added(tree, tree.source("APP"))  # deploy/.env has it as `app`
+    assert "the active repository is swarm/app" in said
+    assert tree.local("registry/APP") is None and tree.local("first-repo") == "app\n"
+    # and one that was taken out comes back as what it was
+    assert tree.make("remove-repo", "NAME=Lib.x").returncode == 0
+    tree.git(tree.tmp, "init", "-q", "--bare", str(tree.tmp / "forgejo/swarm/Lib.x.git"))
+    assert "swarm/Lib.x" in added(tree, tree.source("lib.x"))
+    assert os.listdir(tree.dir / "deploy/.local/registry") == ["Lib.x"]
+    assert tree.bash("known_as LIB.X; known_as new").split() == ["Lib.x", "new"]
+
+
+@pytest.mark.parametrize("word, image", [
+    ("FORGEJO_REPO=sandbox-repo", "swarm-target-app:dev"),
+    ("AGENT_IMAGE=swarm-agent:dev", "swarm-target-app:dev"),
+])  # fmt: skip
+def test_a_word_of_the_command_line_does_not_reach_the_agents(tree, word, image):
+    tree.adds()
+    tree.state(SPINE)
+    added(tree, tree.source("app"), word)
+    assert f"ENV app {image}" in tree.calls()
+
+
+@pytest.mark.parametrize("word", ["FORGEJO_REPO", "FORGEJO_OWNER", "AGENT_IMAGE"])
+def test_any_word_that_would_win_is_answered_with_all_three(tree, word):
+    tree.two()
+    image = tree.bash("target_tag Lib.x").strip()
+    want = f"FORGEJO_REPO=Lib.x FORGEJO_OWNER=swarm AGENT_IMAGE={image}"
+    tree.env["MAKEFLAGS"] = f"w -- {word}=x"
+    assert tree.bash('on_repo Lib.x; echo "$MAKEFLAGS"').strip() == f"w -- {word}=x {want}"
+    tree.env["MAKEFLAGS"] = "w -- TITLE=x"
+    assert tree.bash('on_repo Lib.x; echo "$MAKEFLAGS"').strip() == "w -- TITLE=x"
+
+
+def test_one_that_was_held_is_served_again_by_add_repo(tree):
+    tree.two()
+    tree.adds()
+    tree.local("held/Lib.x", "its image does not build\n")
+    tree.bash("repos_compose")
+    assert "repo-" not in tree.yaml()
+    added(tree, tree.source("Lib.x"))
+    assert f"repo-{tree.key}-agent:" in tree.yaml() and tree.local("held/Lib.x") is None
+
+
+def test_make_forgejo_gates_sees_to_every_repository(tree):
+    tree.two()
+    gates = tree.dir / "scripts/forgejo_gates.sh"
+    text = gates.read_text().split('repo="$(active_repo)"')[0]
+    gates.write_text(text.replace("umask 077", 'each_gate() { echo "each one"; }')
+                     + 'echo "and $(active_repo)"\n')  # fmt: skip
+    r = tree.make("forgejo-gates")
+    assert r.stdout.splitlines()[-2:] == ["each one", "and app"], r.stderr
+    r = tree.make("forgejo-gates", FORGEJO_REPO="Lib.x")
+    assert r.stdout.splitlines()[-1:] == ["and Lib.x"] and "each one" not in r.stdout
+
+
+def test_the_sample_is_provisioned_as_the_settings_say(tree):
+    """With SWARM_LOCAL_CI=0 there is no checker's account to make."""
+    tree.two()
+    tree.adds()
+    tree.script("forgejo_provision.sh", 'echo "CI=$SWARM_LOCAL_CI" >> "$STUB/calls"')
+    tree.setting((tree.dir / "deploy/.env").read_text() + "SWARM_LOCAL_CI=0\n")
+    tree.env["FORGEJO_REPO"] = "app"  # and the file of the containers is right in such a shell
+    assert tree.make("remove-repo", "NAME=app").returncode == 0
+    assert "CI=0" in tree.calls()
+    assert f'"swarm/sandbox-repo= swarm/Lib.x={tree.key}"' in tree.yaml()
+    tree.env["FORGEJO_REPO"] = "Lib.x"
+    assert tree.make("remove-repo", "NAME=Lib.x").returncode == 0
+    assert 'SWARM_REPOS: "swarm/sandbox-repo="' in tree.yaml()
+
+
+def test_a_runtime_that_does_not_answer_is_not_read_as_no_containers(tree):
+    tree.two()
+    key = tree.up()
+    docker = tree.stub / "docker"
+    text = docker.read_text()
+    docker.write_text(text.replace('  "ps -aq"*service=*)\n', f'''  "ps -aq"*service=*)
+    case "$*" in *repo-{key}-agent*) exit 1 ;; esac
+''', 1))  # fmt: skip
+    said = tree.refused("remove-repo", "NAME=Lib.x", "DATA=delete")
+    assert "could not be taken away" in said and "forgejo_admin.py delete" not in tree.calls()
+    assert tree.local("registry/Lib.x")
 
 
 def test_somebody_who_starts_everything_with_a_name_in_the_shell(tree):
@@ -593,9 +860,8 @@ def test_each_repositorys_runner_asks_its_own_checker(tree):
     key = tree.key
     (tree.dir / "deploy/.secrets/swarm-checker.token").write_text("s")
     (tree.dir / "deploy/forgejo").mkdir()
-    for name in ("protect", "human"):
-        shutil.copy2(f"{ROOT}/deploy/forgejo/pre-receive-swarm-{name}.sh",
-                     tree.dir / "deploy/forgejo")  # fmt: skip
+    for hook in Path(f"{ROOT}/deploy/forgejo").glob("*.sh"):
+        shutil.copy2(hook, tree.dir / "deploy/forgejo")
     for name, p in (("app", ""), ("Lib.x", f"repo-{key}-")):
         tree.state(SPINE)
         tree.up()
@@ -619,16 +885,16 @@ def test_only_a_human_moves_main(tree, local_ci):
     tree.two()
     (tree.dir / "deploy/.secrets/swarm-checker.token").write_text("s")
     (tree.dir / "deploy/forgejo").mkdir()
-    for name in ("protect", "human"):
-        shutil.copy2(f"{ROOT}/deploy/forgejo/pre-receive-swarm-{name}.sh",
-                     tree.dir / "deploy/forgejo")  # fmt: skip
+    for hook in Path(f"{ROOT}/deploy/forgejo").glob("*.sh"):
+        shutil.copy2(hook, tree.dir / "deploy/forgejo")
     tree.up()
     env = tree.env | {"SWARM_LOCAL_CI": local_ci, "FORGEJO_REPO": "Lib.x"}
     subprocess.run(["bash", "scripts/forgejo_gates.sh"], cwd=tree.dir, capture_output=True, env=env)
     assert "/swarm/lib.x.git/hooks/pre-receive.d/swarm-human" in tree.calls()
+    assert "/swarm/lib.x.git/hooks/reference-transaction" in tree.calls()
     work, bare = tree.repo("work"), tree.tmp / "served.git"
     tree.git(tree.tmp, "clone", "-q", "--bare", str(work), str(bare))
-    text = (tree.dir / "deploy/forgejo/pre-receive-swarm-human.sh").read_text()
+    text = Path(f"{ROOT}/deploy/forgejo/pre-receive-swarm-human.sh").read_text()
     (bare / "hooks/pre-receive").write_text(text.replace("@BOT@", "swarm-bot"))
     (bare / "hooks/pre-receive").chmod(0o755)
     tree.git(work, "commit", "-q", "--allow-empty", "-m", "more")
@@ -640,8 +906,93 @@ def test_only_a_human_moves_main(tree, local_ci):
 
     said = push("swarm-bot", "refs/heads/main")
     assert said.returncode != 0 and "swarm-bot is not allowed to push or merge there" in said.stderr
+    # make sync's, and what a human settled; `sync` alone leaves no room for them
+    for name in ("sync/integration", "sync", "settle", "settle/main-1-2"):
+        assert push("swarm-bot", f"refs/heads/{name}").returncode != 0, name
+    # whom the bot could have merge there: what a pull request goes into is changed by a call
+    assert push("swarm-checker", "refs/heads/main").returncode != 0
+    assert push("swarm-checker", "refs/heads/integration").returncode == 0
     assert push("swarm-bot", "refs/heads/feature/x").returncode == 0
+    assert push("swarm-admin", "refs/heads/sync/integration").returncode == 0
     assert push("swarm-admin", "refs/heads/main").returncode == 0
+
+
+def test_what_sync_has_for_one_branch_does_not_go_into_the_other(tree):
+    """It merges as the administrator, whom the rules let through, and whoever may write can
+    turn a pull request to another branch in the moment before."""
+    work, bare = tree.repo("work"), tree.tmp / "served.git"
+    tree.git(work, "branch", "integration")
+    tree.git(tree.tmp, "clone", "-q", "--bare", str(work), str(bare))
+    text = Path(f"{ROOT}/deploy/forgejo/pre-receive-swarm-human.sh").read_text()
+    (bare / "hooks/pre-receive").write_text(text.replace("@BOT@", "swarm-bot"))
+    (bare / "hooks/pre-receive").chmod(0o755)
+
+    def commit(on):
+        tree.git(work, "checkout", "-q", "--detach", on)
+        tree.git(work, "commit", "-q", "--allow-empty", "-m", "x")
+        return tree.git(work, "rev-parse", "HEAD")
+
+    def push(what, ref):
+        return subprocess.run(["git", "push", "-q", str(bare), f"{what}:refs/heads/{ref}"],
+                              cwd=work, env=tree.env | {"GITEA_PUSHER_NAME": "swarm-admin"},
+                              text=True, capture_output=True)  # fmt: skip
+
+    source = commit("main")
+    swarm = commit(source)  # the source's and work that nobody has promoted
+    assert push(source, "sync/main").returncode == 0
+    said = push(source, "integration")
+    assert said.returncode != 0 and "integration takes them from sync/integration" in said.stderr
+    assert push(source, "main").returncode == 0
+    assert push(swarm, "sync/integration").returncode == 0
+    said = push(swarm, "main")
+    assert said.returncode != 0 and "main does not take them" in said.stderr
+    assert push(swarm, "integration").returncode == 0
+    assert push(swarm, "main").returncode == 0  # a human promotes what is there
+    # nothing of the swarm's to join: both branches go to the same commit
+    last = commit(swarm)
+    for ref in ("sync/main", "main", "sync/integration", "integration"):
+        assert push(last, ref).returncode == 0, ref
+
+
+def test_no_branch_is_put_where_main_was(tree):
+    """`PATCH /branches/main {"name": …}` is `git branch -m` there, which asks no pre-receive."""
+    work, bare = tree.repo("work"), tree.tmp / "served.git"
+    tree.git(work, "branch", "integration")
+    tree.git(work, "branch", "feature/x")
+    tree.git(tree.tmp, "clone", "-q", "--bare", str(work), str(bare))
+    hook = bare / "hooks/reference-transaction"
+    shutil.copy2(f"{ROOT}/deploy/forgejo/reference-transaction-swarm-human.sh", hook)
+    hook.chmod(0o755)
+
+    def ran(*args):
+        return subprocess.run(["git", "-C", bare, *args], env=tree.env, text=True,
+                              capture_output=True)  # fmt: skip
+
+    for name in ("main", "integration"):
+        was = tree.git(bare, "rev-parse", name)
+        # the name it gets is the caller's choice, git's own words too
+        for new in ("old", "gc", "pack-refs", "maintenance"):
+            said = ran("-c", "a.b=gc", "branch", "-m", name, new)
+            assert said.returncode != 0, new
+            assert f"{name} is neither deleted nor renamed" in said.stderr
+        assert ran("update-ref", "-d", f"refs/heads/{name}").returncode != 0
+        assert tree.git(bare, "rev-parse", name) == was
+    # nor does a branch become one of `make sync`'s, or stop being one; Forgejo deletes those
+    tree.git(bare, "branch", "settle/a", "main")
+    for names in (("feature/x", "sync"), ("feature/x", "sync/main"), ("settle/a", "b")):
+        assert "no branch is renamed to or from" in ran("branch", "-m", *names).stderr
+    assert ran("branch", "-D", "--", "settle/a").returncode == 0
+    tree.git(bare, "branch", "gc", "main")
+    assert ran("branch", "-m", "gc", "feature/gc").returncode == 0
+    assert ran("branch", "-D", "--", "feature/gc").returncode == 0
+    # what Forgejo does all day goes on: merges, other branches, and tidying up
+    more = tree.git(work, "commit-tree", "-m", "more", "-p", "HEAD", "HEAD^{tree}")
+    tree.git(work, "push", "-q", str(bare), f"{more}:refs/heads/main", ":refs/heads/feature/x")
+    for command in (["pack-refs", "--all", "--prune"], ["gc", "-q", "--prune=now"]):
+        assert ran(*command).returncode == 0, command
+    assert ran("branch", "-m", "integration", "old").returncode != 0  # packed by now
+    assert tree.git(bare, "for-each-ref", "--format=%(refname:short)") == "integration\nmain"
+    assert tree.git(bare, "rev-parse", "main") == more
 
 
 def test_a_base_nobody_could_check_is_not_red(tree):
@@ -721,6 +1072,7 @@ def test_the_first_one_goes_and_the_sample_takes_its_place(tree):
     # none of its workers is left: its data may go
     assert tree.make("remove-repo", "NAME=app", "DATA=delete").returncode == 0
     tree.setting(before)
+    tree.local("first-repo", "app\n")
     tree.local("repos/app", "/src/app\n")
     tree.state(state)
     assert tree.make("remove-repo", "NAME=swarm/app").returncode == 0
@@ -782,6 +1134,9 @@ def test_data_goes_only_when_asked_for(tree, served):
     tree.two()
     image = tree.bash("target_tag Lib.x").strip()
     (tree.dir / "deploy/.secrets/runner-Lib.x.secret").write_text("s")
+    notes = ("base/Lib.x", "branch/Lib.x", "source-at/Lib.x", "image-of/Lib.x")
+    for note in notes:
+        tree.local(note, "x\n")
     if not served:  # taken out before, its data kept
         assert tree.make("remove-repo", "NAME=Lib.x").returncode == 0
     r = tree.make("remove-repo", "NAME=Lib.x", "DATA=delete")
@@ -792,3 +1147,4 @@ def test_data_goes_only_when_asked_for(tree, served):
     assert "-v repo=swarm/Lib.x" in calls
     assert tree.local("repos/Lib.x") is None and tree.local("repos/app")
     assert not (tree.dir / "deploy/.secrets/runner-Lib.x.secret").exists()
+    assert not any(tree.local(note) for note in notes)  # another of that name starts anew

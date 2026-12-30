@@ -375,6 +375,73 @@ async def test_the_lesson_is_read_where_the_issue_is(pool, monkeypatch):  # noqa
     assert await triage_lessons.learn(pool, "t") == 2  # the stranger's is none
 
 
+@pytest.mark.parametrize("title, body, more, learnt", [
+    ("Add slugify", "Task `{}`\nIt adds slugify.", {"pull_request": {"merged": True}}, 0),
+    ("[failed] task {}: x", "", {"pull_request": {}}, 1),  # Forgejo has the key in issues: null
+    ("I wrote it anew", "Task `{}` ended `failed`.\n", {"pull_request": None}, 1),
+    ("I wrote it anew", "Task `{}`\nis mentioned", {}, 0),
+])  # fmt: skip
+async def test_the_tasks_own_pull_request_is_no_triage_issue(
+    pool,  # noqa: F811
+    monkeypatch, title, body, more, learnt
+):  # fmt: skip
+    import requests
+
+    from scripts import triage_lessons
+
+    monkeypatch.setenv("LESSONS_FROM_OUTCOMES", "1")
+    task = new_task()
+    await insert(pool, task, status="failed")
+    await pool.execute("UPDATE tasks SET repo='swarm/app', triaged_at=now(), triage_issue=3")
+
+    def get(url, **kw):
+        if "/swarm/app/" not in url:
+            raise requests.HTTPError(response=types.SimpleNamespace(status_code=404))
+        answer = {"state": "closed", "title": title.format(task.task_id),
+                  "body": body.format(task.task_id), **more}  # fmt: skip
+        if url.endswith("/comments"):
+            answer = [{"body": "LGTM"}]
+        return types.SimpleNamespace(json=lambda: answer, raise_for_status=lambda: None)
+
+    monkeypatch.setattr(requests, "get", get)
+    assert await triage_lessons.learn(pool, "t") == learnt
+
+
+@pytest.mark.parametrize("before, after, again", [
+    ("Lib.x", "lib.x", 0), ("lib.x", "Lib.x", 0), ("Lib.x", "lib-x", 2),
+])  # fmt: skip
+async def test_a_name_in_other_letters_is_the_same_repository(
+    ingesting,  # noqa: F811
+    monkeypatch, before, after, again
+):  # fmt: skip
+    """Taken out and added again as `lib.x`: its issues had their tasks."""
+    issues = [issue(n) for n in (1, 2)]
+    for name, new in ((before, 2), (after, again), (after, 0)):
+        monkeypatch.setenv("SWARM_REPOS", f"swarm/{name}=k")
+        monkeypatch.setattr(sync, "REPO", name)
+        assert await sync.ingest(issues) == new
+
+
+async def test_a_deleted_one_leaves_the_next_of_its_name_nothing(ingesting, monkeypatch):  # noqa: F811
+    """What `make remove-repo DATA=delete` asks the database, from scripts/repos.sh itself."""
+    text = open(f"{ROOT}/scripts/repos.sh").read().split("<< 'S'")[1]
+    sql = text.partition("\n")[2].split("\nS\n")[0]
+    monkeypatch.setenv("SWARM_REPOS", "swarm/Lib.x=k swarm/other=o")
+    for name in ("Lib.x", "other"):
+        monkeypatch.setattr(sync, "REPO", name)
+        assert await sync.ingest([issue(1)]) == 1
+    await ingesting.execute("UPDATE tasks SET status='failed'")
+    await ingesting.execute(sql.replace(":'repo'", "'swarm/lib.X'"))
+    rows = await ingesting.fetch("SELECT repo, ext_id, triaged_at IS NULL AS open FROM tasks "
+                                 "ORDER BY repo")  # fmt: skip
+    assert [(r["repo"], r["open"]) for r in rows] == [
+        ("swarm/Lib.x (deleted)", False), ("swarm/other", True)]  # fmt: skip
+    assert rows[0]["ext_id"].startswith("deleted:")
+    assert await sync.ingest([issue(1)]) == 0  # the other one's
+    monkeypatch.setattr(sync, "REPO", "Lib.x")
+    assert await sync.ingest([issue(1)]) == 1  # another repository, another issue 1
+
+
 # --- the consumers ----------------------------------------------------------------------
 
 

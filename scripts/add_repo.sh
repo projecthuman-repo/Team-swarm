@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# `make add-repo SRC=<path or public URL> [NAME=]` (product round P1): a copy of
+# `make add-repo SRC=<path or address> [NAME=]` (product round P1): a copy of
 # the repository for the swarm to work on, in the local Forgejo.
-#   1. SRC is read and never written; no credential is asked for or stored
+#   1. SRC is read and never written; no credential is asked for or stored. An address of
+#      a private repository is read with this machine's own git or gh login (lane C)
 #   2. the copy: `main` is SRC's current commit, `integration` the same plus the
 #      checks profile (.swarm/checks.toml, proposed where the repository has none)
 #   3. labels, branch rules, the bot's access, the local check of pull requests
@@ -20,7 +21,7 @@ cd "$(dirname "$0")/.." || exit 1
 ME=add-repo
 # shellcheck source=scripts/product_lib.sh
 . scripts/product_lib.sh
-[ -n "${SRC:-}" ] || die "usage: make add-repo SRC=<a checkout, or a public URL> [NAME=<name>]"
+[ -n "${SRC:-}" ] || die "usage: make add-repo SRC=<a checkout, or an address> [NAME=<name>]"
 need_started
 mkdir -p "$LOGS" "$LOCAL/repos"
 work="$(mktemp -d)"
@@ -28,15 +29,17 @@ trap 'rm -rf "${work:?}"' EXIT
 export GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1
 
 # --- 1. the source -------------------------------------------------------------------
-case "$SRC" in
-  http://*@* | https://*@*) die "SRC has a user or a password in it: none is taken. Clone it yourself and give the path" ;;
-  http://* | https://*)
+kind=path
+! is_address "$SRC" || kind=address
+case "$kind $SRC" in
+  *" http://"*@* | *" https://"*@* | *://*:*@*) die "SRC has a user or a password in it: none is taken. Clone it yourself and give the path" ;;
+  address*)
     url="${SRC%/}" from="$SRC"
-    name="${url##*/}" name="${name%.git}"
-    git -c credential.helper= clone -q --no-tags "$SRC" "$work/repo" 2> "$work/err" \
-      || die "cannot clone $SRC without a credential ($(tail -1 "$work/err")). A private repository is given as a path"
+    name="${url##*[/:]}" name="${name%.git}"
+    say "reading $SRC"
+    own_git "$SRC" clone -q -c core.hooksPath=/dev/null --no-tags -- "$SRC" "$work/repo" || die "cannot read $SRC with this machine's own git or gh login $(no_login "$SRC"). Sign in (gh auth login, or an SSH key), and run this again. Or: Clone it yourself and give the path"
     ;;
-  *://* | *@*:*) die "SRC=$SRC: a path or a public http(s) URL. Clone it yourself and give the path" ;;
+  *://* | *@*:*) die "SRC=$SRC: a path, or an http(s) or SSH address. Clone it yourself and give the path" ;;
   *)
     [ -d "$SRC" ] || die "SRC=$SRC: no such directory"
     from="$(cd "$SRC" && pwd -P)"
@@ -49,7 +52,7 @@ case "$SRC" in
     # status without its lock: it would write the index of SRC
     dirty="$(GIT_OPTIONAL_LOCKS=0 git -C "$from" status --porcelain | wc -l | tr -d ' ')"
     [ "$dirty" = 0 ] || say "note: $dirty uncommitted file(s) in $from stay there; the swarm gets the last commit"
-    git clone -q --no-local --no-tags "$from" "$work/repo" 2> "$work/err" || die "cannot read $from: $(tail -1 "$work/err")"
+    git clone -q -c core.hooksPath=/dev/null --no-local --no-tags "$from" "$work/repo" 2> "$work/err" || die "cannot read $from: $(tail -1 "$work/err")"
     # what is checked out there, be it a branch or a commit alone
     git -C "$work/repo" checkout -q --detach "$(git -C "$from" rev-parse HEAD)" 2> /dev/null \
       || { git -C "$work/repo" fetch -q "$from" HEAD && git -C "$work/repo" checkout -q --detach FETCH_HEAD; } \
@@ -69,8 +72,9 @@ commit="$(git -C "$work/repo" rev-parse HEAD)" || die "$SRC has no commit"
 # tasks of whose worker is replaced have to have ended
 active="$(env_value FORGEJO_REPO)" place=first
 if several; then
-  served="$(spelled "$name")" name="${served:-$name}"
-  place="$(place_of "$name")"
+  name="$(known_as "$name")"
+  [ -s "$FIRST" ] || note_first "$(first_named)" # this shell's word is another one's below
+  place="$(place_of "$name")" active="$(first_repo)"
   if [ "$place" = more ]; then
     images_know
     active="$name"
@@ -80,7 +84,8 @@ elif [ -n "${REGISTRY:-}" ] && [ -e "$REGISTRY/$name" ]; then
   inflight="$(tasks_under_way "$name")"
   [ "${inflight:-0}" = 0 ] || die "$inflight task(s) on $name were given while it was served beside others: let them end first, with SWARM_REPOS_AT_ONCE=1 in deploy/.env and make start"
 fi
-inflight="$(tasks_under_way "${active:-sandbox-repo}")"
+if several && [ "$place" = first ]; then inflight="$(first_under_way)" # whoever's they are
+else inflight="$(tasks_under_way "${active:-sandbox-repo}")"; fi
 export FORGEJO_REPO="$name" FORGEJO_OWNER
 FORGEJO_OWNER="$(active_owner)"
 [ "${inflight:-0}" = 0 ] || die "$inflight task(s) on ${active:-sandbox-repo} have not ended: make status, and run this again when they have"
@@ -102,7 +107,7 @@ else
     'mkdir /tmp/repo && tar -xf - -C /tmp/repo && python scripts/profile_init.py /tmp/repo' 2> "$work/err")" \
     || die "no checks profile could be proposed: $(tail -1 "$work/err")"
 fi
-there="$(admin repo)" || exit 1
+copied="" there="$(admin repo)" || exit 1
 if [ "$there" = missing ] || [ "$there" = "exists -" ]; then
   if [ -n "$proposed" ] && ! grep -qE '^\[\[(fast|types|full)\]\]' <<< "$proposed"; then
     die "no checks were found in $name (no tests, no linter, in Python or Node). Write .swarm/checks.toml — conventions/checks-profile.md says how — commit it, and run this again"
@@ -123,6 +128,7 @@ if [ "$there" = missing ] || [ "$there" = "exists -" ]; then
   # main first and alone: the first branch pushed is the default one
   push "$commit:refs/heads/main"
   push "refs/heads/integration:refs/heads/integration"
+  copied="$commit"
   say "copied $from at ${commit:0:9} to $FORGEJO_OWNER/$name"
 else
   # the same repository, or another one of this name?
@@ -132,6 +138,10 @@ else
     || die "$FORGEJO_OWNER/$name in Forgejo is a copy of something else: give this one another NAME="
   [ "${there#exists }" = "$commit" ] \
     || say "note: the copy stays as it is, main at ${there:7:9}; a new NAME= takes today's commit of $from (${commit:0:9})"
+  # one that did not get to its end: its commit is still to be noted
+  if several && [ ! -e "$SOURCE_AT/$name" ] && git -C "$work/repo" merge-base --is-ancestor "${there#exists }" "$commit" 2> /dev/null; then
+    copied="${there#exists }"
+  fi
   if [ "$place" = more ]; then say "$FORGEJO_OWNER/$name is there: served beside the others"
   else say "$FORGEJO_OWNER/$name is there: made the active repository again"; fi
 fi
@@ -151,6 +161,8 @@ export AGENT_IMAGE
   die "the target image was not built; ${active:-sandbox-repo} stays the active repository"
 }
 
+rm -f "${ELSEWHERE:-$LOCAL/image-of}/${name:?}" # it is of integration again (scripts/sync.sh)
+
 # --- 5. where the swarm starts from ----------------------------------------------------------------
 say "running the repository's own checks once, on integration, in that image"
 check_base || die "$gate"
@@ -158,7 +170,8 @@ check_base || die "$gate"
 # --- 6. make it the active one, or one more --------------------------------------------------------------
 if [ "$place" = more ]; then
   enter "$name"
-  printf '%s\n' "$from" > "$LOCAL/repos/$name"
+  note_source "$name" "$from"
+  [ -z "$copied" ] || note_commit "$name" "$copied"
   rm -f "${HELD:?}/$name"
   repos_compose
   (logged gates ./scripts/forgejo_gates.sh) || {
@@ -171,8 +184,10 @@ else
   put_setting FORGEJO_OWNER "$FORGEJO_OWNER"
   put_setting FORGEJO_REPO "$name"
   put_setting AGENT_IMAGE "$AGENT_IMAGE"
-  printf '%s\n' "$from" > "$LOCAL/repos/$name"
+  note_source "$name" "$from"
+  [ -z "$copied" ] || note_commit "$name" "$copied"
   become_first "$name"
+  make_words "$name"
   logged gates ./scripts/forgejo_gates.sh
   # what reads the settings, and nothing it stands on
   logged swarm compose "--profile swarm up -d --no-deps --build relay agent-backend agent-frontend agent-review agent-triage"
@@ -182,6 +197,7 @@ if several; then
   note_base "$name" "$green" "$base"
   echo "$name" > "$USED"
 fi
+[ ! -f scripts/github_issues.sh ] || ./scripts/github_issues.sh again < /dev/null # its issues too
 
 echo
 what="the active repository is"

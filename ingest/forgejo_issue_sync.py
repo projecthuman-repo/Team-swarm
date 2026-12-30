@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import sys
 import uuid
 
@@ -63,15 +64,26 @@ def fetch_swarm_ready_issues(token: str) -> list[dict]:
 
 
 def ext_id_of(issue: dict) -> str:
-    """The dedupe key: issue 1 of a second repository is another issue (P1)."""
-    return f"forgejo:{OWNER}/{REPO}#{issue['number']}"
+    """The dedupe key: issue 1 of a second repository is another issue (P1). One from
+    another server brings its own (lane C: ingest/github_issues.py)."""
+    return issue.get("ext_id") or f"forgejo:{OWNER}/{REPO}#{issue['number']}"
 
 
 async def known(conn, issue: dict) -> bool:
     """Ingested before — or before P1, whose key was the bare `forgejo#<number>`
-    and named no repository: then the title tells whether it is this issue."""
+    and named no repository: then the title tells whether it is this issue. So it does
+    where the home on another server was renamed since (lane C). A repository's name does
+    not differ by case, there and here."""
+    if "ext_id" in issue:
+        return bool(await conn.fetchval(
+            "SELECT 1 FROM tasks WHERE lower(ext_id)=lower($1) "
+            "OR (lower(repo)=lower($2) AND title=$3 "
+            "AND split_part(ext_id, ':', 1)=split_part($1, ':', 1) "
+            "AND split_part(ext_id, '#', 2)=split_part($1, '#', 2))",
+            issue["ext_id"], f"{OWNER}/{REPO}", issue["title"]))  # fmt: skip
     return bool(await conn.fetchval(
-        "SELECT 1 FROM tasks WHERE ext_id=$1 OR (ext_id=$2 AND repo IS NULL AND title=$3)",
+        "SELECT 1 FROM tasks WHERE lower(ext_id)=lower($1) "
+        "OR (ext_id=$2 AND repo IS NULL AND title=$3)",
         ext_id_of(issue), f"forgejo#{issue['number']}", issue["title"]))  # fmt: skip
 
 
@@ -89,12 +101,13 @@ def role_of(issue: dict) -> str:
 
 def tier_of(issue: dict) -> str:
     """v4.1 T4.2 — a tier:<name> label routes to swarm.tasks.<role>.<tier>;
-    no label keeps the backward-compatible default subject."""
+    no label keeps the backward-compatible default subject. Nor does one that is no part of
+    a subject (lane C): the relay could not publish it, nor any row after it."""
     return next(
         (
             label["name"].split(":", 1)[1]
             for label in issue.get("labels", [])
-            if label["name"].startswith("tier:")
+            if re.fullmatch(r"tier:[\w-]+", label["name"], re.ASCII)
         ),
         "",
     )
@@ -112,6 +125,13 @@ def subject_for(role: str, tier: str) -> str:
 
 async def ingest(issues: list[dict]) -> int:
     pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=2)
+    try:
+        return await _ingest(pool, issues)
+    finally:
+        await pool.close()
+
+
+async def _ingest(pool, issues: list[dict]) -> int:
     created = 0
     from ingest.compress_util import prepare_spec
 
@@ -174,7 +194,6 @@ async def ingest(issues: list[dict]) -> int:
                 log.info(
                     "ingested %s as %s task %s (tier=%s)", ext_id, role, tid, tier or "default"
                 )
-    await pool.close()
     return created
 
 

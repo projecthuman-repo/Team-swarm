@@ -1,0 +1,47 @@
+"""Words of a commit, an issue or a model, for a page where they are nobody's orders (lane C).
+
+On Forgejo and on GitHub `@name` calls somebody, `#7`, `GH-7` or an issue's address names an
+issue there, and `Fixes` before one closes it. `harmless` breaks these with a character that
+is not seen; `plain` makes one line of a title besides; `outside` takes away what only means
+something on this machine, for a text that leaves it.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+INVISIBLE = "\u200b"
+CALLS = re.compile(r"[@#!](?=\w)|\bGH-(?=\d)|\b(?:https?|ftp)(?=:)|\bwww(?=\.)", re.IGNORECASE)
+MARKS = re.compile(r"[`<>|\[\]\\*_]")
+# addresses that mean something, or somebody, on this machine and in its network alone
+HERE = re.compile(
+    # a service of the swarm's by its name; `postgres:17` is an image, `src/nats/x` a folder
+    r"\S*(?:(?://(?:{0})\b|\b(?:{0}):\d{{4,5}}\b)|\b(?:localhost|host\.docker\.internal)(?::\d+|/)"
+    r"|\b(?:(?:127|10)(?:\.\d{{1,3}}){{3}}|(?:192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d{{1,3}}){{2}})"
+    r"\b)\S*".format("forgejo|openbao|postgres|nats|valkey|ollama|gate-checker|gate-sandbox"),
+    re.IGNORECASE,
+)
+LOGIN = re.compile(r"(\w+://)[^/\s@]+@")
+TOKEN = re.compile(
+    r"\b(?:(?:gh[a-z]_|github_pat_|glpat-|hvs\.|sk-)[\w-]{8,}|(?:AKIA|ASIA)[A-Z0-9]{16})"
+)
+
+
+def seen(text: str) -> str:
+    """Without what is not seen: it could stand in the middle of any word below."""
+    return "".join(c for c in text if c == "\n" or unicodedata.category(c) not in ("Cc", "Cf"))
+
+
+def harmless(text: str) -> str:
+    return CALLS.sub(lambda m: m[0] + INVISIBLE, seen(text).replace("&", "&amp;"))
+
+
+def plain(text: str, most: int = 100) -> str:
+    line = " ".join(MARKS.sub(" ", str(text or "")).split())
+    return harmless(line if len(line) <= most else line[: most - 1] + "…")
+
+
+def outside(text: str) -> str:
+    text = LOGIN.sub(r"\1", seen(text))
+    return TOKEN.sub("(a token)", HERE.sub("(an address here)", text))

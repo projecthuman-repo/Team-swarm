@@ -33,6 +33,7 @@ if [ -z "${TASK:-}" ]; then
   from="$(cat "$LOCAL/repos/$(active_repo)" 2> /dev/null || true)"
   echo "repo     $(active_owner)/$(active_repo)${from:+ from $from}  (http://localhost:3000/$(active_owner)/$(active_repo))"
   repos_line # lane C: the others, where there are others
+  ./scripts/github_issues.sh line # lane C: where it is turned on
 fi
 for name in postgres openbao forgejo; do
   running "$name" || { echo "tasks    unknown while $name is down"; exit 1; }

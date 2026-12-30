@@ -17,4 +17,4 @@ tests that need no running swarm come first, then one request for the hosts, the
 
 **Not verified:**
 - anything on a running swarm in this round
-- the run against the real GitHub: lane M's
+- the run against the real GitHub: lane G's

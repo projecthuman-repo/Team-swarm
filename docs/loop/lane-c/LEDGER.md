@@ -11,6 +11,8 @@ of 4.4 is removed. Lane A folds it into `docs/loop/LEDGER.md`.
 | `make add-repo` adds beside the first repository, does not displace it | extended (new default) | C1 — `SWARM_REPOS_AT_ONCE=0` in `deploy/.env`: one active repository, adding switches, as 4.4 |
 | `agent/repos.py`, `scripts/repos_lib.sh`, `scripts/repos.sh`, `tests/test_lane_c_repos.py`, `tests/test_lane_c_commands.py` | generated (new) | C1 |
 | `make repos`, `make remove-repo NAME= [DATA=delete]` | generated (new) | C1 |
+| the first place is kept: the four agents stay with the repository they were started for (`deploy/.local/first-repo`), whatever a later shell names; `make start` and `make swarm` give it away, and not while tasks wait for them; `make swarm`, `engines`, `codex-engine`, `chat` for another one are refused | generated (new), new default | C1 — `SWARM_REPOS_AT_ONCE=0`: the shell's `FORGEJO_REPO` wins at every command, as 4.4; with one repository there is one answer |
+| `inject`, `ingest`, `dlq`, `dlq-replay`, `escalation` read `FORGEJO_OWNER` of `deploy/.env` | repaired | C1 |
 | `task`, `status`, `results`, `inject`, `escalation`: `REPO=<name>`, default the one used last | extended | C1 — with one repository there is one answer, 4.4's; an `inject` before any was added names none, as 4.4 |
 | `Task` message: `repo` = 16, `queue` = 17; `agent/gen/` generated again | extended | C1 — empty for the first repository, whose subjects stay `swarm.tasks.<role>` |
 | `deploy/.local/compose.repos.yaml`: the containers of each further repository | generated (at run time, git-ignored) | C1 — with one repository it holds no service |
@@ -27,3 +29,28 @@ of 4.4 is removed. Lane A folds it into `docs/loop/LEDGER.md`.
 | `make start`: a further repository whose image or local check fails has no containers and is named by `status` and `repos`; the first one's failure ends the command as in 4.4 | generated (new) | C1 |
 | `make add-repo`: when the target image does not start at all, it says so instead of calling the base red | repaired | C1 |
 | `SWARM_REPOS_AT_ONCE`, `SWARM_REPO_WORKERS` (a user's), `SWARM_REPO_KEY`, `SWARM_REPOS` (set by the scripts) | generated (new) | C1 — `.env.example` |
+| `make add-repo SRC=<address>` reads a private repository, by http(s) or SSH, with this machine's own git or `gh` login | extended | C2 — a public one is read without a login, as in 4.4 |
+| `make sync` brings the source's new commits in where a swarm runs; `make sync REPO=` always, `make sync GROUPS=… EXTRAS=…` never | extended | C2 — `GROUPS="agent dev"`, no started swarm, or no `mk/lane-c.mk`: 4.4's `uv sync` |
+| `scripts/source_lib.sh`, `scripts/sync.sh`, `scripts/forgejo_sync.py`, `tests/git_host.py`, `tests/test_lane_c_sync.py`, `tests/test_lane_c_gate.py` | generated (new) | C2 |
+| the branches `sync/main`, `sync/integration`, `sync/image`, `sync/source` in a copy, `settle/…` that a human pushes there; the notes `deploy/.local/branch/`, `source-at/`, `image-of/` | generated (at run time) | C2 — the branches are gone when merged, the notes with `make remove-repo DATA=delete` |
+| `scripts/target_build.sh`: `TARGET_BRANCH` and `TARGET_COMMIT`, the branch and the commit an image is made from, with the caches of `integration` beside | extended | C2 — unset: `integration`, as 4.4. Lane D owns the file |
+| `agent/merged_lockfiles.py`; `prepare_dependencies(lockfiles=)`, `ci_sandbox` and `ci_checker`: the check of a pull request the bot did not open looks for the dependencies of the merge | generated, extended | C2 — the bot's own, and a first lockfile that no image has the cache of: as 4.4 |
+| `deploy/forgejo/pre-receive-swarm-human.sh`: the bot may not push `sync/…` or `settle/…`, and the checker may not merge into `main` either | extended, repaired | C2 — a human's rights are as they were |
+| `deploy/forgejo/reference-transaction-swarm-human.sh`: `main` and `integration` are not deleted or renamed away over the API | generated (new), repaired | C2 — git's own housekeeping goes on; an administrator takes the file out of the repository's `hooks/` to do it by hand |
+| `agent/ci_checker.py` looks again, after the check, into which branch the pull request goes | repaired | C2 — one that stays with `integration`: as 4.4 |
+| every script that reads `scripts/product_lib.sh` drops the `GIT_…` that a hook or an alias of git's sets | repaired | C2 |
+| `make add-repo` runs no hook of this machine's in its own clone | extended | C2 |
+| the notes `deploy/.local/settled/` | generated (at run time) | C2 — `make remove-repo DATA=delete` |
+| `scripts/plain_text.py`: titles that call nobody and close nothing | generated (new) | C2, C3 |
+| `make publish [REPO=] [BRANCH=swarm/…] [UNPUSHED=yes]`; `scripts/publish.sh`, `scripts/swarm_publish.py`, `tests/test_lane_c_publish.py` | generated (new) | C3 |
+| `make github-issues [OFF=1]`; `ingest/github_issues.py`, `scripts/github_issues.sh`, `deploy/compose.github.yaml`, `tests/test_lane_c_github.py` | generated (new) | C4 — off until it is given a token |
+| `tier:` labels with a space or a sign in them no longer stop the relay: they are not taken for a tier | repaired | C4 |
+| the table `task_reports`: `db/migrations/020_task_reports.sql`, `db/schema.sql`, a row in `docs/RUNBOOK.md` | generated (new) | C4 |
+| `ingest/forgejo_issue_sync.py`: an issue may bring its own `ext_id` | extended | C4 — Forgejo's have none: as 4.4 |
+| `deploy/Containerfile.ingest` has `scripts/swarm_status.py` as well | extended | C4 |
+| `GITHUB_HOST`, `GITHUB_POLL_S`, `GITHUB_PROXY`, `GITHUB_API_URL` (a user's), `GITHUB_HOMES` (set by the script) | generated (new) | C4 — `.env.example` |
+| `make start`, `make status`, `make add-repo`, `make remove-repo` each ask `scripts/github_issues.sh` once | extended | C4 — silent while it is off |
+| `make selftest [KEEP=1] [OFF=1]`; `scripts/selftest.sh`, `scripts/selftest_lib.sh`, `tests/test_lane_c_selftest.py` | generated (new) | C5 |
+| the compose project `swarm-selftest`, the images `…:selftest`, `deploy/.local/selftest/` | generated (at run time) | C5 — taken away at the end of the run, however it ends; after `KEEP=1` by `OFF=1` or the next run |
+| `make report`; `scripts/report.sh`, `deploy/.local/report.txt` | generated (new) | C5 |
+| `make conformance [KIND=] [NAME=]`; `scripts/conformance.py`, `conventions/extensions.d/lane-c.toml`, `docs/EXTENDING.md`, `tests/test_lane_c_contracts.py`, `tests/test_lane_c_conformance.py` | generated (new) | C6 — reads and runs checks, changes nothing |

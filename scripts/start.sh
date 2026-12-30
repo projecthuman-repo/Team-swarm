@@ -136,5 +136,6 @@ for name in relay agent-backend agent-frontend agent-review agent-triage; do
 done
 say "the relay and the four agents are up"
 repos_wait # lane C
+./scripts/github_issues.sh again < /dev/null # lane C: only where it was turned on
 echo
 ./scripts/status.sh

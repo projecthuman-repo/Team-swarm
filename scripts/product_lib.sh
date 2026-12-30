@@ -190,5 +190,15 @@ readers() { # what else reads the first repository's settings, started anew wher
   # lane C: a chat's task names its repository
   if running chat-ingress; then logged chat compose "--profile chat up -d --no-deps chat-ingress"; fi
 }
+is_address() { case "$1" in http://* | https://*) ;; *) return 1 ;; esac }
+own_git() { # as 4.4: a public address, without a login
+  shift
+  OWN_ERR="$(LC_ALL=C git -c credential.helper= "$@" 2>&1 > /dev/null)"
+}
+note_source() { printf '%s\n' "$2" > "$LOCAL/repos/$1"; }
+note_commit() { :; }
+no_login() { echo "(${OWN_ERR% })"; }
 # shellcheck source=scripts/repos_lib.sh
 if [ -f scripts/repos_lib.sh ]; then . scripts/repos_lib.sh; fi
+# shellcheck source=scripts/source_lib.sh
+if [ -f scripts/source_lib.sh ]; then . scripts/source_lib.sh; fi

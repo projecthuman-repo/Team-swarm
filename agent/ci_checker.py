@@ -132,7 +132,8 @@ def in_the_sandbox(bundle: dict, say) -> dict:
             time.sleep(2)
     with conn, open(bundle["path"], "rb") as f:
         request = {"base": bundle["base"], "head": bundle["head"],
-                   "size": os.path.getsize(bundle["path"])}  # fmt: skip
+                   "size": os.path.getsize(bundle["path"]),
+                   "human": bool(bundle.get("human"))}  # fmt: skip
         conn.settimeout(600)
         conn.sendall(json.dumps(request).encode() + b"\n")
         conn.sendfile(f)
@@ -217,6 +218,7 @@ def check(number: int, say) -> str | None:
                           "stages": {}, "output": ""}  # fmt: skip
             else:
                 say(f"on the merge with {BASE} at {tip}")
+                bundle["human"] = pull["user"]["login"] != BOT  # lane C: its lockfiles count
                 result = in_the_sandbox(bundle, say)
         for line in str(result["output"]).splitlines():
             say(line)
@@ -224,7 +226,8 @@ def check(number: int, say) -> str | None:
         say(said)
         now = api("GET", f"/pulls/{number}")
         moved = api("GET", f"/branches/{BASE}")["commit"]["id"]
-        if now["state"] != "open" or now["head"]["sha"] != head or moved != tip:
+        there = (now["state"], now["base"]["ref"], now["head"]["sha"], moved)
+        if there != ("open", BASE, head, tip):  # lane C: nor into another branch meanwhile
             say(f"the pull request or {BASE} moved meanwhile: again")
             continue
         body = said

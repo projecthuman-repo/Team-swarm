@@ -40,6 +40,7 @@ install_hook() { # $1 = its name on the server, $2 = the file here, $3 = what it
 }
 # lane C: a human promotes to main, whoever checks the pull requests
 install_hook "$hooks/swarm-human" deploy/forgejo/pre-receive-swarm-human.sh "a push or a merge into main"
+install_hook "${hooks%/*}/reference-transaction" deploy/forgejo/reference-transaction-swarm-human.sh "another branch in the place of main or integration"
 
 if [ "$(chosen SWARM_LOCAL_CI)" = 0 ]; then
   admin off
