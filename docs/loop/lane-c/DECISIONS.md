@@ -189,8 +189,12 @@ it begins again. The bot can rename no branch to or from `main`, `integration`, 
 they belong: the hook knows by these branches what is for which one, and without the branch, in the
 moment of the merge, `main` would have taken what nobody had promoted. Where the commits came there
 another way (a human merged them by hand), what was offered is let go of by the next `make sync`:
-it sets the branch to where it was to go, and deletes it then. A commit of somebody else's on it that
-is nowhere else keeps the branch, and is named.
+it sets the branch to where it was to go, and deletes it then.
+
+**A commit that somebody else put on an offer is not lost, and not taken in either.** `make sync` notes
+what it puts on `sync/main` and `sync/integration` (`deploy/.local/offered/`). Before it writes over
+one of them it gives whatever it did not put there a branch `settle/…` of its own, and says how to
+have it in (`SETTLED=`). It does not ask whose commit it is: a human in Forgejo is `swarm-admin` too.
 
 **What is merged is made here, each time, from three commits:** the source's, `main`'s and
 `integration`'s. A `sync/…` branch in the copy is written and never read, because the bot may

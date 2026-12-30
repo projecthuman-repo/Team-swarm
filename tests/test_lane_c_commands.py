@@ -626,6 +626,7 @@ def test_one_repository_is_not_served_twice_under_two_spellings(tree):
     assert "swarm/Lib.x" in added(tree, tree.source("lib.x"))
     assert os.listdir(tree.dir / "deploy/.local/registry") == ["Lib.x"]
     assert tree.bash("known_as LIB.X; known_as new").split() == ["Lib.x", "new"]
+    (tree.dir / "deploy/.local/registry/Lib.x").unlink()
     said = "export SWARM_REPOS_AT_ONCE=0 FORGEJO_REPO=lib.X; known_as Lib.x; known_as LIB.x"
     assert tree.bash(said).split() == ["Lib.x", "Lib.x"]  # this shell's word is no note
 

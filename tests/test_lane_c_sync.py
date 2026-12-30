@@ -149,6 +149,9 @@ class Sourced(Several):
                              env=self.env, capture_output=True, text=True)  # fmt: skip
         return out.stdout.strip()
 
+    def branches(self):
+        return self.git(self.copy, "for-each-ref", "--format=%(refname:strip=2)", "refs/heads").split()
+
     def text(self, ref, path):
         return self.git(self.copy, "show", f"{ref}:{path}")
 
@@ -440,20 +443,63 @@ def test_an_offer_whose_commits_came_another_way_is_tidied_up(tree):
     assert not tree.has("integration", offered)
 
 
-def test_a_humans_commit_on_an_offer_is_not_thrown_away(tree):
+def mended(tree, by):
+    """The check was red, and a human puts a commit on the branch of the open pull request."""
     tree.source(a_txt="new\n")
     (tree.stub / "ends").write_text("red gates red: full\n")
     tree.sync(ok=False)
     tree.git(tree.swarm, "fetch", "-q")
     tree.git(tree.swarm, "checkout", "-qb", "mend", "origin/sync/integration")
-    mend = tree.commit(tree.swarm, by="jo@h.example", b_txt="mended\n")
+    mend = tree.commit(tree.swarm, by=by, b_txt="mended\n")
     tree.git(tree.swarm, "push", "-q", "origin", "HEAD:sync/integration")
-    tree.git(tree.swarm, "checkout", "-q", "-B", "mine", "origin/integration")
-    tree.git(tree.swarm, "merge", "-q", "--no-ff", "-m", "by hand", "origin/main")
-    tree.git(tree.swarm, "push", "-q", "origin", "HEAD:integration")
+    return mend
+
+
+@pytest.mark.parametrize("by_hand", [True, False])
+@pytest.mark.parametrize("by", ["jo@h.example", "swarm-admin@swarm.local"])
+def test_a_humans_commit_on_an_offer_is_not_thrown_away(tree, by, by_hand):
+    mend = mended(tree, by)
+    if by_hand:  # and the source's commits came to integration another way
+        tree.git(tree.swarm, "checkout", "-q", "-B", "mine", "origin/integration")
+        tree.git(tree.swarm, "merge", "-q", "--no-ff", "-m", "by hand", "origin/main")
+        tree.git(tree.swarm, "push", "-q", "origin", "HEAD:integration")
     said = tree.sync()
-    assert "sync/integration in the copy has commits of jo@h.example that are nowhere" in said
-    assert tree.at("sync/integration") == mend
+    assert "had 1 commit(s) that this command did not put there" in said
+    assert f"make sync REPO=app SETTLED=integration:{mend}" in said
+    assert tree.at(f"settle/integration-{mend[:9]}") == mend
+    assert not tree.at("sync/integration") and not tree.has("integration", mend)
+    assert "did not put there" not in tree.sync()  # said once
+
+
+def test_a_humans_commit_on_an_offer_can_be_had(tree):
+    mend = mended(tree, "jo@h.example")
+    (tree.stub / "ends").write_text("merged\n")
+    said = tree.sync(f"SETTLED=integration:{mend}")
+    assert "did not put there" not in said and tree.has("integration", mend)
+    assert tree.branches() == ["integration", "main"]
+
+
+def test_what_was_offered_once_is_nobody_elses(tree):
+    """Neither what the source has taken back since, nor what a human was asked for."""
+    before = tree.at("HEAD", str(tree.work))
+    tree.git(tree.swarm, "checkout", "-q", "-B", "hotfix", "origin/main")
+    tree.commit(tree.swarm, a_txt="mended in main\n")  # so that main does not take it at once
+    tree.git(tree.swarm, "push", "-q", "origin", "HEAD:main")
+    wrong = tree.source(a_txt="wrong\n")
+    (tree.stub / "ends").write_text("red gates red: full\n")
+    tree.sync(ok=False)
+    assert tree.has("sync/integration", wrong) and not tree.has("main", wrong)
+    tree.git(tree.swarm, "fetch", "-q")
+    tree.git(tree.swarm, "checkout", "-qb", "mend", "origin/sync/integration")
+    mine = tree.commit(tree.swarm, b_txt="mine\n")
+    tree.git(tree.swarm, "push", "-q", "origin", "HEAD:settle/mine")
+    (tree.stub / "ends").write_text("red gates red: full\n")
+    tree.sync(f"SETTLED=integration:{mine}", ok=False)
+    assert tree.has("sync/integration", mine)
+    tree.rewritten(before)
+    (tree.stub / "ends").write_text("merged\n")
+    assert "did not put there" not in tree.sync()
+    assert tree.branches() == ["integration", "main", "settle/mine"]
 
 
 def test_only_a_commit_in_full_settles_something(tree):

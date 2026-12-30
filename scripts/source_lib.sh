@@ -7,6 +7,7 @@
 BRANCHES="$LOCAL/branch"     # <name>: the branch of the checkout it was added from
 SOURCE_AT="$LOCAL/source-at" # <name>: the source's commit that was brought in last
 SETTLED_BY_HAND="$LOCAL/settled" # <name>: the commits a human made of a conflict, for `make sync`
+OFFERED="$LOCAL/offered" # <name>: the commits `make sync` put on sync/main and sync/integration
 # who commits in the copy: the swarm's accounts there, under the addresses they are made with
 OURS='@(swarm|swarm\.local|noreply\.localhost)$'
 
@@ -219,7 +220,7 @@ note_source() { # $1 = name, $2 = the path or address. For a path, the branch th
       if [ -n "$branch" ]; then printf '%s\n' "$branch" > "$BRANCHES/$1"; else rm -f "${BRANCHES:?}/${1:?}"; fi
     fi
   elif [ -z "$same" ]; then rm -f "${BRANCHES:?}/${1:?}"; fi
-  [ -n "$same" ] || rm -f "${SOURCE_AT:?}/${1:?}" "${SETTLED_BY_HAND:?}/${1:?}"
+  [ -n "$same" ] || rm -f "${SOURCE_AT:?}/${1:?}" "${SETTLED_BY_HAND:?}/${1:?}" "${OFFERED:?}/${1:?}"
   mkdir -p "$LOCAL/repos"
   printf '%s\n' "$2" > "$LOCAL/repos/$1"
 }

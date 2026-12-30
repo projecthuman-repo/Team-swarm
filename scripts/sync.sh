@@ -109,6 +109,27 @@ copy_push() { # $1 = commit or nothing, $2 = branch of the copy that only this c
     || die "the copy has a branch called ${2%%/*}, and git keeps no $2 beside it: delete it, http://localhost:3000/$owner/$name/branches, and run this again"
   as_admin -C "$work/repo" push -q "$(copy_url)" "+$1:refs/heads/$2" 2> "$work/err" || die "the copy did not take $2: $(tail -3 "$work/err")"
 }
+keep_theirs() { # $1 = sync/main | sync/integration, $2 = what goes there now: what somebody else
+  # put on it gets a branch of its own before it is written over
+  local at theirs to known
+  at="$(g rev-parse -q --verify "refs/remotes/origin/$1^{commit}")" || return 0
+  # not by whose commit it is: a human can be the account that this command commits as
+  known="$(cat "$OFFERED/$name" "$SETTLED_BY_HAND/$name" 2> /dev/null \
+    | g cat-file --batch-check='%(objectname) %(objecttype)' | sed -n 's/ commit$//p')"
+  # shellcheck disable=SC2086 # one a word
+  theirs="$(g log --format=%cn "$at" --not "$2" origin/main origin/integration "$source" $known --remotes=origin/settle)" \
+    || die "what is on $1 in the copy could not be read"
+  [ -n "$theirs" ] || return 0
+  to="settle/${1#sync/}-${at:0:9}"
+  copy_push "$at" "$to" < /dev/null
+  say "note: $1 in the copy had $(grep -c . <<< "$theirs") commit(s) that this command did not put there, of $(sort -u <<< "$theirs" | paste -sd , -). They are on its branch $to now, and not in what is checked. To have them in: make sync REPO=$name SETTLED=${1#sync/}:$at"
+}
+offer() { # $1 = sync/main | sync/integration: what is there from now on is `tip`
+  keep_theirs "$1" "$tip"
+  mkdir -p "$OFFERED"
+  grep -qxF "$tip" "$OFFERED/$name" 2> /dev/null || echo "$tip" >> "$OFFERED/$name" # before it is there
+  copy_push "$tip" "$1"
+}
 needs_human() { # $1 = what, $2 = title; the text on standard input
   local number
   number="$(sync_admin human "sync-$1" "$2")" || exit 1
@@ -307,7 +328,7 @@ case $? in
   0)
     n="$(g rev-list --count "origin/main..$source")"
     by_a_human "$settled_main" origin/main
-    copy_push "$tip" sync/main
+    offer sync/main
     # an issue there that a commit's "fixes #7" does not mean, nor "closes !7"
     numbers="$(g log --format=%B "origin/main..$tip" | grep -oE '[#!][0-9]{1,9}' | tr -d '#!' | sort -un | head -200 || true)"
     # shellcheck disable=SC2086 # one number a word
@@ -342,7 +363,7 @@ arrived() { # integration has the commits: what stands on it goes on too. $1 = t
   fi
 }
 settle() { # nothing is under way any more, but for a conflict with main
-  local commit one whose
+  local commit one
   if [ -e "$ELSEWHERE/$name" ]; then
     read -r commit _ < "$ELSEWHERE/$name"
     if g merge-base --is-ancestor "$commit" origin/integration 2> /dev/null; then arrived # merged without this command
@@ -359,11 +380,7 @@ settle() { # nothing is under way any more, but for a conflict with main
       sync/main | sync/integration)
         # its commits came another way, and Forgejo keeps it until what it has is there
         if ! g merge-base --is-ancestor "origin/$one" "origin/${one#sync/}"; then
-          whose="$(g log --format=%ce "origin/$one" --not origin/main origin/integration "$source" | grep -vxF swarm-admin@swarm.local)"
-          if [ -n "$whose" ]; then
-            say "note: $one in the copy has commits of $(sort -u <<< "$whose" | tr '\n' ' ')that are nowhere else: it stays"
-            continue
-          fi
+          keep_theirs "$one" "origin/${one#sync/}"
           copy_push "origin/${one#sync/}" "$one" < /dev/null
         fi ;;
       settle/*) # a human's, whose work has to be in one of the two
@@ -416,7 +433,7 @@ for round in $(seq "$ROUNDS"); do
   esac
   same_again
   image_for
-  copy_push "$tip" sync/integration
+  offer sync/integration
   was="$(g rev-parse origin/integration)"
   by_a_human "$settled_integration" "$was" # before it is offered: anybody may merge it from then on
   number="$(commits integration | sync_admin offer sync/integration "The source's new commits, up to ${source:0:9}")" || exit 1

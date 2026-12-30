@@ -154,7 +154,7 @@ S
   "$RUNTIME" image rm "$(target_tag "$name")" > /dev/null 2>&1 \
     || say "note: the image $(target_tag "$name") could not be deleted"
   rm -f "${LOCAL:?}/repos/${name:?}" "${BASES:?}/${name:?}" "${SECRETS:?}/runner-${name:?}.secret" \
-    "${LOCAL:?}/branch/${name:?}" "${LOCAL:?}/source-at/${name:?}" "${LOCAL:?}/settled/${name:?}" "${ELSEWHERE:?}/${name:?}" "${OWN_GATES:?}/${name:?}"
+    "${LOCAL:?}/branch/${name:?}" "${LOCAL:?}/source-at/${name:?}" "${LOCAL:?}/settled/${name:?}" "${LOCAL:?}/offered/${name:?}" "${ELSEWHERE:?}/${name:?}" "${OWN_GATES:?}/${name:?}"
   say "$name is out and its copy in Forgejo is deleted${from:+; $from was not touched}"
 }
 
