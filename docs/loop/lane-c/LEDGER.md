@@ -54,3 +54,8 @@ of 4.4 is removed. Lane A folds it into `docs/loop/LEDGER.md`.
 | `deploy/Containerfile.ingest` has `scripts/swarm_status.py` as well | extended | C4 |
 | `GITHUB_HOST`, `GITHUB_POLL_S`, `GITHUB_PROXY`, `GITHUB_API_URL` (a user's), `GITHUB_HOMES` (set by the script) | generated (new) | C4 — `.env.example` |
 | `make start`, `make status`, `make add-repo`, `make remove-repo` each ask `scripts/github_issues.sh` once | extended | C4 — silent while it is off |
+| `make selftest [KEEP=1] [OFF=1]`; `scripts/selftest.sh`, `scripts/selftest_lib.sh`, `tests/test_lane_c_selftest.py` | generated (new) | C5 |
+| `make start` ends the other image builds when one fails | repaired | C5 — a build that works: as 4.4 |
+| the compose project `swarm-selftest`, the images `…:selftest`, the volume `swarm-selftest-lock`, `deploy/.local/selftest/` | generated (at run time) | C5 — taken away at the end of the run, however it ends; after `KEEP=1` by `OFF=1` or the next run |
+| `make clean` leaves the volume `swarm-selftest-lock` alone, by which one self-test runs at a time | extended | C5 — there is none unless `make selftest` runs: as 4.4 |
+| `make report`; `scripts/report.sh`, `deploy/.local/report.txt` | generated (new) | C5 |

@@ -1,7 +1,7 @@
 # Lane C (several repositories, GitHub, the self-test, extensions): its targets and what
 # they need of the Makefile. Included at the Makefile's end; every line of 4.4 stands as
 # it was. docs/loop/lane-c/CHARTER.md
-.PHONY: lane-c-check repos remove-repo publish github-issues
+.PHONY: lane-c-check repos remove-repo publish github-issues selftest report
 
 lane-c-check: ## lane C: decide every row of docs/loop/lane-c/CHARTER.md from artifacts; last line LANE-C: READY | OWNER <n> | OPEN <n>
 	@./scripts/lane_c_check.sh
@@ -89,3 +89,10 @@ endif
 
 github-issues: ## issues labelled swarm-ready in a repository's GitHub home become tasks, results go back: gh auth token | make github-issues; OFF=1 ends it
 	@OFF='$(if $(filter command line,$(origin OFF)),$(OFF))' ./scripts/github_issues.sh on
+
+# --- C5: proof from any machine -----------------------------------------------------------
+selftest: ## does the swarm work on this machine: the guide's commands in a swarm of their own, beside one that runs (about half an hour; KEEP=1 leaves it, OFF=1 only takes away what was left)
+	@./scripts/selftest.sh
+
+report: ## one text file about this machine for whoever helps: doctor, versions, the model's speed, the last self-test; no secret
+	@./scripts/report.sh

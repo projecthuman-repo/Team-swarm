@@ -372,3 +372,72 @@ an agent as well, and an agent reaches no server outside, but it could read this
 guide asks for a fine-grained one that can write issues of these repositories and nothing
 else. Closing it takes a policy of OpenBao's for each kind of container, which this release
 does not have: 4.4 gives every one of them the same development token.
+
+## LC-12 — C5: the self-test is a second swarm made by renaming a copy
+
+**A copy, renamed, instead of parameters in the shared scripts.** The project name, the
+ports, the image tags and the network `swarm-host` stand in about twenty scripts, make
+files and compose files, many of which other lanes are changing now. A setting for each
+would touch all of them, and one that is forgotten would act on the running swarm. The
+self-test unpacks the commit into `deploy/.local/selftest/swarm` and writes the second
+swarm's names into that copy (`renamed`): project `swarm-selftest`, images `…:selftest`,
+every port 20000 higher. Then it reads the copy back (`left_over`): a line that would still
+mean the first swarm ends the run before anything is started, with the line. `left_over`
+knows the ways in which such names are written in this tree, and the usual others; it is no
+proof for a way that nobody thought of, so a test reads the renamed tree with a plain search
+besides. The copy also has the runtime written into it that this command uses: its scripts would
+choose anew where a machine has two. The scripts that clean up, measure or prove, which
+mean this machine as a whole and which the guide's commands never run, are not in the copy.
+
+**What it runs** are the commands of the user guide's walkthrough, read from the guide.
+`scripts/walkthrough.sh` is left as it is: it clears the machine first, which is what it is
+for, and what this one must not do.
+
+**The model is the running swarm's.** Two copies of a 9B model do not fit most machines. The
+second swarm reaches it over the first one's network, as `MODEL_SERVER=host` does with an
+Ollama on the machine. On that network stands one container of the second swarm, a forwarder
+under a name of its own (`model-way`): a service called `ollama` there would answer to that name
+too, and take some of the first swarm's own questions. Where none runs, the self-test
+starts its own on the volume with the models, which stays: `make start` pulls them otherwise.
+Because the model is shared, the self-test refuses to start while the first swarm has tasks
+that wait or run. Where nothing was ever started, `make doctor` of this tree says which model
+`make start` would take, since the copy would look for it on another port.
+
+**The task may be tried three times:** the self-test asks whether the swarm works on this
+machine, and a model that writes a wrong test is an answer about the model. Every other
+step has one try. Containers, volumes, networks and images are listed before and after, by name; if
+one that was there is gone, or a container of the first swarm that ran does not run any
+more, the self-test has failed whatever else it showed. By name and not by id, because a
+`make start` beside it makes the same ones anew.
+
+**What it takes away** is what compose labelled as the second project's, and the images and
+the one network that the product's own scripts make, under exactly the names they have in the
+copy. It does so however the run ends: a closed terminal, a broken session, a cancelled job.
+After a `kill -9`, or with `KEEP=1`, `make selftest OFF=1` or the next run does it, before it asks
+how much memory is free. For that `make start` had to learn to end the other image builds when one
+fails: they went on behind it and left their images after the end. After a `kill -9` nothing can
+end them; so both look first whether a command for the second swarm still works, and say that it does
+instead of saying that nothing is left.
+
+**One at a time on a machine,** not in a checkout: the names and ports are the same whoever starts
+it. The lock is a volume, `swarm-selftest-lock`, whose label says which process of which folder has
+it; a runtime makes a volume of one name once, so two that ask at the same moment get one answer.
+No container uses it, so `make clean` would take it for a leftover: it leaves that one name alone.
+
+**What it is told of this shell** is what a new terminal has as well: the user, the runtime,
+the proxies and the certificates. A list of what not to pass on had missed five names. It is
+exported and never written on a command line, since a proxy's address may have a login in it.
+
+**All of it has to run:** `make status` ends well also when it says that a part does not, so the
+self-test reads the line that says that all runs, after the task and after stop and start.
+
+**The report** names the settings in `deploy/.env` that the product knows, never a value, and
+counts the others, since a line of a key over several lines looks like a name too. It leaves
+out what `deploy/.secrets` holds, every variable whose name says that it is a secret, in capitals or
+not, whole and word by word (no command it runs has one among its arguments), this machine's and the user's name, the names of the repositories, and
+every address that the product itself does not have, and the name of every image that is not in
+`deploy/images.lock`: a mirror may stand in a company's corner of a public registry. What stands in this repository is no
+secret and tells nobody apart, so the `ollama` that people write where a key is asked for
+stays. A secret shorter than four characters is not looked for. In the text stands `[#1]` and
+so on for what was left out: a mark that no value contains. If a secret is in it all the
+same, it is not written.
