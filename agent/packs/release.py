@@ -125,15 +125,18 @@ def grown_test_files(prompt: Prompt, forge: Forge) -> list[str]:
     return grown
 
 
-# of a test that is not in Python: `func TestPost(`, `it("posts one entry"`
+# of a test that is not in Python: `func TestPost(`, `it("posts one entry"`. One that is a
+# `.todo` or a `.skip` is still to be written
 _DEFINES = (r"^\s*(?:[\w.<>@]+\s+)*(?:(?:def|fn|fun|func|function|void)\s+{0}\s*(?:\(|$)"
-            r"|(?:it|test|specify)(?:\.\w+)*\s*\(?\s*(['\"`]){0}\1)")  # fmt: skip
+            r"|(?:it|test|specify)(?:\.(?:only|concurrent|sequential))*"
+            r"\s*\(?\s*(['\"`]){0}\1)")  # fmt: skip
 
 
 def defines(path: str, text: str, names: list[str]) -> bool:
     """Whether a file surely holds the test `names`, a class or a group before what is in it.
     False in doubt: a case of a parametrized test, a group in another language than Python."""
     if not path.endswith(".py"):
+        text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
         return len(names) == 1 and bool(re.search(_DEFINES.format(re.escape(names[0])), text, re.M))
     try:
         inside: list = ast.parse(text).body

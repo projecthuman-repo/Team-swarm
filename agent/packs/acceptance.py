@@ -12,7 +12,7 @@ import shlex
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from .markdown import CODE, LINK, Block, blocks, cells, plain, words
+from .markdown import BRACKETS, CODE, LINK, Block, blocks, cells, plain, words
 from .model import ID, Named, Pack
 
 # a test file by its own name, never by the word somewhere in its path
@@ -26,10 +26,11 @@ _TEST_FILE = re.compile(
     r"|tests?/(?:[\w-]+/)*[\w-]+\.(?:rs|sh)|[\w.-]+\.bats"
     r")$"
 )
-_PY_NAME = re.compile(r"[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*(?:\[.*\])?$")
+_CASE = r"(?:\[(?:(?!\], ).)*\])?$"  # [one two], and not the first of `test_a[1], test_a[2]`
+_PY_NAME = re.compile(rf"[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*{_CASE}")
 _IN_FILE = re.compile(r"^([^\s:>›][^:>›]*?\.\w+)(?:::| > | › )(\S.*)$")
 _WORD = r"(?:test_\w+|\w+_test|Test[A-Z0-9_]\w*|\w+Tests?|test[A-Z]\w*)"
-_BARE = re.compile(rf"^(?:\w+(?:::|\.))*{_WORD}(?:(?:::|\.|#)\w+)*(?:\[.+\])?$")
+_BARE = re.compile(rf"^(?:\w+(?:::|\.))*{_WORD}(?:(?:::|\.|#)\w+)*{_CASE}")
 _SUBTEST = re.compile(r"^Test[A-Z0-9_]\w*(?:/[^\s/]+)+$")  # Go: TestPost/zero_amount
 _RUST = re.compile(r"^(?:\w+::)*tests?::\w+$")  # ledger::tests::rejects_zero
 _TESTISH = re.compile(r"(?:^|[^A-Za-z])(?:tests?|spec)(?![a-z])|(?:^|\W)Test[A-Z]")
@@ -43,8 +44,9 @@ RUNNERS = {"pytest", "py.test", "python", "python3", "uv", "uvx", "poetry", "npx
            "tox", "nox", "hatch", "deno", "playwright", "rspec", "bundle", "phpunit", "gradle",
            "gradlew", "mvn", "mvnw", "dotnet", "swift", "mix", "bats", "ctest", "php", "ruby",
            "flutter", "dart", "sbt", "bazel"}  # fmt: skip
-_LINTERS = {"ruff", "mypy", "black", "isort", "eslint", "prettier", "tsc", "biome", "fmt",
-            "clippy", "shellcheck", "git"}  # fmt: skip
+# these read a test's file and run nothing in it
+READERS = {"ruff", "mypy", "black", "isort", "eslint", "prettier", "tsc", "biome", "fmt",
+           "clippy", "shellcheck", "git", "grep", "rg", "cat", "ls", "wc", "diff"}  # fmt: skip
 _LEFT_OUT = re.compile(r"--(?:deselect|ignore|skip|exclude)\b|-k\s+[\"']?not\b")
 _WHAT = (r"(?:(?:all|exact|named|new|required|the|its|unit|integration|regression|contract|e2e|"
          r"end-to-end|acceptance|smoke|property|functional|merge|quality|green|blocking|existing)"
@@ -56,7 +58,7 @@ _WHAT = (r"(?:(?:all|exact|named|new|required|the|its|unit|integration|regressio
 # the start or after a stop, gates after a comma too
 _LABEL = re.compile(
     rf"(?:^|(?<=[.;]\s)|(?<=,\s)(?=(?:the\s+)?(?:ci[\s-]+)?gates?\b))\s*[*_]{{0,2}}{_WHAT}"
-    r"(?:\s*[*_]{0,2}\s*:\s*[*_]{0,2}|(?:\*\*|__)?\s+[—–-]\s+|(?:\*\*|__)\s+(?=[`\w])|\s*(?=`))",
+    r"(?:\s*[*_]{0,2}\s*:(?!:)\s*[*_]{0,2}|(?:\*\*|__)?\s+[—–-]\s+|(?:\*\*|__)\s+(?=[`\w])|\s*(?=`))",
     re.I)  # fmt: skip
 _BOLD_LABEL = re.compile(rf"^(\*\*|__){_WHAT}\s*\1\s*$", re.I)
 _STOP = re.compile(r"\.(?=\s|$)")
@@ -175,7 +177,7 @@ def in_command(text: str) -> list[str]:
     found, runs = [], False
     for word in argv:
         name = word.rsplit("/", 1)[-1]
-        if word in ("&&", "||", ";", "|") or name in _LINTERS:
+        if word in ("&&", "||", ";", "|") or name in READERS:
             runs = False
         elif runs:  # -Dtest=LedgerTest, FullyQualifiedName~LedgerTests
             found += [w for w in (word, re.split("[=~]", word)[-1]) if is_test(w)][:1]
@@ -345,8 +347,8 @@ def gates_of(text: str, line: int, pack: Pack, item: bool = False) -> list[Named
         return [Named(g.name, line) for g in pack.gates]
     held = Held(text, tests=False)
     known = {g.name.lower() for g in pack.gates}
-    remarks = re.findall(r"\(([^)]*)\)", held.text)
-    text = re.sub(r"[ \t]+", " ", plain(re.sub(r"\([^)]*\)", "", held.text)))
+    remarks = [m[0][1:-1] for m in BRACKETS.finditer(held.text)]
+    text = re.sub(r"[ \t]+", " ", plain(BRACKETS.sub("", held.text)))
     if item:
         text = _DASH.split(text)[0]
     found: list[Named] = []
@@ -520,7 +522,8 @@ def acceptance(lines: Iterable[tuple[int, str]], pack: Pack) -> tuple[list[Named
         elif label:
             ended = "" if block.kind == "text" or label.kind != "gates" else "the line of gates"
             label = None
-        if ended and block.kind == "item" and _lone_name(name := _ALSO.sub("", text)):
+        name = _ALSO.sub("", text)
+        if ended and block.kind == "item" and _lone_name(name) and not is_test(name.strip("` ")):
             pack.problem(line, f"is {short(name)} a gate? It stands after {short(ended)}, "
                                "which ends the list of gates")  # fmt: skip
         read.take("", text, line)

@@ -506,7 +506,8 @@ def _bare(rule: Rule) -> str:
 
 def _otherwise(one: Rule, found: Rule, here: bool) -> bool:
     """Whether a person should look at `one` beside the rule that binds: it says more, or
-    takes something back; in the same place also what it says of less."""
+    other things under the same title, or takes something back; in the same place also what
+    it says of less."""
     ours, theirs = words(" ".join(found.says)), words(" ".join(one.says))
     if _BUT.search(one.text) and not _BUT.search(found.text) and theirs not in ours:
         return True
@@ -514,7 +515,8 @@ def _otherwise(one: Rule, found: Rule, here: bool) -> bool:
         return False
     if _within(one, found):
         return here and theirs in ours and theirs not in (ours, words(found.title))
-    return _within(found, one)
+    below, title = one.text.partition("\n")[2], words(found.title)
+    return _within(found, one) or (_says(below) > 3 and title != "" and theirs.startswith(title))
 
 
 def _fullest(rules: list[Rule]) -> Rule:
@@ -631,7 +633,7 @@ def _entry_lines(path: str, text: str) -> Iterable[tuple[str, int, str]]:
         elif line.count("|") > 1 or " | " in line:
             cells = [cell.strip(" *_`[]()") for cell in _cells(line)]
             found = [(cell, " ".join(c for c in cells if c != cell)) for cell in cells
-                     if ID.fullmatch(cell)]  # fmt: skip
+                     if ID.fullmatch(cell)][:1]  # fmt: skip
         elif m:
             rest, alone = line[m.end() :], _ALONE.fullmatch(line[: m.start(1)])
             found = [(m[1], after if alone and not _says(rest) else rest)]

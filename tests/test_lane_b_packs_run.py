@@ -1345,9 +1345,7 @@ async def test_a_released_prompt_keeps_its_place(swarm):
 
 async def test_a_started_prompt_leaves_the_file_once_it_is_left_out(swarm):
     old = await red_at(swarm, 2, charter(1, 2, 3, 4), name="c")
-    with pytest.raises(
-        Refused, match="prompt P2 is red, and the file has another text in its place|FROM=P3"
-    ):
+    with pytest.raises(Refused, match="prompt P2 is red, and gone from the file: put it back"):
         await swarm.pack(charter(1, 3, 4))
     await swarm.go_on("c", anyway=True)
     with pytest.raises(Refused, match="prompt P2 was started before, and the file has none"):
@@ -2252,12 +2250,6 @@ async def test_the_status_says_what_a_pack_waits_for_now(swarm):
     assert said in await stands(swarm, "ledger-3")
 
 
-async def test_the_next_pack_starts_when_the_one_before_leaves_the_program(swarm, capsys):
-    await swarm.pack(program(1), program(2))
-    out = await answer(swarm, capsys, pack_text("ledger-1", n=1))
-    assert "ledger-2: starts" in out and (await swarm.state("ledger-2"))[0] == "running"
-
-
 async def test_a_pack_that_makes_a_later_one_wrong_is_refused(swarm, capsys):
     def text(n):
         head = f"program: ledger\nnumber: {n}\nadrs:\n  ADR-0002: One ledger table\n"
@@ -2371,6 +2363,12 @@ async def test_a_second_look_at_a_checklist_that_is_no_more_is_not_written(swarm
     ("x_test.go::TestPost", "func TestPost(t *testing.T) {\n", False),
     ("a.test.ts::posts", "  it('posts twice', () => {\n", True),
     ("a.test.ts::posts", "  it('posts', () => {\n", False),
+    ("a.test.ts::posts", "test.only('posts', () => {\n", False),
+    ("a.test.ts::posts", "test.todo('posts');\n", True),
+    ("a.test.ts::posts", "test.skip('posts', () => {\n", True),
+    ("a.test.ts::posts", "test.describe('posts', () => {\n", True),
+    ("a.test.ts::posts", "/* later:\n  it('posts', () => {\n*/\nit('x', () => {\n", True),
+    ("a.test.ts::posts", "/* cents */\nit('posts', () => {\n/* and */\n", False),
     ("a.test.ts::ledger > posts", "describe('ledger', () => {\n  it('posts', () => {\n", True),
 ])  # fmt: skip
 async def test_a_task_may_edit_a_test_file_unless_its_test_is_there(swarm, name, text, label):
@@ -2476,3 +2474,210 @@ def test_a_refused_replay_by_sequence_is_one_line(monkeypatch, caplog):
 
 async def test_a_file_that_is_no_text_is_refused(swarm):
     await keeps_all(swarm, "p0.md holds a NUL byte", pack_text(n=1).replace("cents", "ce\0nts"))
+
+
+# --- what the last reader found -----------------------------------------------------------
+
+
+async def states(swarm, *names):
+    return [(await swarm.state(n))[0] for n in names]
+
+
+def renamed(n):
+    return program(n).replace("program: ledger", "program: books")
+
+
+@pytest.mark.parametrize("passed", [False, True])
+async def test_the_packs_of_a_program_are_renamed_in_one_command(swarm, capsys, passed):
+    """The one that waits is behind the one at work in the new program as in the old one."""
+    ns = (1, 2, 3) if passed else (1, 2)
+    names = [f"ledger-{n}" for n in ns]
+    await swarm.pack(*map(program, ns))
+    await swarm.tick()
+    if passed:
+        await swarm.merges()
+        await swarm.go_on("ledger-1")
+    was = await states(swarm, *names)
+    capsys.readouterr()
+    assert await swarm.pack(*map(renamed, ns)) == 0
+    out = capsys.readouterr().out
+    assert f"{names[-1]}: waits for the pack {names[-2]}" in out and "nothing is before" not in out
+    assert await states(swarm, *names) == was == ["passed", "running", "waiting"][-len(ns) :]
+
+
+async def test_packs_that_change_their_order_with_their_program_are_taken(swarm, capsys):
+    await swarm.pack(program(1), program(2))
+    await swarm.pack(renamed(2).replace("number: 2", "number: 1"),
+                     renamed(1).replace("number: 1", "number: 2"))  # fmt: skip
+    assert "ledger-2: waits for the pack ledger-1" in capsys.readouterr().out
+    assert await states(swarm, "ledger-1", "ledger-2") == ["running", "waiting"]
+
+
+async def test_a_pack_does_not_start_beside_the_one_that_leaves_its_program(swarm, capsys):
+    await swarm.pack(program(1), program(2))
+    out = await answer(swarm, capsys, renamed(1))
+    said = "ledger-2: nothing is before it any more; make pack-continue PACK=ledger-2"
+    assert said in out and await states(swarm, "ledger-1", "ledger-2") == ["running", "waiting"]
+    assert "ledger-2: waits for the pack ledger-1" in await answer(swarm, capsys, renamed(2))
+    out = await answer(swarm, capsys, program(2))  # back again, alone: it is what starts now
+    assert "ledger-2: starts" in out and await states(swarm, "ledger-2") == ["running"]
+
+
+async def test_nothing_is_said_of_a_pack_that_has_another_before_it_still(swarm, capsys):
+    await swarm.pack(program(1), program(2), program(3))
+    out = await answer(swarm, capsys, renamed(2))
+    assert "ledger-2: starts" in out and "ledger-3" not in out
+
+
+# --- a red prompt: what is refused names what helps
+
+
+async def test_a_red_prompt_that_is_gone_from_the_file_is_left_out_as_it_says(swarm):
+    await red_at(swarm, 2, pack_text())
+    before, rest = pack_text().split("## Prompt 2 —")
+    without = f"{before}## Prompt 2 —{rest.split('## Prompt 3 —')[1]}"
+    await keeps_all(swarm, "prompt 2 is red, and gone from the file: put it back, and leave it out "
+                    "with make pack-continue PACK=ledger-1 ANYWAY=1$", without)  # fmt: skip
+    await swarm.pack(pack_text())
+    await swarm.go_on("ledger-1", anyway=True)
+    assert await numbers(swarm) == {"1": "merged", "2": "skipped", "3": "waiting"}
+
+
+async def test_what_is_left_out_before_a_red_prompt_follows_the_file(swarm, capsys):
+    await swarm.pack(pack_text(n=4), first="3")
+    await swarm.tick()
+    await fails(swarm)
+    await swarm.tick()
+    out = await answer(swarm, capsys, pack_text(n=4, change={2: "otherwise"}))
+    assert "prompt 2 takes its new text" in out and "goes on" not in out
+    assert "prompt 2 stays left out: FROM=2 brings it back" in out
+    # one that is gone, and a new one before the pack's beginning, are no reason to refuse either
+    out = await answer(swarm, capsys, with_one(pack_text(n=3, first=2), "1a", 2))
+    assert "prompt 1a is new, and left out" in out and "prompt 1 is gone" in out
+    left = {"1a": "skipped", "2": "skipped", "3": "red", "4": "waiting"}
+    assert await numbers(swarm) == left and (await swarm.state())[0] == "red"
+    await swarm.go_on("ledger-1")
+    await swarm.tick()
+    line = await swarm.out()
+    assert (line["number"], line["tries"]) == ("3", 2)
+    await swarm.merges()
+    await ends(swarm)
+
+
+async def test_a_new_text_of_a_red_prompt_is_named_and_not_that_of_a_left_out_one(swarm, capsys):
+    await red_at(swarm, 2, pack_text(n=4))
+    await swarm.go_on("ledger-1", anyway=True)
+    await swarm.tick()
+    await fails(swarm)
+    await swarm.tick()
+    text = pack_text(n=4, change={2: "otherwise", 3: "smaller"})
+    await keeps_all(swarm, "prompt 3 is red, and the file has another text in its place: FROM=3 "
+                    "starts it again with that", text)  # fmt: skip
+    out = await answer(swarm, capsys, text, first="3")
+    assert "prompt 2 stays left out" in out and "prompt 3 starts again, as a new task" in out
+    assert await numbers(swarm) == {"1": "merged", "2": "skipped", "3": "waiting", "4": "waiting"}
+
+
+async def test_what_is_to_run_before_a_red_prompt_is_named_with_what_comes_back(swarm, capsys):
+    await red_at(swarm, 1, pack_text())
+    await swarm.go_on("ledger-1", anyway=True)
+    await swarm.tick()
+    await fails(swarm)
+    await swarm.tick()
+    red = "prompt 2 is red, and the file has another before it: "
+    await keeps_all(swarm, f"{red}FROM=1a begins with that$", with_one(pack_text(), "1a", 2))
+    text = with_one(pack_text(), "0", 1)
+    await keeps_all(swarm, f"{red}FROM=0 begins with that, and brings back prompt 1$", text)
+    assert "prompt 1 is back" in await answer(swarm, capsys, text, first="0")
+
+
+async def test_a_red_prompt_before_a_left_out_one_says_what_comes_back(swarm, capsys):
+    await red_at(swarm, 1, pack_text())
+    await swarm.go_on("ledger-1", anyway=True)
+    await swarm.pack(with_one(pack_text(), "0", 1))
+    await swarm.tick()
+    await fails(swarm)
+    await swarm.tick()
+    text = with_one(pack_text(), "0", 1).replace("do it", "smaller", 1)
+    await keeps_all(swarm, "prompt 0 is red, and the file has another text in its place: FROM=0 "
+                    "starts it again with that, and brings back prompt 1$", text)  # fmt: skip
+    assert "prompt 1 is back" in await answer(swarm, capsys, text, first="0")
+
+
+async def test_to_before_a_red_prompt_is_refused(swarm):
+    await red_at(swarm, 2, pack_text())
+    await keeps_all(swarm, "TO=1 comes before prompt 2", pack_text(), last="1")
+
+
+async def test_a_red_prompt_before_a_merged_one_keeps_its_text(swarm):
+    """The one before it was left out, and merged by a person all the same."""
+    old = await red_at(swarm, 1, pack_text(n=2), refused)
+    await swarm.go_on("ledger-1", anyway=True)
+    text = with_one(pack_text(n=2), "0", 1)
+    await swarm.pack(text)
+    swarm.fake.merge(old["pr_number"])
+    await swarm.tick()
+    await fails(swarm)
+    await swarm.tick()
+    assert await swarm.state() == ("red", "red merged waiting")
+    await keeps_all(swarm, "another text for prompt 0, red before prompt 1, which is merged. What",
+                    with_one(pack_text(n=2, change={1: "do it"}), "0", 1).replace("do it", "no", 1))  # fmt: skip
+    await swarm.go_on("ledger-1")
+    await swarm.tick()
+    await swarm.merges()
+    await ends(swarm)
+
+
+# --- the checklist: what is gone, and what is said in other words
+
+
+@pytest.mark.parametrize("item, state", [
+    ("`tests/test_old_ledger.py` is deleted", "person"),
+    ("the test `tests/test_a.py::test_old` is removed", "person"),
+    ("No `tests/test_a.py::test_old` is left", "person"),
+    ("`tests/test_a.py::test_old` and `src/a.py` are gone", "person"),
+    ("`tests/test_a.py::test_old` is no longer there", "person"),
+    ("`tests/test_a.py::test_old` does not exist any more", "person"),
+    ("No `tests/test_a.py::test_old` or `tests/test_b.py` is left", "person"),
+    # what is to be green all the same holds the gate
+    ("`tests/test_a.py::test_old` is replaced by `tests/test_a.py::test_new`", "unmet"),
+    ("`full` is green and nothing is skipped", "unmet"),
+    ("No `full` gate is red", "unmet"),
+    ("`tests/test_a.py::test_old` proves that a deleted account keeps its entries", "unmet"),
+])  # fmt: skip
+def test_a_test_that_is_to_be_gone_is_for_a_person(item, state):
+    pack = forms.read("p.md", pack_text(n=1, checklist=f"- [ ] {item}"))
+    nothing = type("F", (), {"there": lambda s, p: False})()
+    [found] = checklist.evaluate(pack, TIP, nothing, answers(ok=False))
+    assert found["state"] == state and "not collected" in found["said"], found
+
+
+@pytest.mark.parametrize("item, state", [
+    ("The `full` gate is green", "met"), ("`full` and `lint` gates are green", "met"),
+    ("The `tests/test_s1.py::test_one` test passes", "met"),
+    ("All CI gates (`full`, `lint`) are green", "met"),
+    ("All CI gates are green on the `integration` branch", "met"),
+    ("The `docs/a.md` file exists on the integration branch", "met"),
+    ("Every named test passes on the tip of the `integration` branch", "met"),
+    ("All CI gates (`full`, `e2e`) are green", "person"),
+    ("All CI gates (`full` and the rest) are green", "person"),
+    ("All CI gates are green on the `main` branch", "person"),
+    ("The `full` gate is green on every branch", "person"),
+    ("The `full` suite is green", "person"),
+])  # fmt: skip
+def test_a_gate_may_be_named_in_other_words(item, state):
+    text = pack_text(n=1, checklist=f"- [ ] {item}").replace("gates: [full]", "gates: [full, lint]")
+    there = type("F", (), {"there": lambda s, p: True})()
+    [found] = checklist.evaluate(forms.read("p.md", text), TIP, there, answers())
+    assert found["state"] == state, found
+
+
+async def test_a_prompt_may_ask_for_the_label_in_its_text(swarm):
+    from agent import sandbox
+
+    swarm.fake.files["tests/test_s1.py"] = "@pytest.mark.skip\ndef test_one(): pass\n"
+    await swarm.pack(pack_text(n=1, change={1: "take the mark away [swarm-tests-change]"}))
+    await swarm.tick()
+    line = await swarm.out()
+    assert "swarm-tests-change" not in line["labels"]
+    assert sandbox.tests_change_allowed(task_pb2.Task.FromString(line["payload"]))

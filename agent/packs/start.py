@@ -117,10 +117,13 @@ async def write(
     pack -> its red prompt, whose task was looked at."""
     said: list[str] = []
     given = [pack.name.lower() for pack in packs]
+    left = {}  # a program: a pack that leaves it
     async with conn.transaction():
         await _locked(conn)
         for pack in packs:
             row = await named(conn, repo, pack.name)
+            if row and row["program"] not in ("", pack.program):
+                left[row["program"]] = row
             lines = await prompts_of(conn, row["pack_id"]) if row else []
             if not any(p["task_id"] for p in lines):
                 said += await _needs(conn, repo, pack, given, row)
@@ -129,6 +132,14 @@ async def write(
             else:
                 said += await _again(conn, row, pack, texts[pack.path], typed,
                                      seen.get(pack.name.lower()))  # fmt: skip
+        for pack in packs:  # each may have changed what the others wait for
+            row = await named(conn, repo, pack.name)
+            said += [await _go(conn, row)] if row["status"] == "waiting" else []
+        for row in left.values():  # what waited for it builds on it: a person starts that
+            first = await _first_waiting(conn, row)
+            if first and not waits_for(await of_program(conn, row), first):
+                said.append(f"{first['name']}: nothing is before it any more; make pack-continue "
+                            f"PACK={first['name']}")  # fmt: skip
     return said
 
 
@@ -185,7 +196,7 @@ async def _new(conn, repo: str, pack: Pack, text: str, typed: Typed) -> list[str
     if pack.program and place > 1 and place - 1 not in before:
         said.append(f"{pack.name} is number {place} of {pack.program}, and number {place - 1} was "
                     "not run here")  # fmt: skip
-    return said + [await _go(conn, row)]
+    return said
 
 
 def _row(pack: Pack, prompt: Prompt, engine: str, model: str, status: str) -> tuple[dict, str]:
@@ -228,10 +239,9 @@ async def _go(conn, row) -> str:
     return f"{row['name']}: starts"
 
 
-async def _turn(conn, row) -> list[str]:
-    """The first pack that waits in the program of `row` starts, when nothing is before it."""
-    waiting = [r for r in await of_program(conn, row) if r["status"] == "waiting"]
-    return [await _go(conn, waiting[0])] if waiting else []
+async def _first_waiting(conn, row) -> Any:
+    """Of the packs in the program of `row`."""
+    return next((r for r in await of_program(conn, row) if r["status"] == "waiting"), None)
 
 
 def found_again(old: list, pack: Pack) -> dict[int, Any]:
@@ -267,20 +277,22 @@ async def _again(conn, row, pack: Pack, text: str, typed: Typed, seen=None) -> l
     now = found_again(old, pack)
     place = {p["position"]: at for at, p in now.items()}
     red: Any = next((p for p in old if p["status"] == "red"), None)
-    first, fixed = _from(pack, old, place, red, typed)
+    first, out = _from(pack, old, place, typed)
+    engine, model = _typed(row, pack, typed)
+    want, changes = _follow(pack, now, out, first, _begins(old, place), engine, model)
     if red and first:  # it starts again, or is left out
         if seen is None or seen["tries"] != red["tries"]:
             raise Changed(f"prompt {red['number']} of {name} was changed at this moment")
         await _over(conn, red)
+    elif red:
+        _red_stays(pack, red, place.get(red["position"], 0), want)
     gone = [p for p in old if p["position"] not in place]
     for p in gone:
         if p["tries"] and (p["status"] != "skipped" or p["issue"]):
             raise Refused(f"{name}: prompt {p['number']} was started before, and the file has none "
                           "of it: put it back")  # fmt: skip
+    fixed = max(out, place[red["position"]]) if red and not first else out
     until, said_until = _until(row, pack, old, place, typed, max(fixed, first), fixed)
-    engine, model = _typed(row, pack, typed)
-    stays = fixed - 1 if red and not first else fixed  # who runs a red one again may change
-    want, changes = _follow(pack, now, stays, first, _begins(old, place), engine, model)
     changes += [f"prompt {p['number']} is gone" for p in gone]
     if status == "passed" and (changes or until != row["until"]):
         raise Refused(f"{name} has run and its STOP gate is passed: what comes now is a new pack, "
@@ -293,22 +305,20 @@ async def _again(conn, row, pack: Pack, text: str, typed: Typed, seen=None) -> l
                     + (f", {model}" if engine and model else ""))  # fmt: skip
     if not said and row["text"] != text:
         said = ["the text around the prompts is taken as it is now"]
-    fresh = await conn.fetchrow(
+    await conn.execute(
         "UPDATE packs SET text=$2, path=$3, title=$4, program=$5, number=$6, engine=$7, model=$8, "
-        "until=$9 WHERE pack_id=$1 RETURNING *",
+        "until=$9 WHERE pack_id=$1",
         row["pack_id"], text, pack.path, pack.title, pack.program, pack.number, engine, model,
         until)  # fmt: skip
     await conn.execute("DELETE FROM pack_prompts WHERE pack_id=$1 AND position > $2",
-                       row["pack_id"], stays)  # fmt: skip
+                       row["pack_id"], out)  # fmt: skip
     for at, values in want.items():
         await _put(conn, row["pack_id"], at, values)
     if red and first:
         said.append(_starts_again(pack, place.get(red["position"], 0), first, want))
     said += said_until
-    # the packs of a program that this one leaves
-    behind = await _turn(conn, row) if row["program"] not in ("", pack.program) else []
-    if status == "waiting":
-        return [*(f"{name}: {line}" for line in said), await _go(conn, fresh), *behind]
+    if status == "waiting":  # what else there is to say of it, `write` says
+        return [f"{name}: {line}" for line in said]
     after = next((at for at, values in want.items() if values["status"] == "waiting"), 0)
     held = until is not None and after > until
     looked_at = [[(i.name, checklist.names_of(i.name, p)) for i in p.checklist]
@@ -320,7 +330,7 @@ async def _again(conn, row, pack: Pack, text: str, typed: Typed, seen=None) -> l
     if held and said and not said_until:
         said.append(f"TO= holds it {_after(pack, until or 0)}")
     said = said or [f"nothing changed; it is {_stands(status)}"]
-    return [*(f"{name}: {line}" for line in said), *behind]
+    return [f"{name}: {line}" for line in said]
 
 
 def _typed(row, pack: Pack, typed: Typed) -> tuple[str, str]:
@@ -332,11 +342,11 @@ def _typed(row, pack: Pack, typed: Typed) -> tuple[str, str]:
     return engine, typed.model or (row["model"] if same else "")
 
 
-def _follow(pack: Pack, now: dict[int, Any], stays: int, first: int, begins: int, engine: str,
+def _follow(pack: Pack, now: dict[int, Any], out: int, first: int, begins: int, engine: str,
             model: str) -> tuple[dict[int, dict], list[str]]:  # fmt: skip
-    """(the prompts behind the place `stays` as the file has them now, what is new of them)"""
+    """(the prompts behind the place `out` as the file has them now, what is new of them)"""
     want, said, notes = {}, [], []
-    for at, prompt in enumerate(pack.prompts[stays:], stays + 1):
+    for at, prompt in enumerate(pack.prompts[out:], out + 1):
         was = now.get(at)
         if was and not first:
             state = was["status"]
@@ -383,19 +393,39 @@ def _out(old: list) -> int:
     return max((p["position"] for p in old if p["status"] in ("released", "merged")), default=0)
 
 
-def _from(pack: Pack, old: list, place: dict[int, int], red, typed: Typed) -> tuple[int, int]:
-    """(FROM= as a place, the last place where the file has to say what it said). Behind what
-    is out, FROM= names the first prompt to run: a red one starts again, or is left out. 0: it
-    is not typed, or says once more where the pack began."""
+def _from(pack: Pack, old: list, place: dict[int, int], typed: Typed) -> tuple[int, int]:
+    """(FROM= as a place, that of the last prompt that is out). Behind what is out, FROM=
+    names the first prompt to run: a red one starts again, or is left out. 0: it is not
+    typed, or says once more where the pack began."""
     first, out = position(pack, typed.first, "FROM") if typed.first else 0, _out(old)
-    fixed = red["position"] if red and first <= out else out
-    _kept(pack, old[:fixed], place)
+    _kept(pack, old[:out], place)
     if first > out:
-        return first, fixed
+        return first, out
     if first and first != next(p["position"] for p in old if p["status"] != "skipped"):
         raise Refused(f"{pack.name}: FROM={typed.first}: prompt {old[out - 1]['number']} is "
                       "released already")  # fmt: skip
-    return 0, fixed
+    return 0, out
+
+
+def _red_stays(pack: Pack, red, at: int, want: dict[int, dict]) -> None:
+    """Without FROM= a red prompt, which stands at `at` now, is what it was, and nothing is
+    to run before it. What is left out there follows the file."""
+    is_red = f"{pack.name}: prompt {red['number']} is red, and"
+    if not at:
+        raise Refused(f"{is_red} gone from the file: put it back, and leave it out with make "
+                      f"pack-continue PACK={pack.name} ANYWAY=1")  # fmt: skip
+    new = pack.prompts[at - 1]
+    first = next((i for i, values in want.items() if values["status"] != "skipped"), at)
+    if first < at:
+        what, does = "another before it", "begins with that"
+    elif (new.number, new.digest()) != (red["number"], red["digest"]):
+        what, does = "another text in its place", "starts it again with that"
+    else:
+        return
+    back = ", ".join(values["number"] for i, values in want.items()
+                     if i > first and values["status"] == "skipped")  # fmt: skip
+    raise Refused(f"{is_red} the file has {what}: FROM={want[first]['number']} {does}"
+                  + (f", and brings back prompt {back}" if back else ""))  # fmt: skip
 
 
 def _begins(old: list, place: dict[int, int]) -> int:
@@ -417,39 +447,24 @@ def _kept(pack: Pack, rows: list, place: dict[int, int]) -> None:
     for p, new in zip_longest(rows, pack.prompts[: len(rows)]):
         if new is None or (new.number, new.digest()) != (p["number"], p["digest"]):
             there = place.get(p["position"]) if new else None  # where the file has it
-            differs = _red_differs if p["status"] == "red" else _differs
-            raise Refused(f"{pack.name}: {differs(pack, rows, p, new, there)}")
+            raise Refused(f"{pack.name}: {_differs(rows, p, new, there)}")
 
 
-def _red_differs(pack: Pack, rows: list, p, new: Any, there: int | None) -> str:
-    if there is None:
-        leave = f"FROM={new.number} or " if new else ""
-        return (f"prompt {p['number']} is red, and gone from the file: put it back, and leave it "
-                f"out with {leave}make pack-continue PACK={pack.name} ANYWAY=1")  # fmt: skip
-    if there != p["position"]:
-        what, does = "another before it", "begins with that"
-    else:
-        what, does = "another text in its place", "starts it again with that"
-    return f"prompt {p['number']} is red, and the file has {what}: FROM={new.number} {does}"
-
-
-def _differs(pack: Pack, rows: list, p, new: Any, there: int | None) -> str:
-    last = next(q for q in rows[p["position"] - 1 :] if q["status"] not in ("skipped", "waiting"))
-    before = {"skipped": "left out", "waiting": "waiting"}.get(p["status"])
-    before = before and f"{before} before prompt {last['number']}, "
-    is_ = {"merged": "merged", "red": "red"}.get(last["status"], "at work")
-    what = f"prompt {p['number']}, {before or ''}which is {is_}"
+def _differs(rows: list, p, new: Any, there: int | None) -> str:
+    last = next(q for q in rows[p["position"] - 1 :] if q["status"] in ("released", "merged"))
+    before = {"skipped": "left out", "waiting": "waiting", "red": "red"}.get(p["status"])
+    before = f"{before} before prompt {last['number']}, " if before else ""
+    is_ = "merged" if last["status"] == "merged" else "at work"
+    what = f"prompt {p['number']}, {before}which is {is_}"
     if there is None:
         return f"{what}, is gone from the file: put it back"
-    begin = f"FROM={new.number} begins with that" if last["status"] == "red" else ""
     if there != p["position"]:
-        return (f"the file has “{new.title}” in the place of {what}: "
-                f"{begin or 'what is new goes after it'}")  # fmt: skip
+        return f"the file has “{new.title}” in the place of {what}: what is new goes after it"
     if new.digest() == p["digest"]:
-        return f"{what}, is numbered {new.number} in the file: {begin or 'it keeps its number'}"
-    return f"the file has another text for {what}" + (f": {begin}" if begin else (
-        ". What stands up to there is not changed any more: put its text back, and write what is "
-        "to be different as a new prompt after it"))  # fmt: skip
+        return f"{what}, is numbered {new.number} in the file: it keeps its number"
+    return (f"the file has another text for {what}. What stands up to there is not changed any "
+            "more: put its text back, and write what is to be different as a new prompt after "
+            "it")  # fmt: skip
 
 
 def _until(row, pack: Pack, old: list, place: dict[int, int], typed: Typed, reached: int,
@@ -630,8 +645,8 @@ async def _lifted(conn, row) -> str:
 
 async def _next(conn, row) -> str:
     """The pack that waits behind this one, which is passed."""
-    if turn := await _turn(conn, row):
-        return turn[0]
+    if first := await _first_waiting(conn, row):
+        return await _go(conn, first)
     more = ": make pack FILE=<the next of its program>" if row["program"] else ""
     return f"no pack waits behind {row['name']}{more}"
 

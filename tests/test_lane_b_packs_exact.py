@@ -6,6 +6,7 @@ letter, a rule under a heading of its own — is read, or it is a problem or a n
 line. Every case here was once read wrong.
 """
 
+import re
 import subprocess
 import time
 
@@ -971,6 +972,11 @@ def task(body, front="", accept="- `test_x` passes\n- Gates: `lint`"):
 
 
 @pytest.mark.parametrize("body, what", [
+    ("The task.\n\nEngine:\ncodex", "the engine “codex” stands"), ("The task.\n\n**Engine:**\n\n- Codex", "the engine “codex” stands"), ("The task.\n\n(engine: codex)", "the engine “codex” stands"),
+    ("The task.\n\n[engine: codex]", "the engine “codex” stands"), ("The task.\n\nRun with Codex.", "the engine “codex” stands"), ("The task.\n\nThe engine is codex.", "the engine “codex” stands"),
+    ("The task.\n\nEngine: codex because it is a long and hard one", "the engine “codex” stands"), ("The task.\n\n```yaml\nname: x\nmodel: gpt-5\n```", ""),
+    ("The task.\n\n```yaml\ncolour: red\n```", ""),
+    ("The task.\n\nEngine：codex", "the engine “codex” stands"),
     ("It stays on this machine.\n\nEngine: local", "the engine “local” stands where it is not read: write `Engine: local` right"),
     ("Depends on: the merge of prompt 3\nEngine: local", ""),  # a label that is none of ours ends nothing
     ("*Size S*\n\nEngine: codex", "the engine “codex”"), ("The task.\n\n**Engine:** codex", "the engine “codex”"),
@@ -992,6 +998,78 @@ def test_a_setting_that_stands_too_low_is_a_problem(body, what):
         assert pack.prompts[0].engine == "local"
 
 
+@pytest.mark.parametrize("title, what", [
+    ("One (engine: codex)", "the engine “codex” stands"), ("One [Engine: codex]", "the engine “codex” stands"), ("One — Engine: codex", "the engine “codex” stands"),
+    ("The engine — how it starts", ""), ("One engine (claude) for all", ""), ("Models (engines and tools)", ""), ("Engine: claude", ""),
+])  # fmt: skip
+def test_a_setting_in_a_heading_is_a_problem(title, what):
+    problems, notes, _ = told(task("Do it.", FRONT).replace("## One", f"## {title}"))
+    assert ([p.partition(": ")[2][: len(what)] for p in problems], notes) == (
+        [what] if what else [],
+        [],
+    )
+
+
+def test_no_line_makes_the_closing_look_slow():
+    n = forms.MAX_LINE
+    for part in (
+        "## a" + " " * (n - 20) + "b ",
+        " (engine: ",
+        "Engine: codex ",
+        "lint, ",
+        "gates (a, ",
+        "(",
+        "Respect INV-1 ",
+        "test_a[1], ",
+    ):
+        line, start = (part * n)[: n - 9], time.monotonic()
+        told(HEAD.format(f"{line}\n") + prompt(note=line, accept=f"{line}\n\nCI gates: lint") + END)
+        assert time.monotonic() - start < 1, part[:20]
+
+
+SHOWN = "# Work\n\n{}\n\n## One\n\nDo it.\n\n### Acceptance\n\n- `test_x`\n\n## Two\nEngine: codex\n\nDo it.\n\n### Acceptance\n\n- `test_y`\n"
+
+
+@pytest.mark.parametrize("above, said", [
+    # a table of the prompts says what they are, or it is a problem
+    ("| Prompt | Engine |\n|---|---|\n| 1 | local |\n| 2 | codex |", ""), ("| Prompt | Engine |\n|---|---|\n| One | claude |", "5: the engine “claude”"),
+    ("| Prompt | Engine | Model |\n|---|---|---|\n| 2 | codex | gpt-5 |", "5: the model “gpt-5”"),
+    ("| Prompt | Tool |\n|---|---|\n| all | claude |", "5: the engine “claude”"), ("| Prompt | Tool |\n|---|---|\n| all | codex |", ""),
+    ("| Model | Price |\n|---|---|\n| claude-opus-5 | high |", ""),  # it is about models
+    ("| Engine | codex |\n| Model | gpt-5 |", "3: the engine “codex”"),
+    # the same repository, however it is written
+    ("Repository: https://example.org/acme/app.git", ""), ("Repo: acme/web", "3: the repository “acme/web”"), ("Role: backend", ""),
+    ("Role: review", "3: the role “review”"), ("Agents: codex", ""), ("The engine codex is fast.", ""), ("Engine codex", "3: the engine “codex”"),
+    ("Model: `app/models/claude.py`", ""), ("Model: claude.py", ""), ("Repository: `app/repository.py`", ""),
+])  # fmt: skip
+def test_what_is_said_above_the_prompts_about_where_they_run(above, said):
+    problems, _, _ = told(SHOWN.format(above))
+    assert (
+        problems[:1] == []
+        if not said
+        else problems[0].startswith(said + " stands where it is not read")
+    )
+
+
+def test_a_prompt_in_a_fence_is_text_and_an_example_in_it_is_none():
+    text = "## Prompt 1 — One\n\n````markdown\nEngine: claude\n\n### Context\nc\n\nEngine: codex\n\n```yaml\nengine: codex\nrole: x\n```\n"
+    rest = prompt().partition("### Objective")[2]
+    problems, _, pack = told(HEAD.format("") + text + "### Objective" + rest + "````\n" + END)
+    assert (pack.prompts[0].engine, len(problems)) == ("claude", 1) and problems[0].startswith(
+        "13: the engine “codex”"
+    )
+
+
+@pytest.mark.parametrize("line, what", [
+    ("> **R1 · Old.** Drop it.", "“R1 · Old. Drop it.” is quoted or struck out: not read"),
+    ("~~**R1 · Old.** Drop it.~~", "“R1 · Old. Drop it.” is quoted or struck out: not read"),
+    ("> ## Prompt 1 — Old", "“Prompt 1 — Old” is quoted or struck out: not read"), ("> The team said: soon.", ""),
+])  # fmt: skip
+def test_a_prompt_that_is_quoted_or_struck_out_is_a_note(line, what):
+    problems, notes, _ = told(task(f"Do it.\n\n{line}"))
+    assert (problems, notes) == ([], [f"9: {what}"] * bool(what))
+
+
 def test_a_setting_on_the_line_of_a_row_is_a_problem():
     problems, _, _ = told(
         "# Rows\n\n**R1 · The report.** Engine: codex. Write it. *Accept:* `test_x`.\n"
@@ -1008,6 +1086,7 @@ LOOKS = "these keys look like a header and are not read as one"
 @pytest.mark.parametrize("above, what", [
     ("# Reports\n---\nengine: claude\nrepository: swarm/web\n---\n", f"2: {LOOKS}"),
     ("# Reports\n\n```yaml\nengine: claude\nmodel: claude-opus-5\n```\n", f"3: {LOOKS}"),
+    ("# Reports\n---\nname: x\nnumber: 2\n---\n", f"2: {LOOKS}"), ("# Reports\n---\nFirst the table, then the page.\nengine: local\n---\n", ""),
     ("# Reports\n\n```toml\npack = \"x\"\n```\n", f"3: {LOOKS}"), ("# Reports\n\n```json\n{\"pack\": \"x\"}\n```\n", f"3: {LOOKS}"),
     ("# Reports\n\nEngine: claude\n", "3: the engine “claude” stands where it is not read"),
     ("# Reports\n\n| Engine | claude |\n|---|---|\n", "3: the engine “claude” stands where it is not read"),
@@ -1015,8 +1094,9 @@ LOOKS = "these keys look like a header and are not read as one"
     ("---\npack: x\nnumber: [2]\n---\n", "3: `number` is one value"), ("---\npack: x\nmodel: [claude-opus-5]\n---\n", "3: `model` is one value"),
     ("---\npack: x\nrun:\n  engine: codex\n---\n", "3: `engine` stands inside `run`"), ("---\npack: x\nproduct: a\nprogram: b\n---\n", "4: `program`"),
     ("---\npack: x\nagent: codex\n---\n", "3: the engine “codex” stands where it is not read"),
+    ("# Reports\n\n```text\npack: x\n```\n", f"3: {LOOKS}"), ("---\npack: x\nprompts: [One, Two]\n---\n", "3: "), ("---\npack: x\nprompts: 2\n---\n", "3: "),
     # read, or an example
-    ("```yaml title=header\npack: x\nengine: claude\n```\n", ""), ("# Reports\n\n```yaml\nservices:\n  db: x\n```\n", ""),
+    ("---\npack: x\nowner:\n  team: a\n---\n", ""), ("---\npack: x\nprompts: [One]\ngates:\n  lint: ruff check .\n---\n", ""), ("```yaml title=header\npack: x\nengine: claude\n```\n", ""), ("# Reports\n\n```yaml\nservices:\n  db: x\n```\n", ""),
     ("---\npack: x\nproduct: a\nprogram: a\n---\n", ""),
 ])  # fmt: skip
 def test_a_header_is_read_or_it_is_a_problem(above, what):
@@ -1062,6 +1142,73 @@ def test_a_test_in_a_command_counts_or_is_a_problem(line, test):
     problems, _, pack = told(task("Do it.", accept=line))
     assert names(pack.prompts[0].tests) == [test] * bool(test)
     assert problems == [] if test else "tests/test_a.py::test_one" in problems[0]
+
+
+@pytest.mark.parametrize("accept, tests, what", [
+    # a command that only reads a test's file, a test that goes, a function: none of them is asked for
+    ("- `ruff check tests/test_b.py` is clean\n- `grep -c skip tests/test_b.py` is 0\n- `test_x`", ["test_x"], ""),
+    ("- `pytest tests/test_a.py && ruff check tests/test_b.py`", ["tests/test_a.py"], ""),
+    ("- `pytest tests/test_a.py && bin/check tests/test_b.py`", ["tests/test_a.py"], "tests/test_b.py stands in the acceptance and is not read"),
+    ("- `test_x` passes; `tests/test_a.py::test_old` is removed", ["test_x"], ""),
+    ("Tests: `test_x`; `tests/test_a.py::test_old` is removed", ["test_x"], "“`tests/test_a.py::test_old` is removed”: name the tests that have to pass"),
+    ("- test_client() answers\n- `'adds up'` is shown\n- `test_x`", ["test_x"], ""), ("*test_x* and **test_y** pass", ["test_x", "test_y"], ""),
+    ("- the tests::of_money hold", ["tests::of_money"], ""), ("Tests: `test_x` and the rest of `tests/test_a.py`", ["test_x", "tests/test_a.py"], ""),
+    ("Tests: tests/test_a.py::test_one, tests/test_b.py::test_two pass", ["tests/test_a.py::test_one", "tests/test_b.py::test_two"], ""),
+    ("**Tests** `test_x`", ["test_x"], ""), ("CI gates: `lint` (lint of the whole tree)\n\n- `test_x`", ["test_x"], ""),
+    # what is no name in a list of tests
+    ("Tests: `app/x.py` only", [], "names no exact test: `app/x.py` only"), ("Tests: `test_x`, `app/x.py`", ["test_x"], "not an exact test name: `app/x.py`"),
+    ("Tests: `pytest -k 'not slow'`", [], "`pytest -k 'not slow'` leaves tests out"), ("Tests: the ones of prompt 1", [], "not an exact test name: the ones of prompt 1"),
+    ("- the test `adds up` passes\n- `test_x`", ["test_x"], "`adds up` is not an exact test name"), ("- the test `make test` runs is `test_x`", ["test_x"], ""),
+    ("- whatever test_slow says\n- `test_x`", ["test_x"], "is test_slow a test that has to pass?"), ("- the page loads — whatever test_slow says\n- `test_x`", ["test_x"], ""),
+    ("- tests/test_*.py passes", [], "not an exact test name: tests/test_*.py"), ("- test_a to test_c pass", ["test_a", "test_c"], "write every test of this range out"),
+    # two in one code span are two, and none of them is read
+    ("Tests: test_a[1], test_a[2]", ["test_a[1]", "test_a[2]"], ""), ("Tests: test_a[x, y]", ["test_a[x, y]"], ""),
+    ("Tests: `test_a[1], test_a[2]`", [], "names no exact test: `test_a[1], test_a[2]`"), ("- `tests/test_a.py -k one` passes\n- `test_x`", ["test_x"], "tests/test_a.py stands"),
+    ("- `test_x`\n- `post(test_db, 3)` is 3", ["test_x"], ""),
+])  # fmt: skip
+def test_the_tests_an_acceptance_asks_for(accept, tests, what):
+    problems, _, pack = told(task("Do it.", accept=accept))
+    assert (names(pack.prompts[0].tests), len(problems)) == (tests, bool(what)), problems
+    assert all(p.startswith(f"11: {what}") for p in problems)
+
+
+@pytest.mark.parametrize("line, lost", [
+    ("Checks: lint, contract", "lint contract"), ("Required checks — lint", "lint"), ("CI-Checks: lint", "lint"), ("Pipeline: lint, contract", "lint contract"),
+    ("CI gates → lint", "lint"), ("gates=lint", "lint"), ("CI gates are lint and contract", "lint contract"), ("All of lint, unit and contract are green.", "lint unit contract"),
+    ("- lint", "lint"), ("Gates: unit. lint.", "lint"),
+    # the word is no gate here
+    ("The disk is full.", ""), ("- Types: the money type is exact", ""), ("- `Ledger adds up` (contract)", ""), ("- `Ledger adds up` (contract, unit)", ""), ("Lint the whole tree by hand.", ""),
+])  # fmt: skip
+def test_a_known_gate_alone_or_in_a_list_is_read_or_a_problem(line, lost):
+    front = "---\npack: p\ngates: [lint, unit, contract, types, full]\n---\n"
+    problems, notes, _ = told(task("Do it.", accept=f"- `test_x`\n\n{line}", front=front))
+    assert ([p.split()[1] for p in problems], notes) == (lost.split(), []), problems
+
+
+@pytest.mark.parametrize("body, accept, said", [
+    # only what stands below a heading or beside a label is its own
+    ("### Verification\n\nSee below.\n\n### Notes\n\n`test_y` is old.", "- `test_x`", []), ("**Tests:** see the acceptance.\n\nThe helper `test_y` is old.", "- `test_x`", []),
+    ("**Tests:**\n\n- `test_y`", "- `test_x`", ["note test_y"]), ("### CI\n\nCI is green.", "- `test_x`", []), ("### CI gates\n\nlint, unit", "- `test_x`", ["problem lint, unit"]),
+    ("**CI gates**\n\n- lint", "- `test_x`", ["problem lint"]),
+])  # fmt: skip
+def test_what_another_part_of_a_prompt_names(body, accept, said):
+    front = "---\npack: p\ngates: [lint, unit]\n---\n"
+    problems, notes, _ = told(task(body, front=front, accept=accept))
+    found = [
+        f"{kind} {t}" for kind, texts in (("problem", problems), ("note", notes)) for t in texts
+    ]
+    assert [re.sub(r"\d+: .* and it names ([^:]*):.*", r"\1", t) for t in found] == said
+
+
+@pytest.mark.parametrize("gates, found, said", [
+    ("`lint` (with ruff)", ["lint"], []), ("lint (ruff and mypy), unit", ["lint", "unit"], []), ("lint (lint of the whole tree)", ["lint"], []),
+    ("lint (e2e comes with the next prompt)", ["lint"], ["note"]), ("lint (and e2e)", ["lint"], ["problem"]), ("lint (with e2e)", ["lint"], ["problem"]),
+    ("lint (and contract)", ["lint"], ["problem"]), ("lint (e2e)", ["lint"], ["problem"]),
+])  # fmt: skip
+def test_a_gate_in_brackets(gates, found, said):
+    pack = chained(prompt(accept=f"Tests: none\n\nCI gates: {gates}"))
+    kinds = ["problem"] * len(pack.problems) + ["note"] * len(pack.notes)
+    assert (names(pack.prompts[0].gates), kinds) == (found, said), (problems(pack), pack.notes)
 
 
 @pytest.mark.parametrize("accept, gates, what", [
@@ -1137,6 +1284,54 @@ def test_an_explicit_list_of_constraints_binds_in_every_form(form, above, within
     assert names(pack.prompts[0].constraints) == ["INV-002", "INV-003"]
 
 
+@pytest.mark.parametrize("text", [
+    "# A\n\nText.\n\n## One\n\nDo it.\n\n# B\n\nConstraints: INV-002\n\n## Two\n\nDo it.\n",
+    ("# A\n\n{0}\n# B\n\nConstraints: INV-002\n\n{0}").format("## Task\n" + "".join(f"### {p}\nx\n" for p in (
+        "Goal", "You will need", "Steps", "Expected", "If it fails", "Acceptance"))),
+])  # fmt: skip
+def test_constraints_under_a_later_part_bind_the_prompts_below_it(text):
+    _, _, pack = told(text)
+    assert [names(p.constraints) for p in pack.prompts] == [[], ["INV-002"]], pack.form
+
+
+def test_a_setting_that_is_given_twice_and_differently_is_a_problem():
+    problems, _, _ = told(
+        HEAD.format("") + prompt(settings="Engine: codex\nEngine: claude\n") + END
+    )
+    assert problems == ["7: prompt 1: `Engine` is here a second time, and otherwise"]
+    assert told(HEAD.format("") + prompt(settings="Engine: codex\nEngine: codex\n") + END)[0] == []
+
+
+def test_ids_under_a_heading_about_invariants_that_exist_are_named():
+    _, notes, _ = told(
+        HEAD.format("")
+        + prompt(more="### How invariants are kept\nD-9, SEC-3 and INV-003.\n")
+        + END
+    )
+    assert [n.partition(": ")[2].split(" under ")[0] for n in notes] == ["INV-003"]
+
+
+@pytest.mark.parametrize("line, lost", [
+    ("Respect INV-003.", "INV-003"), ("Binding rules: INV-003, INV-004", "INV-003, INV-004"), ("This prompt is bound by INV-003.", "INV-003"),
+    ("Respect INV-001.", ""), ("This repairs what broke INV-003.", ""), ("Respect UTF-8.", ""),
+])  # fmt: skip
+def test_an_id_a_prompt_orders_to_keep_outside_its_constraints_is_a_note(line, lost):
+    problems, notes, _ = told(HEAD.format("") + prompt(note=line, constraints="- INV-001") + END)
+    assert (problems, [n.partition(": ")[2] for n in notes]) == (
+        [],
+        [f"{lost} is named here and binds nobody: name it under `### Constraints`"] if lost else [],
+    )
+
+
+@pytest.mark.parametrize("more, bound", [
+    ("### Invariants\n- INV-002\n### Notes\n- INV-004\n", ["INV-002"]), ("Invariants: INV-002\n\nINV-004 is for later.\n", ["INV-002"]),
+    ("Related: INV-004\n", []), ("Invariants: INV-002. Reports: INV-004.\n", ["INV-002"]), ("Invariants:\n\n- INV-002\n- INV-004\n", ["INV-002", "INV-004"]),
+])  # fmt: skip
+def test_a_list_of_constraints_ends_where_it_ends(more, bound):
+    problems, _, pack = told(HEAD.format("") + prompt(more=more) + END)
+    assert (problems, names(pack.prompts[0].constraints)) == ([], bound)
+
+
 @pytest.mark.parametrize("form", FORMS)
 def test_every_id_in_a_list_of_constraints_has_to_exist(form):
     problems, _, _ = told(FORMS[form]("", "Constraints: SEC-99, INV-001"))
@@ -1206,6 +1401,27 @@ def test_tests_under_another_heading_than_acceptance_are_read_or_a_problem(title
         names(pack.prompts[0].tests) == ["test_x"]
         or f"“{title}” is not read as acceptance, and it names test_x" in problems[0]
     )
+
+
+@pytest.mark.parametrize("body, accept, problem, note", [
+    # beside the acceptance: gates are missed, tests may be the prompt's own
+    ("### CI\n\nlint, unit", "- `test_x`", "9: “CI” is not read as acceptance, and it names lint, unit", ""),
+    ("### Gates\n\n- `lint`", "- `test_x`\n- Gates: `lint`", "", ""), ("CI gates: `e2e`", "- `test_x`", "9: “CI gates” is not read as acceptance", ""),
+    ("### Tests\n\n- `test_y`", "- `test_x`", "", "9: “Tests” is not read as acceptance, and it names test_y"),
+    ("### Tests\n\n- `test_x` is new", "- `test_x`", "", ""), ("### Tests\n\n- `test_y`", "The page loads.", "9: “Tests” is not read", ""),
+    ("Accept: `tests/test_a.py::test_one` passes.", "The page loads.", "9: “Accept” is not read as acceptance", ""),
+    ("Write it. Done when: `test_y` passes.", "The page loads.", "9: “Done when” is not read as acceptance", ""),
+    ("### Steps\n\n1. Write `test_y` first.", "- `test_x`", "", ""),
+    ("### Verification\n\n#### Tests\n\n- `test_y`", "The page loads.", "9: “Verification” is not read", ""),
+    ("### Checks\n\nAll gates (lint, unit) are green.", "- `test_x`", "", ""),
+    ("### Gates\n\nAll gates (lint, unit) are green.", "- `test_x`", "9: “Gates” is not read as acceptance, and it names lint, unit", ""),
+    ("Write `test_y`.", "The page loads.", "", "5: prompt 1 names no test that has to pass; its text names test_y (line 9)"),
+    ("Write `test_y`.", "Tests: none", "", ""), ("Write `test_y`.", "- `test_x`", "", ""),
+])  # fmt: skip
+def test_tests_and_gates_beside_the_acceptance(body, accept, problem, note):
+    problems, notes, _ = told(task(f"Do it.\n\n{body}", accept=accept))
+    assert [len(problems), len(notes)] == [bool(problem), bool(note)], (problems, notes)
+    assert all(p.startswith(problem) for p in problems) and all(n.startswith(note) for n in notes)
 
 
 def test_a_prompt_without_acceptance_is_a_note_that_names_the_test_in_its_text():

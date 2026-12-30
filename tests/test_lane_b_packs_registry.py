@@ -729,6 +729,19 @@ def test_a_registry_that_is_not_understood_never_loses_to_a_remark_in_silence(pa
     assert rule("INV-001", {path: text, **SAID}).also  # no task is made of it either
 
 
+def test_a_named_registry_that_is_not_understood_loses_to_none():
+    files = {
+        ".swarm/packs.toml": 'registries = ["rules.md"]',
+        "rules.md": f"> INV-001: {FLOAT}.\n",
+        "docs/invariants.md": "- INV-001: Amounts are strings.\n",
+    }
+    [problem], _ = said(files, constraints="- INV-001")
+    assert (
+        "rules.md:1 comes first and is not understood, and docs/invariants.md:1 would bind instead"
+        in problem
+    )
+
+
 @pytest.mark.parametrize("path, text, why", [
     ("docs/invariants.yaml", f"- id: INV-001\n  rule: {FLOAT}\n b: [\n", "it cannot be parsed, line 3"),
     ("docs/invariants.yaml", f"<<<<<<< HEAD\n- id: INV-001\n  rule: {FLOAT}\n=======\n>>>>>>> x\n", "it cannot be parsed"),
@@ -762,6 +775,7 @@ def test_the_own_file_of_a_decision_is_read_like_that_of_an_adr():
         "Keep a cache",
     ]
     assert said(files, constraints="- D-107\n- DEC-3") == ([], [])
+    assert rule("D-107", {"docs/meetings/D-107-queue.md": "# Use a queue\n"}) is None
 
 
 @pytest.mark.parametrize("path, text", [
@@ -769,13 +783,33 @@ def test_the_own_file_of_a_decision_is_read_like_that_of_an_adr():
     ("docs/invariants.md", "See INV-001 in docs/rules.md.\n"), ("docs/invariants.md", "- see INV-001: docs/rules.md\n"),
     ("docs/invariants.md", "| INV-001 | covered |\n"), ("docs/invariants.md", "- INV-001\n- INV-002\n"),
     ("docs/invariants.md", "INV-001: `tests/test_a.py`\n"), ("docs/invariants.md", "- [the first (INV-001)](rules.md)\n"),
-    ("docs/adr/0003-cents.md", "# Cents\n\nINV-001: this decision keeps it.\n"),
+    ("docs/adr/0003-cents.md", "# Cents\n\nINV-001: this decision keeps it.\n"), ("docs/adr/README.md", "> INV-001: the reason for most of them.\n"),
+    ("docs/invariants.md", "- [No float at all](rules.md) (INV-001)\n"), ("docs/invariants.md", "| ID | Rule | Related |\n|---|---|---|\n| INV-002 | Cents it is | INV-001 |\n"),
+    ("docs/architecture.md", "## How amounts are stored (INV-001)\n\nIn the ledger.\n"),  # a heading of a document, no registry
+    # and one that cannot be parsed is asked for its own kind of ID only
+    ("docs/decisions.yaml", "- see: [INV-001\n"), ("docs/invariants/schema.yaml", "type: [object\n"),
 ])  # fmt: skip
 def test_a_mention_in_a_registry_makes_no_problem_of_a_rule_elsewhere(path, text):
     assert (
         said({path: text, "docs/rules.md": f"- INV-001: {FLOAT}.\n"}, constraints="- INV-001")[0]
         == []
     )
+
+
+def test_what_the_file_of_one_decision_says_of_another_is_no_entry_of_a_registry():
+    files = {
+        "docs/adr/0003-cents.md": "# Cents\n\n> ADR-0009: this decision keeps it whole.\n",
+        "docs/rules.md": "- ADR-0009: Keep every posting.\n",
+    }
+    assert said(files, constraints="- ADR-0009") == ([], [])
+
+
+def test_a_line_that_is_not_understood_and_says_the_same_is_no_problem():
+    files = {
+        "docs/invariants.md": f"> INV-001: {FLOAT}.\n",
+        "docs/rules.md": f"- INV-001: {FLOAT}.\n",
+    }
+    assert said(files, constraints="- INV-001") == ([], [])
 
 
 # --- 15: the registry's own words bind ---------------------------------------------------------------------------------
@@ -795,11 +829,18 @@ DROPPED = "- INV-001: No amount is ever a float. We decided to drop this for the
      "docs/money.md:1", ""),
     ({"docs/adr/0002-queue.md": "# 2. Use a queue\n\nStatus: accepted\n", "docs/queue.md": "## ADR-0002: Use a queue\n\nThe workers take from one table.\n"},
      "docs/queue.md:1", ""),
+    ({"docs/invariants.md": "| ID | Rule |\n|---|---|\n| INV-001 | No amount is ever a float |\n", "docs/money.md": f"### INV-001: No amount is ever a float\n\n{RULE}\n"},
+     "docs/money.md:1", ""),
+    # with a sentence below its title it is no title only
+    ({"docs/invariants.md": "## INV-001 — Money is exact\n\nAmounts are integers of cents\n", "docs/money.md": "## INV-001: Money is exact\n\nFloats are fine in reports.\n"},
+     "docs/invariants.md:1", "docs/money.md:1"),
+    # who takes it back is named, however little of it he says
+    ({"docs/invariants.md": DEFINED, "docs/billing.md": "- INV-001: waived for the reports of billing.\n"}, "docs/invariants.md:1", "docs/billing.md:1"),
     # and it does not, when two such documents contradict each other
     ({"docs/invariants.md": "## INV-001 — No amount is ever a float\n", "docs/a.md": "## INV-001: No amount is ever a float\n\nCents everywhere in it.\n",
       "docs/b.md": "## INV-001: No amount is ever a float\n\nDecimals everywhere in it.\n"}, "docs/invariants.md:1", "docs/a.md:1, docs/b.md:1"),
     # a copy, a shorter one, a coverage table: nobody needs to look at these
-    ({"docs/invariants.md": f"- INV-001: {RULE}\n", "docs/copy.md": DEFINED, "docs/invariants/coverage.md": INDEX}, "docs/invariants.md:1", ""),
+    ({"docs/invariants.md": f"- INV-001: {RULE}\n", "docs/copy.md": "- INV-001: No amount is ever stored as a float.\n", "docs/list.md": "- INV-001: Money\n", "docs/invariants/coverage.md": INDEX}, "docs/invariants.md:1", ""),
     ({"docs/invariants.md": DEFINED, **SAID}, "docs/invariants.md:1", ""),
 ])  # fmt: skip
 def test_the_registrys_own_words_bind_and_a_note_names_who_says_otherwise(files, binds, beside):
@@ -851,6 +892,9 @@ def test_an_id_that_is_only_mentioned_may_have_two_definitions():
     }
     assert said(files, steps="Mind INV-001 here.") == ([], [])
     assert len(said(files, constraints="- INV-001")[0]) == 1
+    assert said(
+        {"docs/invariants.md": f"> INV-001: {FLOAT}\n", **SAID}, steps="Mind INV-001 here."
+    ) == ([], [])
 
 
 def test_a_pack_that_is_kept_in_the_repository_defines_nothing():
@@ -918,6 +962,21 @@ def test_a_translation_is_no_second_decision(path):
     assert rule("ADR-0002", {path: files[path]}).path == path  # the only one there is
 
 
+def test_where_every_file_names_its_language_the_english_one_binds():
+    for one in (
+        "docs/adr/0002-queue.{}.md",
+        "docs/adr/0002-queue-{}.md",
+        "docs/{}/adr/0002-queue.md",
+        "docs/adr/{}/0002-queue.md",
+    ):
+        files = {
+            one.format(lang): f"# 2. {title}\n\nx\n"
+            for lang, title in (("de", "Eine Warteschlange"), ("en", "Use a queue"))
+        }
+        assert rule("ADR-0002", files).title == "Use a queue"
+        assert said(files, constraints="- ADR-0002") == ([], [])
+
+
 @pytest.mark.parametrize("settings, why", [
     ('registry = ["docs/rules.md"]', "`registry` is not read here"), ('[packs]\nregistries = ["docs/rules.md"]', "`packs` is not read here"),
     ('registries = ["docs/rule.md"]', "`docs/rule.md` names no file that can be read"), ('registries = ["rules.csv"]', "`rules.csv` names no file that can be read"),
@@ -946,6 +1005,7 @@ USERS = ["db/migrations/0002_a.sql", "db/migrations/0003_users.sql"]
     (["api/db/migrations/0003_users.sql"], "Write `db/migrations/0003_ledger.sql` in the api.", "", "taken by api/db/migrations/0003_users.sql"),
     ([*USERS, "web/migrations/0009_x.sql"], "Write `0004_ledger.sql`.", "", "which directory is migration 0004_ledger.sql in"),
     # nothing to say
+    (USERS, "Write `db/migrations/0004_b.sql`, then `db/migrations/0005_a.sql`.", "migrations: [db/migrations/0005_a.sql]\n", ""),
     (USERS, "Like `0003_users.sql`, write `0004_ledger.sql`.", "", ""), (USERS, "Read `0001_seed.csv` and `2024-01-01-notes.md`.", "", ""),
     ([*USERS, "web/migrations/0009_x.sql"], "Write in `db/migrations/` the file `0004_ledger.sql`.", "", ""),
     (USERS, "Write `db/migrations/0004_a.sql`; `db/migrations/0003_users.sql` is an example.", "migrations: [db/migrations/0004_a.sql]\n", ""),
