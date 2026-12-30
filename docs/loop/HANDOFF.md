@@ -10,8 +10,8 @@ the suite, the short steps), then `rec4.sh`, the walkthrough. **Q13 is lane Q's*
 not start it before P7 is recorded. Then the side-by-side report, `make start`, both checks,
 P8. After P8: `docs/loop/lane-a/CHARTER.md`, branch `feature/phc-fit` from the closing commit.
 
-**To lane Q:** take the newest commit of `feature/code-quality` that holds D-113. A Q13 on
-anything earlier, `08e1695` and `1a99134` included, is stale: the agent's code changed.
+**To lane Q:** take the newest commit of `feature/code-quality` that holds D-113 and the limit in `scripts/forgejo_setup.sh`. A Q13 on
+anything earlier, `91c921f`, `08e1695` and `1a99134` included, is stale: the agent's code changed.
 
 **The verdict:** `make product-check 2>/dev/null`, last line.
 

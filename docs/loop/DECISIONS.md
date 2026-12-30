@@ -4048,5 +4048,13 @@ Not changed, and said here so that nobody reads more into it:
   that stands in `.env.example`. The optional iOS workflow does so too, and leaves
   `/tmp/sign.p12` on its runner. Nobody has run that workflow here.
 
+- *Added the same night.* `make ci-local` on that commit failed: a test of `make add-repo` ran
+  over its 60 s. `scripts/forgejo_setup.sh` read pages of labels until one was empty; the
+  test's stand-in never gives an empty one, so the loop ended by luck, once after 2,910
+  pages. It stops after 40 (2,000 labels) and says so. The test is as it was.
+- *For 4.5.0:* the server itself holding the bot to `feature/*`. A hook is not enough, as
+  Forgejo's API makes tags and deletes branches without one, and a branch rule for
+  `feature/*` would refuse the forced push a redelivered task needs.
+
 Every recording made before this commit is stale, Q13's included, whoever made it. Lane B has
 the same fix for its engine lane on `feature/packs`; it is merged at integration (A5).

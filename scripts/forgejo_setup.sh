@@ -33,9 +33,10 @@ create() { # $1 = what, $2 = path, $3 = body
 
 echo "==> labels (swarm-ready, role:*, needs-human)"
 labels="" page=1
-while more="$(api GET "/repos/$OWNER/$REPO/labels?limit=50&page=$page" | jq -r '.[].name')" && [ -n "$more" ]; do
+while [ "$page" -le 40 ] && more="$(api GET "/repos/$OWNER/$REPO/labels?limit=50&page=$page" | jq -r '.[].name')" && [ -n "$more" ]; do
   labels="$labels$more"$'\n' page=$((page + 1))
 done
+[ "$page" -le 40 ] || echo "note: more than 40 pages of labels; what is on the rest is taken as missing"
 for label in \
   '{"name":"swarm-ready","color":"#00aa00","description":"queue for the swarm"}' \
   '{"name":"role:backend","color":"#1d76db"}' \
