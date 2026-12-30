@@ -2,9 +2,9 @@ LANE-A: OPEN
 
 # Lane A — handoff
 
-Release 4.4.0 is being recorded on `feature/code-quality`: `docs/loop/HANDOFF.md`. The round
-begins on `feature/phc-fit` when it is closed. Rows: [CHARTER.md](CHARTER.md), and the two the
-owner added, A5a and A5b, in [STATE.md](STATE.md).
+Release 4.4.0 is closed (`../HANDOFF.md` has this machine's traps). The round runs on
+`feature/phc-fit`. `make lane-a-check` says what is open; rows: [CHARTER.md](CHARTER.md), and
+A5a to A5d in [STATE.md](STATE.md); `JOURNAL.md` ends with the last step.
 
 ## To lanes B and C: the secret store is lane A's row A5b (the owner, 2026-12-30)
 

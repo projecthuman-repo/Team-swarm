@@ -1,7 +1,19 @@
 # Lane A — state
 
-The charter is [CHARTER.md](CHARTER.md). The round starts when 4.4.0 is closed; until then this
-file only holds what the owner added since the charter.
+The charter is [CHARTER.md](CHARTER.md). This table is for reading: `make lane-a-check` decides
+each row from artifacts and never reads it. The round began on 2026-12-30 on
+`feature/phc-fit`, from `11d8748`, the commit that closed 4.4.0.
+
+| id | row | status | note |
+|---|---|---|---|
+| A0 | Start the round | code and tests committed | recorded with the others on the last code |
+| A1 | Models that fit the computer | OPEN | |
+| A2 | A model server on another machine | OPEN | |
+| A3 | Machines in the cloud for bigger models | OPEN | |
+| A4 | While the lanes work | OPEN | C and D say READY, G has handed over part one, B works |
+| A5 | Integrate | OPEN | `feature/codespace` first |
+| A6 | Record on the final code | OPEN | |
+| A7 | Close | OPEN | |
 
 ## Added by the owner on 2026-12-30, word for word
 
