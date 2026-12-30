@@ -6,6 +6,8 @@ Facts of the machine and the running account. What is done is not read from here
 - start: 2026-12-30T02:14:07Z, 4 processors
 - limits: 16 core hours in part one (until 06:14Z), 48 in part two; 40 USD of the owner's
   API credit in both; 10 `login` runs in both
+- unit G3b (F-10), asked for by the owner's reviewer session: start 2026-12-30T08:37:00Z, at
+  most 8 core hours, which count against part two's 48
 - spent: see the last journal entry and the cost column of `evidence.tsv`
 
 ## The machine (G0, 2026-12-30)

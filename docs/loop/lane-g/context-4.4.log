@@ -1,0 +1,59 @@
+G3b: one context window for every request of a task (F-10), on commit 51c5f75a92f48edbbe5d47a5d73847aa06f10621
+From the model server's own log (docker logs -t deploy-ollama-1). 4 processors, no GPU.
+
+== before: the walkthrough on 7949cff, 2026-12-30 (walkthrough-4.4.log); the first line is make start's measurement
+ended (UTC)  took     loaded  window  prompt  reused  read-s  answer  write-s
+04:15:36     2m0s     yes      16384    1230       0     108      48       10
+04:23:26     6m10s    yes      11520    2695       0     243     489      116
+04:29:45     6m10s    yes      12288    3275       0     297     286       68
+04:37:17     7m30s    yes      13312    4241       0     384     218       54
+04:43:49     6m30s    yes      12544    3549       0     321     232       56
+04:45:52     2m0s     yes       9216     848       0      76     153       33
+requests 6, model loads 6, sizes [9216, 11520, 12288, 12544, 13312, 16384], prompt tokens 15838, of them reused 0, reading 1430 s, writing 337 s
+
+== after: the walkthrough on 51c5f75 (walkthrough-4.4-f10.log); the first line is make start's measurement
+ended (UTC)  took     loaded  window  prompt  reused  read-s  answer  write-s
+09:46:04     1m50s    yes      16384    1230       0     101      48       10
+09:53:38     5m50s    no       16384    2695       0     228     563      132
+09:57:14     3m30s    no       16384    3416    1671     152     268       64
+10:02:18     5m0s     no       16384    3917    1671     195     459      109
+10:07:57     5m30s    no       16384    3482       0     295     188       43
+10:09:55     1m50s    no       16384    1107       0      93     120       26
+requests 6, model loads 1, sizes [16384], prompt tokens 15847, of them reused 3342, reading 1064 s, writing 384 s
+
+== the same five requests of a task with one repair, answers cut at 4 tokens: before (aider's sizes, its files in a random order)
+ended (UTC)  took     loaded  window  prompt  reused  read-s  answer  write-s
+09:06:47     4m20s    yes      11520    2702       0     253       4        1
+09:10:55     4m0s     yes      11520    2739       0     231       4        1
+09:12:05     1m0s     yes       8960     577       0      54       4        1
+09:16:36     4m30s    yes      11776    2898       0     255       4        1
+09:20:47     4m10s    yes      11776    2881       0     235       4        1
+requests 5, model loads 5, sizes [8960, 11520, 11776], prompt tokens 11797, of them reused 0, reading 1029 s, writing 3 s
+
+== the same course after (16384, files in one order)
+ended (UTC)  took     loaded  window  prompt  reused  read-s  answer  write-s
+08:45:10     3m50s    yes      16384    2702       0     219       4        1
+08:48:52     3m40s    no       16384    2739       0     222       4        1
+08:49:39     46.86s   no       16384     577       0      46       4        1
+08:51:20     1m40s    no       16384    2898    1678     101       4        1
+08:52:53     1m30s    no       16384    2825    1715      92       4        1
+requests 5, model loads 1, sizes [16384], prompt tokens 11741, of them reused 3393, reading 679 s, writing 3 s
+
+== the task of the two walkthroughs, claimed (the agent's log) to merged (the walkthrough's log)
+         requests  loads  prompt tokens  reused  read-s  write-s  claimed   merged    minutes
+before          5      5          14608       0    1321      327  04:17:02  04:46:04  29 min 02 s
+after           5      0          14617    3342     962      374  09:47:29  10:10:07  22 min 38 s
+One run each. aider's course was the same (five requests, no repair); the texts are not the same word for word,
+and the model read 11.1 tokens a second before and 11.8 after, by the first request, which was 2695 tokens in both.
+While the first of the two shorter courses ran, reviewers' tests ran beside it on the same processors.
+
+walkthrough: == commit 51c5f75a92f48edbbe5d47a5d73847aa06f10621
+walkthrough: state     merged, 6 s ago; given 22 min ago
+walkthrough: == try 1: the task is 'done' after 1356 s
+walkthrough: == pull request 2: the check went green at 2026-12-30T10:10:04Z, Forgejo merged it into integration at 2026-12-30T10:10:07Z
+walkthrough: merged into integration of swarm/numbers
+walkthrough:   eded72c7  backend  merged        try 1    1 min  #2    Add evenness.py with a function is_even and its t…
+walkthrough:   eded72c7  backend  merged        try 1    1 min  #2    Add evenness.py with a function is_even and its t…
+walkthrough: WALKTHROUGH: PASS
+no load during the task, one size, tokens reused: True
+PROOF: PASS
