@@ -3,7 +3,8 @@
 One entry per unit, newest last. "Core hours" = 4 processors times the hours since
 2026-12-30T02:14:07Z.
 
-- 2026-12-30T02:28Z · G0 · the machine recorded (`STATE.md`); `make doctor` as it stood; Docker's and containerd's data moved to `/tmp`; the lane's files and check; seven defects found before or by the first start and fixed (F-1 to F-7), each read by reviewers with fresh context before its commit; seventeen more written up for lane A · core hours 2.6 · 0 USD
+- 2026-12-30T02:28Z · G0 · the machine recorded (`STATE.md`); `make doctor` as it stood; Docker's and containerd's data moved to `/tmp`; the lane's files and check; seven defects found before or by the first start and fixed (F-1 to F-7), each read by reviewers with fresh context before its commit; eighteen more written up for lane A · core hours 2.6 · 0 USD
+- 2026-12-30T03:35Z · G1 · `WALKTHROUGH: PASS` on 8a4581d from an empty Docker (`walkthrough-4.4.log`): start 336 s with 6 GB of models, the first task merged on its first try after 1341 s, results, stop, start. Two runs before it failed: at Postgres, because this lane's Docker roots inherited `/tmp`'s ACL (`walkthrough-4.4-first.log`, corrected in `STATE.md`, no product defect), and at the schemas (F-8, fixed) · core hours 5.4 · 0 USD
 
 ## Findings of part one
 
@@ -43,6 +44,7 @@ The commit that fixes F-1 to F-7 is the one named `lane-g(G0)`.
 - **A-16 · An agent run on the host from a VS Code terminal** (`make agent`) would hang on the same page as F-7; aider has `--no-show-model-warnings`.
 
 - **A-17 · No document says how a codespace gets the disk it needs.** Doctor reports 18 GB free of 38 and stops there. What works is in `STATE.md`, "Docker's data on /tmp": both daemons move, and the new roots must not inherit `/tmp`'s default ACL.
+- **A-18 · On a processor every request of a task starts with an empty prompt cache.** aider names a new `num_ctx` with each request (1.25 times the tokens + 8192, `aider/models.py:998`; 13056 and 12544 seen), and Ollama loads the model again for another size: 14 s, then the whole prompt, 4 to 6 minutes at 11 tokens a second. The three requests of the walkthrough's task were 22 minutes of its 22. One fixed `num_ctx` in the model settings would let the common beginning be reused; how much that saves was not measured.
 
 ## Corrections of the post
 
