@@ -155,5 +155,5 @@ def main(argv: list[str]) -> int:
     if repository:
         repository.without(data.decode(errors="replace") for _, data in files)
         elsewhere(packs, repository)
-    program.check(packs, repository)
+    program.check(packs, repository, every=True)
     return show(packs, repository)

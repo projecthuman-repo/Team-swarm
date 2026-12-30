@@ -176,8 +176,8 @@ single words (`| INV-027 | ledger | high |`) is a list of labels, and a `README`
 directory that points to the file with the rule is its index.
 
 A registry that holds the ID in a line that is not understood, or that cannot be parsed, never loses
-to a line elsewhere in silence: a problem names both. When nothing defines an ID, the problem names
-the lines that hold it.
+to a line elsewhere in silence: a problem names both, or a note (the second look, below). When
+nothing defines an ID, the problem names the lines that hold it.
 
 These define nothing: an ID in a sentence, one with nothing but a path, a test or a state
 (`covered`, `accepted`, `ok`) beside it, a list of bare IDs, what stands between `<!--` and `-->`,
@@ -202,6 +202,48 @@ readable file, and any other key, is an error:
 ```toml
 registries = ["architecture/rules/**"]
 ```
+
+## The second look
+
+When a pack is read and checked, `agent/packs/again.py` looks at it once more. It changes nothing
+that was read, takes back no problem and no note, and only adds:
+
+- **Gates that are joined by something else than a comma.** Behind `CI gates:` a name in backticks
+  that follows a gate after `/`, `+`, `&`, `|`, `then`, `plus`, `with` or `as well as` is a problem
+  when it was not read: write a comma. The word gate, check, job or stage between them, or a tick,
+  changes nothing. What only explains a gate stands in brackets behind it, or behind a dash:
+  ``CI gates: `lint` (`ruff`), `full` — `lint` + `unit` ``.
+- **An engine in other words.** A line that begins with `Engine:` or another name for it, stands
+  where it is not read and names `local`, `this machine`, `claude` or `codex` in its first eight
+  words is a problem when that is not the engine that holds, however the sentence goes on. It is a
+  note when the engine that holds is named too, and in a fence, a table, a code span or the middle
+  of a line or a heading (`## Warm the cache (target: local Redis)`), and where only the line below
+  a tool or a target says `local`. The header of another pack in a fence (it has `pack:`) says nothing.
+- **Gates in plain words.** A usual gate (`lint`, `unit`, `types`, `typecheck`, `format`, `contract`,
+  `e2e`, `integration`, `smoke`, `fast`, `full`) or one of the header's, without backticks beside the
+  word gate or behind `gates` up to the full stop, is a note. It is not asked for.
+- **A registry that gave way.** When the text of an ID comes from another place than the first
+  registry that holds the ID, in any line or as the name of a file (`INV_001.md`), a note names both.
+  So it does when a registry's title gave way to a longer text elsewhere. Of two registries of one
+  rank the other one is named only where a line of it begins with the ID.
+
+What is no gate and no setting is written so that it is not taken for one: the name in a sentence
+without backticks, or as `the word full` where the bare name is taken for a gate too; another word
+before the key (`field engine`); in a fenced example a comment (`# an example`). The message says
+which of them the reader accepts.
+
+Still not read, and nobody says so:
+
+- a wish without the word `Engine` and a colon or dash (`This must stay on this machine.`), in other
+  words than a name in a table (`| 1 | this machine |`), or that forbids the engine that holds behind
+  its name (`Engine: claude is forbidden here`);
+- an engine nobody knows that stands too low (`Engine: gpt-5`);
+- a gate without backticks away from the word gate (`checks: lint, unit`), and names in backticks in
+  a list of their own below a sentence such as `The CI gates are green:`;
+- a gate that other words part from the one before it (``CI gates: `unit` on Linux + `e2e` ``).
+
+And one that is read although it may be meant otherwise: ``the gate `contract` `` in a sentence of the
+acceptance counts as asked for, also in ``The gate `contract` comes with prompt 2.``
 
 ## Several packs of one program
 
