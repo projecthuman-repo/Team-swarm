@@ -4,15 +4,14 @@ Rewritten every turn, under 40 lines. The charter is `PRODUCT.md` (P0–P8); the
 finish round before it is closed (`FINISH.md`), and `make finish-check` must still
 end `FINISH-CHECK: OWNER 3`, rows F5, F8, F9, when P6 is recorded.
 
-**Now:** a last reading found faults in recorded code; they are fixed (D-111), so every
-recording is done again on the new code: rec1 to rec4 (`docs/loop/logs/`, git-ignored), that
-is P1 to P5, both suites, the short steps, the walkthrough. **Q13 is lane Q's** (D-112): do
-not start it before P7 is recorded; a Q13 of `1a99134` or earlier is stale. Then the
-side-by-side report, `make start`, both checks, P8. After P8: `docs/loop/lane-a/CHARTER.md`,
-branch `feature/phc-fit` from the closing commit.
+**Now:** the owner had the bot's token taken off every command line (D-113, 2026-12-30), so
+every recording is done again on that commit: `docs/loop/logs/recall.sh` (ci-local, P1 to P5,
+the suite, the short steps), then `rec4.sh`, the walkthrough. **Q13 is lane Q's** (D-112): do
+not start it before P7 is recorded. Then the side-by-side report, `make start`, both checks,
+P8. After P8: `docs/loop/lane-a/CHARTER.md`, branch `feature/phc-fit` from the closing commit.
 
-**To lane Q:** take the newest commit of `feature/code-quality` that holds D-111, not
-`1a99134`: the code changed on 2026-12-29 at about 22:45 UTC.
+**To lane Q:** take the newest commit of `feature/code-quality` that holds D-113. A Q13 on
+anything earlier, `08e1695` and `1a99134` included, is stale: the agent's code changed.
 
 **The verdict:** `make product-check 2>/dev/null`, last line.
 

@@ -73,7 +73,6 @@ has "/repos/$OWNER/$REPO/branch_protections/integration" || create "the protecti
 echo
 echo "Done. Remaining manual steps:"
 echo "  - create bot user '$BOT' and store its write-scope token in OpenBao:"
-echo "      curl -X POST \$OPENBAO_ADDR/v1/secret/data/swarm/forgejo \\"
-echo "        -H 'X-Vault-Token: ...' -d '{\"data\":{\"token\":\"<bot token>\"}}'"
+echo "      docs/RUNBOOK.md, section 7 (never on a command line)"
 echo "  - register a Forgejo Actions runner (label: docker) on a SEPARATE"
 echo "    host/node from the Forgejo server, non-privileged"

@@ -77,6 +77,15 @@ Upgrading, limits and what is proven: [release notes](docs/RELEASE_NOTES-4.4.0.m
   nothing; Codex and mini-swe-agent are compared on the pack's target image:
   `make eval-images`.
 
+**Security (D-113)**
+
+- The bot's token no longer stands in the address git is given, so it is in no command line
+  and in no clone's `.git/config`. Three scripts that gave curl a token as an argument, and
+  four instructions that told people to, do not any more. The machine's git has to be 2.31
+  or later for the escalation lane, the morning script and an agent run outside a container
+  (`make agent`).
+- A failed poll of Telegram no longer writes the bot's token to the log.
+
 ## 4.3.0 — 2026-12-01, the code-quality round
 
 - One list of agent settings, `deploy/agent-settings.toml`, generates the others (D-061).

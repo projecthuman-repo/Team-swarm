@@ -241,7 +241,8 @@ async def run(
             if outer is not None:
                 await outer(winner.repo, winner.env, winner.base, result)
             else:
-                await sandbox.push_branch(winner.repo, winner.env, result.branch, base=winner.base)
+                await sandbox.push_branch(winner.repo, winner.env, result.branch, secret,
+                                          base=winner.base)  # fmt: skip
         except sandbox.PoisonError as err:
             err.result = result  # Q3: a refused push still records the run's metrics
             raise

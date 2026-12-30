@@ -89,15 +89,15 @@ def build_pr_body(corrections: str, date: str) -> str:
 
 def open_learn_pr(corrections: str, token: str) -> str:
     """Clone the swarm repo, append corrections, push feature/*, open a PR."""
+    from agent.openbao import git_auth
+
     date = datetime.date.today().isoformat()
     branch = f"feature/headroom-learn-{date}"
-    remote = (
-        f"{FORGEJO.split('://', 1)[0]}://{BOT}:{token}@"
-        f"{FORGEJO.split('://', 1)[1]}/{OWNER}/{REPO}.git"
-    )
+    remote = f"{FORGEJO}/{OWNER}/{REPO}.git"
+    with_token = git_auth(dict(os.environ), remote, token)  # for the clone and the push only
     with tempfile.TemporaryDirectory() as workdir:
         repo = os.path.join(workdir, "repo")
-        subprocess.run(["git", "clone", "--depth", "1", remote, repo], check=True)
+        subprocess.run(["git", "clone", "--depth", "1", remote, repo], env=with_token, check=True)
         subprocess.run(["git", "checkout", "-b", branch], cwd=repo, check=True)
         target = os.path.join(repo, TARGET_FILE)
         os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -118,7 +118,8 @@ def open_learn_pr(corrections: str, token: str) -> str:
             cwd=repo,
             check=True,
         )
-        subprocess.run(["git", "push", "-u", "origin", branch], cwd=repo, check=True)
+        subprocess.run(["git", "push", "-u", "origin", branch], cwd=repo, env=with_token,
+                       check=True)  # fmt: skip
     resp = requests.post(
         f"{FORGEJO}/api/v1/repos/{OWNER}/{REPO}/pulls",
         headers={"Authorization": f"token {token}"},

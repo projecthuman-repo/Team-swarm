@@ -16,7 +16,10 @@ jobs:
       - name: lease signing secrets from OpenBao
         run: |
           export BAO_ADDR="$OPENBAO_ADDR"
-          bao login -method=approle role_id="$BAO_ROLE_ID" secret_id="$BAO_SECRET_ID" >/dev/null
+          # the secret id goes in on standard input, never on a command line
+          BAO_TOKEN="$(printf %s "$BAO_SECRET_ID" \
+            | bao write -field=token auth/approle/login role_id="$BAO_ROLE_ID" secret_id=-)"
+          export BAO_TOKEN
           bao kv get -field=p12_base64 secret/swarm/ios-signing | base64 -d > /tmp/sign.p12
 
       - name: build .ipa

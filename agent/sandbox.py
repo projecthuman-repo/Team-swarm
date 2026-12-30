@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 
 from agent import checks_profile, engines, model_turns, sealed_gate
 from agent.budget import ValkeyBudget
+from agent.openbao import git_auth
 
 log = logging.getLogger("sandbox")
 
@@ -1751,11 +1752,9 @@ async def profile_gate(profile, repo: str, env: dict, verify_cmd: str, timings: 
 
 
 def _remote(secret: str) -> str:
-    """Clone/push URL carrying the leased bot token (this process only)."""
-    return (
-        f"{FORGEJO_URL.split('://', 1)[0]}://{FORGEJO_BOT_USER}:{secret}@"
-        f"{FORGEJO_URL.split('://', 1)[1]}/{FORGEJO_OWNER}/{FORGEJO_REPO}.git"
-    )
+    """Clone/push URL. Nothing of `secret` is in it: git is given this as an
+    argument and writes it to .git/config; the token goes through git_auth()."""
+    return f"{FORGEJO_URL}/{FORGEJO_OWNER}/{FORGEJO_REPO}.git"
 
 
 async def workspace_diff(repo: str, env: dict, base: str) -> str:
@@ -1797,8 +1796,9 @@ async def run_sandboxed_aider(
 ) -> RunResult:
     """Clone, run the engine with the green gate + repair loop, push.
 
-    The Forgejo token is a short-lived OpenBao lease, used only in the
-    remote URL for this process; a red final result NEVER pushes.
+    The Forgejo token is a short-lived OpenBao lease, given only to the
+    clone's and the push's git, in their environment (git_auth); a red final
+    result NEVER pushes.
 
     Review R11 — both off unless the caller passes them:
     `review` (agent.review_gate.ReviewGate) judges a green change before the
@@ -1819,7 +1819,8 @@ async def run_sandboxed_aider(
             prepare_engine()
         except OSError as err:
             raise PoisonError(f"cannot prepare the {ENGINE} engine: {err}") from err
-        await _clone(["git", "clone", "--depth", "1"], remote, "repo", workdir, env)
+        await _clone(["git", "clone", "--depth", "1"], remote, "repo", workdir,
+                     git_auth(env, remote, secret))  # fmt: skip
         repo = os.path.join(workdir, "repo")
         await _run(["git", "checkout", "-b", branch], repo, env, 60)
         if engine_identity_on():  # P3: an engine's own commits are the bot's
@@ -2044,7 +2045,7 @@ async def run_sandboxed_aider(
         # Q4: the branch is this task's own (feature/<task_id>); a redelivered
         # task rebuilds it from the base, so its push replaces the earlier one
         # (an open pull request follows it) instead of being rejected.
-        await push_branch(repo, env, branch, base=base)
+        await push_branch(repo, env, branch, secret, base=base)
         return result
     except PoisonError as err:
         err.result = result  # Q3: the quality metrics of a failed run are recorded too
@@ -2066,14 +2067,16 @@ def push_force_on() -> bool:
     return os.environ.get("SWARM_PUSH_FORCE", "1") != "0"
 
 
-async def push_branch(repo: str, env: dict, branch: str, base: str | None = None) -> None:
+async def push_branch(repo: str, env: dict, branch: str, secret: str,
+                      base: str | None = None) -> None:  # fmt: skip
     """The task's push: its own branch, forced (Q4; SWARM_PUSH_FORCE); Q14's
     winning candidate too. With `base`, a branch whose HEAD has the base's
     tree is never pushed (Q16 C06: whatever the working tree holds)."""
     if base and not allow_empty_change() and await branch_unchanged(repo, env, base):
         raise PoisonError(f"{NO_CHANGE}: the branch equals its base commit; not pushing.")
     force = ["--force"] if push_force_on() else []
-    await _run(["git", "push", *force, "-u", "origin", branch], repo, env, 300)
+    await _run(["git", "push", *force, "-u", "origin", branch], repo,
+               git_auth(env, _remote(secret), secret), 300)  # fmt: skip
 
 
 _FENCE_RE = re.compile(r"```[\w+-]*\n(.*?)```", re.S)
@@ -2130,21 +2133,23 @@ def _lane_git() -> str:
 
     The gate's code runs as the lane's user and can write to directories on
     the worker's PATH (its virtualenv is the first entry); a `git` planted
-    there would otherwise be handed the token-bearing URL.
+    there would otherwise be handed the token.
     """
     return shutil.which("git", path=os.defpath) or shutil.which("git") or "git"
 
 
 async def _patched_clone(
-    workdir: str, name: str, remote: str, branch: str, patch: str, git: list[str], env: dict
-) -> tuple[str, str, str]:
+    workdir: str, name: str, remote: str, branch: str, patch: str, git: list[str], env: dict,
+    secret: str,
+) -> tuple[str, str, str]:  # fmt: skip
     """A fresh clone on `branch` with the patch applied to its index.
 
     Returns (repo, base commit, tree of the patched index). The stored
     remote carries no token. The patch is written to a new file each time:
     nothing the gate could have touched is read back.
     """
-    await _clone([*git, "clone", "--depth", "1"], remote, name, workdir, env)
+    await _clone([*git, "clone", "--depth", "1"], remote, name, workdir,
+                 git_auth(env, remote, secret))  # fmt: skip
     repo = os.path.join(workdir, name)
     await _run([*git, "remote", "set-url", "origin", _remote("")], repo, env, 60)
     await _run([*git, "checkout", "-b", branch], repo, env, 60)
@@ -2352,7 +2357,7 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
       every git call run with lane_gate_env(), git with user and system
       config and hooks switched off;
     - git is an absolute system path (_lane_git), not a PATH lookup;
-    - the token is only ever an argument of that git's clone and push;
+    - the token is only ever in the environment of that git's clone and push;
     - two clones: code the gate ran can write a hook or `.git/config` in its
       clone, so the commit and the push happen in a second, untouched one,
       and only when its base commit and patched tree are the ones that were
@@ -2385,7 +2390,7 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
             if why:
                 raise sealed_gate.GateUnavailable(why)
         repo, base, tree = await _patched_clone(
-            workdir, "gate", remote, branch, patch, git, git_env
+            workdir, "gate", remote, branch, patch, git, git_env, secret
         )
         if blocked_exit_on():  # Q16 (C11): Q7's blocked exit — no gate, no push
             with lane_git_calls(git):
@@ -2451,7 +2456,7 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
 
         # From here on, never the gate's clone (see the docstring).
         push_repo, push_base, push_tree = await _patched_clone(
-            workdir, "push", remote, branch, patch, git, git_env
+            workdir, "push", remote, branch, patch, git, git_env, secret
         )
         if restored:  # Q16 (C11): the same restore, with the lane's git only
             push_tree = await _lane_restore(push_repo, push_base, restored, git, git_env)
@@ -2465,7 +2470,7 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
         # Q4: a redelivered escalation replaces its own branch (see the worker's push)
         force = ["--force"] if push_force_on() else []
         await _run([*git, "push", *force, remote, f"HEAD:refs/heads/{branch}"], push_repo,
-                   git_env, 300)  # fmt: skip
+                   git_auth(git_env, remote, secret), 300)  # fmt: skip
         return result
     except sealed_gate.GateUnavailable as err:
         raise PoisonError(
