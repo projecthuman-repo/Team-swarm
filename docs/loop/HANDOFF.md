@@ -22,8 +22,8 @@ machine's wrapper (git-ignored; rebuild it from D-093), started with
 `scripts/finish_job.sh start vi -- …`; the job outlives a restart of the session.
 
 **Traps:**
-- After a restart of the session the proxy's port changes and the Docker daemon
-  keeps the old one: stop `dockerd`, then `make finish-up`.
+- After a restart of the session the proxy's port changes and the Docker daemon keeps the old
+  one: stop `dockerd`, then `make finish-up`; `FETCH_PROXY` stays 46480, the forwarder's.
 - Disk: about 70 GB in all. `docker builder prune -f` gives back the most.
 - The lite smoke takes the full spine down on the way: `make finish-up` after it.
 - `make swarm` without `HOSTPORTS=1` recreates the spine here (Docker does not
