@@ -94,12 +94,13 @@ web="$(web_of "$there")" slug=""
   g log -z --format='%H %P%x1f%ce%x1f%B' "$mine" --not refs/home/default
 } | in_image "$AGENT_TAG" python scripts/swarm_publish.py "${slug:-$name}" > "$work/said" \
   || die "what was merged could not be read"
+ON_SCREEN='s/\\_/_/g; s/&amp;/\&/g' # the text is Markdown, and what is said here is not
 unpushed="$(sed -n 1p "$work/said")"
 [ "$unpushed" != nothing ] || { say "nothing to publish yet: on integration is only what the swarm set up for itself"; exit 0; }
 [[ "$unpushed" =~ ^[0-9]+$ ]] || die "what was merged could not be read: $unpushed"
 if [ "$unpushed" != 0 ]; then
   say "$unpushed commit(s) are not the swarm's, and on no branch of $at:"
-  sed -n "2,$((unpushed + 1))p" "$work/said" | sed -e 's/^/  /' -e 10q
+  sed -n "2,$((unpushed + 1))p" "$work/said" | sed -e "$ON_SCREEN" -e 's/^/  /' -e 10q
   [ "$unpushed" -le 10 ] || echo "  … and $((unpushed - 10)) more"
   [ "${UNPUSHED:-}" = yes ] \
     || die "they would go out with the swarm's work, and nothing was pushed. Are they yours, and not pushed yet? Push them there first. Were they taken back there? Then begin anew without them: make add-repo SRC='$from' NAME=<another name>. Or say that you mean it: make publish REPO=$name UNPUSHED=yes"
@@ -128,7 +129,8 @@ own_git "$home" -C "$work/repo" "${AT_HOME[@]}" -c core.hooksPath="${hooks:-/dev
   }
 if [ "$(g rev-parse -q --verify refs/home/branch || true)" = "$mine" ]; then say "$branch at $at is up to date (${mine:0:9})"
 else say "$branch at $at is now ${mine:0:9}: $title"; fi
-sed -n "s/^- in the message of /$ME: note: once merged it closes an issue there, by the message of /p" "$LOCAL/publish/$name.md"
+sed -n -e "$ON_SCREEN" -e "s/^- in the message of /$ME: note: once merged it closes an issue there, by the message of /p" \
+  "$LOCAL/publish/$name.md"
 host="${web#*://}" host="${host%%/*}"
 only_for "$web"
 if [ -n "$web" ] && command -v gh > /dev/null && gh auth token --hostname "$host" > /dev/null 2>&1; then

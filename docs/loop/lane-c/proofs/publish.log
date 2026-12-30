@@ -1,5 +1,27 @@
 == publish: C3 the merged work reaches the second git server
-== commit fa806741f42bba7271dfc9ad8ee775433ed23c86, 2026-12-30T07:00:25Z
+== commit 2313fe63439202b1e0d76076f9344bf20a3d90bd, 2026-12-30T07:34:14Z
+
+$ make task REPO=lane-c-app TITLE=Add\ evenness.py\ with\ a\ function\ is_even\ and\ its\ tests BODY=<swarm>/deploy/.local/proofs/app.md
+task ba4ab3b2-68c3-439d-8e7e-7bbd8b760d39
+issue http://localhost:3000/swarm/lane-c-app/issues/7
+repo  swarm/lane-c-app
+watch: make status TASK=ba4ab3b2
+task      ba4ab3b2-68c3-439d-8e7e-7bbd8b760d39  (backend, swarm/lane-c-app)
+title     Add evenness.py with a function is_even and its tests
+state     merged, 8 s ago; given 15 min ago
+pull      #8 
+          http://localhost:3000/swarm/lane-c-app/pulls/8
+change    2 file(s), 19 line(s)
+gate      first try green (fast 0 s, full 1 s), 0 repair(s)
+the gate's last words
+  | $ ruff check .
+  | All checks passed!
+  | 
+  | 
+  | $ pytest -q
+  | .......                                                                  [100%]
+  | 7 passed in 0.02s
+   try 1 of lane-c-app: merged
 
 == a default branch, and one that is not the swarm's
 
@@ -13,49 +35,47 @@ make: *** [mk/lane-c.mk:81: publish] Error 1
 
 $ make publish REPO=lane-c-app
 publish: reading http://127.0.0.1:18418/team/lane-c-app.git
-publish: swarm/integration at http://127.0.0.1:18418/team/lane-c-app.git is now f4d6abc16: The swarm's merged work: 1 task
+publish: swarm/integration at http://127.0.0.1:18418/team/lane-c-app.git is now 44919a2da: The swarm's merged work: 1 task
 publish: open its pull request into main: http://127.0.0.1:18418/team/lane-c-app/compare/main...swarm/integration?expand=1
 publish: its text: <swarm>/deploy/.local/publish/lane-c-app.md
    at the home now:
-   refs/heads/main d6d411c
-   refs/heads/swarm/integration f4d6abc
+   refs/heads/main fbc3504
+   refs/heads/swarm/integration 44919a2
 
 == the pull request's text
 What was merged into the swarm's `integration`, with what its checks said. This branch is that branch, commit for commit.
 
-- **feature/proof-green-20261230064855** (merged by a human, 2026-12-30)
+- **feature/proof-green-20261230073327** (no task, merged by the local check, 2026-12-30)
   - checks: gates green (fast 0 s, full 1 s; 1 s in all)
-- **Add evenness.py with a function is even and its tests** (task 69fe7487, 2026-12-30)
+- **Add evenness.py with a function is_even and its tests** (task ba4ab3b2, 2026-12-30)
   - checks: gates green (fast 0 s, full 1 s; 1 s in all); in the agent's own gate the first try was green (fast 0 s, full 1 s), 0 repair(s); 2 file(s), 19 line(s)
-- **feature/proof-green-20261230065956** (merged by a human, 2026-12-30)
-  - checks: gates green (fast 0 s, full 1 s; 1 s in all)
-- **feature/proof-green-20261230070008** (merged by a human, 2026-12-30)
-  - checks: gates green (fast 0 s, full 1 s; 1 s in all)
 
 With it come 1 commit(s) that were on no branch here and are not the swarm's:
 
-- 46776d371 Take the source's
+- f74b66344 Take the source's
 
 `.swarm/checks.toml` says which checks those are. `.forgejo/workflows/swarm-gates.yaml`, where it is new here, belongs to the swarm's own server and does nothing on this one. Merge this with a merge commit: squashed, the same work would be listed again by the next one.
 
 == once more, after more was merged
 APPROVED: gates green (fast 0 s, full 1 s; 1 s in all)
-pull request 11 merged into integration at 2026-12-30T07:00:35Z as 60a23e869 for swarm-checker
+pull request 9 merged into integration at 2026-12-30T07:49:54Z as ee18f36e3 for swarm-checker
 
 $ make publish REPO=lane-c-app
 publish: reading http://127.0.0.1:18418/team/lane-c-app.git
-publish: swarm/integration at http://127.0.0.1:18418/team/lane-c-app.git is now 60a23e869: The swarm's merged work: 1 task
+publish: swarm/integration at http://127.0.0.1:18418/team/lane-c-app.git is now ee18f36e3: The swarm's merged work: 1 task
 publish: open its pull request into main: http://127.0.0.1:18418/team/lane-c-app/compare/main...swarm/integration?expand=1
 publish: its text: <swarm>/deploy/.local/publish/lane-c-app.md
-   refs/heads/swarm/integration 60a23e8
+   refs/heads/swarm/integration ee18f36
+- **feature/proof-green-20261230073327** (no task, merged by the local check, 2026-12-30)
+- **feature/proof-green-20261230074949** (no task, merged by the local check, 2026-12-30)
 
 == somebody at the home has added to that branch
 APPROVED: gates green (fast 0 s, full 1 s; 1 s in all)
-pull request 12 merged into integration at 2026-12-30T07:00:45Z as 0a36ec43f for swarm-checker
+pull request 10 merged into integration at 2026-12-30T07:50:04Z as 85df4d780 for swarm-checker
 
 $ make publish REPO=lane-c-app
 publish: reading http://127.0.0.1:18418/team/lane-c-app.git
 publish: swarm/integration at http://127.0.0.1:18418/team/lane-c-app.git has commits of its own, which a push would lose. Take them into main there; if they are in it already, delete that branch there; or publish to another one: make publish REPO=lane-c-app BRANCH=swarm/<name>
 make: *** [mk/lane-c.mk:81: publish] Error 1
-   that commit is still there: f298774f1
+   that commit is still there: 4d9192191
 PROOF: PASS

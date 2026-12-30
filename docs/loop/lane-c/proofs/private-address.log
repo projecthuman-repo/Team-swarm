@@ -1,5 +1,5 @@
 == private-address: C2 a private address is read with the developer's own login
-== commit fa806741f42bba7271dfc9ad8ee775433ed23c86, 2026-12-30T06:48:16Z
+== commit 2313fe63439202b1e0d76076f9344bf20a3d90bd, 2026-12-30T07:33:03Z
 fatal: expected 'acknowledgments', received 'packfile'
 warning: push negotiation failed; proceeding anyway with push
 == without a login
@@ -10,12 +10,12 @@ make: *** [Makefile:87: add-repo] Error 1
 
 $ make add-repo SRC=http://127.0.0.1:18418/team/lane-c-app.git
 add-repo: reading http://127.0.0.1:18418/team/lane-c-app.git
-add-repo: copied http://127.0.0.1:18418/team/lane-c-app.git at 82ec529df to swarm/lane-c-app
+add-repo: copied http://127.0.0.1:18418/team/lane-c-app.git at 41b50265a to swarm/lane-c-app
 target-image: building swarm-target-lane-c-app:dev (the first time takes some minutes; deploy/.local/logs/build-target.log)
 target-image: built swarm-target-lane-c-app:dev
 add-repo: running the repository's own checks once, on integration, in that image
 
-the active repository is swarm/lane-c-app: http://localhost:3000/swarm/lane-c-app
+served beside the others: swarm/lane-c-app: http://localhost:3000/swarm/lane-c-app
 its checks (.swarm/checks.toml on integration, proposed by the swarm: read it):
   | # Proposed by the swarm from this repository's manifests (make add-repo).
   | # Format: conventions/checks-profile.md of the swarm.
@@ -41,7 +41,7 @@ its checks (.swarm/checks.toml on integration, proposed by the swarm: read it):
   | python = "3.12"
 the swarm starts from GREEN: these checks pass on integration as it is
 next: make task TITLE="…" [BODY=<file>]
-   main of the copy is the home's: 82ec529
+   main of the copy is the home's: 41b5026
 
 == where the login is now
    in no file of deploy/, no setting of a container, not in Forgejo's data: only in this machine's own helper

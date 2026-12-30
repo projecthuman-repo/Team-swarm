@@ -485,7 +485,7 @@ publish() {
   echo
   echo "== the pull request's text"
   cat "$LOCAL/publish/$R.md"
-  grep -q 'evenness' "$LOCAL/publish/$R.md" || fail "the task is not in it"
+  grep -q '^- \*\*Add evenness.py with a function is_even .*(task ' "$LOCAL/publish/$R.md" || fail "the task is not in it"
   echo
   echo "== once more, after more was merged"
   merged_by_bot
@@ -494,6 +494,7 @@ publish() {
   [ "$(there rev-parse swarm/integration)" = "$(git -C "$PLACE/copy" rev-parse origin/integration)" ] || fail "the home has not what is merged"
   [ "$(there rev-parse main)" = "$was" ] || fail "main at the home has moved"
   shows "$(there for-each-ref --format='%(refname) %(objectname:short)' refs/heads/swarm)"
+  grep '(no task, merged by the local check, ' "$LOCAL/publish/$R.md" || fail "it does not say who merged that"
   echo
   echo "== somebody at the home has added to that branch"
   as_user clone -q -b swarm/integration "$PLACE/there/team/lane-c-app.git" "$PLACE/other" 2> /dev/null \

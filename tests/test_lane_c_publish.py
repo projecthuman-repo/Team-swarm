@@ -339,11 +339,11 @@ def test_before_the_first_merge_there_is_nothing(tree):
 
 def test_a_developers_own_commits_do_not_go_out_unsaid(tree):
     """The checkout had commits that nobody pushed when it was added; so has the copy."""
-    sha = tree.folder(notes_txt="a rant\n")
+    sha = tree.folder(**{"q&a_txt_": "a rant\n"})
     before = tree.refs()
     said = tree.publish(ok=False)
     assert "1 commit(s) are not the swarm's" in said and "UNPUSHED=yes" in said
-    assert f"  {sha[:9]} change notes txt\n" in said and tree.refs() == before
+    assert f"  {sha[:9]} change q&a_txt_\n" in said and tree.refs() == before
     mine, tree.env = tree.env, tree.env | {"UNPUSHED": "yes"}  # a word of the command line
     assert "UNPUSHED=yes" in tree.publish(ok=False)
     tree.env = mine
@@ -424,7 +424,7 @@ def test_the_swarms_work_stays_its_own_in_a_checkout(tree, how):
     tree.git(tree.swarm, "checkout", "-q", "integration")
     # Forgejo merges it under the address of whoever clicked
     tree.git(tree.swarm, "-c", "user.email=jo@h.example", "merge", "-q", "--no-ff", "feature/2",
-             "-m", "Merge pull request 'Fixes #12' (#2) into integration")  # fmt: skip
+             "-m", "Merge pull request 'Fixes x/_y#12' (#2) into integration")  # fmt: skip
     tree.git(tree.swarm, "push", "-q", "origin", "HEAD:integration")
     tree.by_the_swarm(tree.at("integration"), "Fixes a thing")
     tree.folder()
@@ -437,6 +437,7 @@ def test_the_swarms_work_stays_its_own_in_a_checkout(tree, how):
     text = tree.local("publish/app.md")
     assert "With it come" not in text and text.count("- **") == 2
     assert "it closes an issue there, by the message of" in said and "Fixes" in said
+    assert ": Fixes x/_y#" in said and r": Fixes x/\_y#" in text
 
 
 def test_the_checkouts_own_settings_for_the_server_count(tree):
@@ -785,10 +786,10 @@ def test_the_text_goes_task_by_task_with_each_gate_summary():
     assert ("- **Add a thing** (task 0a1b2c3d, 2026-12-29)\n  - checks: gates green (full 9 s); "
             "in the agent's own gate the first try was red (fast 1 s, full 9 s), 1 repair(s); "
             "2 file(s), 30 line(s)\n") in body  # fmt: skip
-    assert "- **By hand** (merged by a human, 2026-12-29)\n  - checks: no summary was kept" in body
-    for who, by in (("swarm-admin", "a human"), ("swarm-checker", "the local check, no task")):
+    assert "- **By hand** (no task, 2026-12-29)\n  - checks: no summary was kept" in body
+    for who, by in (("swarm-admin", "a human"), ("swarm-checker", "the local check")):
         pull = entry()[0] | {"merged_by": {"login": who}}
-        assert f"(merged by {by}, 2026-12-29)" in text("x/y", [(pull, None, "")])
+        assert f"(no task, merged by {by}, 2026-12-29)" in text("x/y", [(pull, None, "")])
     assert "Closes" not in body
 
 
@@ -819,8 +820,10 @@ def test_a_title_calls_nobody_and_closes_nothing(title):
 
 @pytest.mark.parametrize("title, said", [
     ("Add is_even to my_module.py", "Add is_even to my_module.py"), ("a__b", "a__b"),
-    ("_so_ and __so__, (_x_)", "so and so , ( x )"), ("*a_b* [c_d](e_)", "a_b c_d (e )"), ("_", ""),
-    ("HIGH-5", "HIGH-5"),
+    ("Mend __init__.py", r"Mend \_\_init\_\_.py"), ("_so_ (_x_)", r"\_so\_ (\_x\_)"),
+    ("*a_b* [c_d](e_)", r"a_b c_d (e\_)"), (r"\_a", r"\_a"), ("HIGH-5", "HIGH-5"),
+    ("a@-a_b.co", "a@\u200b-a_b.co"), ("~~_x~~ ~/y", r"\_x ~/y"),
+    ("x" * 98 + "__y", "x" * 98 + r"\_…"),
 ])  # fmt: skip
 def test_a_name_keeps_its_underscores_and_no_mark_stays(title, said):
     from scripts.plain_text import plain
@@ -974,8 +977,8 @@ async def test_only_what_is_new_there_is_listed(monkeypatch, capsys):
 
     from scripts import swarm_publish
 
-    m2, m3, theirs, early = (str(n) * 40 for n in (2, 3, 8, 9))
-    pulls = [entry(n)[0] for n in (1, 2, 3)]
+    m2, m3, m4, theirs, early = (str(n) * 40 for n in (2, 3, 4, 8, 9))
+    pulls = [entry(n)[0] for n in (1, 2, 3, 4)]  # the list does not say who merged them
     # a branch that is deleted: Forgejo names it in the label alone
     pulls[1]["head"] = {"ref": "refs/pull/2/head", "label": "feature/2"}
     pulls[2]["head"] = {"ref": "refs/pull/3/head", "label": "sync/integration"}
@@ -990,6 +993,10 @@ async def test_only_what_is_new_there_is_listed(monkeypatch, capsys):
 
     class Forgejo:
         def get(self, path):
+            if path == "/pulls/4":
+                return pulls[3] | {"merged_by": {"login": "swarm-checker"}}
+            if path == "/pulls/4/reviews":
+                return []
             assert path == "/pulls/2/reviews"
             checker = {"user": {"login": "swarm-checker"}, "state": "APPROVED"}
             return [checker | {"id": 5, "body": "gates green (x)\nmore"},
@@ -1008,6 +1015,7 @@ async def test_only_what_is_new_there_is_listed(monkeypatch, capsys):
     jo, ours = "jo@h.example", "swarm-bot@swarm"
     commits = [
         f"{m2} {early} {theirs}\x1f{jo}\x1fMerge",
+        f"{m4} {m3}\x1fswarm-admin@swarm.local\x1f",
         f"{m3} {m2}\x1fswarm-admin@swarm.local\x1f",
         f"{theirs} \x1f{ours}\x1ffixes #8 \xff",
         f"{early} \x1f{jo}\x1fFixes #9",
@@ -1020,6 +1028,7 @@ async def test_only_what_is_new_there_is_listed(monkeypatch, capsys):
     # a commit from before that merge, by somebody else; what the merge brought is the swarm's
     assert said.split("\n")[:3] == ["1", f"{early[:9]} Fixes #\u200b9",
                                     "The swarm's merged work: 1 task"]  # fmt: skip
-    assert said.count("- **") == 1 and "gates green (x); in the agent" in said
+    assert said.count("- **") == 2 and "gates green (x); in the agent" in said
+    assert "(no task, merged by the local check, 2026-12-29)" in said
     assert "(task 0a1b2c3d" in said and f"- in the message of {theirs[:9]}: fixes" in said
     assert "of customer Acme" not in said and f"in the message of {early[:9]}" not in said
