@@ -339,11 +339,11 @@ def test_before_the_first_merge_there_is_nothing(tree):
 
 def test_a_developers_own_commits_do_not_go_out_unsaid(tree):
     """The checkout had commits that nobody pushed when it was added; so has the copy."""
-    sha = tree.folder(notes_txt="a rant\n")
+    sha = tree.folder(**{"q&a_txt_": "a rant\n"})
     before = tree.refs()
     said = tree.publish(ok=False)
     assert "1 commit(s) are not the swarm's" in said and "UNPUSHED=yes" in said
-    assert f"  {sha[:9]} change notes txt\n" in said and tree.refs() == before
+    assert f"  {sha[:9]} change q&a_txt_\n" in said and tree.refs() == before
     mine, tree.env = tree.env, tree.env | {"UNPUSHED": "yes"}  # a word of the command line
     assert "UNPUSHED=yes" in tree.publish(ok=False)
     tree.env = mine
@@ -424,7 +424,7 @@ def test_the_swarms_work_stays_its_own_in_a_checkout(tree, how):
     tree.git(tree.swarm, "checkout", "-q", "integration")
     # Forgejo merges it under the address of whoever clicked
     tree.git(tree.swarm, "-c", "user.email=jo@h.example", "merge", "-q", "--no-ff", "feature/2",
-             "-m", "Merge pull request 'Fixes #12' (#2) into integration")  # fmt: skip
+             "-m", "Merge pull request 'Fixes x/_y#12' (#2) into integration")  # fmt: skip
     tree.git(tree.swarm, "push", "-q", "origin", "HEAD:integration")
     tree.by_the_swarm(tree.at("integration"), "Fixes a thing")
     tree.folder()
@@ -437,6 +437,7 @@ def test_the_swarms_work_stays_its_own_in_a_checkout(tree, how):
     text = tree.local("publish/app.md")
     assert "With it come" not in text and text.count("- **") == 2
     assert "it closes an issue there, by the message of" in said and "Fixes" in said
+    assert ": Fixes x/_y#" in said and r": Fixes x/\_y#" in text
 
 
 def test_the_checkouts_own_settings_for_the_server_count(tree):
