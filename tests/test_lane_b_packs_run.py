@@ -10,7 +10,6 @@ import json
 import os
 import re
 import subprocess
-import uuid
 
 import asyncpg
 import pytest
@@ -689,14 +688,10 @@ async def test_the_runner_waits_for_a_make_pack_that_is_at_it(swarm):
 
 async def test_one_runner_at_a_time(swarm, monkeypatch):
     monkeypatch.setattr("agent.openbao.lease_secret", lambda name: "t")
-    # a lock is the database's, not the schema's: the runner of a product at work may hold its own
-    monkeypatch.setattr(runner, "LOCK", uuid.uuid4().int >> 66)
     seen = []
 
     async def advance(conn, forge, ask=None):
-        if not seen:  # a second one, while the first is at work
-            seen.append(None)
-            seen[0] = await runner.tick()
+        seen.append(await runner.tick())  # a second one, while the first is at work
 
     await swarm.pack(pack_text(n=1))
     schema = await swarm.conn.fetchval("SELECT current_schema()")
@@ -1890,7 +1885,7 @@ async def test_a_pack_that_is_passed_takes_no_new_prompts(swarm):
 
 async def test_two_people_at_once_wait_for_each_other(swarm, monkeypatch):
     """The second reads what the first has written."""
-    other = await asyncpg.connect(runner.DATABASE_URL, server_settings={
+    other = await asyncpg.connect(os.environ["DATABASE_URL"], server_settings={
         "search_path": await swarm.conn.fetchval("SHOW search_path")})  # fmt: skip
     try:
         begun = asyncio.Event()
