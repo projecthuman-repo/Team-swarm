@@ -379,7 +379,7 @@ PROSE = [
     "Repository: use the repository pattern for the reads.", "Engine: the template engine renders the page.",
     "| Model | Table |\n|---|---|\n| User | users |", "| Engine | Version |\n|---|---|\n| Postgres | 16 |",
     "| Role | May |\n|---|---|\n| reviewer | read |", "Runs on: Linux.", "Database engine: postgres 16",
-    "- engine: `postgres`\n- repository: `app/repository.py`", "Models: `User`, `Order`.", "CI: nothing changes there.",
+    "- engine: `postgres`\n- repository: `app/repository.py`", "Models: `User`, `Order`.", "Model: small.", "CI: nothing changes there.",
     "The gate at the door stays closed.", "CI runs on every push.", "Checks: the amount is positive.",
     "Invariants of the type are checked in its constructor.", "Constraints of the database: a unique key.",
     "#### Tests\n\nThe tests of the module stay as they are.", "#### Definition of done\n\nThe page loads.",
