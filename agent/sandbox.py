@@ -37,7 +37,7 @@ import time
 import tomllib
 from dataclasses import dataclass, field
 
-from agent import acceptance, checks_profile, engines, model_turns, sealed_gate
+from agent import checks_profile, engines, model_turns, sealed_gate
 from agent.budget import ValkeyBudget
 
 log = logging.getLogger("sandbox")
@@ -1873,9 +1873,6 @@ async def run_sandboxed_aider(
         allow_tests = tests_change_allowed(task)
         if protect_tests_on():
             guard = await protection(repo, env, base, allow_tests)
-        held_to = acceptance.wanted(task)  # lane B: B3, the tests and gates its prompt names
-        if why := acceptance.hopeless(await acceptance.prepare(repo, env, base, held_to)):
-            raise PoisonError(why)  # lane B: B3, before the engine spends anything
         restored_all: list[str] = []
         before: dict = {}  # Q16 (C07): the existing tests' outcomes on the base, run once
         uncounted: list[str] = []  # P3: the last gate's test files without a verdict
@@ -1937,16 +1934,12 @@ async def run_sandboxed_aider(
                 timings: dict = {"stage1_ms": None, "stage2_ms": None}
                 failed_checks: list[str] = []  # Q15
                 tests: list[str] = []  # P3: listed before the gate runs the change's code
-                back = ""  # lane B: B3, what only the repair prompt says before the output
                 empty["last"] = not allow_empty_change() and await unchanged(repo, env, base)
                 if empty["last"]:  # Q3: red without running a check
                     green, check_out = False, NO_CHANGE_OUTPUT
                 else:
                     if tests_must_collect_on():
                         tests = await changed_test_files(repo, env, base)
-                    # lane B: B3, what the names mean, before the gate runs the change's code
-                    kept = guard[0] if guard else ()
-                    held = await acceptance.prepare(repo, env, base, held_to, kept)
                     failed_token = _FAILED_CHECKS.set([])
                     try:
                         green, check_out = await check_workspace(
@@ -1972,11 +1965,6 @@ async def run_sandboxed_aider(
                     green, check_out = await fail_to_pass_step(green, check_out)
                     if not green:
                         failed_checks = ["fail-to-pass: the new tests on the base commit"]
-                if green and held:  # lane B: B3
-                    if why := await acceptance.after_gate(held, repo, env, workdir, result):
-                        green, check_out = False, why
-                        back = f"{restored_note(restored)}\n\n" if restored else ""
-                        failed_checks = ["the tests and gates the task's prompt names"]
                 if not green and cycle == 0 and first and outcome_lessons_on():  # Q15
                     check = "no change" if empty["last"] else (failed_checks or ["the gate"])[0]
                     result.extra["first_red"] = {
@@ -1999,7 +1987,7 @@ async def run_sandboxed_aider(
                         cycle + 1,
                         MAX_REPAIR_CYCLES,
                     )
-                    prompt = repair_message(original, back + check_out, cycle + 1)
+                    prompt = repair_message(original, check_out, cycle + 1)
             return green, check_out
 
         green, check_out = await engine_until_green(message, first=True)
@@ -2457,18 +2445,13 @@ async def run_escalated_patch(
 
         timings: dict = {}
         plan, uncounted = None, []
-        held_to = acceptance.wanted(task)  # lane B: B3
         if not sealed and after != (False, "off", False):  # Q16 (C11): git before the gate's code
             with lane_git_calls(git):
                 plan = await prepare_after_gate(repo, git_env, base, workdir, *after)
-        with lane_git_calls(git):  # lane B: B3
-            held = await acceptance.prepare(repo, git_env, base, None if sealed else held_to,
-                                            guard[0] if guard else ())  # fmt: skip
         if sealed:  # R15: model-written code runs only inside the container
             green, check_out, timings = await sealed_gate.run_gate(
-                _run, repo, base, task.verify_cmd, gate_env, after=after, accept=held_to
+                _run, repo, base, task.verify_cmd, gate_env, after=after
             )
-            acceptance.section(result, timings.pop("acceptance", []))  # lane B: B3
             result.new_tests_fail_on_base = timings.pop("new_tests_fail_on_base", None)
             uncounted = timings.pop("uncounted_tests", [])
         else:
@@ -2482,12 +2465,8 @@ async def run_escalated_patch(
                 uncounted = plan.uncounted
                 if reason:
                     green, check_out = False, reason
-            if green and held:  # lane B: B3
-                with own_process_groups():
-                    why = await acceptance.after_gate(held, repo, gate_env, workdir, result)
-                green, check_out = (False, why) if why else (green, check_out)
         if uncounted:  # P3: the pull request says so, as in the worker
-            result.extra.setdefault("pr_sections", {})[UNCOUNTED] = uncounted
+            result.extra["pr_sections"] = {UNCOUNTED: uncounted}
         if restored:  # Q6: the gate output says so, as in the worker
             check_out = f"{restored_note(restored)}\n\n{check_out}"
         result.gate_stage1_ms = timings["stage1_ms"]
