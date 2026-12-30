@@ -106,3 +106,24 @@ A test that fails because Postgres is not there says nothing about the change. S
 never red and never green: the agent's task is tried again, the pull request keeps no
 verdict and the reason is in the log, the escalation lane stops. A change that shuts a
 service down from its own test therefore is never judged; it is never merged either.
+
+## LD-013 — Forgejo 15 and not a newer one, and the runner stays (D5)
+
+The charter asks for the current LTS. That is 15 (supported until 2027-07-15); 11 has had no
+fixes since 2026-07-16. The runner has a version line of its own, and 13.3.0 speaks to both.
+
+## LD-014 — Each series has its own data (D5)
+
+A newer Forgejo migrates its database for good, and an older one refuses it. The first
+version of `deploy/forgejo/series.sh` carried the data upwards at every change to 15 and
+kept one copy per series. A reader showed that going 15, 11, 15, 11 then deleted what had
+been made on 15, without a word. Now a series that ran here before goes on with its own data
+and only a new one begins with the other's. A kept copy is replaced only by a later state of
+the same series, so no order of changes can lose anything; the price is a copy on the disk
+for each series, and that work made on one is not on the other.
+
+## LD-015 — A runner's registration belongs to the server's container (D5)
+
+A runner that was registered on 11 stops when 15 answers, and stays stopped after it has
+been registered again until it is restarted. `scripts/forgejo_gates.sh` therefore remembers
+which container it registered with and restarts the runner when that is another.

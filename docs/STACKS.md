@@ -190,3 +190,30 @@ DB_URL = "postgresql://{user}:{password}@{host}:{port}/{database}?sslmode=disabl
 explains each key), a stage of the same name in `deploy/Containerfile.services` with its image
 in `deploy/images.lock` and its licence in `conventions/licensing.md`, and `check-<name>` in
 `deploy/compose.services.yaml`. `tests/test_lane_d_services.py` says what is missing.
+
+## The local Forgejo: which version, and whose data
+
+The local git server and its runner are the current long-term release of Forgejo, 15, which its
+makers support until July 2027. The series before it, 11, has had no fixes since July 2026 and
+can still be chosen: `FORGEJO_SERIES=11 make start` (the setting is kept in `deploy/.env`;
+`FORGEJO_SERIES=15 make start` goes back).
+
+- **The first start on 15** keeps a whole copy of the data 11 had, then carries the data over:
+  repositories, accounts, tokens, pull requests and rules are there as before. People sign in
+  again, once. Afterwards `make start` registers the runner with the new server.
+- **Each series has its own data.** Chosen again, it goes on where it was left; what was made on
+  the other stays with the other and is never mixed in or deleted. `make start` and `make
+  forgejo-provision` say whose data the server has. A series that never ran here begins with the data of the one before, or empty
+  when it is the older one.
+- **The copies** are in the volume `forgejo-kept`, one folder for each series, as large as the
+  data. Without room for it and for the way back the server does not start and says so; nothing is
+  changed then.
+  When 11 is no longer wanted: `docker run --rm --user 0 -v deploy_forgejo-kept:/kept
+  swarm-agent:dev rm -rf /kept/11`. It takes 11's data with it for good.
+- **To carry 11's data over once more**, in place of what 15 has, rename `/kept/15` in that volume
+  while 11 runs, then choose 15.
+
+**A newer Forgejo:** its image in `deploy/compose.yaml` (with `SERIES`) and in `deploy/images.lock`;
+a file `deploy/forgejo/series-<n>.yaml` like that of 11 for each series that can still be chosen;
+the number in `mk/lane-d.mk`. `tests/test_lane_d_forgejo.py` holds these together, and
+`./scripts/lane_d_proofs.sh carried` and `eleven` show the data's way.

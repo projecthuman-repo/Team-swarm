@@ -36,3 +36,10 @@ Every file, command, variable or default this lane touched. Nothing is removed.
 | `agent/sandbox.py`, `agent/candidates.py`, `agent/ci_sandbox.py`, `agent/ci_checker.py`, `agent/gate_entry.py`, `agent/sealed_gate.py`, `agent/pull_requests.py` | extended | D2 — every run of a profile's tests has the services beside it; without them there is no verdict |
 | `deploy/images.lock`, `conventions/licensing.md` | extended | D2 — Apache AGE; the services' rows |
 | `tests/test_lane_d_services.py`, `tests/test_lane_d_strays.py`, `tests/fixtures/services/` | new | D2 |
+| the local Forgejo | **new default** | D5 — 15 (the LTS) in place of 11; **`FORGEJO_SERIES=11` is the one of before**, with its own data |
+| `FORGEJO_SERIES` | new | D5 — read by `mk/lane-d.mk` from the shell or `deploy/.env`; `make start` keeps it |
+| `deploy/forgejo/series.sh`, `deploy/forgejo/series-11.yaml`, the volume `forgejo-kept` | new | D5 — each series has its own data; what is there is kept before another starts |
+| `deploy/compose.yaml`, `deploy/images.lock`, `conventions/licensing.md` | extended | D5 — Forgejo 15.0.15 beside 11.0.16; the runner stays 13.3.0 |
+| `scripts/forgejo_provision.sh`, `scripts/forgejo_gates.sh`, `scripts/start.sh` | extended | D5 — says whose data the server has; `<name>.password` is the running server's, and `<name>.password.<series>` keeps each; `--secret-stdin=true`; the runner starts again with a new server; the setting is kept |
+| `docs/STACKS.md`, `docs/TROUBLESHOOTING.md` | extended | D5 |
+| `tests/test_lane_d_forgejo.py`, `tests/fixtures/forgejo/` | new | D5 |

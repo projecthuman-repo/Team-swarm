@@ -1,0 +1,8 @@
+# FORGEJO_SERIES=11 (PHC-fit round, D5; docs/STACKS.md): the series of the releases up to
+# 4.4, which its makers support no longer (since 2026-07-16). mk/lane-d.mk adds this file.
+# Its data: deploy/forgejo/series.sh.
+services:
+  forgejo:
+    image: data.forgejo.org/forgejo/forgejo:11.0.16@sha256:946243edbab116d5bb78b73ea68af6f3d69229ba1b1ed958dd82c3481167f3e0
+    environment:
+      SERIES: "11"

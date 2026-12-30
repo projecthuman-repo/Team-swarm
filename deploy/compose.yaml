@@ -39,6 +39,7 @@ volumes:
   opensearch-data: {}
   qdrant-data: {}
   forgejo-data: {}
+  forgejo-kept: {} # what each series of Forgejo had before another one started
   openobserve-data: {}
   gates-runner: {} # the runner's configuration and registration (P2)
   gates-checker: {} # the checker's token
@@ -285,14 +286,18 @@ services:
 
   # ---- profile: forgejo (GPLv3 — isolated network service only) -------
   forgejo:
-    image: data.forgejo.org/forgejo/forgejo:11.0.16@sha256:946243edbab116d5bb78b73ea68af6f3d69229ba1b1ed958dd82c3481167f3e0
+    image: data.forgejo.org/forgejo/forgejo:15.0.15@sha256:bdd1a2a2f684d323e865dfcfa0344ce2c84a9b2a0565b7721d18b1ca79080749
     profiles: [forgejo]
+    # lane D (D5): keeps the data of one series before another starts on them
+    entrypoint: ["/bin/sh", "/series.sh", "/usr/bin/entrypoint"]
+    command: ["/usr/bin/s6-svscan", "/etc/s6"] # the image's own; an entrypoint here drops it
     environment:
+      SERIES: "15" # the LTS until 2027-07; FORGEJO_SERIES=11: deploy/forgejo/series-11.yaml
       FORGEJO__server__ROOT_URL: http://localhost:3000/
       FORGEJO__server__HTTP_PORT: "3000"
       # an account that may make no repository may not fork one either (P2)
       FORGEJO__repository__ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT: "false"
-    volumes: ["forgejo-data:/data"]
+    volumes: ["forgejo-data:/data", "forgejo-kept:/kept", "./forgejo/series.sh:/series.sh:ro"]
     networks: [swarm-internal, egress]
     ports: ["${SWARM_BIND_ADDR:-127.0.0.1}:3000:3000", "${SWARM_BIND_ADDR:-127.0.0.1}:2222:22"]
 

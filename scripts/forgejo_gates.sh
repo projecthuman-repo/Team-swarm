@@ -57,7 +57,9 @@ fi
 # --- the runner's registration ---------------------------------------------------------------
 secret="$SECRETS/runner-$repo.secret"
 [ -s "$secret" ] || od -An -N20 -tx1 /dev/urandom | tr -d ' \n' > "$secret"
-uuid="$("$RUNTIME" exec -i -u git "$forgejo" forgejo forgejo-cli actions register --secret-stdin - \
+# `=true`: a lone `-` is an argument of its own to Forgejo 15, which then registers a
+# runner for every repository and says nothing (lane D, D5); 11 takes both
+uuid="$("$RUNTIME" exec -i -u git "$forgejo" forgejo forgejo-cli actions register --secret-stdin=true \
   --scope "$owner/$repo" --name local --labels swarm-gates < "$secret" \
   | grep -oE '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' | tail -1)"
 [ -n "$uuid" ] || die "Forgejo did not register the runner"
@@ -107,7 +109,11 @@ compose "--profile gates up -d --no-deps $SERVICES" > "$work/up" 2>&1 || {
   cat "$work/up" >&2
   die "the local check does not start"
 }
+# another Forgejo refused the runner until it was registered above (lane D, D5)
+server="$("$RUNTIME" inspect --format '{{.Id}}' "$forgejo")"
+[ "$(cat "$SECRETS/runner-$repo.server" 2> /dev/null || true)" = "$server" ] || runner=changed
 [ -z "$runner" ] || "$RUNTIME" restart "$(service actions-runner)" > /dev/null
+echo "$server" > "$SECRETS/runner-$repo.server"
 [ -z "$checker" ] || "$RUNTIME" restart "$(service gate-checker)" > /dev/null
 [ -z "$runner$checker" ] || echo "changed: the runner and the checker have their secrets"
 say "pull requests of $owner/$repo into integration are checked and merged here"

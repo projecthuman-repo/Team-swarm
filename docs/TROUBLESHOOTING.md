@@ -87,6 +87,8 @@ These concern the targets behind the seven commands. Most need the developer too
 | the model gateway answers 401 | it needs a key | `scripts/gateway_key.sh` prints it |
 | agents end early when a memory limit is set | the workspace in `/tmp` counts against `AGENT_MEM_LIMIT` | a limit above `SANDBOX_TMPFS_SIZE` plus what the processes need |
 | images look larger than their targets | Docker 29 counts compressed layers and their unpacked copy together | `make footprint` measures the files |
+| Forgejo has not what you made on it | another version was chosen in `deploy/.env`, and each has its own data | choose the version you had: [STACKS.md](STACKS.md), "The local Forgejo" |
+| `forgejo-series: no room to keep the data …` | the first start on another version keeps a whole copy of the data | make room on the disk, then `make start`; nothing was changed |
 | a service cannot be pulled from Codeberg | Codeberg blocks some addresses | Forgejo's image comes from `data.forgejo.org`, its own mirror |
 | a pull after `make finish-up` fails with `proxyconnect` | a daemon that target started keeps the proxy it was started with | stop that `dockerd`, then `make finish-up`. Images and volumes stay |
 | a pull request has a green status and is not merged | anyone who may push can post a status; it alone is no gate | the checker's review decides: read it in Forgejo |

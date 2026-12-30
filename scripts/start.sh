@@ -31,7 +31,8 @@ say "$(sed -n 's/^model: \([^;]*\);.*/the model runs in mode \1/p' <<< "$found")
 # given in the shell or on the command line: later commands must see the same
 for name in FETCH_PROXY FETCH_CA FETCH_NETWORK MODEL_SERVER MODEL_SERVER_HOST MODEL_SERVER_PORT \
   OLLAMA_API_BASE OLLAMA_CONTEXT_LENGTH HOSTPORTS SWARM_BIND_ADDR SWARM_LOCAL_CI MODEL_TURNS \
-  TASK_TIMEOUT_S MAX_TASK_WALL_S AIDER_TIMEOUT QUALITY_CHECK_TIMEOUT_S SANDBOX_TMPFS_SIZE; do
+  TASK_TIMEOUT_S MAX_TASK_WALL_S AIDER_TIMEOUT QUALITY_CHECK_TIMEOUT_S SANDBOX_TMPFS_SIZE \
+  FORGEJO_SERIES; do
   keep_setting "$name"
 done
 [ -n "$(chosen MODEL_SERVER)" ] || add_setting MODEL_SERVER "$mode"
@@ -81,6 +82,7 @@ say "the spine is up"
 SWARM_LOCAL_CI="$(chosen SWARM_LOCAL_CI)" FORGEJO_OWNER="$(active_owner)" FORGEJO_REPO="$(active_repo)"
 export SWARM_LOCAL_CI FORGEJO_OWNER FORGEJO_REPO
 logged forgejo ./scripts/forgejo_provision.sh
+grep '^forgejo-series: ' "$LOGS/forgejo.log" || true # lane D (D5): whose data it has, when that is news
 say "Forgejo is up: http://localhost:3000 (user swarm-admin, password in $SECRETS/swarm-admin.password)"
 case "$(chosen AGENT_IMAGE)" in
   "$AGENT_TAG") ;;

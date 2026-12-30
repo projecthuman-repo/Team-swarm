@@ -81,7 +81,8 @@ image cells are the references themselves: `make images-update` rewrites them.
 | vLLM | `vllm/vllm-openai:v0.36.0@sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2` | Apache-2.0 | A | `--profile vllm`, Tier B |
 | LiteLLM | `ghcr.io/berriai/litellm:v1.115.1@sha256:77a5829661ef3bcf03ba661ce9e59668ceaab6e1d1dc6dc52b14811209c43110` | MIT | A | `--profile litellm`; core only, `enterprise/` unused |
 | Qdrant | `qdrant/qdrant:v1.21.0@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23` | Apache-2.0 | A | `--profile qdrant` |
-| Forgejo | `data.forgejo.org/forgejo/forgejo:11.0.16@sha256:946243edbab116d5bb78b73ea68af6f3d69229ba1b1ed958dd82c3481167f3e0` | GPL-3.0-or-later | A | `--profile forgejo`; isolated service, API over HTTP only |
+| Forgejo | `data.forgejo.org/forgejo/forgejo:15.0.15@sha256:bdd1a2a2f684d323e865dfcfa0344ce2c84a9b2a0565b7721d18b1ca79080749` | GPL-3.0-or-later | A | `--profile forgejo`; isolated service, API over HTTP only |
+| Forgejo 11 | `data.forgejo.org/forgejo/forgejo:11.0.16@sha256:946243edbab116d5bb78b73ea68af6f3d69229ba1b1ed958dd82c3481167f3e0` | GPL-3.0-or-later | A | `FORGEJO_SERIES=11` only; isolated service, API over HTTP only |
 | Forgejo runner | `data.forgejo.org/forgejo/runner:13.3.0@sha256:99467ac759767c1e47088d766dc452d70a64cd737b077e9a374cf97927c2f015` | GPL-3.0-or-later | A | `--profile gates` (P2); the unmodified image, isolated: never copied into an image of the swarm |
 | Gate checker | `swarm-agent:dev` | the swarm's own image (Zone C) | A | `--profile gates`; listed because compose names it |
 | Gate sandbox | `${AGENT_IMAGE:-swarm-agent:dev}` | the swarm's own image, or the target's | A | `--profile gates`; the same |

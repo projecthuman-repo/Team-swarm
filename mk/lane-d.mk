@@ -15,3 +15,12 @@ endif
 .PHONY: check-services
 check-services: ## start (or refresh) the services beside the checks: CHECK_SERVICES=postgres,nats; DOWN=1 takes them away
 	@./scripts/services.sh $(if $(DOWN),down,up)
+
+# D5: the local Forgejo is the current LTS; FORGEJO_SERIES=11 is the one of before
+FORGEJO_SERIES ?= $(shell ./scripts/dotenv_value.sh FORGEJO_SERIES)
+ifneq ($(filter-out 15,$(FORGEJO_SERIES)),)
+ifeq ($(wildcard deploy/forgejo/series-$(strip $(FORGEJO_SERIES)).yaml),)
+$(error FORGEJO_SERIES=$(FORGEJO_SERIES): there is no deploy/forgejo/series-$(strip $(FORGEJO_SERIES)).yaml; 15 or 11 (deploy/.env, or the shell))
+endif
+COMPOSE += -f deploy/forgejo/series-$(strip $(FORGEJO_SERIES)).yaml
+endif

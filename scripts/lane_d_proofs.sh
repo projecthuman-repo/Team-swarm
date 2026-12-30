@@ -18,6 +18,10 @@
 #                                    repository
 #   lane_d_proofs.sh canon           D4: the gate over changes that add what the canon avoids,
 #                                    with and without the repository's answer
+# Those of D5 have servers of their own, on 127.0.0.9, and need nothing that runs:
+#   lane_d_proofs.sh carried         D5: accounts, tokens, rules, a pull request, the hook and
+#                                    the runner of a Forgejo 11 are there on 15; a copy is kept
+#   lane_d_proofs.sh eleven          D5: with FORGEJO_SERIES=11 it is 11 again, with what it had
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 # shellcheck disable=SC2034 # read by the library
@@ -450,5 +454,95 @@ E
     echo "the check had $(($(served postgres) - before)) new database(s)"
     ./scripts/product_proofs.sh red || die "a failing test did not stay open"
     ;;
-  *) echo "usage: lane_d_proofs.sh tools|checksum|containerfile|unchanged|gate|services|sealed|canon|alone|pull" >&2; exit 2 ;;
+  carried | eleven)
+    # a copy of the tree of before and of this one, as a user has them before and after a
+    # pull; the swarm's own Forgejo keeps running
+    P=lane-d-forgejo at=127.0.0.9
+    export COMPOSE_PROJECT_NAME="$P" SWARM_BIND_ADDR="$at" SWARM_LOCAL_CI=1 FORGEJO_URL="http://$at:3000"
+    export OPENBAO_ADDR="http://$at:8200" FORGEJO_SERIES=
+    nothing() { (cd "$work/new" && compose "--profile forgejo down --volumes") > /dev/null 2>&1; }
+    after() {
+      "$RUNTIME" rm -f "$P-bao" > /dev/null 2>&1
+      nothing
+    }
+    mkdir "$work/old" "$work/new"
+    git archive "$BEFORE" | tar -x -C "$work/old"
+    git ls-files -z -co --exclude-standard | tar --null -T - -cf - | tar -xf - -C "$work/new"
+    after # what a run that was cut off left
+    "$RUNTIME" run -d --name "$P-bao" -p "$at:8200:8200" "$(awk -F '\t' '/^openbao\/openbao:/ { print $1 "@" $2 }' deploy/images.lock)" \
+      server -dev -dev-root-token-id=dev-root -dev-listen-address=0.0.0.0:8200 > /dev/null || die "no OpenBao"
+    provision() { # $1 = tree, $2 = the series it has to be
+      (cd "$work/$1" && ./scripts/forgejo_provision.sh) > "$work/said" 2>&1 || { cat "$work/said"; die "provision: $1"; }
+      server="$("$RUNTIME" ps -q --filter "label=com.docker.compose.project=$P" --filter label=com.docker.compose.service=forgejo)"
+      "$RUNTIME" exec "$server" forgejo --version | tee "$work/version"
+      grep -q "version $2\." "$work/version" || die "that is no Forgejo $2"
+      printf 'user = "swarm-admin:%s"\n' "$(cat "$work/$1/deploy/.secrets/swarm-admin.password")" \
+        | curl -sf --noproxy '*' -o /dev/null -K - "$FORGEJO_URL/api/v1/user" || die "the saved password is not this server's"
+    }
+    state() { python3 -I "$work/new/tests/fixtures/forgejo/state.py" "$@" "$FORGEJO_URL" "$work/new/deploy/.secrets"; }
+    row() { "$RUNTIME" exec -u git "$server" sqlite3 -readonly /data/gitea/gitea.db "select $1"; }
+    register() { # $1 = how the secret is asked for; the runner's scope afterwards
+      printf %040d 7 | "$RUNTIME" exec -i -u git "$server" forgejo forgejo-cli actions register "$1" ${2:+"$2"} \
+        --scope swarm/sandbox-repo --name local --labels swarm-gates > /dev/null || die "the runner is not registered"
+      row "name || ' ' || owner_id || ' ' || repo_id from action_runner"
+    }
+    mkdir -p "$work/old/deploy/.secrets"
+    provision old 11
+    cp -R "$work/old/deploy/.secrets" "$work/new/deploy/"
+    ruled() { # $1 = tree: the checker's rights and the rule on `integration`, as its forgejo-gates sets them
+      local what
+      for what in access on; do
+        "$RUNTIME" run --rm -i --network host -e "FORGEJO_URL=$FORGEJO_URL" -e FORGEJO_OWNER=swarm -e FORGEJO_REPO=sandbox-repo \
+          -v "$work/$1/scripts/forgejo_admin.py:/app/scripts/forgejo_admin.py:ro" "$AGENT_TAG" \
+          python scripts/forgejo_admin.py "$what" < "$work/new/deploy/.secrets/swarm-admin.token" || die "the rules cannot be set"
+      done
+    }
+    ruled old
+    state make || die "no data on 11"
+    hook=/data/git/repositories/swarm/sandbox-repo.git/hooks/pre-receive.d/swarm-protect
+    "$RUNTIME" exec -i -u git "$server" sh -c 'cat > "$1" && chmod 755 "$1"' _ "$hook" < "$work/new/deploy/forgejo/pre-receive-swarm-protect.sh"
+    register --secret-stdin -
+    state read > "$work/on11.json" || die "11 does not answer"
+
+    provision new 15
+    ! grep -E '^(forgejo-provision: (created|seeded|gave|installed)|changed: )' "$work/said" || die "15 did not have it all"
+    grep '^forgejo-series: ' "$work/said" || die "the terminal does not say whose data these are"
+    state read > "$work/on15.json" || die "15 does not answer"
+    state same "$work/on11.json" "$work/on15.json" || die "15 does not have what 11 had"
+    "$RUNTIME" exec -u git "$server" cat "$hook" | cmp - deploy/forgejo/pre-receive-swarm-protect.sh || die "the hook is another"
+    ! ruled new | grep '^changed: ' || die "the rules were not all there"
+    register --secret-stdin=true | tee "$work/runner"
+    repo_id="$(row "id from repository where lower_name = 'sandbox-repo'")"
+    [ "$(cat "$work/runner")" = "local 0 $repo_id" ] || die "the runner is not the repository's alone"
+    state push after-15 || die "the bot cannot push on 15"
+    if [ "$1" = carried ]; then
+      say "what 11 had is there on 15"
+      exit 0
+    fi
+    # chosen again: what 11 had, without what came later; then 15 again, with what it had
+    FORGEJO_SERIES=11 provision new 11
+    grep '^forgejo-series: ' "$work/said" || die "the terminal does not say whose data these are"
+    state read > "$work/again.json" || die "11 does not answer"
+    state same "$work/on11.json" "$work/again.json" && state same "$work/again.json" "$work/on11.json" \
+      || die "11 does not have what it had, or more"
+    register --secret-stdin=true
+    state push after-11 || die "the bot cannot push on 11"
+    provision new 15
+    state read > "$work/last.json" || die "15 does not answer"
+    grep -q after-15 "$work/last.json" || die "15 lost what was made on it"
+    ! grep -q after-11 "$work/last.json" || die "what was made on 11 is mixed into 15's"
+    FORGEJO_SERIES=11 provision new 11
+    state read > "$work/last.json" || die "11 does not answer"
+    grep -q after-11 "$work/last.json" || die "11 lost what was made on it"
+    [ "$("$RUNTIME" exec "$server" ls /kept | tr '\n' ' ')" = "11 15 " ] || die "not both are kept"
+    # and on a machine that began with 15: 11 is another server, with accounts of its own
+    nothing
+    provision new 15 > /dev/null
+    FORGEJO_SERIES=11 provision new 11 > /dev/null
+    grep 'it begins empty' "$work/said" || die "11 has something nobody made on it"
+    provision new 15 > /dev/null
+    grep 'the password of swarm-admin is' "$work/said" || die "the password is still 11's"
+    say "11 can be chosen, with what it had and from nothing"
+    ;;
+  *) echo "usage: lane_d_proofs.sh tools|checksum|containerfile|unchanged|gate|services|sealed|canon|alone|pull|carried|eleven" >&2; exit 2 ;;
 esac

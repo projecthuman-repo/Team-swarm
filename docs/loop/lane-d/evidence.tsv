@@ -7,3 +7,8 @@ D1 a tool with a wrong checksum fails the build	PASS	46f724baa8d7170d5be73bfa054
 D1 every tool answers in its image	PASS	46f724baa8d7170d5be73bfa054f79cd248034af	141	2026-12-30T02:10:45Z
 D1 a containerfile is built on the agent image and checked	PASS	46f724baa8d7170d5be73bfa054f79cd248034af	123	2026-12-30T02:12:48Z
 D1 an image built with none of this is what it was	PASS	46f724baa8d7170d5be73bfa054f79cd248034af	21	2026-12-30T02:13:09Z
+D2 tests	PASS	59b37ecbaef80ee362501c4afd16dd566545febd	28	2026-12-30T02:16:28Z
+D2 the gate is green beside Postgres and a stream	PASS	59b37ecbaef80ee362501c4afd16dd566545febd	22	2026-12-30T02:16:50Z
+D2 every service answers and starts fresh for each run	PASS	59b37ecbaef80ee362501c4afd16dd566545febd	37	2026-12-30T02:17:27Z
+D2 no public address answers from inside a service	PASS	59b37ecbaef80ee362501c4afd16dd566545febd	11	2026-12-30T02:17:38Z
+D2 a profile without services is judged as before	PASS	59b37ecbaef80ee362501c4afd16dd566545febd	26	2026-12-30T02:18:05Z
