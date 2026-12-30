@@ -67,3 +67,11 @@ first-given:
 	@./scripts/repos.sh first swarm
 first-kept:
 	@./scripts/repos.sh first '$(firstword $(filter codex-engine engines chat,$(MAKECMDGOALS)))'
+
+# --- C2: GitHub, in -----------------------------------------------------------------------
+# The target `sync` of the Makefile was `uv sync` before; which of its two halves is meant
+# is decided in scripts/sync.sh. Without this file it is `uv sync` alone
+SYNC_SOURCE = @./scripts/sync.sh
+SYNC_GIVEN = $(findstring command line,$(origin GROUPS) $(origin EXTRAS))$(findstring environment,$(origin GROUPS) $(origin EXTRAS))
+sync-words = $(foreach w,REPO BRANCH SETTLED REWRITTEN,$(w)= $(call repo-word,$(w)))
+sync-skips = $(shell GIVEN="$(SYNC_GIVEN)" $(sync-words) ./scripts/sync.sh skip $(1))

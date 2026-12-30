@@ -31,19 +31,37 @@ trap 'rm -rf "${work:?}"' EXIT
 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader \
   GIT_CONFIG_VALUE_0="Authorization: token $(cat "$SECRETS/swarm-bot.token")" \
   no_proxy=localhost NO_PROXY=localhost GIT_LFS_SKIP_SMUDGE=1 \
-  git clone -q --depth 1 --branch integration \
+  git clone -q --depth 1 --branch "${TARGET_BRANCH:-integration}" \
   "http://localhost:3000/$(active_owner)/$repo.git" "$work/repo"
+trees=repo
+if [ -n "${TARGET_COMMIT:-}" ]; then # lane C, make sync: exactly that commit
+  [ "$(git -C "$work/repo" rev-parse HEAD)" = "$TARGET_COMMIT" ] \
+    || die "$TARGET_BRANCH is not at $TARGET_COMMIT any more"
+  # and the dependencies of integration beside its own, for the pull requests that are open
+  as_admin clone -q --depth 1 --branch integration "$(copy_url)" "$work/also"
+  trees="repo also"
+fi
 mkdir "$work/context"
-# shellcheck disable=SC2016 # expanded inside the container
-tar -C "$work/repo" -cf - . | "$RUNTIME" run --rm -i --network none "$AGENT_TAG" sh -c '
+# shellcheck disable=SC2016,SC2086 # expanded inside the container; one tree a word
+tar -C "$work" -cf - $trees | "$RUNTIME" run --rm -i --network none "$AGENT_TAG" sh -c '
   set -e
-  mkdir /tmp/repo /tmp/context && tar -xf - -C /tmp/repo
+  mkdir /tmp/context && tar -xf - -C /tmp
   python scripts/target_image.py /tmp/repo --tag "$1" --context-only /tmp/context --args-file /tmp/context/args >&2
+  if [ -d /tmp/also ]; then
+    mkdir /tmp/more
+    # a help for others, and nothing to end this for
+    python scripts/target_image.py /tmp/also --tag "$1" --context-only /tmp/more > /dev/null 2> /tmp/why \
+      || echo "note: without the dependencies that integration has now: $(tail -1 /tmp/why)" >&2
+    for one in /tmp/more/deploy/target/deps/*/; do # each named by its content
+      to=/tmp/context/deploy/target/deps/"$(basename "$one")"
+      if [ -d "$one" ] && [ ! -e "$to" ]; then cp -r "$one" "$to"; fi
+    done
+  fi
   tar -C /tmp/context -cf - .' _ "$tag" 2> "$work/said" > "$work/context.tar" || {
   grep -v '^  ' "$work/said" | tail -3 >&2
   exit 1
 }
-grep 'is not in deploy/images.lock' "$work/said" || true # a Node nobody proved here
+grep -e 'is not in deploy/images.lock' -e '^note: ' "$work/said" || true # a Node nobody proved here
 tar -C "$work/context" -xf "$work/context.tar"
 args=()
 while IFS= read -r line; do [ -z "$line" ] || args+=("$line"); done < "$work/context/args"

@@ -33,3 +33,16 @@ of 4.4 is removed. Lane A folds it into `docs/loop/LEDGER.md`.
 | `make start`: a further repository whose image or local check fails has no containers and is named by `status` and `repos`; the first one's failure ends the command as in 4.4 | generated (new) | C1 |
 | `make add-repo`: when the target image does not start at all, it says so instead of calling the base red | repaired | C1 |
 | `SWARM_REPOS_AT_ONCE`, `SWARM_REPO_WORKERS` (a user's), `SWARM_REPO_KEY`, `SWARM_REPOS` (set by the scripts) | generated (new) | C1 — `.env.example` |
+| `make add-repo SRC=<address>` reads a private repository, by http(s) or SSH, with this machine's own git or `gh` login | extended | C2 — a public one is read without a login, as in 4.4 |
+| `make sync` brings the source's new commits in where a swarm runs; `make sync REPO=` always, `make sync GROUPS=… EXTRAS=…` never | extended | C2 — `GROUPS="agent dev"`, no started swarm, or no `mk/lane-c.mk`: 4.4's `uv sync` |
+| `scripts/source_lib.sh`, `scripts/sync.sh`, `scripts/forgejo_sync.py`, `tests/git_host.py`, `tests/test_lane_c_sync.py`, `tests/test_lane_c_gate.py` | generated (new) | C2 |
+| the branches `sync/main`, `sync/integration`, `sync/image`, `sync/source` in a copy, `settle/…` that a human pushes there; the notes `deploy/.local/branch/`, `source-at/`, `image-of/`, `offered/` | generated (at run time) | C2 — the branches are gone when merged, the notes with `make remove-repo DATA=delete` |
+| `scripts/target_build.sh`: `TARGET_BRANCH` and `TARGET_COMMIT`, the branch and the commit an image is made from, with the caches of `integration` beside | extended | C2 — unset: `integration`, as 4.4. Lane D owns the file |
+| `agent/merged_lockfiles.py`; `prepare_dependencies(lockfiles=)`, `ci_sandbox` and `ci_checker`: the check of a pull request the bot did not open looks for the dependencies of the merge | generated, extended | C2 — the bot's own, and a first lockfile that no image has the cache of: as 4.4 |
+| `deploy/forgejo/pre-receive-swarm-human.sh`: the bot may not push `sync/…` or `settle/…`, and the checker may not merge into `main` either | extended, repaired | C2 — a human's rights are as they were |
+| `deploy/forgejo/reference-transaction-swarm-human.sh`: `main` and `integration` are not deleted or renamed away over the API, `sync/main` and `sync/integration` not before they are merged | generated (new), repaired | C2 — git's own housekeeping goes on; an administrator takes the file out of the repository's `hooks/` to do it by hand |
+| `agent/ci_checker.py` looks again, after the check, into which branch the pull request goes | repaired | C2 — one that stays with `integration`: as 4.4 |
+| every script that reads `scripts/product_lib.sh` drops the `GIT_…` that a hook or an alias of git's sets | repaired | C2 |
+| `make add-repo` runs no hook of this machine's in its own clone | extended | C2 |
+| the notes `deploy/.local/settled/` | generated (at run time) | C2 — `make remove-repo DATA=delete` |
+| `scripts/plain_text.py`: titles that call nobody and close nothing | generated (new) | C2, C3 |

@@ -368,8 +368,9 @@ EXTRAS ?=
 lock: ## uv lock + regenerate every requirements*.txt from uv.lock (idempotent)
 	./scripts/lock_export.sh
 
-sync: ## uv sync --frozen GROUPS="agent dev" EXTRAS="embeddings" (never agent + ingest)
-	uv sync --frozen $(foreach g,$(GROUPS),--group $(g)) $(foreach e,$(EXTRAS),--extra $(e))
+sync: ## the source's new commits into the swarm's copy [REPO=<name>]; for its developers: uv sync --frozen GROUPS="agent dev" EXTRAS="embeddings" (never agent + ingest)
+	$(if $(call sync-skips,python),,uv sync --frozen $(foreach g,$(GROUPS),--group $(g)) $(foreach e,$(EXTRAS),--extra $(e)))
+	$(if $(call sync-skips,source),,$(SYNC_SOURCE))
 
 torch-cpu-lock: ## enable CPU torch wheels for the torch extras and re-lock (needs download.pytorch.org)
 	./scripts/torch_cpu_lock.sh

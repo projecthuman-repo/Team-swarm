@@ -1194,15 +1194,18 @@ def lockfile_key(repo: str, path: str) -> str:
         return hashlib.sha256(f.read()).hexdigest()
 
 
-async def prepare_dependencies(repo: str, env: dict, base: str, root: str) -> dict:
+async def prepare_dependencies(
+    repo: str, env: dict, base: str, root: str, lockfiles: list[str] | None = None
+) -> dict:
     """Make the cache of every lockfile at `base` available to the gate:
     `node_modules` linked beside its lockfile, a venv's bin first on PATH.
     Returns the environment for the engine and the gate; a lockfile without a
-    cache is DependencyError."""
+    cache is DependencyError. `lockfiles`: instead of those at `base` (lane C,
+    agent/merged_lockfiles.py)."""
     env = dict(env)
     exclude = []
     venvs = []
-    for path in await lockfiles_at(repo, env, base):
+    for path in await lockfiles_at(repo, env, base) if lockfiles is None else lockfiles:
         cache = os.path.join(root, lockfile_key(repo, path))
         kind = lockfile_kind(path)
         if kind in ("npm", "pnpm", "yarn"):

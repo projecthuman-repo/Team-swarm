@@ -87,6 +87,23 @@ repository as in 4.4. Adding one that is there makes it the one the commands use
   task's is. Repaired in C1.
 - 4.4 has a `make sync` already: `uv sync --frozen`, for who works on the swarm itself.
 
+## LC-5 — C2: one `make sync`, both meanings
+
+The post asks for `make sync [REPO=]`; the target exists (LC-4), and no command of 4.4 may
+go. So `make sync` does what each asker means and nothing is taken away:
+
+| said | the Python environment (4.4) | the source's new commits |
+|---|---|---|
+| `make sync` | yes; not where a swarm runs and no `.venv` is there | yes, where a swarm of this checkout runs and works on a repository that has a source |
+| `make sync REPO=x` | no | of `x` |
+| `make sync GROUPS=…` or `EXTRAS=…` | yes | no |
+
+On a machine without a started swarm the plain command is 4.4's to the letter. The one
+exception in the table is for somebody who uses the swarm and does not develop it: whoever
+asks for new commits is not handed 1.2 GB of Python packages. It says so in a line, with
+the switch that asks for them: `make sync GROUPS="agent dev"`. `BRANCH=`, `SETTLED=` and
+`REWRITTEN=` are the source's as `REPO=` is.
+
 ## LC-6 — C1: how a job finds the checker of its repository
 
 The workflow of a repository names `http://${GATE_CHECKER:-gate-checker}:8300`; the runner of
@@ -136,3 +153,100 @@ registry spells it.
 changes hands as in 4.4, but not while tasks of the first owner's wait. `make swarm` for a further one is
 refused, and so are `engines`, `codex-engine` and `chat` for any but the first. With
 `SWARM_REPOS_AT_ONCE=0` there is no first place, and the shell's name always wins, as in 4.4.
+
+## LC-9 — C2: how the source's commits come in
+
+**The login is this machine's own, tried in this order:** none (as a public repository is
+read, so a login is not sent where none is needed), git's helpers and SSH keys, then `gh auth
+git-credential`. Nothing is asked for, printed or stored; an address with a password or a
+token in it is refused.
+
+**`main`** goes on to the source's commit, by a pull request of `sync/main` that is merged as
+a fast-forward or not at all. Where a human has merged the swarm's work into the copy's
+`main`, the two are joined in a merge commit made here; `main` is never set back and never
+forced. An issue of the copy that a message of the source closes on the way (`Fixes #7`
+means the source's 7) is opened again.
+
+**`integration`** takes the same commits by a pull request of `sync/integration`, joined
+beforehand with what the swarm has merged, so that the check judges the result. `make sync`
+merges it when the job's status and the checker's approval are there for exactly that commit,
+again as a fast-forward. If `integration` moved meanwhile, it begins again, five times at
+most. The checker does not merge it by itself, because only the swarm's own pull requests
+are its to merge; and where the source changes the files that define the checks, which the
+rule leaves to a human, the human is the one who typed `make sync`. For that case alone
+Forgejo is asked with `force_merge`, so everything the rule wants is judged here first: a
+status that the bot's token has set does not count, a dismissed approval neither, anybody's
+request for changes stops it, and each try is judged anew.
+
+**Where a pull request goes into is looked at each time it is read.** The bot can turn one of
+them to `main` through the API, before the check, during it or before the merge. `make sync`
+and the checker both ask for the branch again after the check; and the server's hook refuses
+the bot and the checker a merge into `main` whatever the pull request says. Between the last
+look and the merge is a moment in which `integration` or `main` can still move. The hook then
+refuses the merge, for whoever asks for it, because what was judged is not what would go in; and
+it begins again. The bot can rename no branch to or from `main`, `integration`, `sync/…` or
+`settle/…`. Nor can anybody delete `sync/main` or `sync/integration` before its commits are where
+they belong: the hook knows by these branches what is for which one, and without the branch, in the
+moment of the merge, `main` would have taken what nobody had promoted. Where the commits came there
+another way (a human merged them by hand), what was offered is let go of by the next `make sync`:
+it sets the branch to where it was to go, and deletes it then.
+
+**A commit that somebody else put on an offer is not lost, and not taken in either.** `make sync` notes
+what it puts on `sync/main` and `sync/integration` (`deploy/.local/offered/`). Before it writes over
+one of them it gives whatever it did not put there a branch `settle/…` of its own, and says how to
+have it in: `SETTLED=`, which works after the source's commits have arrived as well. It does not ask
+whose commit it is: a human in Forgejo is `swarm-admin` too. It writes over what it looked at and nothing
+that came there since, and a commit named in `SETTLED=` that has no branch gets one as well.
+
+**What is merged is made here, each time, from three commits:** the source's, `main`'s and
+`integration`'s. A `sync/…` branch in the copy is written and never read, because the bot may
+push to the copy (its hook refuses it those names besides). An earlier run's commit counts
+only where it is this very merge, tree and parents, or that with empty commits on top, and
+its check has not failed; after a failure an empty commit makes it another one, because a
+verdict stays with its commit.
+
+**The one thing a human's hands may add is a commit they name in full**,
+`make sync SETTLED=<main|integration>:<commit>`: what they made of a conflict or of a red
+check. The issue prints the commands, with the branch called after the two commits it joins, so that
+a second conflict does not meet the branch of the first. Everything that a later run needs to
+hear again (`SETTLED=`, `REWRITTEN=`, `BRANCH=`) stands in the command that is printed. What is settled
+goes the same way through the same check, and the two files below are put back into it. A
+commit for `main` that has work of `integration` nobody has promoted is refused: it was made
+for the other branch.
+
+**The swarm's two files.** `.forgejo/workflows/swarm-gates.yaml` stays the swarm's. A
+`.swarm/checks.toml` does not go because the source has none, and a proposed one gives way
+to the source's own; everything else git joins as any file.
+
+**The image first.** Where the new commits change a lockfile or the profile, the target image
+is made from exactly the commit that is checked, and with the caches of `integration`'s
+lockfiles beside its own for the pull requests that are open. It is refused while tasks of
+that repository are under way, waits until no check is, and is made from `integration` again
+when the check is red. The workers, and the engines where it is the first
+repository, go onto it when the commits are in, also where somebody else merged them. An
+image of the developer's own is left alone and said so. The check
+of a pull request that the bot did not open looks for the dependencies of the merge, not of
+the base (`agent/merged_lockfiles.py`); the profile stays the base's, and the bot's own pull
+requests are checked as before.
+
+**A source whose history was written anew** stops everything before anything is changed: the
+commit that was read last is noted before anything of it arrives, and where the source no
+longer has what did arrive of it, an issue lists that. For a copy without a note (one that
+4.4 added) it is what `main` has that is neither the source's nor of an account of this
+Forgejo. `REWRITTEN=<commit>` joins the two. Without this the copy would keep a commit that was
+taken back for a reason, and `make publish` would return it. `BRANCH=` with another branch than
+the one that is followed is another line of work, and no history written anew.
+
+**A folder that 4.4 added has no note of its branch.** The one that is checked out there is
+taken when it is `main`, `master`, the default branch of its own origin or the only one;
+otherwise, and where none is checked out, the command asks for `BRANCH=`, since a developer may have
+a try checked out.
+
+**This machine's git settings** stand where they are the developer's: how the source is
+reached. In what is joined and pushed to the copy they do not, nor do hooks. What git tells
+the commands that it calls itself (`GIT_DIR` and its like) is dropped at the start of every
+script here: from a hook or an alias it would turn each git command to that repository.
+
+**A conflict or a red check** opens one needs-human issue in the copy, for each branch and
+kind one, with the text of the last run, and closed by the run that finds it settled. A job
+that ended without the checker's word is no red check: it is made again.

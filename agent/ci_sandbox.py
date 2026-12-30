@@ -9,7 +9,8 @@ request leaves behind — a file, a process, an environment — meets the next.
 
 One connection on a unix socket, from agent/ci_checker.py:
     in   one JSON line {"base": <commit>, "head": <commit>, "size": <bytes>},
-         then a git bundle of that size
+         then a git bundle of that size; "human": true for a pull request that the
+         swarm did not open, whose lockfiles count (lane C)
     out  one JSON line {"green", "stage", "output", "stages": {…}}, sent only when
          every process the checks started is dead
 The gate is the agents' own (agent/gate_entry.py: the profile read from the base
@@ -86,15 +87,18 @@ def stage_of(green: bool, timings: dict) -> str:
     return "setup"
 
 
-async def gate(base: str, env: dict) -> dict:
+async def gate(base: str, env: dict, human_head: str = "") -> dict:
     from agent import sandbox
     from agent.gate_entry import _gate
+    from agent.merged_lockfiles import after_the_merge
 
     args = argparse.Namespace(repo=REPO, base=base, verify_cmd="")
     timings: dict = {}
     failed: list[str] = []
     sandbox._FAILED_CHECKS.set(failed)
     try:
+        if human_head and sandbox.deps_root():  # lane C
+            args.lockfiles = await after_the_merge(REPO, env, base, human_head, sandbox.deps_root())
         green, output = await asyncio.wait_for(_gate(args, env, timings), GATE_TIMEOUT_S)
     except TimeoutError as err:
         green, output = False, f"{err or f'{GATE_TIMEOUT_S} s are over'} (a time limit)"
@@ -124,7 +128,8 @@ def serve(conn: socket.socket) -> None:
             subprocess.run(cmd, check=True, env=env, stdin=subprocess.DEVNULL, timeout=600,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)  # fmt: skip
         os.unlink("/tmp/bundle")  # nosec B108
-        result = asyncio.run(gate(request["base"], env))
+        human = {"human_head": request["head"]} if request.get("human") else {}
+        result = asyncio.run(gate(request["base"], env, **human))
     except (subprocess.SubprocessError, OSError) as err:
         said = getattr(err, "output", None) or err
         result = {"green": False, "stage": "setup", "failed": [], "stages": {}, "output": f"{said}"}
