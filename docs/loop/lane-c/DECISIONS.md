@@ -250,3 +250,58 @@ script here: from a hook or an alias it would turn each git command to that repo
 **A conflict or a red check** opens one needs-human issue in the copy, for each branch and
 kind one, with the text of the last run, and closed by the run that finds it settled. A job
 that ended without the checker's word is no red check: it is made again.
+
+## LC-10 — C3: what goes out
+
+**The home** is the address the repository was added from, or the push address of `origin`
+of the checkout, read and written with the logins that this checkout is set up with. An
+address with a password or a token in it is refused, also where it stands as the user's name.
+Where this machine's git has another address for it (`insteadOf`, `pushInsteadOf`), that is the one
+that is looked at, read, pushed to and named, and all four are one: each is asked of the same made-up
+remote (`swarm-home`), since git has rules that hold for a remote and not for a bare address
+(`pushInsteadOf`, `includeIf "hasconfig:remote.*.url:…"`). A rule that holds in the folder of
+the swarm's own checkout alone (`includeIf`, its `.git/config`) counts for none of them. `gh`'s token for Enterprise Servers
+(`GH_ENTERPRISE_TOKEN`) is one for every such server in `gh`'s eyes, so it is given to `gh` only for
+the host that `GH_HOST` (of the shell or of `deploy/.env`) or `GITHUB_HOST` names; where it was
+kept back, and the home then refused every login that there was, the message says so, and for whom
+the token would have to be. Not after another failure, nor where git reads the address by SSH, nor where one of the two names a server: there
+the hint would talk somebody into giving a company's token to another server.
+**The branch** is `swarm/integration`; `BRANCH=` takes another one, which has to begin with
+`swarm/`. A default branch is refused by its name as the home states it, whatever it is
+called, and so is a branch that is another name for one. A server that speaks only git's first
+protocol does not say which branches are such names: there another branch at the same commit
+is refused, since it could be one.
+
+**Never forced, not even its own.** The post allows to force a branch that the swarm made;
+that is not needed, because `integration` only goes forward, and it is not done, because
+nothing at the home says who made a branch. One with commits of its own is refused with the
+way out, and one that moves between the look and the push is refused by git.
+
+**The pull request** is opened, or its text renewed, by `gh` where that is signed in to that
+host; one from a fork with a branch of the same name is not taken for it. Without `gh` the
+address of the page is printed and the text is kept in `deploy/.local/publish/`. The text
+lists what the home's default branch does not have, by the merge commits; so the home should
+merge it with a merge commit. Titles are written so that they call nobody and close nothing,
+and without addresses and tokens that mean something only here; only an issue of the home
+that a task came from is named with `Closes`.
+
+**Whose each commit is** is asked of every one that would go out, by who committed it and by
+which merged pull request brought it, not of the branch as a whole: commits that a developer
+had in the checkout and pushed nowhere, or that the source took back since, are named one by
+one, and nothing is pushed until `UNPUSHED=yes`. A pull request that brought them in is no
+work of the swarm's. What was merged and then taken back stands in the text as taken back, or as
+partly taken back where a revert names one of its commits, and closes nothing. git's own message
+says which commit a revert is of, and so does that of Forgejo's button; a revert of the revert
+counts again, also where it is one of the merge that brought the first. What a task's own branch
+tried and took back is not work taken back later. One that says it in other words is not recognised.
+
+**A hook that this machine asks before every push** (`core.hooksPath` of the user or of the
+machine, also by an `includeIf` for this folder, or by the environment (`GIT_CONFIG_COUNT`); one that looks
+for secrets, say) is asked for this
+push too, and may refuse it; what it says is printed. The hooks of the checkout itself are not:
+they stand in its files, and nothing is run from those.
+
+**The commits themselves are not touched:** the branch is `integration`, commit for commit.
+A task called `Fixes #12` has these words in its commit's message too, and GitHub closes its
+own issue 12 when that arrives in a default branch. Such messages are named, in the output
+and in the text, before anybody merges; a mention in a commit's message is not.

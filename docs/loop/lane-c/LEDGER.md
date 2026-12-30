@@ -46,3 +46,4 @@ of 4.4 is removed. Lane A folds it into `docs/loop/LEDGER.md`.
 | `make add-repo` runs no hook of this machine's in its own clone | extended | C2 |
 | the notes `deploy/.local/settled/` | generated (at run time) | C2 — `make remove-repo DATA=delete` |
 | `scripts/plain_text.py`: titles that call nobody and close nothing | generated (new) | C2, C3 |
+| `make publish [REPO=] [BRANCH=swarm/…] [UNPUSHED=yes]`; `scripts/publish.sh`, `scripts/swarm_publish.py`, `tests/test_lane_c_publish.py` | generated (new) | C3 |
