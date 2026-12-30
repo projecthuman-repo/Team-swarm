@@ -74,7 +74,7 @@ def look(pack: Pack, repository: Repository | None) -> None:
     _settings(pack, repository, spans)
     for i in sorted(_text_lines(pack)):
         if m := _QUOTED.match(pack.lines[i]):
-            pack.note(i + 1, f"“{short(m[1].strip(' *~'))}” is quoted or struck out: not read")
+            pack.note(i + 1, f"“{short(plain(m[1]).strip('~'))}” is quoted or struck out: not read")
     for prompt in pack.prompts:
         _acceptance(pack, prompt)
         _elsewhere(pack, prompt)
@@ -170,8 +170,9 @@ def _settings(pack: Pack, repository: Repository | None, skip: set[int]) -> None
 def _row(pack: Pack, repository: Repository | None, at: int, columns: dict[int, str]) -> None:
     """A row of a table with a column of engines: what it says of its prompt, or of any."""
     row = [plain(cell) for cell in cells(pack.lines[at])]
-    numbers = {re.sub(r"^(?:prompt|p)?\s*#?", "", cell.lower()) for cell in row[:1]}
-    mine = [p for p in pack.prompts if {p.number.lower(), row[0].lower()} & numbers]
+    first = row[0].lower()
+    called = (first, re.sub(r"^(?:prompt|p)?\s*#?", "", first))
+    mine = [p for p in pack.prompts if p.number.lower() in called or p.title.lower() in called]
     if not mine and set(columns.values()) <= {"model"}:
         return  # a table about models
     for n, key in columns.items():

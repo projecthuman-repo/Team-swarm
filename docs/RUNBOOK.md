@@ -114,7 +114,6 @@ is applied by hand and never by `make migrate`.
 | `016_packs.sql` | `packs` and `pack_prompts`: which prompts of a prompt pack are released, merged or red, and where the pack stands (lane B, `docs/PACKS.md`) |
 | `017_task_engine.sql` | `tasks.engine`, `tasks.model`: the hosted engine a task is routed to and the model it is asked for; empty for the agents' own (lane B) |
 | `018_hosted_runs.sql` | `hosted_runs`: every run of a hosted engine, its cost as the tool reports it, and what is held for the ones still running (lane B, `docs/HOSTED_ENGINES.md`) |
-| `019_hosted_routes.sql` | `hosted_routes` and `hosted_route_calls`: the model gateway's hosted routes, what each has spent under its cap and what is held for requests that are out (lane B, `docs/HOSTED_ENGINES.md`) |
 | `010_lessons_embedder.sql` | `lessons.embedder` (`<backend>:<model>` that wrote each vector); `match_lessons_hybrid()` takes the caller's embedder and ranks dense candidates only among its rows (the four-argument function is dropped) |
 
 **Verify:** `\df match_lessons_hybrid` lists the function; `make

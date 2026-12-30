@@ -992,6 +992,49 @@ def test_a_setting_that_stands_too_low_is_a_problem(body, what):
         assert pack.prompts[0].engine == "local"
 
 
+SHOWN = "# Work\n\n{}\n\n## One\n\nDo it.\n\n### Acceptance\n\n- `test_x`\n\n## Two\nEngine: codex\n\nDo it.\n\n### Acceptance\n\n- `test_y`\n"
+
+
+@pytest.mark.parametrize("above, said", [
+    # a table of the prompts says what they are, or it is a problem
+    ("| Prompt | Engine |\n|---|---|\n| 1 | local |\n| 2 | codex |", ""), ("| Prompt | Engine |\n|---|---|\n| One | claude |", "5: the engine “claude”"),
+    ("| Prompt | Engine | Model |\n|---|---|---|\n| 2 | codex | gpt-5 |", "5: the model “gpt-5”"),
+    ("| Prompt | Tool |\n|---|---|\n| all | claude |", "5: the engine “claude”"), ("| Prompt | Tool |\n|---|---|\n| all | codex |", ""),
+    ("| Model | Price |\n|---|---|\n| claude-opus-5 | high |", ""),  # it is about models
+    ("| Engine | codex |\n| Model | gpt-5 |", "3: the engine “codex”"),
+    # the same repository, however it is written
+    ("Repository: https://example.org/acme/app.git", ""), ("Repo: acme/web", "3: the repository “acme/web”"), ("Role: backend", ""),
+    ("Role: review", "3: the role “review”"), ("Agents: codex", ""), ("The engine codex is fast.", ""), ("Engine codex", "3: the engine “codex”"),
+    ("Model: `app/models/claude.py`", ""), ("Repository: `app/repository.py`", ""),
+])  # fmt: skip
+def test_what_is_said_above_the_prompts_about_where_they_run(above, said):
+    problems, _, _ = told(SHOWN.format(above))
+    assert (
+        problems[:1] == []
+        if not said
+        else problems[0].startswith(said + " stands where it is not read")
+    )
+
+
+def test_a_prompt_in_a_fence_is_text_and_an_example_in_it_is_none():
+    text = "## Prompt 1 — One\n\n````markdown\nEngine: claude\n\n### Context\nc\n\nEngine: codex\n\n```yaml\nengine: codex\nrole: x\n```\n"
+    rest = prompt().partition("### Objective")[2]
+    problems, _, pack = told(HEAD.format("") + text + "### Objective" + rest + "````\n" + END)
+    assert (pack.prompts[0].engine, len(problems)) == ("claude", 1) and problems[0].startswith(
+        "13: the engine “codex”"
+    )
+
+
+@pytest.mark.parametrize("line, what", [
+    ("> **R1 · Old.** Drop it.", "“R1 · Old. Drop it.” is quoted or struck out: not read"),
+    ("~~**R1 · Old.** Drop it.~~", "“R1 · Old. Drop it.” is quoted or struck out: not read"),
+    ("> ## Prompt 1 — Old", "“Prompt 1 — Old” is quoted or struck out: not read"), ("> The team said: soon.", ""),
+])  # fmt: skip
+def test_a_prompt_that_is_quoted_or_struck_out_is_a_note(line, what):
+    problems, notes, _ = told(task(f"Do it.\n\n{line}"))
+    assert (problems, notes) == ([], [f"9: {what}"] * bool(what))
+
+
 def test_a_setting_on_the_line_of_a_row_is_a_problem():
     problems, _, _ = told(
         "# Rows\n\n**R1 · The report.** Engine: codex. Write it. *Accept:* `test_x`.\n"
@@ -1206,6 +1249,23 @@ def test_tests_under_another_heading_than_acceptance_are_read_or_a_problem(title
         names(pack.prompts[0].tests) == ["test_x"]
         or f"“{title}” is not read as acceptance, and it names test_x" in problems[0]
     )
+
+
+@pytest.mark.parametrize("body, accept, problem, note", [
+    # beside the acceptance: gates are missed, tests may be the prompt's own
+    ("### CI\n\nlint, unit", "- `test_x`", "9: “CI” is not read as acceptance, and it names lint, unit", ""),
+    ("### Gates\n\n- `lint`", "- `test_x`\n- Gates: `lint`", "", ""), ("CI gates: `e2e`", "- `test_x`", "9: “CI gates” is not read as acceptance", ""),
+    ("### Tests\n\n- `test_y`", "- `test_x`", "", "9: “Tests” is not read as acceptance, and it names test_y"),
+    ("### Tests\n\n- `test_x` is new", "- `test_x`", "", ""), ("### Tests\n\n- `test_y`", "The page loads.", "9: “Tests” is not read", ""),
+    ("Accept: `tests/test_a.py::test_one` passes.", "The page loads.", "9: “Accept” is not read as acceptance", ""),
+    ("Write it. Done when: `test_y` passes.", "The page loads.", "9: “Done when” is not read as acceptance", ""),
+    ("Write `test_y`.", "The page loads.", "", "5: prompt 1 names no test that has to pass; its text names test_y (line 9)"),
+    ("Write `test_y`.", "Tests: none", "", ""), ("Write `test_y`.", "- `test_x`", "", ""),
+])  # fmt: skip
+def test_tests_and_gates_beside_the_acceptance(body, accept, problem, note):
+    problems, notes, _ = told(task(f"Do it.\n\n{body}", accept=accept))
+    assert [len(problems), len(notes)] == [bool(problem), bool(note)], (problems, notes)
+    assert all(p.startswith(problem) for p in problems) and all(n.startswith(note) for n in notes)
 
 
 def test_a_prompt_without_acceptance_is_a_note_that_names_the_test_in_its_text():
