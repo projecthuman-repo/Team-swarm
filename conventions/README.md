@@ -8,6 +8,8 @@ conventions agents must follow when editing that part of the target repo.
 file each target repository carries to declare how its changes are judged
 (code-quality round Q5). `evaluation.md` is the operator's: how a default
 changes — only on an `ADOPT` from `make compare` (code-quality round Q13).
+`extensions.d/` registers the pieces that somebody added to the swarm, one
+file per group; `make conformance` holds them to their kind (`docs/EXTENDING.md`).
 
 These files are the operator's main steering surface: when an agent
 produces work you would reject, encode the correction here (teacher, not

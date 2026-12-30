@@ -441,3 +441,36 @@ secret and tells nobody apart, so the `ollama` that people write where a key is 
 stays. A secret shorter than four characters is not looked for. In the text stands `[#1]` and
 so on for what was left out: a mark that no value contains. If a secret is in it all the
 same, it is not written.
+
+## LC-13 — C6: what a piece added from outside has to show
+
+**One file for each lane, one table for each piece** (`conventions/extensions.d/<lane>.toml`):
+`kind`, `name`, `entry` (a file, or a part of one), `check` (tests, a `make` target, or a script
+of this repository). `make conformance` first runs what the kind requires and then the
+piece's own `check`; one that runs nothing has not passed (a word after `make` that is no
+target of this repository's make files is the name of a folder, with which make has nothing to do),
+and neither has one that prints a
+secret; and what a requirement says of a piece is not shown where it quotes one. This lane owns
+three kinds and says what they require in `tests/test_lane_c_contracts.py`: a source of tasks turns
+an issue of a home into exactly one task of that home's repository, refuses an agent's container,
+asks nobody without its token and leaves the stream to the outbox; a place results go brings
+`integration` there on a branch of its own, forces nothing and refuses a default branch; a service
+is off as shipped, changes nothing of the swarm's and takes nothing by a name outside the file (a
+network or volume that is `external`, this machine's own, `deploy…`, or named by a variable), is on
+the internal network alone where its file or its Containerfile speaks of an agent, says only words from a list (what is not on it is
+refused, not what is on a list of bad ones) and has no secret written into it. The tests take the
+piece's `entry`, so they hold the next piece of that kind as well. **Every requirement has a bad
+example that breaks it** (`tests/test_lane_c_conformance.py` counts them): this lane's own piece
+had passed one that asked for nothing, because the played home had nothing to deliver.
+
+**`ingest()` is told whose the issues are.** The first version of the guide forgot to say that it
+took the repository from two variables of the module: a source written from it would have given
+the work of one repository to the agents of another, and ended well. Now an issue with a key of
+its own and no repository is refused.
+
+**A kind it does not know is run by its own `check` and nothing else.** Lanes B and D register
+kinds of their own, and their rules are theirs to write; that is said in the output, so that
+nobody takes a green line for more than it is.
+
+**A piece never changes a default.** A default changes by the rule of
+`conventions/evaluation.md`: recorded runs of the pack, both ways, and a human.
