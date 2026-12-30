@@ -123,6 +123,18 @@ key.
 - **Code under test can fake its own result** inside its own process, for example by ending
   it with success before the tests ran. The agents' gate and the check of the pull request
   both have this limit.
+- **The git server does not hold the swarm's bot to its own branches.** The swarm's program
+  pushes only `feature/…`. The server itself refuses the bot at `main`, at `integration` and
+  at the files that define the checks, and nowhere else: whoever has the bot's token can
+  make, change and delete other branches in the local copies, and make tags. Your own
+  checkout and GitHub are not reached by it.
+- **Every agent's container can read the whole secret store.** On one machine, the setup
+  `make start` makes, each agent holds the store's master key. The model's program and the
+  code it writes run in that container, so they could read whatever is stored there: the
+  bot's token, and the keys of chat bots or of a hosted model if you stored any. They have no
+  way to the internet, but could write what they read into a change. Store no key there whose
+  loss would harm you.
+- Both are to be closed in 4.5.0.
 - **An agent can keep the checker busy** or fill its queue. That delays other pull
   requests; it merges nothing.
 - One repository is active at a time, and on a processor one task is at the model at a time.

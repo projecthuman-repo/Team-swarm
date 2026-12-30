@@ -152,9 +152,23 @@ Forgejo needs its own:
 - **Branch protection** on `integration` and `main`. A job reports as
   `<workflow> / <job> (<event>)`: require `* / gates (*)`, not `gates` (D-107). Forgejo 11's
   support ended in July 2026; the next long-term version is 15, not tried here.
-- **A token for each service.** In this development setup every agent can read OpenBao with one
-  token, and code it runs could disturb the database or the queue. It cannot merge anything
+- **A token for each service.** In this development setup every agent holds the secret store's
+  root token, and code it runs could disturb the database or the queue. It cannot merge anything
   (D-107); on a machine others use, give each service its own.
+
+## 4a. Two things 4.4.0 leaves open (D-113)
+
+Nothing to do for the release. Know them before you store a key or let others use the machine.
+Both were tried on the running swarm on 2026-12-30, and both are rows of release 4.5.0.
+
+- **The server does not bound the bot's token to `feature/*`.** With that token, Forgejo
+  refused a push to `main` and to `integration`. It accepted a branch outside `feature/`, a
+  tag, and the deletion of a branch, by git and by its API. The swarm's own code pushes only
+  `feature/*`; what is missing is the server's refusal, should the token get into other hands.
+- **On Tier A, the setup on one machine, every agent container holds the root token of the
+  secret store.** From inside one, the entries for the bot and for the chat bots could be read.
+  The engine and the code it writes run there. So until 4.5.0 put no key into the store that
+  matters elsewhere: no hosted model's key, no GitHub token.
 
 ## 5. For each further repository
 

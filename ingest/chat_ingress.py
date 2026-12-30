@@ -125,7 +125,8 @@ async def telegram_loop(pool: asyncpg.Pool) -> None:
                     )
                     log.info("telegram -> task %s", tid)
         except requests.RequestException as err:
-            log.warning("telegram poll failed, retrying: %s", err)
+            # requests names the address, and Telegram's holds the token
+            log.warning("telegram poll failed, retrying: %s", str(err).replace(token, "***"))
             await asyncio.sleep(POLL_S)
 
 

@@ -1,8 +1,8 @@
 """OpenBao secret leasing (Hard Rule 7): secrets are leased, short-TTL,
 and never baked into images or env files.
 
-Tier A: `openbao server -dev` from deploy/compose.yaml; seed with
-    bao kv put secret/swarm/forgejo token=<bot-token>
+Tier A: `openbao server -dev` from deploy/compose.yaml; seeded as
+docs/RUNBOOK.md section 7 says.
 Tier B: the openbao-k8s agent injector renders the secret into the pod
     (see deploy/k8s/agent-backend.yaml annotations); in that case we read
     the injected file instead of calling the API.
@@ -11,12 +11,36 @@ Tier B: the openbao-k8s agent injector renders the secret into the pod
 from __future__ import annotations
 
 import os
+import urllib.parse
 
 import requests
 
 OPENBAO_ADDR = os.environ.get("OPENBAO_ADDR", "http://localhost:8200")
 OPENBAO_TOKEN = os.environ.get("OPENBAO_TOKEN", "dev-root")
 INJECTED_DIR = os.environ.get("OPENBAO_INJECTED_DIR", "/bao/secrets")
+
+
+def git_auth(env: dict, remote: str, secret: str) -> dict:
+    """`env` for the one git command that talks to `remote` over HTTP: the token
+    goes in as configuration from the environment (git 2.31 or later), bound to that
+    server, so it is in no command line and in no .git/config. Configuration
+    `env` already carries stays. A token the server refuses is a failure: git asks
+    nobody else, and leaves the logins of this machine's user alone."""
+    at = urllib.parse.urlsplit(remote)
+    if not secret or at.scheme not in ("http", "https"):
+        return env
+    n = int(env.get("GIT_CONFIG_COUNT") or 0)
+    server = f"{at.scheme}://{at.netloc.rpartition('@')[2]}/"
+    return {
+        **env,
+        "GIT_CONFIG_COUNT": str(n + 2),
+        f"GIT_CONFIG_KEY_{n}": f"http.{server}.extraHeader",
+        f"GIT_CONFIG_VALUE_{n}": f"Authorization: token {secret}",
+        f"GIT_CONFIG_KEY_{n + 1}": "credential.helper",
+        f"GIT_CONFIG_VALUE_{n + 1}": "",
+        "GIT_ASKPASS": "",
+        "GIT_TERMINAL_PROMPT": "0",
+    }
 
 
 def lease_secret(name: str, field: str = "token") -> str:

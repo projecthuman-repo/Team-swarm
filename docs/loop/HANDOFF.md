@@ -4,15 +4,16 @@ Rewritten every turn, under 40 lines. The charter is `PRODUCT.md` (P0–P8); the
 finish round before it is closed (`FINISH.md`), and `make finish-check` must still
 end `FINISH-CHECK: OWNER 3`, rows F5, F8, F9, when P6 is recorded.
 
-**Now:** a last reading found faults in recorded code; they are fixed (D-111), so every
-recording is done again on the new code: rec1 to rec4 (`docs/loop/logs/`, git-ignored), that
-is P1 to P5, both suites, the short steps, the walkthrough. **Q13 is lane Q's** (D-112): do
-not start it before P7 is recorded; a Q13 of `1a99134` or earlier is stale. Then the
-side-by-side report, `make start`, both checks, P8. After P8: `docs/loop/lane-a/CHARTER.md`,
-branch `feature/phc-fit` from the closing commit.
+**Now:** the owner had the bot's token taken off every command line (D-113, 2026-12-30), so
+every recording is done again on that commit: `docs/loop/logs/recall.sh` (ci-local, P1 to P5,
+the suite, the short steps), then `rec4.sh`, the walkthrough. **Q13 is lane Q's** (D-112): do
+not start it before P7 is recorded. Then the side-by-side report, `make start`, both checks,
+P8. After P8: `docs/loop/lane-a/CHARTER.md`, branch `feature/phc-fit` from the closing commit.
 
-**To lane Q:** take the newest commit of `feature/code-quality` that holds D-111, not
-`1a99134`: the code changed on 2026-12-29 at about 22:45 UTC.
+**To lanes B and C:** where to store the hosted key and the GitHub token: `lane-a/HANDOFF.md`.
+
+**To lane Q:** take the newest commit of `feature/code-quality` that holds D-113 and the limit in `scripts/forgejo_setup.sh`. A Q13 on
+anything earlier, `91c921f`, `08e1695` and `1a99134` included, is stale: the agent's code changed.
 
 **The verdict:** `make product-check 2>/dev/null`, last line.
 
@@ -21,8 +22,8 @@ machine's wrapper (git-ignored; rebuild it from D-093), started with
 `scripts/finish_job.sh start vi -- …`; the job outlives a restart of the session.
 
 **Traps:**
-- After a restart of the session the proxy's port changes and the Docker daemon
-  keeps the old one: stop `dockerd`, then `make finish-up`.
+- After a restart of the session the proxy's port changes and the Docker daemon keeps the old
+  one: stop `dockerd`, then `make finish-up`; `FETCH_PROXY` stays 46480, the forwarder's.
 - Disk: about 70 GB in all. `docker builder prune -f` gives back the most.
 - The lite smoke takes the full spine down on the way: `make finish-up` after it.
 - `make swarm` without `HOSTPORTS=1` recreates the spine here (Docker does not

@@ -448,8 +448,10 @@ sandbox blocked network and writes.
 Tier A: dev server + `make bootstrap` seeds placeholder paths — replace:
 
 ```bash
-curl -X POST http://localhost:8200/v1/secret/data/swarm/forgejo \
-  -H "X-Vault-Token: dev-root" -d '{"data":{"token":"<bot token>"}}'
+# asks for the token: paste it and press Enter; it reaches no command line and no history
+read -rs BOT_TOKEN && printf '{"data":{"token":"%s"}}' "$BOT_TOKEN" \
+  | curl -X POST http://localhost:8200/v1/secret/data/swarm/forgejo \
+      -H @<(printf 'X-Vault-Token: %s\n' "${OPENBAO_TOKEN:-dev-root}") -d @-
 ```
 
 Tier B: enable Kubernetes auth and the injector:
@@ -479,7 +481,7 @@ call 401s.
 
 ```bash
 curl -X POST "$FORGEJO/api/v1/repos/$OWNER/$REPO/pulls/$PR/merge" \
-  -H "Authorization: token $FORGEJO_TOKEN" \
+  -H @<(printf 'Authorization: token %s\n' "$FORGEJO_TOKEN") \
   -d '{"Do":"merge","merge_when_checks_succeed":true}'
 ```
 

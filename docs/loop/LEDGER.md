@@ -711,3 +711,7 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `scripts/evaluate.py` (`runtime`, `as_the_caller`, `as_this_host`, `on_the_target_image`, the skips, `compare_all`), `scripts/pack_eval.py indexed_signatures`, `make eval-images`, `scripts/eval_images.sh`, `deploy/Containerfile.codex-target` | extended / generated (new) | D-111 — F9's comparisons |
 | `.env.example`, `conventions/context.md`, `conventions/evaluation.md`, `conventions/security-scope.md`, `conventions/licensing.md`, `docs/REFERENCE.md` | extended | D-111 — statements that were not so |
 | `tests/test_upgrade_from_4_1.py`, `tests/fixtures/schema-4.1.sql` | generated (new) | D-111 |
+| `agent/openbao.py git_auth`; `agent/sandbox.py` (`_remote`, the clones, `push_branch`, the lane), `agent/candidates.py`, `scripts/morning_headroom_learn.py` | extended | D-113 — the token goes to git in its environment, never in an address; needs git 2.31 or later: no switch, the old way broke a hard rule |
+| `scripts/forgejo_automerge.sh`, `scripts/bootstrap.sh`, `scripts/lite_smoke.sh`, `scripts/forgejo_setup.sh` (what it prints), `docs/RUNBOOK.md` sections 7 and 8 | extended | D-113 — curl reads the header with the token from a file descriptor |
+| `ingest/chat_ingress.py` (the log of a failed poll), `deploy/ios-build/workflow.yaml` (the login) | extended | D-113 |
+| `tests/test_d113_token_in_no_command_line.py` | generated (new) | D-113 |

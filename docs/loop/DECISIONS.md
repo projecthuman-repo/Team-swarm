@@ -4006,3 +4006,60 @@ by the rule above: lane Q has to begin again on the commit that holds D-111.
 
 What follows 4.4.0 is in `docs/loop/lane-a/CHARTER.md`: this session leads release 4.5.0 from
 the commit that closes this round.
+
+## D-113 — The bot's token is in no command line and in no clone (2026-12-30, from the owner)
+
+Lane B found that `agent/sandbox.py` built a clone and push address with the leased token in
+it: an argument of `git clone`, of its `git-remote-http`, of the lane's push, and the
+worker's `.git/config` for as long as the engine ran. `scripts/morning_headroom_learn.py` did
+the same. That breaks the hard rule that no secret travels on a command line.
+
+`agent/openbao.py git_auth` now gives the token to git as configuration in the environment
+(`GIT_CONFIG_COUNT`, `http.<server>.extraHeader`), as `agent/ci_checker.py` and
+`scripts/results.sh` do, and only to the commands that need it: the clone and the push of the
+worker, of the candidates' winner, of the escalation lane, of the morning script. The header
+is bound to the server of the remote, and only a remote reached over HTTP gets one. When the
+server refuses the token, git asks neither the machine's credential helper nor a person: a
+reader showed that it would otherwise have deleted the operator's own saved login. No switch
+brings the old address back: it is what the rule forbids. git has to be 2.31 or later where
+an agent, the escalation lane or the morning script runs; the agent image has 2.47.
+
+Looking for more of the kind found curl: `scripts/forgejo_automerge.sh` (the bot's token),
+`scripts/bootstrap.sh` and `scripts/lite_smoke.sh` (OpenBao's) read the header from a file
+descriptor now. Instructions that had people type a token (the last lines of
+`scripts/bootstrap.sh` and `scripts/forgejo_setup.sh`, `docs/RUNBOOK.md` 7 and 8, the head
+of `agent/openbao.py`) do not any more. A failed poll of Telegram wrote the bot's token to
+the log, inside the address requests names: it is replaced. The optional iOS workflow gave
+OpenBao its secret id as an argument, with a login method the command does not have.
+
+The tests run real git against an HTTP remote that answers nobody without the token, and
+note the arguments of git and of its children, plain and in base64, and what every clone
+holds. They fail on the code before.
+
+Not changed, and said here so that nobody reads more into it:
+- The engine still runs as the worker's user with the worker's environment, and on Tier A
+  that holds OpenBao's development token, a constant of `deploy/compose.yaml`. An engine that
+  set out to could lease the bot's token itself, or plant a hook that reads it at the push.
+- What that token can do is not bounded to `feature/*`. Tried on the running Forgejo 11.0.16,
+  in a repository made for it with the rules of `scripts/forgejo_setup.sh`: `main` and
+  `integration` refused; `release/x`, a tag, another branch and its deletion accepted, by git
+  and by the API. The hook of `scripts/forgejo_gates.sh` refuses only changes of what defines
+  the checks. The swarm's own code refuses to push anything but `feature/*`.
+- The same trial from inside an agent's container: its token at OpenBao has the policy `root`
+  and read the entries `forgejo`, `telegram` and `slack` (the last two are placeholders here).
+- `scripts/bootstrap.sh` hands `DATABASE_URL` to `psql`: by default the development password
+  that stands in `.env.example`. The optional iOS workflow does so too, and leaves
+  `/tmp/sign.p12` on its runner. Nobody has run that workflow here.
+
+- *Added the same night.* `make ci-local` on that commit failed: a test of `make add-repo` ran
+  over its 60 s. `scripts/forgejo_setup.sh` read pages of labels until one was empty; the
+  test's stand-in never gives an empty one, so the loop ended by luck, once after 2,910
+  pages. It stops after 40 (2,000 labels) and says so. The test is as it was.
+- *For 4.5.0, by the owner's word of 2026-12-30:* the server bounds the bot, and an agent's
+  container cannot read what it does not need: rows A5a and A5b of
+  [lane A's state](lane-a/STATE.md). For the first, a hook alone may not do: as far as we know,
+  Forgejo's API makes tags and deletes branches without one, and a branch rule for
+  `feature/*` would refuse the forced push a redelivered task needs. Neither is tried yet.
+
+Every recording made before this commit is stale, Q13's included, whoever made it. Lane B has
+the same fix for its engine lane on `feature/packs`; it is merged at integration (A5).

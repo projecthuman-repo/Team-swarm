@@ -116,12 +116,12 @@ fi
 echo "==> seeding OpenBao dev secrets (placeholders only where none is stored yet)"
 seed_placeholder() { # $1 = secret name; never overwrites a stored secret
   if curl -sf "$OPENBAO_ADDR/v1/secret/data/swarm/$1" \
-      -H "X-Vault-Token: $OPENBAO_TOKEN" >/dev/null; then
+      -H @<(printf 'X-Vault-Token: %s\n' "$OPENBAO_TOKEN") >/dev/null; then
     echo "    swarm/$1: already set — kept"
     return
   fi
   curl -sf -X POST "$OPENBAO_ADDR/v1/secret/data/swarm/$1" \
-    -H "X-Vault-Token: $OPENBAO_TOKEN" \
+    -H @<(printf 'X-Vault-Token: %s\n' "$OPENBAO_TOKEN") \
     -d "{\"data\":{\"token\":\"REPLACE_WITH_$(tr a-z A-Z <<< "$1")_BOT_TOKEN\"}}" >/dev/null
   echo "    swarm/$1: placeholder seeded"
 }
@@ -145,6 +145,6 @@ fi
 echo
 echo "Bootstrap complete. Next steps:"
 echo "  1. Pull the models:     make models"
-echo "  2. Store real secrets:  curl -X POST $OPENBAO_ADDR/v1/secret/data/swarm/forgejo -H 'X-Vault-Token: $OPENBAO_TOKEN' -d '{\"data\":{\"token\":\"<bot token>\"}}'"
+echo "  2. Store real secrets:  docs/RUNBOOK.md, section 7 (never on a command line)"
 echo "  3. Start the swarm:     make swarm   (relay + backend agent)"
 echo "  4. Inject a test task:  make inject"
