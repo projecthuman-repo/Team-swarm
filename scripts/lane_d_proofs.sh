@@ -525,7 +525,11 @@ E
   pull)
     need_started
     repo "$FIXTURES/services/outbox"
-    make --no-print-directory add-repo SRC="$work/outbox" NAME=lane-d-services > "$work/out" 2>&1 || { tail -5 "$work/out"; die "add-repo failed"; }
+    # a name of its own each time: add-repo takes a copy of something else for what it is
+    nth=1
+    while printf 'Authorization: token %s\n' "$(cat "$SECRETS/swarm-admin.token")" | curl -sf --noproxy '*' -o /dev/null \
+      -H @- "http://localhost:3000/api/v1/repos/$(active_owner)/stack-services-$nth"; do nth=$((nth + 1)); done
+    make --no-print-directory add-repo SRC="$work/outbox" NAME="stack-services-$nth" > "$work/out" 2>&1 || { tail -5 "$work/out"; die "add-repo failed"; }
     grep -E '^the swarm starts from GREEN' "$work/out" || { tail -20 "$work/out"; die "the base is not green"; }
     before="$(served postgres)"
     ./scripts/product_proofs.sh green || die "a green pull request was not merged"
