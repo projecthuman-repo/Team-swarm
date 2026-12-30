@@ -4,8 +4,8 @@ R = "/home/user/team-swarm"; OUT = sys.argv[1]
 os.makedirs(OUT)
 subprocess.run(f"git -C {R} archive HEAD | tar -x -C {OUT}", shell=True, check=True)
 said = subprocess.run(["git", "-C", R, "status", "--porcelain", "-uall"], capture_output=True, text=True, check=True).stdout
-LATER = {"agent/packs/write.py", "tests/test_lane_b_packs_write.py", "scripts/engine_env.sh", "scripts/lane_b_proofs.sh",
-         "docs/loop/lane-b/proofs/plan.md", "docs/HOSTED_ENGINES.md"}
+LATER = {"agent/packs/write.py", "tests/test_lane_b_packs_write.py", "scripts/lane_b_proofs.sh",
+         "docs/loop/lane-b/proofs/plan.md"}
 for line in said.splitlines():
     p = line[3:]
     if p in LATER or line.startswith(" D"): continue
@@ -42,3 +42,5 @@ def lb8(s):
     return (s[:i].rstrip() + "\n" + ("" if j < 0 else "\n" + s[j + 1:]))
 edit("docs/loop/lane-b/DECISIONS.md", lb8)
 edit("docs/loop/lane-b/LEDGER.md", lambda s: "".join(l for l in s.splitlines(True) if not re.search(r"\| B4( — [^|]*)? \|$", l.strip())))
+if os.path.exists(f"{OUT}/docs/HOSTED_ENGINES.md"):
+    edit("docs/HOSTED_ENGINES.md", lambda s: cut(s, "- **`make pack-write` with", "\nIt goes to the maker"))
