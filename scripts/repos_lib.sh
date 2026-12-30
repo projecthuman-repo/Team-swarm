@@ -107,11 +107,12 @@ spelled() { # $1 = a name, or owner/name: as the swarm has it, or nothing. Forge
     if [ "$(lower "$one")" = "$(lower "$name")" ]; then echo "$one"; return 0; fi
   done <<< "$(all_repos)"
 }
-known_as() { # $1 = name: as it was spelled when it came here, served now or not
+known_as() { # $1 = name: as it was spelled when it came here, served now or not. This shell's
+  # word is no such note
   local one
   while IFS= read -r one; do
     if [ -n "$one" ] && [ "$(lower "$one")" = "$(lower "$1")" ]; then echo "$one"; return 0; fi
-  done <<< "$(all_repos; echo "$(env_value FORGEJO_REPO)"; ls -1 "$LOCAL/repos" 2> /dev/null)"
+  done <<< "$(cat "$FIRST" 2> /dev/null; registered; ls -1 "$LOCAL/repos" 2> /dev/null; env_value FORGEJO_REPO)"
   echo "$1"
 }
 new_key() { # $1 = name: what its queues and containers are called; 40 characters at most,

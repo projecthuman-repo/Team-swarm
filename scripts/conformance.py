@@ -176,7 +176,9 @@ def secrets() -> list[str]:
 
 def ran(cmd: list[str], tests: bool, env: dict[str, str]) -> tuple[str, str, ET.Element | None]:
     """(why it did not pass or "", what it printed, pytest's account)."""
-    keep = {k: v for k, v in os.environ.items() if k not in ("KIND", "NAME", "MAKEFLAGS")}
+    # not what `make conformance` was told, nor that a make of another one would be the second
+    ours = ("KIND", "NAME", "MAKEFLAGS", "MAKELEVEL", "MFLAGS")
+    keep = {k: v for k, v in os.environ.items() if k not in ours}
     with tempfile.TemporaryDirectory() as tmp:
         account = os.path.join(tmp, "account.xml")
         words = [*cmd, f"--junitxml={account}"] if tests else cmd

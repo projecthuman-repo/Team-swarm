@@ -549,9 +549,15 @@ def test_a_rule_for_the_folder_the_swarm_stands_in_sends_nothing_elsewhere(
     tree.git(tree.src, "symbolic-ref", "HEAD", HERE)
     before = tree.refs()
     assert "is the default branch of" in tree.publish(ok=False) and tree.refs() == before
+    if not protocol:  # it does not say of which branch this one is another name
+        tree.git(tree.src, "branch", "develop", HERE)
+        tree.git(tree.src, "symbolic-ref", "HEAD", "refs/heads/develop")
+        tree.git(tree.src, "symbolic-ref", HERE, "refs/heads/main")
+        before = tree.refs()
+        assert "is where main is" in tree.publish(ok=False) and tree.refs() == before
 
 
-def test_a_rule_that_asks_for_the_remotes_holds_for_all_of_it(tree):
+def test_a_rule_that_asks_for_the_remotes_holds_for_all_of_it(tree, monkeypatch):
     """`includeIf "hasconfig:remote.*.url:…"`: to look, to read, to push and to name it by."""
     mirror = git_host.make(tree.host.root, "mirror/app")
     tree.git(tree.work, "push", "-q", mirror, "main", f"main:{HERE}")
@@ -570,6 +576,12 @@ def test_a_rule_that_asks_for_the_remotes_holds_for_all_of_it(tree):
     was = tree.at(HERE, mirror)
     assert "is the default branch of" in tree.publish(ok=False)
     assert tree.at(HERE, mirror) == was and tree.refs() == before
+    monkeypatch.setattr(git_host, "PROTOCOL", False)
+    tree.git(mirror, "branch", "develop", HERE)
+    tree.git(mirror, "symbolic-ref", "HEAD", "refs/heads/develop")
+    tree.git(mirror, "symbolic-ref", HERE, "refs/heads/main")
+    was = tree.at(HERE, mirror)
+    assert "is where main is" in tree.publish(ok=False) and tree.at(HERE, mirror) == was
 
 
 def test_an_image_of_before_is_said_so(tree):
@@ -696,6 +708,15 @@ def test_a_companys_token_goes_to_the_companys_server_alone(tree, named):
     os.chmod(hook, 0o755)
     said = tree.publish(ok=False)
     assert "only release managers" in said and "GH_ENTERPRISE_TOKEN" not in said
+    # nor where git reads it by SSH, in which gh has no say
+    (tree.stub / "ssh").write_text(
+        "#!/bin/sh\necho 'git@x: Permission denied (publickey).' >&2\nexit 255\n"
+    )
+    (tree.stub / "ssh").chmod(0o755)
+    tree.git(tree.tmp, "config", "--global", "url.git@git.corp.example:.insteadOf",
+             tree.host.url + "/")  # fmt: skip
+    said = tree.publish(ok=False)
+    assert "Permission denied" in said and "GH_ENTERPRISE_TOKEN" not in said
 
 
 @pytest.mark.parametrize("words", [(), ("gh in", "gh no")])

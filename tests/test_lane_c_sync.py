@@ -325,6 +325,32 @@ def test_no_hook_or_signature_of_this_machine(tree, said_in):
     assert not (tree.stub / "hooks").exists()
 
 
+def test_a_login_goes_where_the_source_is_read(tree, tmp_path):
+    """A rule of git's that asks for the remotes sends add-repo's clone to the company's server,
+    and `make sync` with it: gh's token for that one is given to no other."""
+    (tmp_path / "corp").mkdir()
+    with git_host.Host(str(tmp_path / "corp"), login="dev:corps") as corp:
+        mirror = git_host.make(corp.root, "phc/app")
+        there = tree.source(a_txt="new\n")
+        tree.git(tree.work, "push", "-q", mirror, "HEAD:main")
+        settings = tmp_path / "gitconfig"
+        text = settings.read_text()
+        settings.write_text(text[: text.index('[credential "')])
+        tree.git(tree.tmp, "config", "--file", str(tmp_path / "rule"),
+                 f"url.{corp.url}/.insteadOf", f"{tree.host.url}/")  # fmt: skip
+        tree.git(tree.tmp, "config", "--global",
+                 f"includeIf.hasconfig:remote.*.url:{tree.host.url}/**.path",
+                 str(tmp_path / "rule"))  # fmt: skip
+        (tree.stub / "gh").write_text(
+            '#!/bin/bash\n[ "${!#}" = get ] && [ -n "$GH_ENTERPRISE_TOKEN" ] '
+            '&& printf "username=dev\\npassword=corps\\n"\n')  # fmt: skip
+        (tree.stub / "gh").chmod(0o755)
+        tree.env |= {"GH_ENTERPRISE_TOKEN": "made-up", "GH_HOST": corp.url.partition("://")[2]}
+        tree.sync("BRANCH=main")
+        assert tree.has("main", there) and any(login for _, _, login in corp.seen)
+        assert not tree.host.seen
+
+
 # --- make sync ----------------------------------------------------------------------------------
 
 
@@ -412,6 +438,22 @@ def test_an_offer_whose_commits_came_another_way_is_tidied_up(tree):
     tree.sync()
     assert not tree.git(tree.copy, "for-each-ref", "refs/heads/sync")
     assert not tree.has("integration", offered)
+
+
+def test_a_humans_commit_on_an_offer_is_not_thrown_away(tree):
+    tree.source(a_txt="new\n")
+    (tree.stub / "ends").write_text("red gates red: full\n")
+    tree.sync(ok=False)
+    tree.git(tree.swarm, "fetch", "-q")
+    tree.git(tree.swarm, "checkout", "-qb", "mend", "origin/sync/integration")
+    mend = tree.commit(tree.swarm, by="jo@h.example", b_txt="mended\n")
+    tree.git(tree.swarm, "push", "-q", "origin", "HEAD:sync/integration")
+    tree.git(tree.swarm, "checkout", "-q", "-B", "mine", "origin/integration")
+    tree.git(tree.swarm, "merge", "-q", "--no-ff", "-m", "by hand", "origin/main")
+    tree.git(tree.swarm, "push", "-q", "origin", "HEAD:integration")
+    said = tree.sync()
+    assert "sync/integration in the copy has commits of jo@h.example that are nowhere" in said
+    assert tree.at("sync/integration") == mend
 
 
 def test_only_a_commit_in_full_settles_something(tree):

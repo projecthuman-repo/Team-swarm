@@ -399,7 +399,7 @@ class TestSwarmService:
     def elsewhere(said):
         """A name of the swarm's own project, of this machine, or that is not known before."""
         name = str(said.get("name") or "")
-        return bool(re.match(r"(deploy|host$|none$|bridge$)|.*\$", name))
+        return bool(re.match(r"(deploy|swarm-)|(host|none|bridge|podman)$|.*\$", name))
 
     @staticmethod
     def sources(service):

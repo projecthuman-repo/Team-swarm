@@ -75,9 +75,10 @@ branch="${BRANCH:-$followed}"
 say "reading $(shown "$from")"
 clone_copy "$work/repo" 2> "$work/err" || die "the copy could not be read: $(tail -1 "$work/err")"
 if is_address "$from"; then
-  own_git "$from" -C "$work/repo" -c core.hooksPath=/dev/null fetch -q --no-tags -- "$from" "+${branch:+refs/heads/}${branch:-HEAD}:refs/source" \
+  at_home "$from" # as add-repo's clone read it, and as goes_to says where a login goes
+  own_git "$from" -C "$work/repo" "${AT_HOME[@]}" -c core.hooksPath=/dev/null fetch -q --no-tags -- swarm-home "+${branch:+refs/heads/}${branch:-HEAD}:refs/source" \
     || die "cannot read ${branch:+the branch $branch of }$from with this machine's own git or gh login $(no_login "$from")"
-  if [ -n "${BRANCH:-}" ] && [ -z "$followed" ] && own_git "$from" -C "$work" ls-remote --symref -- "$from" HEAD > "$work/head"; then
+  if [ -n "${BRANCH:-}" ] && [ -z "$followed" ] && own_git "$from" -C "$work" "${AT_HOME[@]}" ls-remote --symref -- swarm-home HEAD > "$work/head"; then
     followed="$(sed -n 's,^ref: refs/heads/\(.*\)[[:space:]]HEAD$,\1,p' "$work/head")"
   fi
 else
@@ -341,7 +342,7 @@ arrived() { # integration has the commits: what stands on it goes on too. $1 = t
   fi
 }
 settle() { # nothing is under way any more, but for a conflict with main
-  local commit one
+  local commit one whose
   if [ -e "$ELSEWHERE/$name" ]; then
     read -r commit _ < "$ELSEWHERE/$name"
     if g merge-base --is-ancestor "$commit" origin/integration 2> /dev/null; then arrived # merged without this command
@@ -357,8 +358,14 @@ settle() { # nothing is under way any more, but for a conflict with main
       sync/image | sync/source) ;; # this command's own
       sync/main | sync/integration)
         # its commits came another way, and Forgejo keeps it until what it has is there
-        g merge-base --is-ancestor "origin/$one" "origin/${one#sync/}" \
-          || copy_push "origin/${one#sync/}" "$one" < /dev/null ;;
+        if ! g merge-base --is-ancestor "origin/$one" "origin/${one#sync/}"; then
+          whose="$(g log --format=%ce "origin/$one" --not origin/main origin/integration "$source" | grep -vxF swarm-admin@swarm.local)"
+          if [ -n "$whose" ]; then
+            say "note: $one in the copy has commits of $(sort -u <<< "$whose" | tr '\n' ' ')that are nowhere else: it stays"
+            continue
+          fi
+          copy_push "origin/${one#sync/}" "$one" < /dev/null
+        fi ;;
       settle/*) # a human's, whose work has to be in one of the two
         g merge-base --is-ancestor "origin/$one" origin/integration || g merge-base --is-ancestor "origin/$one" origin/main || continue ;;
       *) continue ;; # somebody's

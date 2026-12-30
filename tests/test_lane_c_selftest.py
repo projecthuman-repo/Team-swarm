@@ -655,9 +655,10 @@ def test_it_does_not_start(beside):
             assert f"what it had begun still works: {building}" in said, said
             assert "nothing of the second swarm is left" not in said
     # a build that ends while the rest is taken away has left its image
+    beside.world.write_text(FIRST + "image swarm-agent:selftest i9 -\n")
     (beside.stub / "processes").write_text(f"init\n{building}\n")
     docker = (beside.stub / "docker").read_text()
-    ends = '#!/usr/bin/env bash\ncase "$*" in *volume*rm*) rm -f "$STUB/processes" ;; esac\n'
+    ends = '#!/usr/bin/env bash\ncase "$*" in image\\ rm*) rm -f "$STUB/processes" ;; esac\n'
     (beside.stub / "docker").write_text(ends + docker)
     assert "what it had begun still works" in beside.selftest(ok=False, OFF="1")
     (beside.stub / "docker").write_text(docker)

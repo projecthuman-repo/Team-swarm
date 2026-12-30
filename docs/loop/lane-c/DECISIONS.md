@@ -120,7 +120,8 @@ where a repository becomes a further one.
   repository's worker the first one's queue.
 - `make remove-repo` of the first repository puts the sample in its place, so it refuses
   where a repository of the user's has the sample's name, and where the first place is only
-  a shell's `FORGEJO_REPO`.
+  a shell's `FORGEJO_REPO`. A further one that `deploy/.env` names already, to be the first after
+  the next `make start`, goes with that line: it names again whose the agents are.
 - The Kubernetes manifests (`deploy/k8s/`) serve one repository, as in 4.4.
 - The optional engines (`mini-engine`, `codex-engine`) serve the first repository only; a
   further one runs the default engine.
@@ -186,7 +187,10 @@ refuses the merge, for whoever asks for it, because what was judged is not what 
 it begins again. The bot can rename no branch to or from `main`, `integration`, `sync/…` or
 `settle/…`. Nor can anybody delete `sync/main` or `sync/integration` before its commits are where
 they belong: the hook knows by these branches what is for which one, and without the branch, in the
-moment of the merge, `main` would have taken what nobody had promoted.
+moment of the merge, `main` would have taken what nobody had promoted. Where the commits came there
+another way (a human merged them by hand), what was offered is let go of by the next `make sync`:
+it sets the branch to where it was to go, and deletes it then. A commit of somebody else's on it that
+is nowhere else keeps the branch, and is named.
 
 **What is merged is made here, each time, from three commits:** the source's, `main`'s and
 `integration`'s. A `sync/…` branch in the copy is written and never read, because the bot may
@@ -247,11 +251,15 @@ that ended without the checker's word is no red check: it is made again.
 of the checkout, read and written with the logins that this checkout is set up with. An
 address with a password or a token in it is refused, also where it stands as the user's name.
 Where this machine's git has another address for it (`insteadOf`, `pushInsteadOf`), that is the one
-that is looked at, pushed to and named, and all three are one; a rule that holds in the folder of
-the swarm's own checkout alone (`includeIf`, its `.git/config`) counts for none of the three. `gh`'s token for Enterprise Servers
+that is looked at, read, pushed to and named, and all four are one: each is asked of the same made-up
+remote (`swarm-home`), since git has rules that hold for a remote and not for a bare address
+(`pushInsteadOf`, `includeIf "hasconfig:remote.*.url:…"`). A rule that holds in the folder of
+the swarm's own checkout alone (`includeIf`, its `.git/config`) counts for none of them. `gh`'s token for Enterprise Servers
 (`GH_ENTERPRISE_TOKEN`) is one for every such server in `gh`'s eyes, so it is given to `gh` only for
 the host that `GH_HOST` (of the shell or of `deploy/.env`) or `GITHUB_HOST` names; where it was
-kept back and nothing else could read the home, the message says so.
+kept back, and the home then refused every login that there was, the message says so, and for whom
+the token would have to be. Not after another failure, nor where git reads the address by SSH, nor where one of the two names a server: there
+the hint would talk somebody into giving a company's token to another server.
 **The branch** is `swarm/integration`; `BRANCH=` takes another one, which has to begin with
 `swarm/`. A default branch is refused by its name as the home states it, whatever it is
 called, and so is a branch that is another name for one. A server that speaks only git's first
@@ -339,7 +347,9 @@ points. There is no switch for quoting it.
 
 **What is read** is the issue as it stands at the poll after it was labelled, and as a person sees
 it there: the text is made from the HTML that GitHub itself shows (`body_html`), not from its
-source, which can hold what nobody sees (`ingest/as_shown.py`). Three things that a person sees only
+source, which can hold what nobody sees (`ingest/as_shown.py`). What that HTML has and a browser
+hides is left out too: everything within `<rp>`, and the name of a code block's language unless it is one
+that GitHub knows, because an author can write a sentence there. Three things that a person sees only
 by opening them come along, because a task may need them: the address behind a link, what
 stands folded in `<details>`, and the source of a diagram or a formula. Of an image it says only
 that there is one: no agent can fetch it, and its address and its words are not on the page. An
@@ -431,13 +441,17 @@ same, it is not written.
 **One file for each lane, one table for each piece** (`conventions/extensions.d/<lane>.toml`):
 `kind`, `name`, `entry` (a file, or a part of one), `check` (tests, a `make` target, or a script
 of this repository). `make conformance` first runs what the kind requires and then the
-piece's own `check`; one that runs nothing has not passed, and neither has one that prints a
+piece's own `check`; one that runs nothing has not passed (a word after `make` that is no
+target of this repository's make files is the name of a folder, with which make has nothing to do),
+and neither has one that prints a
 secret; and what a requirement says of a piece is not shown where it quotes one. This lane owns
 three kinds and says what they require in `tests/test_lane_c_contracts.py`: a source of tasks turns
 an issue of a home into exactly one task of that home's repository, refuses an agent's container,
 asks nobody without its token and leaves the stream to the outbox; a place results go brings
 `integration` there on a branch of its own, forces nothing and refuses a default branch; a service
-is off as shipped, changes nothing of the swarm's, says only words from a list (what is not on it is
+is off as shipped, changes nothing of the swarm's and takes nothing by a name outside the file (a
+network or volume that is `external`, this machine's own, `deploy…`, or named by a variable), is on
+the internal network alone where its file or its Containerfile speaks of an agent, says only words from a list (what is not on it is
 refused, not what is on a list of bad ones) and has no secret written into it. The tests take the
 piece's `entry`, so they hold the next piece of that kind as well. **Every requirement has a bad
 example that breaks it** (`tests/test_lane_c_conformance.py` counts them): this lane's own piece

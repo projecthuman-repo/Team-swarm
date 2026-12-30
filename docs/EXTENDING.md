@@ -37,7 +37,8 @@ check = "tests/test_gitlab_issues.py"   # its own check
 ```
 
 `check` is a file of tests, `<file>::<test>`, either with words for pytest behind it
-(`… -k 'refused or token'`), or a command of this repository: `make <target>`, or a script.
+(`… -k 'refused or token'`), or a command of this repository: `make <target>`, a target of its make
+files, or a script.
 
     make conformance                               every registered piece
     make conformance KIND=task-source NAME=gitlab  this one
@@ -163,8 +164,10 @@ A container beside the swarm's own.
   - it has a profile, and the file changes no service, network or volume of `deploy/compose.yaml`
     (an override that takes `internal` off `swarm-internal` opens it for every agent), and has no
     other service;
-  - one that holds an agent (`AGENT_ROLE`, an agent's image, module or Containerfile) is on
-    `swarm-internal` alone; none is on this machine's own network;
+  - one that holds an agent (`AGENT_ROLE`, an agent's image, module or Containerfile, in the
+    service or in the Containerfile that it is built from) is on `swarm-internal` alone; none is on
+    this machine's own network, and the file takes no network or volume that is `external` or has a
+    `name` of the swarm's, of this machine, or with a variable in it;
   - of this machine it has files of this repository, or one that the user names, to be read
     (`${NAME:-/dev/null}:…:ro`); no socket, not `deploy/.secrets` nor a folder that has it in it, as
     `deploy/` and the checkout have; and its volumes are its own, none of the swarm's;

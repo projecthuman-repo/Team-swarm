@@ -330,6 +330,10 @@ SERVICES = {
                           "the network hostnet is somebody else's"),
     "the-swarms-by-name": ({"end": "networks: { x: { name: deploy_swarm-internal } }"},
                            "the network x is somebody else's"),
+    "the-published-ones": ({"end": "networks: { x: { name: swarm-host } }"},
+                           "the network x is somebody else's"),
+    "podmans-own": ({"end": "networks: { x: { name: podman } }"},
+                    "the network x is somebody else's"),
     "somebodys-by-name": ({"end": "networks: { x: { name: '${X}_default' } }"},
                           "the network x is somebody else's"),
     "holds-the-runtime": ({"volume": "/var/run/docker.sock:/x"}, "it holds the runtime"),
@@ -458,6 +462,18 @@ def test_a_check_that_proves_nothing_is_none(folder, check, told):
     register(folder, ("x", "y", "conventions", check))
     code, said = run(folder, SKIP_IT="1")
     assert code == 1 and told in why(said, "x/y")
+
+
+def test_a_target_with_nothing_to_do_proves_nothing(tmp_path, monkeypatch):
+    """Also below `make conformance`, where the inner make says which folder it is in."""
+    (tmp_path / "x.mk").write_text("tests:\nquiet:\n\t@true\n")
+    make = ["make", "-f", str(tmp_path / "x.mk")]
+    for level in ({}, {"MAKELEVEL": "1", "MAKEFLAGS": "w", "MFLAGS": "-w"}):
+        for name, value in level.items():
+            monkeypatch.setenv(name, value)
+        why_not, said, _ = conformance.ran([*make, "tests"], False, {})
+        assert why_not.startswith("nothing of it ran: make: "), said
+        assert conformance.ran([*make, "quiet"], False, {})[0] == ""
 
 
 def test_skipped():

@@ -103,7 +103,7 @@ be public. When you `make publish` and merge, the issue is closed by that pull r
 
 - Do not let an issue form or an action set `swarm-ready` by itself: then everybody can.
 - Read the whole issue before you label it. It is read as it stands at the next pass, about a
-  minute later, and as GitHub shows it: HTML comments and characters that show nothing are left
+  minute later, and as GitHub shows it: HTML comments and whatever else shows nothing are left
   out, and of an image it says only that there is one. The address behind a link, the text of a
   folded section, and the source of a diagram or a formula come along: open them.
 - One GitHub repository belongs to one swarm. Two that read the same one would both do its issues.

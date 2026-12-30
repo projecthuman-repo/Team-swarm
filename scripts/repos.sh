@@ -54,6 +54,12 @@ none_left() { # $1 = name, $2 = how many of its tasks have not ended
     *) die "$2 task(s) on $1 have not ended: make status REPO=$1, and run this again when they have" ;;
   esac
 }
+own_gone() { # $1 = key: what ran for it beside the others
+  drop_containers "$1" || die "the containers of $name could not be taken away"
+  IN_ENV=(-e NATS_URL=nats://nats:4222)
+  in_image "$AGENT_TAG" python -m agent.repos forget "$1" < /dev/null > /dev/null \
+    || die "its queues could not be taken away; run this again"
+}
 out() { mkdir -p "$OUT" && : > "$OUT/$(lower "$name")"; } # who still names it means no first place
 remove() {
   local plain name key left from its # $OUT, $FIRST: scripts/repos_lib.sh
@@ -98,10 +104,12 @@ remove() {
       logged forgejo ./scripts/forgejo_provision.sh) || exit 1
     # no worker of it may be left when its data goes
     logged swarm compose "--profile '*' stop $(workers_of "$name")"
+    # it was a further one before, and `make swarm` alone took none of that away
+    [ ! -s "$REGISTRY/$name" ] || own_gone "$(cat "$REGISTRY/$name")"
     put_setting FORGEJO_REPO "$SAMPLE"
     put_setting AGENT_IMAGE "$AGENT_TAG"
     note_first "$SAMPLE"
-    rm -f "${REGISTRY:?}/${name:?}" "${HELD:?}/$name" # it may have been a further one before
+    rm -f "${REGISTRY:?}/${name:?}" "${HELD:?}/$name"
     out
     on_repo "$SAMPLE"
     repos_compose
@@ -109,10 +117,14 @@ remove() {
       && logged swarm compose "--profile swarm up -d --no-deps $(workers_of "$SAMPLE")" \
       && readers) || die "$name is out, and $SAMPLE in its place does not run yet: make start"
   else
-    drop_containers "$key" || die "the containers of $name could not be taken away"
-    IN_ENV=(-e NATS_URL=nats://nats:4222)
-    in_image "$AGENT_TAG" python -m agent.repos forget "$key" < /dev/null > /dev/null \
-      || die "its queues could not be taken away; run this again"
+    own_gone "$key"
+    if [ "$(lower "$name")" = "$(lower "$its")" ]; then # to be the first one after the next make start
+      its="$(repo_image "$(first_repo)")"
+      [ "$its" != "$(target_tag "$name")" ] || its="$AGENT_TAG" # the first one has none of its own
+      put_setting FORGEJO_REPO "$(first_repo)"
+      put_setting AGENT_IMAGE "$its"
+      say "deploy/.env named it: it has $(first_repo) again, which the agents work on"
+    fi
     rm -f "${REGISTRY:?}/${name:?}" "${HELD:?}/$name" "${ELSEWHERE:?}/$name"
     out
     repos_compose

@@ -67,7 +67,7 @@ class Page(HTMLParser):
     def put(self, text: str) -> None:
         parts = list(self.margin)
         if self.bullet:
-            parts[self.item] = self.bullet
+            parts[self.item : self.item + 1] = [self.bullet]
         margin = "".join(parts)
         if self.gap is not None and self.lines:
             self.lines.append(self.gap)
@@ -86,8 +86,6 @@ class Page(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         a = {name: value or "" for name, value in attrs}
-        if self.unseen == ["rp"] and tag == "rt":
-            self.unseen = []
         if self.unseen or tag in UNSEEN:
             if not self.unseen or tag == self.unseen[0]:
                 self.unseen.append(tag)
@@ -166,8 +164,6 @@ class Page(HTMLParser):
                 into[at:] = [f"[{text}]({to})"]
 
     def handle_endtag(self, tag: str) -> None:
-        if self.unseen == ["rp"] and tag == "ruby":
-            self.unseen = []
         if self.unseen:
             if tag == self.unseen[0]:
                 self.unseen.pop()
@@ -263,6 +259,8 @@ def markdown(html: str | None) -> str:
     page = Page()
     page.feed(html or "")
     page.close()
+    if page.unseen:  # GitHub writes every end tag; what is hidden is not guessed
+        raise ValueError(f"a <{page.unseen[0]}> without an end")
     if page.words is not None:
         page.end_words()
     page.end_line()

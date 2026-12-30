@@ -144,13 +144,14 @@ own_git() {
   return 1
 }
 no_login() { # $1 = address: why it could not be read, and what else there is to try
-  local https="" company=""
+  local https="" company="" at
+  at="$(goes_to "$1")" # a rule of git's may read an https address by SSH, where gh has no say
   case "$1" in
     http*)
       # gh would have had one, for whatever server it is
-      if [ -n "$OWN_REFUSED" ] && [ -n "${GH_ENTERPRISE_TOKEN:-}${GITHUB_ENTERPRISE_TOKEN:-}" ] \
+      if [ "${at#http}" != "$at" ] && [ -n "$OWN_REFUSED" ] && [ -n "${GH_ENTERPRISE_TOKEN:-}${GITHUB_ENTERPRISE_TOKEN:-}" ] \
         && [ -z "$(chosen GH_HOST)$(chosen GITHUB_HOST)" ] && command -v gh > /dev/null; then
-        company="$(host_in "$(goes_to "$1")")"
+        company="$(host_in "$at")"
         case "$company" in github.com | *.ghe.com) company="" ;; esac
       fi ;;
     *) ! command -v gh > /dev/null || https="$(web_of "$1")" ;;

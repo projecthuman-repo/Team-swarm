@@ -626,6 +626,8 @@ def test_one_repository_is_not_served_twice_under_two_spellings(tree):
     assert "swarm/Lib.x" in added(tree, tree.source("lib.x"))
     assert os.listdir(tree.dir / "deploy/.local/registry") == ["Lib.x"]
     assert tree.bash("known_as LIB.X; known_as new").split() == ["Lib.x", "new"]
+    said = "export SWARM_REPOS_AT_ONCE=0 FORGEJO_REPO=lib.X; known_as Lib.x; known_as LIB.x"
+    assert tree.bash(said).split() == ["Lib.x", "Lib.x"]  # this shell's word is no note
 
 
 @pytest.mark.parametrize("word, image", [
@@ -1277,21 +1279,32 @@ def test_the_sample_does_not_push_a_repository_of_its_name_aside(tree):
     assert "forgejo_admin.py delete" not in tree.calls() and " stop " not in tree.calls()
 
 
+@pytest.mark.parametrize("first", ["Lib.x", "app"])
 @pytest.mark.parametrize("written", ["Lib.x", "lib.X"])
-def test_a_further_one_that_deploy_env_names_goes_too(tree, written):
-    """It was made the first one by hand, in whatever letters, and `make start` was not run."""
+def test_a_further_one_that_deploy_env_names_goes_too(tree, written, first):
+    """It was made the first one by hand, in whatever letters, and then `make swarm` was run
+    alone, or nothing: what it had beside the others is there still."""
     tree.two()
     tree.adds()
+    tree.local("first-repo", first + "\n")
+    key = tree.up()
     settings = (tree.dir / "deploy/.env").read_text()
-    tree.setting(settings.replace("FORGEJO_REPO=app", f"FORGEJO_REPO={written}"))
-    image = tree.bash("target_tag Lib.x").strip()
-    assert tree.bash("place_of Lib.x; repo_image Lib.x; repos_map").split() == [
-        *tree.bash("place_of lib.x").split(), image, "swarm/Lib.x="]  # fmt: skip
+    app, image = tree.bash("target_tag app; target_tag Lib.x").split()
+    tree.setting(settings.replace("FORGEJO_REPO=app", f"FORGEJO_REPO={written}")
+                 .replace(f"AGENT_IMAGE={app}", f"AGENT_IMAGE={image}"))  # fmt: skip
+    assert tree.bash("place_of Lib.x; repo_image Lib.x").split() == ["first", image]
+    if first == "app":  # started with another name than deploy/.env has: on its own image
+        assert tree.bash("repo_image app").strip() == app
     said = tree.make("remove-repo", "NAME=lib.x")
     assert said.returncode == 0, said.stderr
     assert tree.local("registry/Lib.x") is None and tree.local("removed/lib.x") == ""
+    assert tree.gone(key) and f"-m agent.repos forget {key}" in tree.calls()
     assert "Lib.x" not in tree.bash("all_repos").split()
-    assert "FORGEJO_REPO=sandbox-repo" in (tree.dir / "deploy/.env").read_text()
+    left, its = ("app", app) if first == "app" else ("sandbox-repo", "swarm-agent:dev")
+    now = (tree.dir / "deploy/.env").read_text()
+    assert f"FORGEJO_REPO={left} " in now and f"AGENT_IMAGE={its} " in now
+    assert tree.local("first-repo") == left + "\n"
+    assert ("deploy/.env named it: it has app again" in said.stdout) is (first == "app")
 
 
 @pytest.mark.parametrize("at_once", ["1", "0"])
@@ -1301,6 +1314,7 @@ def test_what_deploy_env_names_can_be_added(tree, at_once):
     settings = (tree.dir / "deploy/.env").read_text()
     tree.setting(settings.replace("FORGEJO_REPO=app", "FORGEJO_REPO=Lib.x")
                  + f"SWARM_REPOS_AT_ONCE={at_once}\n")  # fmt: skip
+    tree.local("first-repo", "app\n")
     tree.also("busy Lib.x")
     assert "2 task(s) on Lib.x" in tree.refused("add-repo", f"SRC={tree.source('Lib.x')}")
     assert tree.local("first-repo") == "app\n" and tree.local("registry/Lib.x")

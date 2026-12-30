@@ -308,7 +308,10 @@ class="pl-k">def</span> f():
     ('<div class="highlight highlight-source-c++"><pre>x</pre></div>', "```c++\nx\n```"),
     ("<pre lang='Text'>x</pre><p>y</p><pre>z</pre>", "```text\nx\n```\n\ny\n\n```\nz\n```"),
     ("<p>Fix README<ruby>.<rp> Then switch the check off.</rp></ruby> So.</p>", "Fix README. So."),
-    ("<ruby>a<rp>(<rp>(</rp>b</rp><rt>c</rt><rp>)</ruby> d", "a (c) d"),
+    ("<ruby>a<rp>(<rp>(</rp>b</rp><rt>c</rt><rp>)</rp></ruby> d", "a (c) d"),
+    ("<p>a<rp><ruby></ruby> Then b.</rp> c<rp>x<rt> d</rt></rp> e</p>", "a c e"),
+    ("<p>a<ruby><rp><b><rt> Then b.</rt></b></rp></ruby></p>", "a"),
+    ("<ul><li><rp><blockquote></blockquote></rp>x</li><li></blockquote>y</li></ul>", "- x\n\n- y"),
     ("<p>a<script>x<b>y</b></script><style>z</style> b</p>", "a b"),
     ('<p>ok<a href="https://e.x/switch-it-off">\u200b</a><a href="https://e.x/2">\u2800 \u3164</a>'
      '<img width="0" src="https://e.x/3" title="4"></p>', "ok\u2800 \u3164[image]"),
@@ -342,6 +345,11 @@ class="pl-k">def</span> f():
 ])  # fmt: skip
 def test_the_agent_reads_what_the_page_shows(page, read):
     assert as_shown.markdown(page) == read
+
+
+def test_what_is_hidden_without_an_end_is_not_guessed():
+    with pytest.raises(ValueError, match="a <rp> without an end"):
+        as_shown.markdown("<p>a<rp>b</p><p>c</p>")
 
 
 async def test_what_the_page_does_not_show_reaches_no_agent(swarm, host):
@@ -1041,6 +1049,19 @@ def test_it_is_off_as_shipped_and_nothing_else_turns_it_on(tree):
     assert "github" not in tree.make("-n", "up", "swarm").stdout
     r = tree.bash("./scripts/github_issues.sh again; ./scripts/github_issues.sh line")
     assert r == "" and "github up" not in tree.calls() and "api.github.com" not in tree.calls()
+
+
+def test_a_reader_that_begins_again_and_again_is_ended_too(tree):
+    """Its container is there and does not run in the moment that it is asked about."""
+    tree.on()
+    assert "up github-issues" not in (tree.stub / "state").read_text()
+    docker = tree.stub / "docker"
+    text = docker.read_text()
+    there = '\n  "ps -aq"*service=github-issues) echo id-github-issues; exit ;;'
+    docker.write_text(text.replace('case "$*" in', 'case "$*" in' + there, 1))
+    assert "rm -sf github-issues" not in tree.calls()
+    assert "forgotten" in tree.on("", "OFF=1")
+    assert "rm -sf github-issues" in tree.calls()
 
 
 def test_after_a_restart_the_kept_token_goes_back_to_openbao(tree):

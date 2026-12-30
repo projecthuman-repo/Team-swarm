@@ -127,14 +127,19 @@ until_merged() { # $1 = repository, $2 = title, $3 = its text's file. The model'
 }
 
 without_deleted() { # $1 = what `make status` of 4.4 said, without the tasks whose repository
-  # `make remove-repo DATA=delete` took away since: nothing is left to do there (LEDGER.md)
+  # `make remove-repo DATA=delete` took away since: nothing is left to do there (LEDGER.md).
+  # The first six that are left are said, and how many more: 4.4 was asked for all of them
   awk -v gone=" $(sql <<< "SELECT left(task_id::text, 8) FROM tasks WHERE repo LIKE '% (deleted)'" | tr '\n' ' ')" '
     /^waits for a human$/ { held = 1; next }
     held && /^  task / { if (index(gone, " " $2 " ")) next }
-    held && /^  / { if (!said) print "waits for a human"; said = 1; print; next }
-    held { if (!said) print "waits for a human: nothing"; held = 0 }
+    held && /^  / { if (!said) print "waits for a human"; if (++said <= 6) print; next }
+    held { ends(); held = 0 }
     { print }
-    END { if (held && !said) print "waits for a human: nothing" }' "$1"
+    END { if (held) ends() }
+    function ends() {
+      if (!said) print "waits for a human: nothing"
+      if (said > 6) print "  … and " (said - 6) " more"
+    }' "$1"
 }
 
 # --- C1 -------------------------------------------------------------------------------------
@@ -166,6 +171,8 @@ one_repository() {
   # shellcheck disable=SC2016 # it is for that script
   sed -i.bak 's#run --rm -i --network deploy_swarm-internal#& -v "$(pwd -P)/scripts/swarm_status.py:/app/scripts/swarm_status.py:ro"#' "$old/$LIBRARY"
   grep -qF ':/app/scripts/swarm_status.py:ro' "$old/$LIBRARY" || fail "4.4's status would be today's"
+  sed -i.bak 's/^TASKS, PULLS, WAITS = 8, 6, 6 /TASKS, PULLS, WAITS = 8, 6, 999 /' "$old/scripts/swarm_status.py"
+  grep -q 'WAITS = 8, 6, 999 ' "$old/scripts/swarm_status.py" || fail "4.4 says its first six alone" # see without_deleted
   config() { (cd "$1" && make --no-print-directory compose ARGS="--profile '*' config" 2> /dev/null | sed "s#$1#TREE#g"); }
   config "$old" > "$PLACE/services.old"
   config "$(pwd -P)" > "$PLACE/services.new"
@@ -541,8 +548,9 @@ case "${1:-}" in
       ./scripts/finish_record.sh "$LOOP/product-evidence.tsv" "$title" -- "$0" logged "$name" || worst=1
     done
     exit "$worst" ;;
-  logged) logged_run "$2" ;;
-  clear) need_started; mkdir -p "$PLACE"; clear ;;
+  # exit: this file may have been changed meanwhile, and bash would go on reading in it
+  logged) logged_run "$2"; exit ;;
+  clear) need_started; mkdir -p "$PLACE"; clear; exit ;;
   "") sed -n '2,/^set /s/^# \{0,1\}//p' "$0"; exit 2 ;;
-  *) evidence "$1" > /dev/null && run "$1" ;;
+  *) evidence "$1" > /dev/null && run "$1"; exit ;;
 esac

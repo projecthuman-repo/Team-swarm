@@ -28,6 +28,7 @@ work="$(mktemp -d)"
 again="" # lane C: the note that it was taken out goes back where this does not come to its end
 trap 'rm -rf "${work:?}"; [ -z "$again" ] || : > "$again"' EXIT
 export GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1
+git() { command git -c core.hooksPath=/dev/null "$@"; } # lane C: no hook of this machine's or shell's
 
 # --- 1. the source -------------------------------------------------------------------
 kind=path
@@ -38,7 +39,7 @@ case "$kind $SRC" in
     url="${SRC%/}" from="$SRC"
     name="${url##*[/:]}" name="${name%.git}"
     say "reading $SRC"
-    own_git "$SRC" clone -q -c core.hooksPath=/dev/null --no-tags -- "$SRC" "$work/repo" || die "cannot read $SRC with this machine's own git or gh login $(no_login "$SRC"). Sign in (gh auth login, or an SSH key), and run this again. Or: Clone it yourself and give the path"
+    own_git "$SRC" -c core.hooksPath=/dev/null clone -q -c core.hooksPath=/dev/null --no-tags -- "$SRC" "$work/repo" || die "cannot read $SRC with this machine's own git or gh login $(no_login "$SRC"). Sign in (gh auth login, or an SSH key), and run this again. Or: Clone it yourself and give the path"
     ;;
   *://* | *@*:*) die "SRC=$SRC: a path, or an http(s) or SSH address. Clone it yourself and give the path" ;;
   *)
