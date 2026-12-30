@@ -13,7 +13,6 @@ data:
   CODEX_MODEL: ""
   VERIFIER_MODEL: ""
   VERIFIER_API_BASE: ""
-  REVIEW_ROUTE: ""
   FORGEJO_OWNER: "swarm"
   FORGEJO_REPO: "sandbox-repo"
   FORGEJO_BOT_USER: "swarm-bot"

@@ -61,7 +61,7 @@ def report(pack: Pack, repository: Repository | None, more: tuple[Pack, ...] = (
             for c in prompt.constraints:
                 rule = repository.rule(c.name) if repository else None
                 own = assigned.get(id_key(c.name))
-                place = f"{rule.path}:{rule.line}" if rule else own.path if own else "nowhere"
+                place = f"{own.path}" if own else f"{rule.path}:{rule.line}" if rule else "nowhere"
                 where.append(f"{c.name} ({place})")
             rows.append(("bound", ", ".join(where)))
         repo = prompt.repository or pack.repository or (repository.name if repository else "")
@@ -77,15 +77,6 @@ def report(pack: Pack, repository: Repository | None, more: tuple[Pack, ...] = (
     if pack.stop:
         out.append(f"  STOP gate  line {pack.stop.line}")
     return out
-
-
-def elsewhere(packs: list[Pack], repository: Repository) -> None:
-    """A pack for another repository than the one its IDs are looked up in."""
-    here = repository.name.rsplit("/", 1)[-1].lower()
-    for pack in packs:
-        named = {r for r in (pack.repository, *(p.repository for p in pack.prompts)) if r}
-        for name in sorted(n for n in named if n.rsplit("/", 1)[-1].lower() != here):
-            pack.note(0, f"it is for {name}, and its IDs were looked up in {repository.name}")
 
 
 def summary(packs: list[Pack]) -> str:
@@ -140,7 +131,7 @@ def taken(args: argparse.Namespace) -> tuple[list[tuple[str, bytes]], Repository
     if args.repo:
         repository = Repository.at(args.repo, args.ref)
     elif args.active and repository is None:
-        repository = Repository.active(getattr(args, "checkout", ""))
+        repository = Repository.active()
     return files, repository
 
 
@@ -152,8 +143,5 @@ def main(argv: list[str]) -> int:
         print("pack-check: no pack given", file=sys.stderr)
         return 2
     packs = read_all(files)
-    if repository:
-        repository.without(data.decode(errors="replace") for _, data in files)
-        elsewhere(packs, repository)
     program.check(packs, repository)
     return show(packs, repository)
