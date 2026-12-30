@@ -15,7 +15,7 @@ for k in "$@"; do case $k in
   B5) docker run -d --rm --name swarm-lane-b-nats -p 127.0.0.1:14222:4222 nats:2.12.15 -js > /dev/null; sleep 2
     rec "B5 tests" $PG NATS_TEST_URL=nats://127.0.0.1:14222 $PY tests/test_lane_b_engine_commands.py tests/test_lane_b_engine_tools.py tests/test_lane_b_engines.py tests/test_lane_b_engines_nats.py
     docker rm -f swarm-lane-b-nats > /dev/null ;;
-  B5i) rec "B5 no image contains either tool" $PY tests/test_lane_b_engine_commands.py -k image ;;
+  B5i) rec "B5 no image contains either tool" docs/loop/lane-b/proofs/images.sh ;;
   B6) rec "B6 tests" $PG $PY tests/test_lane_b_gateway.py tests/test_lane_b_gateway_real.py ;;
   ci) rec "B7 ci-local" make ci-local ;;
   pg) rec "B7 postgres suite" bash docs/loop/logs/suite.sh ;;
