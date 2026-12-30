@@ -85,7 +85,7 @@ red() {
   [ -z "$(field 2 merged_sha)" ] || fail "prompt 2 was merged"
   echo "prompt 2 is red: $(field 2 reason)"
   issue="$(sql "SELECT issue FROM packs WHERE pack_id=$PACK_ID")"
-  [ "$(at "/issues/$issue" '.state + " " + ([.labels[].name] | join(","))')" = "open needs-human" ] \
+  [ "$(at "/issues/$issue" '.state == "open" and any(.labels[]; .name == "needs-human")')" = true ] \
     || fail "issue $issue is not an open needs-human issue"
   echo "issue $issue asks for a person: $(at "/issues/$issue" .title)"
   sleep 180 # the runner looks several times meanwhile
