@@ -143,7 +143,13 @@ swarm`, to the shell's name, else to `deploy/.env`'s, else to the sample. The sh
 count where it is a further one, differs only by case, or was taken out by `make remove-repo`
 (which leaves a note in `deploy/.local/removed/`). It is not given away while tasks wait for the
 agents: the command says how many, and how to go on. To count them the database has to run, so
-it is started alone where nothing does; one that does not answer is no zero. `make swarm` for a further one is
+it is started alone where nothing does, and asked until it answers; no answer, or one that is no
+number, is no zero. Where the place would go to one that was served beside others, its own waiting
+tasks hold that up as well, by whichever way it is done. The name in `deploy/.env` is read as the
+registry spells it.
+**One owner holds for all that are served.** With further ones, `make start`, `make swarm` and
+`make add-repo` refuse another `FORGEJO_OWNER` and print the command that works; with one alone it
+changes hands as in 4.4, but not while tasks of the first owner's wait. `make swarm` for a further one is
 refused, and so are `engines`, `codex-engine` and `chat` for any but the first. With
 `SWARM_REPOS_AT_ONCE=0` there is no first place, and the shell's name always wins, as in 4.4.
 
@@ -241,9 +247,11 @@ that ended without the checker's word is no red check: it is made again.
 of the checkout, read and written with the logins that this checkout is set up with. An
 address with a password or a token in it is refused, also where it stands as the user's name.
 Where this machine's git has another address for it (`insteadOf`, `pushInsteadOf`), that is the one
-that is looked at, pushed to and named, and all three are one. `gh`'s token for Enterprise Servers
+that is looked at, pushed to and named, and all three are one; a rule that holds in the folder of
+the swarm's own checkout alone (`includeIf`, its `.git/config`) counts for none of the three. `gh`'s token for Enterprise Servers
 (`GH_ENTERPRISE_TOKEN`) is one for every such server in `gh`'s eyes, so it is given to `gh` only for
-the host that `GH_HOST` (of the shell or of `deploy/.env`) or `GITHUB_HOST` names.
+the host that `GH_HOST` (of the shell or of `deploy/.env`) or `GITHUB_HOST` names; where it was
+kept back and nothing else could read the home, the message says so.
 **The branch** is `swarm/integration`; `BRANCH=` takes another one, which has to begin with
 `swarm/`. A default branch is refused by its name as the home states it, whatever it is
 called, and so is a branch that is another name for one. A server that speaks only git's first
@@ -270,10 +278,12 @@ one, and nothing is pushed until `UNPUSHED=yes`. A pull request that brought the
 work of the swarm's. What was merged and then taken back stands in the text as taken back, or as
 partly taken back where a revert names one of its commits, and closes nothing. git's own message
 says which commit a revert is of, and so does that of Forgejo's button; a revert of the revert
-counts again. One that says it in other words is not recognised.
+counts again, also where it is one of the merge that brought the first. What a task's own branch
+tried and took back is not work taken back later. One that says it in other words is not recognised.
 
 **A hook that this machine asks before every push** (`core.hooksPath` of the user or of the
-machine, also by an `includeIf` for this folder; one that looks for secrets, say) is asked for this
+machine, also by an `includeIf` for this folder, or by the environment (`GIT_CONFIG_COUNT`); one that looks
+for secrets, say) is asked for this
 push too, and may refuse it; what it says is printed. The hooks of the checkout itself are not:
 they stand in its files, and nothing is run from those.
 
@@ -389,11 +399,14 @@ the one network that the product's own scripts make, under exactly the names the
 copy. It does so however the run ends: a closed terminal, a broken session, a cancelled job.
 After a `kill -9`, or with `KEEP=1`, `make selftest OFF=1` or the next run does it, before it asks
 how much memory is free. For that `make start` had to learn to end the other image builds when one
-fails: they went on behind it and left their images after the end.
+fails: they went on behind it and left their images after the end. After a `kill -9` nothing can
+end them; so both look first whether a command for the second swarm still works, and say that it does
+instead of saying that nothing is left.
 
 **One at a time on a machine,** not in a checkout: the names and ports are the same whoever starts
 it. The lock is a volume, `swarm-selftest-lock`, whose label says which process of which folder has
 it; a runtime makes a volume of one name once, so two that ask at the same moment get one answer.
+No container uses it, so `make clean` would take it for a leftover: it leaves that one name alone.
 
 **What it is told of this shell** is what a new terminal has as well: the user, the runtime,
 the proxies and the certificates. A list of what not to pass on had missed five names. It is
@@ -406,7 +419,8 @@ self-test reads the line that says that all runs, after the task and after stop 
 counts the others, since a line of a key over several lines looks like a name too. It leaves
 out what `deploy/.secrets` holds, every variable whose name says that it is a secret, in capitals or
 not, whole and word by word (no command it runs has one among its arguments), this machine's and the user's name, the names of the repositories, and
-every address that the product itself does not have, an image's of another registry too. What stands in this repository is no
+every address that the product itself does not have, and the name of every image that is not in
+`deploy/images.lock`: a mirror may stand in a company's corner of a public registry. What stands in this repository is no
 secret and tells nobody apart, so the `ollama` that people write where a key is asked for
 stays. A secret shorter than four characters is not looked for. In the text stands `[#1]` and
 so on for what was left out: a mark that no value contains. If a secret is in it all the

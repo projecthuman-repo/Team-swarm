@@ -524,12 +524,16 @@ def test_a_mirror_is_named_as_what_it_is(tree):
     assert tree.at(HERE, mirror) == tree.at("integration") and tree.refs() == before
 
 
-@pytest.mark.parametrize("own", [False, True])
-def test_a_rule_for_the_folder_the_swarm_stands_in_sends_nothing_elsewhere(tree, own):
+@pytest.mark.parametrize("own, protocol", [(True, True), (False, True), (False, False)])
+def test_a_rule_for_the_folder_the_swarm_stands_in_sends_nothing_elsewhere(
+        tree, own, protocol, monkeypatch):  # fmt: skip
     """One place is looked at, named and pushed to: here the mirror's default branch says
     nothing of the home's."""
+    monkeypatch.setattr(git_host, "PROTOCOL", protocol)
     mirror = git_host.make(tree.host.root, "mirror/app")
     tree.git(tree.work, "push", "-q", mirror, "main")
+    tree.publish()  # the branch is there already
+    tree.merged(d_txt="more\n")
     tree.git(tree.dir, "init", "-q")
     rule = [f"url.{tree.host.url}/mirror/.insteadOf", f"{tree.host.url}/phc/"]
     if own:
@@ -545,6 +549,27 @@ def test_a_rule_for_the_folder_the_swarm_stands_in_sends_nothing_elsewhere(tree,
     tree.git(tree.src, "symbolic-ref", "HEAD", HERE)
     before = tree.refs()
     assert "is the default branch of" in tree.publish(ok=False) and tree.refs() == before
+
+
+def test_a_rule_that_asks_for_the_remotes_holds_for_all_of_it(tree):
+    """`includeIf "hasconfig:remote.*.url:…"`: to look, to read, to push and to name it by."""
+    mirror = git_host.make(tree.host.root, "mirror/app")
+    tree.git(tree.work, "push", "-q", mirror, "main", f"main:{HERE}")
+    tree.git(tree.dir, "config", "--file", str(tree.tmp / "corp"),
+             f"url.{tree.host.url}/mirror/.insteadOf", f"{tree.host.url}/phc/")  # fmt: skip
+    tree.git(tree.tmp, "config", "--global",
+             f"includeIf.hasconfig:remote.*.url:{tree.host.url}/phc/**.path",
+             str(tree.tmp / "corp"))  # fmt: skip
+    before = tree.refs()
+    said = tree.publish()
+    there = f"{tree.host.url}/mirror/app.git"
+    assert f"swarm/integration at {there} is now" in said and tree.refs() == before
+    assert tree.at(HERE, mirror) == tree.at("integration")
+    tree.merged(c_txt="more\n")
+    tree.git(mirror, "symbolic-ref", "HEAD", HERE)
+    was = tree.at(HERE, mirror)
+    assert "is the default branch of" in tree.publish(ok=False)
+    assert tree.at(HERE, mirror) == was and tree.refs() == before
 
 
 def test_an_image_of_before_is_said_so(tree):
@@ -625,13 +650,17 @@ def test_gh_opens_the_pull_request_or_changes_its_text(tree):
     assert "GraphQL: not allowed" in said and "/phc/app/pull/12" in said and "/compare/" not in said
 
 
-@pytest.mark.parametrize("named", [None, "GH_HOST", "GITHUB_HOST"])
+@pytest.mark.parametrize("named", [None, "GH_HOST", "GITHUB_HOST", "deploy/.env"])
 def test_a_companys_token_goes_to_the_companys_server_alone(tree, named):
     """gh 2.89 hands GH_ENTERPRISE_TOKEN out for whatever host it is asked about."""
     tree.gh("gh in")
     token = "made-up-token"
     host = tree.host.url.removeprefix("http://")
-    tree.env |= {"GH_ENTERPRISE_TOKEN": token} | ({named: host} if named else {})
+    tree.env |= {"GH_ENTERPRISE_TOKEN": token}
+    if named == "deploy/.env":
+        tree.setting((tree.dir / "deploy/.env").read_text() + f"GH_HOST={host}\n")
+    elif named:
+        tree.env |= {named: host}
     tree.publish()
     assert set((tree.stub / "gh.enterprise").read_text().split()) == {token if named else "none"}
     # and as the password that git sends, which own_git asks gh for
@@ -649,9 +678,24 @@ def test_a_companys_token_goes_to_the_companys_server_alone(tree, named):
     )
     tree.merged(c_txt="more\n")
     said = tree.publish(ok=bool(named))
-    assert (f"say whose it is with GITHUB_HOST={host} in deploy/.env" in said) is not bool(named)
+    hint = f"if it is for {host}, say so with GH_HOST={host} in deploy/.env"
+    assert (hint in said) is not bool(named)
     assert token not in said
     assert (tree.refs()[HERE] == tree.at("integration")) is bool(named)
+    if named:
+        return
+    # it is another server's, or the login was not what was missing
+    tree.env |= {"GH_HOST": "git.corp.example"}
+    said = tree.publish(ok=False)
+    assert "cannot read" in said and "GH_ENTERPRISE_TOKEN" not in said
+    del tree.env["GH_HOST"]
+    settings.write_text(text)
+    hook = f"{tree.src}/hooks/pre-receive"
+    with open(hook, "w") as f:
+        f.write("#!/bin/sh\necho only release managers push here >&2\nexit 1\n")
+    os.chmod(hook, 0o755)
+    said = tree.publish(ok=False)
+    assert "only release managers" in said and "GH_ENTERPRISE_TOKEN" not in said
 
 
 @pytest.mark.parametrize("words", [(), ("gh in", "gh no")])
@@ -808,6 +852,10 @@ def test_a_task_counts_once_and_what_was_taken_back_closes_nothing():
     # the button on a commit's page, in Forgejo
     button = commit("b", f"revert {'a' * 40}\n\nrevert Merge pull request 'x' (#3)")
     assert taken_back([commit("a"), button]) == {"a" * 40}
+    # it writes the whole message of the other below, with whom that one had taken back
+    again = commit("c", f"revert {'b' * 40}\n\nrevert Revert \"x\"\n\n"
+                        f"This reverts commit {'a' * 40}.\n")  # fmt: skip
+    assert taken_back([commit("a"), revert("b", "a"), again]) == {"b" * 40}
     # and what it writes where its summary was cleared
     assert taken_back([commit("a"), commit("b", f"Revert: {'a' * 40}")]) == {"a" * 40}
 
@@ -850,6 +898,14 @@ def test_work_is_taken_back_commit_by_commit_too():
     assert undone_merges(tried, both) == (set(), set())
     tried["b" * 40] = Commit("b" * 40, ["4" * 40], "", f"This reverts commit {'a' * 40}.")
     assert undone_merges(tried, both) == ({merge}, set())  # and that was all it brought
+    # it took a commit back and that too, and later somebody takes the last of these back
+    text_of = "This reverts commit {}.".format
+    again = known() | {"2" * 40: Commit("2" * 40, ["1" * 40], "", undoes),
+                       "a" * 40: Commit("a" * 40, ["2" * 40], "", text_of("2" * 40)),
+                       merge: Commit(merge, ["0" * 40, "a" * 40], "", "Merge")}  # fmt: skip
+    assert undone_merges(again, both) == (set(), set())
+    again["b" * 40] = Commit("b" * 40, ["4" * 40], "", text_of("a" * 40))
+    assert undone_merges(again, both) == ({merge}, set())
     said = text("x/y", [entry(ext_id="github:x/y#12")], partly={merge})
     assert "2026-12-29, partly taken back later)" in said and "Closes" not in said
 
@@ -859,6 +915,8 @@ def test_work_is_taken_back_commit_by_commit_too():
     ("https://me:hunter2pw@h.example/x.git", "hunter2pw"), ("http://openbao:8200/v1", "8200"),
     ("http://192.168.1.7:3000/x", "192"), ("http://10.0.0.7/x", "10.0"),
     ("postgres:5432", "5432"), ("nats://nats/x", "nats"), ("172.18.0.3", "172"),
+    ("http://forgejo.swarm.svc/x", "forgejo"), ("//postgres-0.db.local", "postgres"),
+    ("valkey://valkey-primary:6379", "valkey"), ("http://nats.internal/", "nats"),
     ("sk-ant-0123456789", "0123"), ("AKIA0123456789ABCDEF", "AKIA"), ("hvs.CAESIJ01234567", "CAES"),
 ])  # fmt: skip
 def test_what_does_not_leave(text, gone):
@@ -869,7 +927,8 @@ def test_what_does_not_leave(text, gone):
                  "Bump postgres:16 to postgres:17 in compose", "Pin nats:2.10 and valkey:8",
                  "Move db/postgres/init.sql", "Rename src/ollama/client.py",
                  "Bump redis@10.1.0", "See https://nats.io/docs/ for the client",
-                 "Link to https://ollama.com/library/llama3", "//postgres-exporter/x"):  # fmt: skip
+                 "Link to https://ollama.com/library/llama3", "//postgres-exporter/x",
+                 "https://nats.locality.example", "https://ollama.com:443/x"):  # fmt: skip
         assert outside(kept) == kept
 
 

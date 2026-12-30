@@ -877,7 +877,9 @@ def test_one_owner_holds_for_all_that_are_served(tree):
     mine, tree.env = tree.env, tree.env | {"FORGEJO_OWNER": "acme"}
     said = tree.refused("add-repo", f"SRC={source}")
     assert "the repositories served here are swarm's" in said
-    assert f"FORGEJO_OWNER=swarm make add-repo SRC='{source}'" in said
+    assert f"FORGEJO_OWNER=swarm make add-repo SRC='{source}'\n" in said
+    said = tree.refused("add-repo", f"SRC={source}", "NAME=other")
+    assert f"FORGEJO_OWNER=swarm make add-repo SRC='{source}' NAME=other\n" in said
     # not the first one either, whose agents and whose place the others stand beside
     assert "are swarm's, and all" in tree.refused("add-repo", f"SRC={tree.source('app')}")
     assert "FORGEJO_OWNER=swarm make swarm" in tree.refused("swarm")
@@ -1002,6 +1004,12 @@ def test_one_at_a_time_says_whose_tasks_wait(tree):
     assert "2 task(s) on Lib.x" in said and "SWARM_REPOS_AT_ONCE=1" in said
     other = tree.source("lib2")  # those tasks wait; they hold nobody else up
     assert "the active repository is swarm/lib2" in added(tree, other)
+    # nor does another spelling get by
+    assert "2 task(s) on Lib.x" in tree.refused("add-repo", f"SRC={source}", "NAME=lib.X")
+    run = "ME=start; . scripts/product_lib.sh; repos_prepare"
+    r = subprocess.run(["bash", "-c", run], cwd=tree.dir, env=tree.env | {"FORGEJO_REPO": "lib.X"},
+                       text=True, capture_output=True)  # fmt: skip
+    assert r.returncode == 1 and "2 task(s) on Lib.x" in r.stderr
 
 
 # --- the local check --------------------------------------------------------------------
@@ -1141,9 +1149,9 @@ def test_no_branch_is_put_where_main_was(tree):
     # other hook does not know what is not for the other one
     for name in ("main", "integration"):
         offered = f"refs/heads/sync/{name}"
+        tip = tree.git(work, "commit-tree", "-m", "x", "-p", name, "HEAD^{tree}")
+        tree.git(work, "push", "-q", str(bare), f"{tip}:{offered}")
         for merged in (False, True):
-            tip = tree.git(work, "commit-tree", "-m", "x", "-p", name, "HEAD^{tree}")
-            tree.git(work, "push", "-q", str(bare), f"{tip}:{offered}")
             if merged:
                 tree.git(bare, "update-ref", f"refs/heads/{name}", tip)
                 tree.git(work, "fetch", "-q", str(bare), f"+{name}:refs/heads/was/{name}")
@@ -1267,6 +1275,35 @@ def test_the_sample_does_not_push_a_repository_of_its_name_aside(tree):
     said = tree.refused("remove-repo", "NAME=sandbox-repo", "DATA=delete")
     assert "SWARM_REPOS_AT_ONCE=0 make add-repo" in said and "until make start" in said
     assert "forgejo_admin.py delete" not in tree.calls() and " stop " not in tree.calls()
+
+
+@pytest.mark.parametrize("written", ["Lib.x", "lib.X"])
+def test_a_further_one_that_deploy_env_names_goes_too(tree, written):
+    """It was made the first one by hand, in whatever letters, and `make start` was not run."""
+    tree.two()
+    tree.adds()
+    settings = (tree.dir / "deploy/.env").read_text()
+    tree.setting(settings.replace("FORGEJO_REPO=app", f"FORGEJO_REPO={written}"))
+    image = tree.bash("target_tag Lib.x").strip()
+    assert tree.bash("place_of Lib.x; repo_image Lib.x; repos_map").split() == [
+        *tree.bash("place_of lib.x").split(), image, "swarm/Lib.x="]  # fmt: skip
+    said = tree.make("remove-repo", "NAME=lib.x")
+    assert said.returncode == 0, said.stderr
+    assert tree.local("registry/Lib.x") is None and tree.local("removed/lib.x") == ""
+    assert "Lib.x" not in tree.bash("all_repos").split()
+    assert "FORGEJO_REPO=sandbox-repo" in (tree.dir / "deploy/.env").read_text()
+
+
+@pytest.mark.parametrize("at_once", ["1", "0"])
+def test_what_deploy_env_names_can_be_added(tree, at_once):
+    tree.two()
+    tree.adds()
+    settings = (tree.dir / "deploy/.env").read_text()
+    tree.setting(settings.replace("FORGEJO_REPO=app", "FORGEJO_REPO=Lib.x")
+                 + f"SWARM_REPOS_AT_ONCE={at_once}\n")  # fmt: skip
+    tree.also("busy Lib.x")
+    assert "2 task(s) on Lib.x" in tree.refused("add-repo", f"SRC={tree.source('Lib.x')}")
+    assert tree.local("first-repo") == "app\n" and tree.local("registry/Lib.x")
 
 
 def test_remove_repo_takes_the_containers_and_keeps_the_data(tree):

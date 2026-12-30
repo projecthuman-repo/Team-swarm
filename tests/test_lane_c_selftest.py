@@ -654,6 +654,13 @@ def test_it_does_not_start(beside):
             said = beside.selftest(ok=False, **env)
             assert f"what it had begun still works: {building}" in said, said
             assert "nothing of the second swarm is left" not in said
+    # a build that ends while the rest is taken away has left its image
+    (beside.stub / "processes").write_text(f"init\n{building}\n")
+    docker = (beside.stub / "docker").read_text()
+    ends = '#!/usr/bin/env bash\ncase "$*" in *volume*rm*) rm -f "$STUB/processes" ;; esac\n'
+    (beside.stub / "docker").write_text(ends + docker)
+    assert "what it had begun still works" in beside.selftest(ok=False, OFF="1")
+    (beside.stub / "docker").write_text(docker)
     (beside.stub / "processes").write_text("init\nvi swarm-selftest.md\ndocker build -t x:y .\n")
     assert "nothing of the second swarm is left" in beside.selftest(OFF="1")
     beside.has("no lock")

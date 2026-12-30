@@ -77,9 +77,16 @@ as_checkout() { # $1 = credential or http, $2… = git's words: with those setti
   fi
   exec git "$@"
 }
+at_home() { # $1 = address: AT_HOME, the words that make it git's remote `swarm-home`. To look,
+  # to read, to push and to name it by, all alike: an address alone goes elsewhere than a remote
+  # (pushInsteadOf, an includeIf that asks which remotes there are)
+  AT_HOME=(-c "remote.swarm-home.url=$1" -c "remote.swarm-home.pushurl=$1")
+}
 goes_to() { # $1 = address: what this machine's git makes of it (url.<base>.insteadOf). Not
   # asked in the swarm's own checkout, whose rules do not hold where it is read and written
-  git -C / ls-remote --get-url -- "$1" 2> /dev/null || echo "$1"
+  local AT_HOME
+  at_home "$1"
+  git -C / "${AT_HOME[@]}" ls-remote --get-url swarm-home 2> /dev/null || echo "$1"
 }
 host_in() { # $1 = address: its server
   local host="${1#*://}"
@@ -97,11 +104,11 @@ only_for() { # $1 = address: gh hands a token for a company's server, out of thi
 # own_git <address> <git's words…>: standard output is git's; what it complained of is in
 # OWN_ERR, whole in OWN_SAID, so not to be called in $( ). For http(s): without a login, as a public repository
 # is read; with git's own; with gh's. Any other failure than a refused login ends it
-OWN_ERR="" OWN_SAID=""
+OWN_ERR="" OWN_SAID="" OWN_REFUSED=""
 own_git() {
   local address="$1" login gh err said
   shift
-  err="$(mktemp)" OWN_ERR="" OWN_SAID=""
+  err="$(mktemp)" OWN_ERR="" OWN_SAID="" OWN_REFUSED=""
   for login in nobody git gh; do
     gh=""
     case "$login $address" in
@@ -130,24 +137,26 @@ own_git() {
     if [ -z "$OWN_ERR" ] || ! grep -q 'could not read \(Username\|Password\)' <<< "$said"; then
       OWN_ERR="$said" OWN_SAID="$(sed 's,//[^/ ]*@,//,g' "$err" | tail -30)"
     fi
-    grep -qiE 'could not read|authentication failed|not found|access denied|denied to|returned error: 40[134]|forbidden' "$err" || break
+    grep -qiE 'could not read|authentication failed|not found|access denied|denied to|returned error: 40[134]|forbidden' "$err" || { OWN_REFUSED=""; break; }
+    OWN_REFUSED=yes
   done
   rm -f "$err"
   return 1
 }
 no_login() { # $1 = address: why it could not be read, and what else there is to try
-  local https="" at had="${GH_ENTERPRISE_TOKEN:-}${GITHUB_ENTERPRISE_TOKEN:-}"
+  local https="" company=""
   case "$1" in
     http*)
-      at="$(goes_to "$1")"
-      # shellcheck disable=SC2030,SC2031 # to see whether it was taken away
-      [ -z "$had" ] || [ "$(host_in "$at")" = github.com ] \
-        || had="$(only_for "$at"; echo "${GH_ENTERPRISE_TOKEN:-}${GITHUB_ENTERPRISE_TOKEN:-}none")"
-      [ "$had" != none ] || echo "(${OWN_ERR% }). GH_ENTERPRISE_TOKEN was not used: say whose it is with GITHUB_HOST=$(host_in "$at") in deploy/.env"
-      [ "$had" != none ] || return 0 ;;
+      # gh would have had one, for whatever server it is
+      if [ -n "$OWN_REFUSED" ] && [ -n "${GH_ENTERPRISE_TOKEN:-}${GITHUB_ENTERPRISE_TOKEN:-}" ] \
+        && [ -z "$(chosen GH_HOST)$(chosen GITHUB_HOST)" ] && command -v gh > /dev/null; then
+        company="$(host_in "$(goes_to "$1")")"
+        case "$company" in github.com | *.ghe.com) company="" ;; esac
+      fi ;;
     *) ! command -v gh > /dev/null || https="$(web_of "$1")" ;;
   esac
   [ -z "$https" ] || https=". The login of gh reads https addresses alone: $https.git"
+  [ -z "$company" ] || https=". GH_ENTERPRISE_TOKEN of this shell was not used: if it is for $company, say so with GH_HOST=$company in deploy/.env"
   echo "(${OWN_ERR% })$https"
 }
 pushes_to() { # $1 = address: where this machine's git takes a push to it

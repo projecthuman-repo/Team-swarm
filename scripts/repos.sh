@@ -101,6 +101,7 @@ remove() {
     put_setting FORGEJO_REPO "$SAMPLE"
     put_setting AGENT_IMAGE "$AGENT_TAG"
     note_first "$SAMPLE"
+    rm -f "${REGISTRY:?}/${name:?}" "${HELD:?}/$name" # it may have been a further one before
     out
     on_repo "$SAMPLE"
     repos_compose

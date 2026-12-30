@@ -22,6 +22,7 @@ FORGEJO = r"""
   run*test\ -f\ scripts/*) ! grep -qx "images of 4.4" "$STUB/state"; exit ;;
   run*forgejo_sync.py*)
     while [ "${1##*/}" != forgejo_sync.py ]; do shift; done
+    unset GIT_CONFIG_COUNT # it is no command of this shell's
     what="$2"; shift 2; read -r token; [ "$token" = s3cret-value ] || exit 9
     copy="$STUB/../forgejo/swarm/app.git"
     case "$what" in
@@ -297,7 +298,8 @@ def test_nobody_is_asked_and_no_server_is_waited_for_for_ever(tmp_path, host):
     assert limits <= set(tree.bash(show).split())
 
 
-def test_no_hook_or_signature_of_this_machine(tree):
+@pytest.mark.parametrize("said_in", ["a file", "the shell"])
+def test_no_hook_or_signature_of_this_machine(tree, said_in):
     """core.hooksPath and commit.gpgsign of a developer, in what is done to the copy."""
     hooks = tree.tmp / "hooks"
     hooks.mkdir()
@@ -307,12 +309,16 @@ def test_no_hook_or_signature_of_this_machine(tree):
         (hooks / name).chmod(0o755)
     tree.merged(b_txt="the swarm's\n")
     tree.source(a_txt="new\n")
-    tree.git(tree.tmp, "config", "--global", "core.hooksPath", str(hooks))
+    if said_in == "a file":
+        tree.git(tree.tmp, "config", "--global", "core.hooksPath", str(hooks))
     for key, value in (("commit.gpgSign", "true"), ("gpg.program", "/bin/false"),
                        ("merge.verifySignatures", "true")):  # fmt: skip
         tree.git(tree.tmp, "config", "--global", key, value)
     for server in (tree.copy, tree.src):  # which are other machines, with settings of their own
         tree.git(server, "config", "core.hooksPath", f"{server}/hooks")
+    if said_in == "the shell":
+        tree.env |= {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.hooksPath",
+                     "GIT_CONFIG_VALUE_0": str(hooks)}  # fmt: skip
     tree.sync()
     assert "no checks were found in new" in tree.refused(
         "add-repo", f"SRC={tree.address}", "NAME=new")  # fmt: skip
@@ -386,6 +392,26 @@ def test_a_branch_that_somebody_pushed_is_not_what_is_checked(tree):
     tree.sync()
     assert tree.has("integration", theirs) and not tree.has("integration", evil)
     assert tree.at("settle/integration") == evil  # whose work is not in: left alone
+
+
+def test_an_offer_whose_commits_came_another_way_is_tidied_up(tree):
+    """The copy's own hook keeps the branch until what it has is where it was to go."""
+    hook = os.path.join(tree.copy, "hooks", "reference-transaction")
+    shutil.copy2(f"{ROOT}/deploy/forgejo/reference-transaction-swarm-human.sh", hook)
+    os.chmod(hook, 0o755)
+    theirs = tree.source(a_txt="new\n")
+    (tree.stub / "ends").write_text("red gates red: full\n")
+    tree.sync(ok=False)
+    offered = tree.at("sync/integration")
+    assert offered and not tree.has("integration", offered)
+    tree.git(tree.swarm, "fetch", "-q")
+    tree.git(tree.swarm, "checkout", "-q", "-B", "mine", "origin/integration")
+    tree.git(tree.swarm, "merge", "-q", "--no-ff", "-m", "by hand", "origin/main")
+    tree.git(tree.swarm, "push", "-q", "origin", "HEAD:integration")
+    assert tree.has("integration", theirs)
+    tree.sync()
+    assert not tree.git(tree.copy, "for-each-ref", "refs/heads/sync")
+    assert not tree.has("integration", offered)
 
 
 def test_only_a_commit_in_full_settles_something(tree):

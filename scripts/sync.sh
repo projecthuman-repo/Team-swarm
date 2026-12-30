@@ -354,12 +354,17 @@ settle() { # nothing is under way any more, but for a conflict with main
   sync_admin settled sync- < /dev/null || exit 1
   g for-each-ref --format='%(refname:strip=3)' refs/remotes/origin/sync refs/remotes/origin/settle | while IFS= read -r one; do
     case "$one" in
-      sync/main | sync/integration | sync/image | sync/source) ;; # this command's own
+      sync/image | sync/source) ;; # this command's own
+      sync/main | sync/integration)
+        # its commits came another way, and Forgejo keeps it until what it has is there
+        g merge-base --is-ancestor "origin/$one" "origin/${one#sync/}" \
+          || copy_push "origin/${one#sync/}" "$one" < /dev/null ;;
       settle/*) # a human's, whose work has to be in one of the two
         g merge-base --is-ancestor "origin/$one" origin/integration || g merge-base --is-ancestor "origin/$one" origin/main || continue ;;
       *) continue ;; # somebody's
     esac
-    as_admin -C "$work/repo" push -q "$(copy_url)" ":refs/heads/$one" < /dev/null 2> /dev/null || true
+    as_admin -C "$work/repo" push -q "$(copy_url)" ":refs/heads/$one" < /dev/null 2> "$work/err" \
+      || say "note: the copy keeps its branch $one, which nothing needs any more: $(tail -3 "$work/err")"
   done
 }
 image_for() { # the image for `tip`, where it stands on other lockfiles or another profile

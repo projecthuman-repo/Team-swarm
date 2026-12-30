@@ -130,6 +130,16 @@ def pytest(*words: str) -> list[str]:
     return [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *words]
 
 
+def targets() -> set[str]:
+    """What this repository's Makefile and mk/*.mk define."""
+    found: set[str] = set()
+    for path in (os.path.join(ROOT, "Makefile"), *glob.glob(os.path.join(ROOT, "mk", "*.mk"))):
+        with open(path) as f:
+            for line in re.findall(r"^([\w.-]+(?:[ \t]+[\w.-]+)*)[ \t]*::?(?!=)", f.read(), re.M):
+                found |= set(line.split())
+    return {name for name in found if not name.startswith(".")}
+
+
 def command(check: str) -> tuple[list[str], bool]:
     """(what to run, whether pytest runs it). ValueError: why it is no check."""
     words = shlex.split(check)
@@ -143,6 +153,11 @@ def command(check: str) -> tuple[list[str], bool]:
     # targets and settings: with `-n`, `-t` or `-q`, wherever it stands, make runs nothing
     rest = words[1:]
     if words[0] == "make" and rest and all(re.match(r"(?!conformance$)\w", w) for w in rest):
+        wanted = [w for w in rest if "=" not in w]
+        if not wanted or (not_there := [w for w in wanted if w not in targets()]):
+            # `make tests` finds the folder of that name, and has nothing to do
+            raise ValueError(f"{check!r}: " + (f"no target {', '.join(not_there)}" if wanted
+                                               else "it names no target"))  # fmt: skip
         return words, False
     script = os.path.join(ROOT, path)
     if os.path.isfile(script) and os.access(script, os.X_OK) and words[0] == path:
@@ -177,6 +192,11 @@ def ran(cmd: list[str], tests: bool, env: dict[str, str]) -> tuple[str, str, ET.
             return str(err), "", None
         tree = ET.parse(account).getroot() if tests and os.path.exists(account) else None
     why = "" if r.returncode == 0 else f"exit {r.returncode}"
+    if cmd[0] == "make" and not why:
+        idle = re.compile(r"make(\[\d+\])?: .*(Nothing to be done for|is up to date)")
+        said = [x for x in r.stdout.splitlines() if x.strip()]
+        if said and all(map(idle.match, said)):
+            why = f"nothing of it ran: {said[-1]}"
     if tests and not why:
         cases = [] if tree is None else tree.findall(".//testcase")
         skipped = [c for c in cases if c.find("skipped") is not None]

@@ -16,7 +16,7 @@ of 4.4 is removed. Lane A folds it into `docs/loop/LEDGER.md`.
 | `task`, `status`, `results`, `inject`, `escalation`: `REPO=<name>`, default the one used last | extended | C1 — with one repository there is one answer, 4.4's; an `inject` before any was added names none, as 4.4 |
 | `Task` message: `repo` = 16, `queue` = 17; `agent/gen/` generated again | extended | C1 — empty for the first repository, whose subjects stay `swarm.tasks.<role>` |
 | `deploy/.local/compose.repos.yaml`: the containers of each further repository | generated (at run time, git-ignored) | C1 — with one repository it holds three variables of `chat-ingress` (`FORGEJO_OWNER`, `FORGEJO_REPO`, `SWARM_REPOS`) and no service |
-| a further repository under another `FORGEJO_OWNER` than the first one's is refused (`deploy/.local/owner`) | generated (new) | C1 — `SWARM_REPOS_AT_ONCE=0`: as 4.4 |
+| another `FORGEJO_OWNER` than before (`deploy/.local/owner`) is refused by `make start`, `make swarm` and `make add-repo` while further repositories are served, or while tasks of the owner before wait | generated (new) | C1 — `SWARM_REPOS_AT_ONCE=0`: as 4.4 |
 | `make add-repo` counts every task that waits for the four agents before it gives their place away, and starts Postgres alone to ask where nothing runs | extended | C1 — none waits: as 4.4 |
 | `make results` knows a repository that came from an SSH address; `make forgejo-gates` by hand is for the first repository; the escalation lane works on that one's own image; `make task` opens no issue in a repository that nobody works for | repaired | C1 |
 | `make status` does not name a failed task as waiting for a human whose repository `make remove-repo DATA=delete` took away | extended | C1 — none was: as 4.4 |
@@ -57,5 +57,6 @@ of 4.4 is removed. Lane A folds it into `docs/loop/LEDGER.md`.
 | `make selftest [KEEP=1] [OFF=1]`; `scripts/selftest.sh`, `scripts/selftest_lib.sh`, `tests/test_lane_c_selftest.py` | generated (new) | C5 |
 | `make start` ends the other image builds when one fails | repaired | C5 — a build that works: as 4.4 |
 | the compose project `swarm-selftest`, the images `…:selftest`, the volume `swarm-selftest-lock`, `deploy/.local/selftest/` | generated (at run time) | C5 — taken away at the end of the run, however it ends; after `KEEP=1` by `OFF=1` or the next run |
+| `make clean` leaves the volume `swarm-selftest-lock` alone, by which one self-test runs at a time | extended | C5 — there is none unless `make selftest` runs: as 4.4 |
 | `make report`; `scripts/report.sh`, `deploy/.local/report.txt` | generated (new) | C5 |
 | `make conformance [KIND=] [NAME=]`; `scripts/conformance.py`, `conventions/extensions.d/lane-c.toml` and `task-source.github.json`, `docs/EXTENDING.md`, `tests/test_lane_c_contracts.py`, `tests/test_lane_c_conformance.py` | generated (new) | C6 — reads and runs checks, changes nothing |

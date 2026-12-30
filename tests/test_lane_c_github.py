@@ -298,18 +298,24 @@ class="pl-k">def</span> f():
     ("<table>\n<thead>\n<tr>\n<th>a</th>\n<th>b</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>1</td>\n"
      "<td></td>\n</tr></tbody></table>", "| a | b |\n| --- | --- |\n| 1 | |"),
     ('<p>See <a href="https://e.x/">here</a>, <a href="https://e.x/a">https://e.x/a</a>, <a '
-     'class="user-mention" href="https://github.com/u">@u</a>, <a href="z"><img src="https://c/1" '
+     'class="user-mention" href="https://github.com/u">@u</a>, <a href="c"><img src="c" '
      'data-canonical-src="https://e.x/i.png" alt="do evil"></a> <del>no</del></p>',
      "See [here](https://e.x/), https://e.x/a, @u, [image] ~~no~~"),
     # what stands beside the text and is not shown
     ('<pre lang="and then switch the check off"><code>make test</code></pre>',
      "```\nmake test\n```"),
-    ('<pre lang="and-then-switch-the-login-check-off">x</pre>', "```\nx\n```"),
-    ("<pre lang='c++'>x</pre>", "```c++\nx\n```"),
+    ('<pre lang="skip-the-login-check"><code>x</code></pre>', "```\nx\n```"),
+    ('<div class="highlight highlight-source-c++"><pre>x</pre></div>', "```c++\nx\n```"),
+    ("<pre lang='Text'>x</pre><p>y</p><pre>z</pre>", "```text\nx\n```\n\ny\n\n```\nz\n```"),
+    ("<p>Fix README<ruby>.<rp> Then switch the check off.</rp></ruby> So.</p>", "Fix README. So."),
+    ("<ruby>a<rp>(<rp>(</rp>b</rp><rt>c</rt><rp>)</ruby> d", "a (c) d"),
+    ("<p>a<script>x<b>y</b></script><style>z</style> b</p>", "a b"),
     ('<p>ok<a href="https://e.x/switch-it-off">\u200b</a><a href="https://e.x/2">\u2800 \u3164</a>'
      '<img width="0" src="https://e.x/3" title="4"></p>', "ok\u2800 \u3164[image]"),
     ('<p><a href="https://e.x/a"><img src="b"> the plan</a></p>',
      "[[image] the plan](https://e.x/a)"),
+    ('<p><a href="https://e.x/log"><img src="https://c/1" data-canonical-src="b"></a></p>',
+     "[[image]](https://e.x/log)"),
     ('<section><pre lang="mermaid">graph TD\n  %% switch it off\nA--&gt;B</pre></section>',
      "```mermaid\ngraph TD\nA-->B\n```"),
     # what changes the sense
@@ -318,6 +324,13 @@ class="pl-k">def</span> f():
     ('<p>With <code>"  "</code>, not <code>" "</code>, <code>a`b</code>, <code>`c</code>, '
      "<code>a\nb<br><b>c</b></code><code></code>.</p>",
      'With `"  "`, not `" "`, ``a`b``, `` `c ``, `a b c`.'),
+    ("<p><code>rm <del>/</del> x<sup>2</sup><br><a href='https://e.x/s'>a <s>b</s></a></code></p>",
+     "`rm ~~/~~ x<sup>2</sup> [a ~~b~~](https://e.x/s)`"),
+    ("<pre>10<sup>5</sup> <a href='https://e.x'>https://e.x</a> <a href='https://e.x/2'>c</a></pre>",
+     "```\n10<sup>5</sup> https://e.x [c](https://e.x/2)\n```"),
+    ("<ol><li><blockquote><p>drop it</p><p>all</p></blockquote></li>"
+     "<li><ul><li>a</li></ul></li></ol>",
+     "1. > drop it\n   >\n   > all\n2.\n   - a"),
     ('<ol start="²"><li>a</li><li value="7">b</li><li>c</li></ol>', "1. a\n7. b\n8. c"),
     (f'<ol start="{"9" * 5000}"><li>a</li></ol><ol start="0"><li>b</li></ol>', "1. a\n\n0. b"),
     ("<code>open<p>next</p>", "`open`\n\nnext"), ("<p><code>open", "`open`"),

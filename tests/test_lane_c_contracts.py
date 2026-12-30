@@ -353,7 +353,7 @@ MAY = set(
     "security_opt shm_size stop_grace_period stop_signal tmpfs ulimits user volumes "
     "working_dir".split()
 )
-AGENT = re.compile(r"swarm-(agent|target|engine|codex)|\bagent(\.|/)\w+"
+AGENT = re.compile(r"swarm-(agent|target|engine|codex)|\bagent(\.|/)\w+|\bAGENT_ROLE\b"
                    r"|Containerfile\.(agent|target|engine|codex)")  # fmt: skip
 SECRETS = os.path.join(ROOT, "deploy", ".secrets", "")
 
@@ -391,8 +391,15 @@ class TestSwarmService:
         if os.path.isfile(path):
             with open(path) as f:
                 text += f.read()
-        said = re.findall(r"^\s*(?:FROM|CMD|ENTRYPOINT|COPY\s+--from).*", text, re.M | re.I)
+        text = re.sub(r"\\[ \t]*\n(?:[ \t]*#.*\n)*", " ", text)  # one instruction on several lines
+        said = re.findall(r"^\s*(?:ARG|ENV|FROM|CMD|ENTRYPOINT|COPY\s+--from).*", text, re.M | re.I)
         return " ".join([str(build), *said])
+
+    @staticmethod
+    def elsewhere(said):
+        """A name of the swarm's own project, of this machine, or that is not known before."""
+        name = str(said.get("name") or "")
+        return bool(re.match(r"(deploy|host$|none$|bridge$)|.*\$", name))
 
     @staticmethod
     def sources(service):
@@ -418,10 +425,15 @@ class TestSwarmService:
             said = {k for k, v in (self.file.get(kind) or {}).items() if v}
             both += sorted(said & set(self.compose[kind]))
         assert not both, f"it changes {', '.join(both)}"
+        for key, said in (self.file.get("networks") or {}).items():
+            said = said or {}
+            assert not said.get("external") and not self.elsewhere(said), (
+                f"the network {key} is somebody else's, or this machine's"
+            )
         for key, said in (self.file.get("volumes") or {}).items():
             said = said or {}
             memory = (said.get("driver_opts") or {}).get("type") == "tmpfs"
-            named = str(said.get("name", "")).startswith("deploy")
+            named = self.elsewhere(said)
             assert not (said.get("external") or named or said.get("driver_opts") and not memory), (
                 f"the volume {key} is somebody else's, or a folder of this machine"
             )

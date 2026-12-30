@@ -130,8 +130,16 @@ import socket
 socket.create_connection(("127.0.0.1", int(os.environ["NATS_URL"].rpartition(":")[2]))).close()
 """
 STAYS = 'import time; os.write(1, b"I stay\\n"); time.sleep(99)'
+PAGES = f"""
+every, page = r.json(), 2
+while more := requests.get(os.environ["BY_PAGES_API_URL"] + f"/ready?page={{page}}",
+                           {HEADERS}).json():
+    every, page = every + more, page + 1
+r.json = lambda: every
+"""
 SOURCES = {  # name -> (what is wrong with it, what it is told); each breaks several at once
     "good": ({}, []),
+    "by-pages": ({"asks": f"'/ready?page=1', {HEADERS}", "then": PAGES}, []),
     "only-the-backend": (
         {"agent": "os.environ.get('AGENT_ROLE') == 'backend'", "secret": "another",
          "vault": "sys.exit()", "refused": 'print("nothing to do"); sys.exit()',
@@ -195,7 +203,7 @@ def test_a_bad_source_of_tasks_fails(folder):
                 '{"GET /ready": [{"id": 7, "title": "Say hello"}]}')  # fmt: skip
         register(folder, ("task-source", name, file, GOOD))
     code, said = run(folder, CONFORMANCE_PASS_S="15")
-    assert code == 1 and f"{len(SOURCES)} piece(s), {len(SOURCES) - 1} do not" in said, said
+    assert code == 1 and f"{len(SOURCES)} piece(s), {len(SOURCES) - 2} do not" in said, said
     for name, (_, told) in SOURCES.items():
         if told:
             lines = why(said, f"task-source/{name}")
@@ -292,8 +300,9 @@ SERVICES = {
               "end": "networks: { egress: {} }\nvolumes: { mine: { name: x } }"}, None),
     "good-too": ({"volume": "${X:-/dev/null}:/x:ro", "setting": "MAX_TOKENS: 9, PATHS: a",
                   "end": "x-a: 1"}, None),
-    "in-memory": ({"volume": "mine:/x", "setting": "MODE: '', X: '${Y}'", "end": "volumes: { mine: "
-                   "{ driver_opts: { type: tmpfs, device: tmpfs } } }"}, None),
+    "in-memory": ({"volume": "mine:/x", "setting": "MODE: '', X: '${Y}'", "end": "networks: { own: "
+                   "{ internal: true, name: x_own } }\nvolumes: { mine: { driver_opts: "
+                   "{ type: tmpfs, device: tmpfs } } }"}, None),
     "two-of-them": ({"end": "  helper: { image: x, privileged: true }"}, "the file has helper as"),
     "always-on": ({"profiles": "[]"}, "it starts with every `make start`"),
     "relay": ({}, "it changes relay"),
@@ -309,8 +318,20 @@ SERVICES = {
                            "dockerfile_inline: 'FROM swarm-agent:dev' }"}, SEALED),
     "started-by-its-file": ({"image": "swarm-x:dev", "more": "build: { context: <here>, "
                              "dockerfile: x.docker }"}, SEALED),
+    "by-an-argument": ({"image": "swarm-x:dev", "more": "build: { context: <here>, "
+                        "dockerfile: arg.docker }"}, SEALED),
+    "on-two-lines": ({"image": "swarm-x:dev", "more": "build: { context: <here>, "
+                      "dockerfile: lines.docker }"}, SEALED),
+    "by-its-role": ({"image": "swarm-x:dev", "more": "build: { context: <here>, "
+                     "dockerfile: role.docker }"}, SEALED),
     "an-agents-command": ({"more": "command: [python, -m, agent.agent_worker]"}, SEALED),
     "on-the-host": ({"more": "network_mode: host"}, "it is on this machine's own network"),
+    "the-hosts-by-name": ({"end": "networks: { hostnet: { external: true, name: host } }"},
+                          "the network hostnet is somebody else's"),
+    "the-swarms-by-name": ({"end": "networks: { x: { name: deploy_swarm-internal } }"},
+                           "the network x is somebody else's"),
+    "somebodys-by-name": ({"end": "networks: { x: { name: '${X}_default' } }"},
+                          "the network x is somebody else's"),
     "holds-the-runtime": ({"volume": "/var/run/docker.sock:/x"}, "it holds the runtime"),
     "holds-the-other": ({"volume": "${XDG_RUNTIME_DIR}/podman/podman.sock:/x"}, "it holds the run"),
     "all-of-run": ({"volume": "/run:/x"}, "it has /run of this machine"),
@@ -327,6 +348,9 @@ SERVICES = {
     "the-swarms-volume": ({"volume": "pg-data:/x"}, "it takes the swarm's volume pg-data"),
     "by-its-name": ({"volume": "mine:/x", "end": "volumes: { mine: { name: deploy_pg-data } }"},
                     "the volume mine is somebody else's"),
+    "by-its-project": ({"volume": "mine:/x", "end": "volumes: { mine: "
+                        "{ name: '${COMPOSE_PROJECT_NAME}_pg-data' } }"},
+                       "the volume mine is somebody else's"),
     "from-outside": ({"volume": "mine:/x", "end": "volumes: { mine: { external: true } }"},
                      "the volume mine is somebody else's"),
     "beside-the-tree": ({"volume": "../../other:/x"}, "it has ../../other of this machine"),
@@ -353,7 +377,13 @@ SERVICES = {
 
 
 def test_a_bad_service_fails(folder):
-    (folder / "x.docker").write_text('FROM python\nCMD ["python", "-m", "agent.agent_worker"]\n')
+    for file, text in {
+        "x": 'FROM python\nCMD ["python", "-m", "agent.agent_worker"]\n',
+        "arg": "ARG AGENT_IMAGE=swarm-agent:dev\nFROM ${AGENT_IMAGE}\n",
+        "lines": 'FROM python\nCMD ["python", \\\n  # as all\n  "-m", "agent.agent_worker"]\n',
+        "role": "FROM python\nENV AGENT_ROLE=backend\nCOPY x/ x/\n",
+    }.items():
+        (folder / f"{file}.docker").write_text(text)
     for name, (wrong, _) in SERVICES.items():
         words = {"name": name, "image": "swarm-ingest:dev", "pull": "never", "profiles": "[x]",
                  "setting": "", "drop": "[ALL]", "bind": "127.0.0.1", "volume": "./x:/x",
@@ -391,12 +421,12 @@ def test_another_lanes_kind_is_run_by_its_own_check(folder):
     register(folder, ("round-check", "file", "scripts/conformance.py#def main", f"{here}:GOOD"),
              ("round-check", "one", "conventions", GOOD), file="lane-y.toml")  # fmt: skip
     register(folder, ("canon-entry", "words", "scripts/conformance.py", f"{here} -k test_nothing"),
-             ("canon-entry", "red", "scripts/conformance.py", "make no-such-target"),
+             ("canon-entry", "red", "scripts/conformance.py", "make remove-repo DATA=no"),
              ("canon-entry", "script", "scripts/help.sh", "scripts/help.sh"))  # fmt: skip
     code, said = run(folder, "--kind", "canon-entry")
     assert code == 1 and "3 piece(s), 1 do not" in said, said
-    assert "make no-such-target: exit 2" in why(said, "canon-entry/red")
-    assert "no-such-target" in why(said, "canon-entry/red").split("exit 2")[1]
+    assert "make remove-repo DATA=no: exit 2" in why(said, "canon-entry/red")
+    assert "usage: make remove-repo" in why(said, "canon-entry/red").split("exit 2")[1]
     assert "ok   canon-entry/words: its own check" in said and "round-check" not in said
     code, said = run(folder, "--name", "one")
     assert code == 0 and said.splitlines()[-1] == "conformance: 1 piece(s), all keep to their kind"
@@ -416,10 +446,13 @@ def test_another_lanes_kind_is_run_by_its_own_check(folder):
         ("make -n lint", "is neither a file of tests"),
         ("make lint -n", "is neither a file of tests"),
         ("make lint --dry-run", "is neither a file of tests"),
+        ("make tests", "no target tests"),
+        ("make lint docs", "no target docs"),
+        ("make V=1", "it names no target"),
         ("true", "is neither a file of tests"),
         ("docs/EXTENDING.md", "is neither a file of tests"),
     ],
-    ids=range(10),
+    ids=range(13),
 )
 def test_a_check_that_proves_nothing_is_none(folder, check, told):
     register(folder, ("x", "y", "conventions", check))

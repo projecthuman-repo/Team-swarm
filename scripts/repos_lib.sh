@@ -27,21 +27,21 @@ OWNER="$LOCAL/owner"      # and the account in Forgejo that all of them are unde
 first_repo() { # the one they work on, whatever this shell names
   if several && [ -s "$FIRST" ]; then cat "$FIRST"; else first_named; fi
 }
-in_settings() { # the repository that deploy/.env names, spelled as the registry has it
-  local one v
-  v="$(env_value FORGEJO_REPO)"
+as_registered() { # $1 = name: spelled as the registry has it, or as it is
+  local one
   while IFS= read -r one; do
-    if [ -n "$one" ] && [ "$(lower "$one")" = "$(lower "$v")" ]; then v="$one"; fi
+    if [ -n "$one" ] && [ "$(lower "$one")" = "$(lower "$1")" ]; then echo "$one"; return 0; fi
   done <<< "$(registered)"
-  echo "$v"
+  echo "$1"
 }
+in_settings() { as_registered "$(env_value FORGEJO_REPO)"; } # the repository deploy/.env names
 first_named() { # whose they would be, started from here: deploy/.env's. The shell's wins, as
   # in 4.4, unless it is one of the further ones or one that was taken out: somebody who
   # starts everything with it set
   local v s="${FORGEJO_REPO:-}"
   v="$(in_settings)"
   if [ -n "$s" ] && [ "$(lower "$s")" != "$(lower "$v")" ] && { ! several \
-    || { [ ! -e "$OUT/$(lower "$s")" ] && ! grep -qixF -- "$s" <<< "$(registered)"; }; }; then v="$s"; fi
+    || { [ ! -e "$OUT/$(lower "$s")" ] && ! grep -qixF -- "$s" <<< "$(registered)"; }; }; then v="$(as_registered "$s")"; fi
   echo "${v:-$SAMPLE}"
 }
 give_first() { # before the four agents are started from here
@@ -452,6 +452,7 @@ repos_line() { # a line of `make status`, where there is more than one
 # it; and one that was taken out is none any more, for no command
 if [ -n "${FORGEJO_REPO:-}" ]; then
   if [ -n "$(spelled "$FORGEJO_REPO")" ]; then FORGEJO_REPO="$(spelled "$FORGEJO_REPO")"
+  elif ! several; then FORGEJO_REPO="$(as_registered "$FORGEJO_REPO")"
   elif several && [ -e "$OUT/$(lower "$FORGEJO_REPO")" ]; then
     say "note: FORGEJO_REPO=$FORGEJO_REPO of this shell was taken out: it is not looked at" >&2
     unset FORGEJO_REPO

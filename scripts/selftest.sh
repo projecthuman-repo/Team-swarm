@@ -35,15 +35,16 @@ if ! lock; then
   lock || die "the volume $LOCK, by which only one self-test runs at a time, could not be made"
 fi
 place="$(pwd -P)/$SELFTEST" tree="$(pwd -P)/$SELFTEST/swarm"
+still="$(still_at_work)"
 if [ -n "${OFF:-}" ]; then
   take_away || die "the second swarm could not be taken away: containers and volumes $SECOND…"
   rm -rf "${place:?}/swarm" "${place:?}/numbers" "${place:?}/task.md"
-  still="$(still_at_work)"
+  # what ended meanwhile may have left something behind
+  still="${still:-$(still_at_work)}"
   [ -z "$still" ] || die "a self-test was killed, and what it had begun still works: $still. Once that has ended: make selftest OFF=1"
   say "nothing of the second swarm is left"
   exit 0
 fi
-still="$(still_at_work)"
 [ -z "$still" ] || die "a self-test was killed, and what it had begun still works: $still. Run this again when that has ended"
 if running postgres; then
   busy="$("$RUNTIME" exec "$(service postgres)" psql -U postgres -d swarm -tAc \

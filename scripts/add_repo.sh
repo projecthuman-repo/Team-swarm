@@ -64,7 +64,7 @@ name="${NAME:-$name}"
 [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]] || die "NAME=$name: letters, digits, '.', '_' and '-' only, 100 at most"
 case "$name" in *.git | *.wiki | *.rss | *.atom) die "NAME=$name: Forgejo reserves that ending; give another NAME=" ;; esac
 commit="$(git -C "$work/repo" rev-parse HEAD)" || die "$SRC has no commit"
-! git -C "$work/repo" ls-tree -r HEAD | grep -q '^160000 ' \
+[ -z "$(git -C "$work/repo" ls-tree -r HEAD | sed -n '/^160000 /p')" ] \
   || say "warning: it has submodules; the swarm sees them as empty folders"
 ! git -C "$work/repo" grep -q 'filter=lfs' HEAD -- '*.gitattributes' .gitattributes 2> /dev/null \
   || say "warning: it uses git-lfs; the swarm sees those files as small pointers"
@@ -72,13 +72,13 @@ commit="$(git -C "$work/repo" rev-parse HEAD)" || die "$SRC has no commit"
 # a task runs on the repository that is active when an agent takes it. Lane C: only the
 # tasks of whose worker is replaced have to have ended
 active="$(env_value FORGEJO_REPO)" place=first
+[ -z "${REGISTRY:-}" ] || name="$(known_as "$name")"
 if several; then
-  name="$(known_as "$name")"
   [ -s "$FIRST" ] || note_first "$(first_named)" # this shell's word is another one's below
   place="$(place_of "$name")" active="$(first_repo)"
   # one owner holds for all that are served, in every container
   [ "$place$(more_repos)" = first ] || [ "$(lower "$(active_owner)")" = "$(lower "$(its_owner)")" ] \
-    || die "FORGEJO_OWNER=$(active_owner): the repositories served here are $(its_owner)'s, and all have the same owner: FORGEJO_OWNER=$(its_owner) make add-repo SRC='$SRC'"
+    || die "FORGEJO_OWNER=$(active_owner): the repositories served here are $(its_owner)'s, and all have the same owner: FORGEJO_OWNER=$(its_owner) make add-repo SRC='$SRC'${NAME:+ NAME=$NAME}"
   if [ "$place" = more ]; then
     images_know
     active="$name"
@@ -86,7 +86,7 @@ if several; then
 fi
 whose="${active:-sandbox-repo}"
 if [ "$place" = first ] && [ -n "${REGISTRY:-}" ]; then
-  if [ -e "$REGISTRY/$name" ] && [ "$name" != "$(first_repo)" ]; then
+  if [ -e "$REGISTRY/$name" ] && [ "$name" != "$(cat "$FIRST" 2> /dev/null)" ]; then
     # it was one of several: its tasks wait where only a worker of its own looks
     inflight="$(waiting its_own "$name")" || exit 1
     [ "$inflight" = 0 ] || die "$inflight task(s) on $name were given while it was served beside others: let them end first$(several || echo ", with SWARM_REPOS_AT_ONCE=1 in deploy/.env and make start")"

@@ -32,6 +32,7 @@ esac
 
 # --- the home ----------------------------------------------------------------------------
 home="$(home_of "$name")" || exit 1
+at_home "$home"
 there="$(goes_to "$home")" # which an address of a mirror may stand for
 at="$(shown "$there")"
 is_address "$from" || OWN_GIT_IN="$from" # the logins that this checkout is set up with
@@ -43,7 +44,7 @@ say "reading $at"
 # folder (insteadOf, includeIf) would have another server looked at than the one pushed to.
 # Only this protocol tells that a branch is another name for one (gitprotocol-v2, ls-refs),
 # and a server may answer in an older one
-GIT_TRACE_PACKET="$work/packets" own_git "$home" -C "$work" -c protocol.version=2 ls-remote --symref -- "$home" HEAD "refs/heads/$branch" > "$work/there" \
+GIT_TRACE_PACKET="$work/packets" own_git "$home" -C "$work" "${AT_HOME[@]}" -c protocol.version=2 ls-remote --symref -- swarm-home HEAD "refs/heads/$branch" > "$work/there" \
   || die "cannot read $at with this machine's own git or gh login $(no_login "$home")"
 default="$(sed -n 's/^ref: refs\/heads\/\(.*\)[[:space:]]HEAD$/\1/p' "$work/there")"
 [ -n "$default" ] || die "$at does not say which its default branch is: is it empty?"
@@ -51,7 +52,7 @@ default="$(sed -n 's/^ref: refs\/heads\/\(.*\)[[:space:]]HEAD$/\1/p' "$work/ther
 ! grep -q "^ref: .*[[:space:]]refs/heads/$branch\$" "$work/there" \
   || die "$branch at $at is another name for a branch there: nothing is pushed to that"
 if ! grep -q 'ls-remote< version 2$' "$work/packets" && grep -q "refs/heads/$branch\$" "$work/there"; then
-  own_git "$home" -C "$work" ls-remote --heads -- "$home" > "$work/heads" || die "cannot read $at $(no_login "$home")"
+  own_git "$home" -C "$work" "${AT_HOME[@]}" ls-remote --heads -- swarm-home > "$work/heads" || die "cannot read $at $(no_login "$home")"
   same="$(awk -v b="refs/heads/$branch" '{ at[$2] = $1 } END { for (r in at) if (r != b && at[r] == at[b]) print substr(r, 12) }' "$work/heads" | head -1)"
   [ -z "$same" ] || die "$branch at $at is where $same is, and that server does not say whether it is another name for it: nothing is pushed to that. Delete $branch there, or publish to another one: make publish REPO=$name BRANCH=swarm/<name>"
 fi
@@ -59,7 +60,7 @@ fi
 # --- what is new for it --------------------------------------------------------------------
 clone_copy "$work/repo" 2> "$work/err" || die "the copy could not be read: $(tail -1 "$work/err")"
 mine="$(g rev-parse -q --verify refs/remotes/origin/integration)" || die "the copy has no integration"
-fetch_home() { own_git "$home" -C "$work/repo" -c core.hooksPath=/dev/null fetch -q --no-tags -- "$home" "$@" || die "cannot read $at $(no_login "$home")"; }
+fetch_home() { own_git "$home" -C "$work/repo" "${AT_HOME[@]}" -c core.hooksPath=/dev/null fetch -q --no-tags -- swarm-home "$@" || die "cannot read $at $(no_login "$home")"; }
 refs=("+refs/heads/$default:refs/home/default")
 ! grep -q "refs/heads/$branch\$" "$work/there" || refs+=("+refs/heads/$branch:refs/home/branch")
 fetch_home "${refs[@]}"
@@ -117,9 +118,8 @@ sed "1,$((unpushed + 3))d" "$work/said" > "$LOCAL/publish/$name.md"
 # a repository's own are not
 hooks="$(git -C "${OWN_GIT_IN:-.}" config --show-scope --type=path --get-all core.hooksPath 2> /dev/null \
   | sed -n -e 's/^global[[:space:]]//p' -e 's/^system[[:space:]]//p' -e 's/^command[[:space:]]//p' | tail -1)"
-# a remote, and not the address: a push to an address may go elsewhere than what was read
-own_git "$home" -C "$work/repo" -c core.hooksPath="${hooks:-/dev/null}" \
-  -c remote.swarm-home.url="$home" -c remote.swarm-home.pushurl="$home" push -q swarm-home "$mine:refs/heads/$branch" \
+own_git "$home" -C "$work/repo" "${AT_HOME[@]}" -c core.hooksPath="${hooks:-/dev/null}" \
+  push -q swarm-home "$mine:refs/heads/$branch" \
   || {
     [ -x "$hooks/pre-push" ] || die "$at did not take $branch $(no_login "$home")"
     say "$hooks/pre-push, which this machine's git asks before a push, was asked too. This was said:"
