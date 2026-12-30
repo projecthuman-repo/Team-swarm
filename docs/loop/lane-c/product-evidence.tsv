@@ -1,10 +1,13 @@
 # name	result	commit	seconds	utc
-C2 a private address is read with the developer's own login	PASS	2313fe63439202b1e0d76076f9344bf20a3d90bd	24	2026-12-30T07:33:26Z
-C0 tests	PASS	2313fe63439202b1e0d76076f9344bf20a3d90bd	48	2026-12-30T07:33:50Z
-C2 the source's new commits arrive, a conflict stops with an issue	PASS	2313fe63439202b1e0d76076f9344bf20a3d90bd	48	2026-12-30T07:34:14Z
-C4 tests	PASS	2313fe63439202b1e0d76076f9344bf20a3d90bd	115	2026-12-30T07:34:57Z
-C6 tests	PASS	2313fe63439202b1e0d76076f9344bf20a3d90bd	211	2026-12-30T07:37:21Z
-C5 tests	PASS	2313fe63439202b1e0d76076f9344bf20a3d90bd	169	2026-12-30T07:37:46Z
-C3 tests	FAIL	2313fe63439202b1e0d76076f9344bf20a3d90bd	251	2026-12-30T07:41:32Z
-C1 tests	PASS	2313fe63439202b1e0d76076f9344bf20a3d90bd	489	2026-12-30T07:45:55Z
-C3 the merged work reaches the second git server	PASS	2313fe63439202b1e0d76076f9344bf20a3d90bd-dirty	953	2026-12-30T07:50:07Z
+C0 tests	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	47	2026-12-30T08:05:56Z
+C2 a private address is read with the developer's own login	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	65	2026-12-30T08:06:14Z
+C4 tests	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	107	2026-12-30T08:06:56Z
+C2 the source's new commits arrive, a conflict stops with an issue	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	49	2026-12-30T08:07:03Z
+C6 tests	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	185	2026-12-30T08:09:01Z
+C5 tests	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	152	2026-12-30T08:09:28Z
+C3 tests	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	259	2026-12-30T08:13:20Z
+C1 tests	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	479	2026-12-30T08:17:27Z
+C6 conformance of this lane's pieces	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	254	2026-12-30T08:21:42Z
+C2 tests	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	564	2026-12-30T08:22:44Z
+C3 the merged work reaches the second git server	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	947	2026-12-30T08:22:50Z
+C7 postgres suite	PASS	eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece	1251	2026-12-30T08:43:35Z
