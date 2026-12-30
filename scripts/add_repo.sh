@@ -23,9 +23,6 @@ need_started
 mkdir -p "$LOGS" "$LOCAL/repos"
 work="$(mktemp -d)"
 trap 'rm -rf "${work:?}"' EXIT
-# lane B: no prompt of a pack is released while the repository changes, and however this ends
-# the pack runner goes on, with the repository deploy/.env names then
-trap 'rm -rf "${work:?}"; env -u FORGEJO_REPO -u FORGEJO_OWNER ./scripts/pack.sh runner' EXIT
 export GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1
 
 # --- 1. the source -------------------------------------------------------------------
@@ -70,7 +67,6 @@ commit="$(git -C "$work/repo" rev-parse HEAD)" || die "$SRC has no commit"
 export FORGEJO_REPO="$name" FORGEJO_OWNER
 FORGEJO_OWNER="$(active_owner)"
 active="$(env_value FORGEJO_REPO)"
-./scripts/pack.sh runner-down # lane B
 inflight="$("$RUNTIME" exec "$(service postgres)" psql -U postgres -d swarm -tAc \
   "SELECT count(*) FROM tasks WHERE status IN ('pending', 'claimed', 'escalated')")"
 [ "${inflight:-0}" = 0 ] || die "$inflight task(s) on ${active:-sandbox-repo} have not ended: make status, and run this again when they have"
@@ -182,9 +178,6 @@ logged swarm compose "--profile swarm up -d --no-deps --build relay agent-backen
 # the opt-in engines read the same settings
 if running mini-engine; then logged engines make --no-print-directory engines; fi
 if running codex-engine; then logged codex make --no-print-directory codex-engine; fi
-for role in backend frontend review triage; do # lane B: the agents of the api tier
-  ! running "api-agent-$role" || { ./scripts/api_tier.sh renew || exit 1; break; }
-done
 
 echo
 echo "the active repository is $FORGEJO_OWNER/$name: http://localhost:3000/$FORGEJO_OWNER/$name"
