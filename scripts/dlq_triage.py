@@ -250,7 +250,6 @@ async def replay(stream_seq: int) -> None:
                 "WHERE task_id=$1",
                 uuid.UUID(task.task_id),
             )
-            await engine_route.counts_anew(conn, task.task_id)  # lane B: a hosted engine's task
             await conn.execute(
                 "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
                 replay_subject(raw.subject, task.role),
@@ -299,7 +298,6 @@ async def replay_task_by_id(pool, task_id: str) -> str:
                 "WHERE task_id=$1",
                 uuid.UUID(task_id),
             )
-            await engine_route.counts_anew(conn, task_id)  # lane B: a hosted engine's task
             await conn.execute(
                 "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
                 subject,
