@@ -1,0 +1,4 @@
+{
+  // a comment is allowed here
+  "imports": { "is-number": "npm:is-number@7.0.0" }
+}

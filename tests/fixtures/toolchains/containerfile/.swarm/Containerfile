@@ -1,0 +1,9 @@
+# What no version string names: a file of the repository's own, on the agent image
+# (PHC-fit round, D1). It lies under .swarm/, which is the whole build context.
+ARG AGENT_IMAGE
+FROM ${AGENT_IMAGE}
+USER root
+COPY words.txt /usr/local/share/swarm/words.txt
+RUN printf '#!/bin/sh\nexec grep -c "" /usr/local/share/swarm/words.txt\n' > /usr/local/bin/count-words \
+ && chmod 755 /usr/local/bin/count-words
+USER swarm

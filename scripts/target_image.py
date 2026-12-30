@@ -3,12 +3,15 @@
 `make target-image TARGET=<checkout> [TARGET_IMAGE=<tag>] [AGENT_IMAGE=<tag>]`.
 
 Reads the checkout's checks profile (`.swarm/checks.toml`) for `[toolchain]`
-— Node and Python in this round, dependency groups and extras of a uv.lock
-(uv_groups, uv_extras) and Debian packages (apt); anything else stops here with
+— Node and Python, dependency groups and extras of a uv.lock (uv_groups,
+uv_extras), Debian packages (apt), the tools of deploy/tools.lock, further tools
+and a Containerfile (agent/toolchain.py); anything else stops here with
 a message naming it — and every lockfile it tracks (package-lock.json,
-npm-shrinkwrap.json, pnpm-lock.yaml, yarn.lock, uv.lock, requirements.txt).
+npm-shrinkwrap.json, pnpm-lock.yaml, yarn.lock, uv.lock, requirements.txt; and
+bun.lock, deno.lock, poetry.lock when the profile names bun, deno or poetry).
 Writes the build context — `deploy/target/deps/<sha256 of the lockfile>/`
-with the lockfile, its manifest and its kind — and runs
+with the lockfile, its manifest and its kind, `deploy/target/tools/` with the
+tools' files and checksums — and runs
 
     <runtime> build -f deploy/Containerfile.target --build-arg AGENT_IMAGE=…
         --build-arg NODE_VERSION=… --build-arg NODE_IMAGE=… --build-arg WITH_NODE=…
@@ -35,6 +38,7 @@ import tomllib
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 
+from agent import toolchain as tools  # noqa: E402
 from agent.checks_profile import PATH as PROFILE  # noqa: E402
 from agent.checks_profile import TOOLCHAIN_LISTS  # noqa: E402
 from agent.sandbox import LOCKFILES  # noqa: E402
@@ -44,6 +48,7 @@ DEPS = os.path.join("deploy", "target", "deps")  # where Containerfile.target co
 PYTHON = "3.12"  # the agent image's Python (python:3.12-slim)
 MANIFEST = {"npm": "package.json", "pnpm": "package.json", "yarn": "package.json",
             "uv": "pyproject.toml", "pip": None}  # fmt: skip
+TOOLS = os.path.join("deploy", "target", "tools")  # what the build fetches, with its checksums
 
 
 class TargetError(SystemExit):
@@ -56,7 +61,8 @@ def toolchain(target: str) -> dict[str, str | list[str]]:
             chain = tomllib.load(f).get("toolchain", {})
     except FileNotFoundError:
         raise TargetError(f"target-image: {target} has no {PROFILE} (make profile-init)") from None
-    unknown = sorted(set(chain) - SUPPORTED - set(TOOLCHAIN_LISTS))
+    ours = {"tools", "containerfile", "python_skip", *tools.recorded()}  # agent/toolchain.py
+    unknown = sorted(set(chain) - SUPPORTED - set(TOOLCHAIN_LISTS) - ours)
     if unknown:
         raise TargetError(
             f"target-image: toolchain {', '.join(unknown)} is not supported in this round "
@@ -79,7 +85,100 @@ def toolchain(target: str) -> dict[str, str | list[str]]:
         ):
             raise TargetError(f"target-image: [toolchain] {name} = {words!r} — give a list of "
                               "names; nothing built")  # fmt: skip
+    try:
+        tools.parse(chain)
+        plan = tools.resolve(chain)
+    except tools.ToolchainError as err:
+        raise TargetError(f"target-image: {err}; nothing built") from None
+    if any(t.get("from") == "npm" for t in plan) and "node" not in chain:
+        raise TargetError("target-image: wrangler needs [toolchain] node; nothing built")
     return chain
+
+
+def named_kind(chain: dict, path: str) -> str | None:
+    """The kind of a lockfile whose tool the profile names (bun, deno, poetry)."""
+    kind = tools.LOCKFILES.get(os.path.basename(path))
+    return kind if kind in chain else None
+
+
+def write_tools(chain: dict, target: str, context: str) -> list[tuple[str, str, str]]:
+    """The build's plan for the tools, and the caches of the kinds they bring."""
+    plan = tools.resolve(chain)
+    if not plan:
+        return []
+    out = os.path.join(context, TOOLS)
+    os.makedirs(out, exist_ok=True)
+    shutil.copyfile(os.path.join(ROOT, "deploy", "target", "place_tools.py"),
+                    os.path.join(out, "place_tools.py"))  # fmt: skip
+    tools.write_plan(plan, os.path.join(out, "tools.json"))
+    for tool in plan:
+        locked = os.path.join(ROOT, "deploy", "tools", tool["name"])
+        if tool.get("from") == "pypi":
+            os.makedirs(os.path.join(out, "pypi"), exist_ok=True)
+            shutil.copyfile(os.path.join(locked, "requirements.txt"),
+                            os.path.join(out, "pypi", tool["name"] + ".txt"))  # fmt: skip
+        elif tool.get("from") == "npm":
+            home = os.path.join(out, "npm", tool["name"])
+            os.makedirs(home, exist_ok=True)
+            for name in ("package.json", "package-lock.json"):
+                shutil.copyfile(os.path.join(locked, name), os.path.join(home, name))
+            os.makedirs(os.path.join(home, "bin"), exist_ok=True)
+            for command, member in tool["bin"].items():
+                program = f"node /opt/swarm-tools/{tool['name']}/node_modules/{member}"
+                with open(os.path.join(home, "bin", command), "w") as f:
+                    f.write(tools.launcher(program, tool.get("env", {})))
+    caches = []
+    listing = subprocess.run(["git", "ls-files"], cwd=target, capture_output=True, text=True,
+                             check=True).stdout  # fmt: skip
+    for path in listing.splitlines():
+        kind = named_kind(chain, path)
+        if kind is None or "node_modules/" in path:
+            continue
+        if kind == "poetry" and chain.get("python_skip"):
+            raise TargetError("target-image: python_skip works with uv.lock and requirements.txt")
+        digest = key(target, path)
+        home = os.path.join(context, DEPS, digest)
+        os.makedirs(home, exist_ok=True)
+        shutil.copyfile(os.path.join(target, path), os.path.join(home, os.path.basename(path)))
+        beside = [m for m in (*tools.MANIFESTS[kind], "package.json") if os.path.exists(
+            os.path.join(target, os.path.dirname(path), m))]  # fmt: skip
+        if not set(beside) & set(tools.MANIFESTS[kind]):
+            raise TargetError(f"target-image: {path} has no {' or '.join(tools.MANIFESTS[kind])} "
+                              "beside it")  # fmt: skip
+        for manifest in beside:
+            shutil.copyfile(os.path.join(target, os.path.dirname(path), manifest),
+                            os.path.join(home, manifest))  # fmt: skip
+        if kind == "deno":
+            try:
+                with open(os.path.join(target, path)) as f:
+                    stand_in = tools.deno_stand_in(f.read())
+            except (tools.ToolchainError, ValueError) as err:
+                raise TargetError(f"target-image: {path}: {err}; nothing built") from None
+            os.makedirs(os.path.join(home, "stand-in"), exist_ok=True)
+            for name, text in zip(("deno.json", "deno.lock", "remote.ts"), stand_in, strict=True):
+                if text:
+                    with open(os.path.join(home, "stand-in", name), "w") as f:
+                        f.write(text)
+        elif kind == "bun":
+            with open(os.path.join(home, "package.json")) as f:
+                if re.search(r'"workspaces"\s*:', f.read()):  # their links lead into a checkout
+                    raise TargetError(
+                        f"target-image: {path} has workspaces, whose packages a cache cannot "
+                        "hold: give a containerfile; nothing built"
+                    )
+        with open(os.path.join(home, "kind"), "w") as f:
+            f.write(kind + "\n")
+        caches.append((path, kind, digest))
+    if caches:  # the gate looks for these kinds only in an image that says it has them
+        with open(os.path.join(context, DEPS, "kinds"), "w") as f:
+            f.write(" ".join(sorted({kind for _, kind, _ in caches})) + "\n")
+    return caches
+
+
+def base_tag(tag: str) -> str:
+    """The image of the repository's own Containerfile, which the target image stands on."""
+    name, _, version = tag.rpartition(":")
+    return f"{name}-base:{version}" if name and "/" not in version else f"{tag}-base"
 
 
 def tracked_lockfiles(target: str) -> list[str]:
@@ -120,10 +219,18 @@ def write_context(target: str, context: str) -> tuple[dict, list[tuple[str, str,
             words = [w for g in chain.get("uv_groups", []) for w in ("--group", g)]
             words += [w for x in chain.get("uv_extras", []) for w in ("--extra", x)]
             words = words if path == first else []  # another project may not have them
+            words += [f"--no-install-package={n}" for n in chain.get("python_skip", [])]  # lane D
             with open(os.path.join(out, "sync-args"), "w") as f:
                 f.writelines(w + "\n" for w in words)
+        if kind == "pip" and chain.get("python_skip"):  # lane D: read by `uv pip install`
+            with open(os.path.join(out, "excludes.txt"), "w") as f:
+                f.writelines(n + "\n" for n in chain["python_skip"])
         caches.append((path, kind, digest))
     os.makedirs(os.path.join(context, DEPS), exist_ok=True)
+    caches += write_tools(chain, target, context)
+    if "containerfile" in chain:  # read by scripts/target_build.sh
+        with open(os.path.join(context, "containerfile"), "w") as f:
+            f.write(chain["containerfile"] + "\n")
     return chain, caches
 
 
@@ -152,7 +259,9 @@ def build_args(chain: dict, agent_image: str) -> list[str]:
             "--build-arg", f"NODE_IMAGE={node_image(str(chain.get('node', '22')))}",
             "--build-arg", f"WITH_NODE={1 if 'node' in chain else 0}",
             *([] if not chain.get("apt") else
-              ["--build-arg", "APT_PACKAGES=" + " ".join(chain["apt"])])]  # fmt: skip
+              ["--build-arg", "APT_PACKAGES=" + " ".join(chain["apt"])]),
+            *([] if not tools.resolve(chain) else
+              ["--build-arg", "TARGET_BASE=with-tools"])]  # fmt: skip
 
 
 def build_command(runtime: str, context: str, chain: dict, tag: str, agent_image: str) -> list[str]:
@@ -181,14 +290,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"target-image: cache {digest[:12]} for {path} ({kind})")
     runtime = (os.environ.get("RUNTIME") or shutil.which("podman") or shutil.which("docker")
                or "docker")  # fmt: skip
-    cmd = build_command(runtime, context, chain, tag, args.agent_image)
+    agent_image = base_tag(tag) if "containerfile" in chain else args.agent_image
+    cmd = build_command(runtime, context, chain, tag, agent_image)
     print("target-image: " + " ".join(cmd))
     if args.args_file:
         with open(args.args_file, "w") as f:
-            f.writelines(a + "\n" for a in build_args(chain, args.agent_image))
+            f.writelines(a + "\n" for a in build_args(chain, agent_image))
     if args.context_only:
         return 0
     try:
+        if "containerfile" in chain:
+            subprocess.run([os.path.join(ROOT, "scripts", "target_base.sh"), target,
+                            chain["containerfile"], args.agent_image, agent_image],
+                           env={**os.environ, "RUNTIME": runtime}, check=True)  # fmt: skip
         subprocess.run(cmd, check=True)
     finally:
         shutil.rmtree(context, ignore_errors=True)

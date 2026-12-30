@@ -155,6 +155,31 @@ builds one for a repository takes on that repository's dependency licenses,
 as they would by running its tests. The swarm's own Zone C rule is unchanged
 for everything the swarm ships.
 
+### Tools a profile can name (PHC-fit round, D1)
+
+`deploy/tools.lock` records these. One is in a target image only when that
+repository's profile names it: fetched while the image is built, compared with
+its recorded checksum, installed as its publisher ships it. It is a program the
+repository's checks start; nothing of the swarm links it, and no image the swarm
+ships has it. A tool of the profile's own (`[[toolchain.tools]]`) states its
+licence there.
+
+| tool | version | license | what is in it |
+|---|---|---|---|
+| `bun` | `1.5.0` | MIT | links JavaScriptCore/WebKit (LGPL-2.0-or-later) and tinycc (LGPL-2.1) statically, by its LICENSE.md |
+| `deno` | `2.9.10` | MIT | links cssparser (MPL-2.0) |
+| `buf` | `1.76.0` | Apache-2.0 | |
+| `protoc` | `37.1` | BSD-3-Clause | |
+| `opa` | `1.23.3` | Apache-2.0 | |
+| `semgrep` | `1.190.0` | LGPL-2.1-or-later | from PyPI with its locked dependencies, in an environment of its own; the rules are the repository's: none of Semgrep's registry is fetched |
+| `supabase` | `3.8.0` | MIT | compiled with Bun: the same statically linked parts |
+| `wrangler` | `4.177.0` | MIT OR Apache-2.0 | from npm with its locked dependencies: workerd (Apache-2.0), esbuild (MIT), sharp (Apache-2.0) with libvips (LGPL-3.0-or-later) |
+| `kyverno` | `1.20.0`, `1.19.2` | Apache-2.0 | 13 MPL-2.0 packages, by its NOTICE |
+| `squawk` | `2.77.0` | Apache-2.0 OR MIT | |
+| `poetry` | `2.5.4` | MIT | from PyPI with its locked dependencies, in an environment of its own |
+| `pnpm` | the one the repository's `packageManager` names | MIT | in the builder stage only, through corepack: no image keeps it |
+| `yarn` | the same | BSD-2-Clause | the same |
+
 ## Dependencies added by Lean & Precise v4.1.1
 
 Direct additions only — the gate judges the full closure: every Python

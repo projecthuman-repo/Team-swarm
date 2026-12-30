@@ -18,3 +18,11 @@ Every file, command, variable or default this lane touched. Nothing is removed.
 | `agent/sandbox.py`, `agent/ci_sandbox.py`, `agent/sealed_gate.py`, `agent/checks_profile.py` | extended | D4 — marked lines that call `agent/canon.py`; a red canon is the pull request's stage `canon` |
 | `scripts/lane_d_proofs.sh` | new | D4 — `canon` |
 | `docs/RUNBOOK.md`, `conventions/checks-profile.md` | extended | D4 |
+| `deploy/tools.lock`, `deploy/tools/`, `deploy/target/place_tools.py`, `agent/toolchain.py` | new | D1 — the tools a profile can name, each with its version, its addresses for both architectures and their checksums |
+| `.swarm/checks.toml` | extended | D1 — `[toolchain]` reads bun, pnpm, yarn, deno, poetry, buf, protoc, opa, semgrep, kyverno, supabase, wrangler, squawk; `[[toolchain.tool]]` for further ones; `containerfile`; `python_skip`. A profile without them builds the image it built (proof `unchanged`) |
+| `deploy/Containerfile.target`, `scripts/target_image.py`, `scripts/target_build.sh` | extended | D1 — `TARGET_BASE`: the agent image, or the stage with the profile's tools |
+| `scripts/target_base.sh`, `scripts/target_conformance.py` | new | D1 — a repository's own Containerfile, and what its image must still be |
+| `scripts/profile_stack.py`; one marked line in `scripts/profile_init.py` | new | D1 — what `make profile-init` proposes for these tools |
+| `deploy/Containerfile.agent`, `.dockerignore` | extended | D1 — the lock and the two modules travel in the agent image |
+| `conventions/licensing.md` | extended | D1 — one row for each tool that ends in an image |
+| `tests/test_lane_d_toolchain.py`, `tests/fixtures/toolchains/`, `tests/fixtures/conftest.py` | new | D1 |

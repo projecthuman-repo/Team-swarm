@@ -1,0 +1,173 @@
+# The tools a checks profile can name in [toolchain] (PHC-fit round, lane D, D1;
+# docs/STACKS.md): each version with the files the image build fetches and the SHA-256
+# they must have (deploy/target/place_tools.py). `make target-image` takes the newest
+# version that begins as the profile's does ("1" is 1.76.0, "1.19" is 1.19.2).
+#
+# To add a version, add a [[tool]]: the profile names it, no code changes. To add a tool,
+# add its [[tool]] and its row in conventions/licensing.md. The checksums were computed
+# from the files and compared with the ones their publishers give, on 2026-12-29
+# (protoc: from the release's Bazel module; squawk: with the npm package's binary).
+#   bin    command -> its path in the archive ("" = the file is the command); a file whose
+#          archive has other paths has a `bin` of its own
+#   asks   the arguments that make it say its version: a build that gets another stops
+#   env    what keeps it from asking for a newer version of itself, or reporting its use
+#   from   "pypi" or "npm": from the hash-locked set in deploy/tools/<name>/
+
+[[tool]]
+name = "bun"
+version = "1.5.0"
+license = "MIT"
+home = "https://bun.com"
+bin = { bun = "bun-linux-x64/bun", bunx = "bun-linux-x64/bun" }
+asks = ["--version"]
+[tool.files.amd64]
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip"
+sha256 = "a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e"
+[tool.files.arm64]
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64.zip"
+sha256 = "24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159"
+bin = { bun = "bun-linux-aarch64/bun", bunx = "bun-linux-aarch64/bun" }
+
+[[tool]]
+name = "deno"
+version = "2.9.10"
+license = "MIT"
+home = "https://deno.com"
+bin = { deno = "deno" }
+asks = ["--version"]
+env = { DENO_NO_UPDATE_CHECK = "1" }
+[tool.files.amd64]
+url = "https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-unknown-linux-gnu.zip"
+sha256 = "8ce63c0f2940d01c56d01c24669876398f2308ace98791f0648e882e09cb2b63"
+[tool.files.arm64]
+url = "https://github.com/denoland/deno/releases/download/v2.9.10/deno-aarch64-unknown-linux-gnu.zip"
+sha256 = "1bd35139f9c0834e9b79d251584109cbe645954262f6378de313dae527d98e2c"
+
+[[tool]]
+name = "buf"
+version = "1.76.0"
+license = "Apache-2.0"
+home = "https://buf.build"
+bin = { buf = "buf/bin/buf" }
+asks = ["--version"]
+[tool.files.amd64]
+url = "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-x86_64.tar.gz"
+sha256 = "438d5cb18211b3109897eeb2b5665c4e34a649613cbec305f3088417a4e07f1d"
+[tool.files.arm64]
+url = "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-aarch64.tar.gz"
+sha256 = "bf15ce48679360f6294238e62d2414ae6144d95f73ccc76e2b48c2edc3c10595"
+
+[[tool]]
+name = "protoc"
+version = "37.1"
+license = "BSD-3-Clause"
+home = "https://protobuf.dev"
+bin = { protoc = "bin/protoc" }
+asks = ["--version"]
+[tool.files.amd64]
+url = "https://github.com/protocolbuffers/protobuf/releases/download/v37.1/protoc-37.1-linux-x86_64.zip"
+sha256 = "46f17ec11a31c78aee697c1e588924b8a3c85d72ffbd10690f6b617a331e4bd8"
+[tool.files.arm64]
+url = "https://github.com/protocolbuffers/protobuf/releases/download/v37.1/protoc-37.1-linux-aarch_64.zip"
+sha256 = "9a7af4dd2e1fbfd72d84cf8c98733198d0aae28966871e57dca5e90236cc7462"
+
+[[tool]]
+name = "opa"
+version = "1.23.3"
+license = "Apache-2.0"
+home = "https://www.openpolicyagent.org"
+bin = { opa = "" }
+asks = ["version"]
+env = { OPA_RUN_SKIP_VERSION_CHECK = "true" }
+[tool.files.amd64]
+url = "https://github.com/open-policy-agent/opa/releases/download/v1.23.3/opa_linux_amd64"
+sha256 = "c6baaefd4d426a92ec01dad00aa0602c5c7feada316d6d0939b1222adfeda022"
+[tool.files.arm64]
+url = "https://github.com/open-policy-agent/opa/releases/download/v1.23.3/opa_linux_arm64"
+sha256 = "8b9501c680ffe9dc083fc396a530ae7e6992e57c99b09ef50b52a14ce95dffec"
+
+[[tool]]
+name = "supabase"
+version = "3.8.0"
+license = "MIT"
+home = "https://supabase.com/docs/reference/cli/about"
+bin = { supabase = "supabase" }
+asks = ["--version"]
+env = { SUPABASE_NO_UPDATE_NOTIFIER = "1", SUPABASE_TELEMETRY_DISABLED = "1" }
+[tool.files.amd64]
+url = "https://github.com/supabase/cli/releases/download/v3.8.0/supabase_3.8.0_linux_amd64.tar.gz"
+sha256 = "2400039a779e802bd6b347e153162b6bc22e9961d160e3fabe14d032a9dffc96"
+[tool.files.arm64]
+url = "https://github.com/supabase/cli/releases/download/v3.8.0/supabase_3.8.0_linux_arm64.tar.gz"
+sha256 = "d2486d8b98861b051b54a68f6e8dfa79248d30eb3cf4902f6e980749324abe90"
+
+[[tool]]
+name = "kyverno"
+version = "1.20.0"
+license = "Apache-2.0"
+home = "https://kyverno.io"
+bin = { kyverno = "kyverno" }
+asks = ["version"]
+[tool.files.amd64]
+url = "https://github.com/kyverno/kyverno/releases/download/v1.20.0/kyverno-cli_v1.20.0_linux_x86_64.tar.gz"
+sha256 = "06b8f3ca7b5626473be8fb4d343ad54ab84e317142766f72420e7d44b80942e2"
+[tool.files.arm64]
+url = "https://github.com/kyverno/kyverno/releases/download/v1.20.0/kyverno-cli_v1.20.0_linux_arm64.tar.gz"
+sha256 = "7d002205369f8ebb8a5570efb6a1bfc4fa02e67ca74d6d8cf2f27783e0e54759"
+
+[[tool]]
+name = "kyverno"
+version = "1.19.2"
+license = "Apache-2.0"
+home = "https://kyverno.io"
+bin = { kyverno = "kyverno" }
+asks = ["version"]
+[tool.files.amd64]
+url = "https://github.com/kyverno/kyverno/releases/download/v1.19.2/kyverno-cli_v1.19.2_linux_x86_64.tar.gz"
+sha256 = "357eaf1df8bc24ddd5a73979fadeaae6a032e8710f11af264229756e4956bf4a"
+[tool.files.arm64]
+url = "https://github.com/kyverno/kyverno/releases/download/v1.19.2/kyverno-cli_v1.19.2_linux_arm64.tar.gz"
+sha256 = "250f2a02f143d5c6425e686b13c130d3a3ba7372dba6a7210d599d1b0dd12e92"
+
+[[tool]]
+name = "squawk"
+version = "2.77.0"
+license = "Apache-2.0 OR MIT"
+home = "https://squawkhq.com"
+bin = { squawk = "" }
+asks = ["--version"]
+[tool.files.amd64]
+url = "https://github.com/sbdchd/squawk/releases/download/v2.77.0/squawk-linux-x64"
+sha256 = "375bf3d208936ea3832a940fbf487f9651d66504b110a8b68cb9619af37d8d77"
+[tool.files.arm64]
+url = "https://github.com/sbdchd/squawk/releases/download/v2.77.0/squawk-linux-arm64"
+sha256 = "adca0189c5b9d3fc87bbfbe9016d9c9bdaef8feae6b7a79a1d357e1ee1c56ebd"
+
+[[tool]]
+name = "semgrep"
+version = "1.190.0"
+license = "LGPL-2.1-or-later"
+home = "https://semgrep.dev"
+from = "pypi"
+bin = { semgrep = "bin/semgrep", pysemgrep = "bin/pysemgrep" }
+asks = ["--version"]
+env = { SEMGREP_ENABLE_VERSION_CHECK = "0", SEMGREP_SEND_METRICS = "off" }
+
+[[tool]]
+name = "poetry"
+version = "2.5.4"
+license = "MIT"
+home = "https://python-poetry.org"
+from = "pypi"
+bin = { poetry = "bin/poetry" }
+asks = ["--version"]
+env = { POETRY_NO_INTERACTION = "1" }
+
+[[tool]]
+name = "wrangler"
+version = "4.177.0"
+license = "MIT OR Apache-2.0"
+home = "https://developers.cloudflare.com/workers/wrangler/"
+from = "npm"
+bin = { wrangler = "wrangler/bin/wrangler.js" }
+env = { WRANGLER_SEND_METRICS = "false", WRANGLER_HIDE_BANNER = "true", CLOUDFLARE_CF_FETCH_ENABLED = "false" }

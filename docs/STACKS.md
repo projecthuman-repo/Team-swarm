@@ -87,5 +87,55 @@ give the picture its suffix.
   use = "Redis"
   ```
 
+  `make profile-init` proposes `allow` for what a repository already stands on.
 - **Off:** `SWARM_CANON=0` leaves out both the guidance and the stage. A repository without a
   checks profile has neither.
+
+## Toolchains: what the checks can run
+
+`[toolchain]` of a profile names what the repository's target image has beside the agent's own
+Python, git and shell. `make add-repo` (or `make target-image TARGET=<checkout>`) builds it;
+that is the only time anything is fetched. At task time and in the pull request's check the image
+runs without a network.
+
+| in `[toolchain]` | what the image gets |
+|---|---|
+| `node = "22"` | the `node` binary, and `node_modules` for each `package-lock.json`, `pnpm-lock.yaml` or `yarn.lock` |
+| `python = "3.12"` | a virtual environment for each `uv.lock` or `requirements.txt` (`uv_groups`, `uv_extras`) |
+| `bun`, `deno`, `poetry` | the tool, and the cache of its lockfiles: `node_modules`, Deno's own cache, a virtual environment |
+| `buf`, `protoc`, `opa`, `semgrep`, `supabase`, `wrangler`, `kyverno`, `squawk` | the tool |
+| `apt = ["jq"]` | Debian packages |
+| `python_skip = ["cupy-cuda12x"]` | locked Python packages that are left out: they need a GPU, which no check has (`uv.lock` and requirements files) |
+| `[[toolchain.tools]]` | a further tool by name, version, licence, address and SHA-256 per architecture |
+| `containerfile = ".swarm/Containerfile"` | anything else: built on the agent image, with `.swarm/` as its context |
+
+- **A version is a beginning.** `opa = "1"` takes the newest version `deploy/tools.lock` has of
+  1; `kyverno = "1.19"` the newest 1.19. That file records each version's files, their
+  SHA-256 for amd64 and arm64, and its licence. A file with another checksum ends the build.
+  A new version is a new `[[tool]]` there; a new tool also needs its row in
+  `conventions/licensing.md`.
+- **Tools ask nobody.** Update checks and usage reports of the recorded tools are switched off by
+  a launcher that sets only what the caller left unset.
+- **A Containerfile** begins with `ARG AGENT_IMAGE` and `FROM ${AGENT_IMAGE}`, ends with
+  `USER swarm`, and is a file: a link is refused. `scripts/target_base.sh` then checks that the
+  image still is one of the agents. It stands on their layers. Its settings are theirs, but for
+  labels, more folders on `PATH` that nobody can write to while the checks run, and variables
+  not known to steer what the gate runs (`JAVA_HOME` is fine; `LD_…`, `PYTHON…`, `GIT_…`,
+  `XDG_…`, `NODE_OPTIONS` or a setting of the swarm's are not). The agent's code and
+  environment, Python, git with its templates and system settings, the shells and the accounts
+  are unchanged, with nothing added to them, and come first on `PATH`. The gate gives a green
+  and a red result in it. This finds mistakes, not malice: the file is yours, and with
+  `containerfile` no pull request can change anything in `.swarm/`. System libraries are not
+  compared, as `apt-get install` may bring newer ones. A package that writes
+  `/etc/gitconfig` is refused; for `git-lfs`, remove that file in the same `RUN`.
+- **Deno** gets everything `deno.lock` records (version 4 or 5), also what only a source file
+  names. **bun** workspaces are refused: their packages lie in the checkout, where a cache
+  cannot point. They need a Containerfile.
+- **Kyverno 1.20** no longer runs the `kyverno.io` policies (`ClusterPolicy`), only those of
+  `policies.kyverno.io`; 1.19 is recorded beside it for the older ones.
+- A profile that names none of this gives the image it gave before.
+
+`make profile-init TARGET=<checkout>` proposes the tools, and the commands that use them, from
+the manifests, lockfiles, policies, rules and migrations it finds (`scripts/profile_stack.py`).
+What no check here can do, native mobile builds or anything on a GPU, it says in a comment at
+the head of the profile.

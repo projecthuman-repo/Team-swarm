@@ -36,7 +36,7 @@ import time
 import tomllib
 from dataclasses import dataclass, field
 
-from agent import canon, checks_profile, engines, model_turns, sealed_gate
+from agent import canon, checks_profile, engines, model_turns, sealed_gate, toolchain
 from agent.budget import ValkeyBudget
 
 log = logging.getLogger("sandbox")
@@ -1180,7 +1180,9 @@ def deps_q16_on() -> bool:
 
 
 def lockfile_kind(path: str) -> str | None:
-    return LOCKFILES.get(os.path.basename(path))
+    name = os.path.basename(path)
+    # lane D: bun, deno, poetry, in an image whose profile named them (agent/toolchain.py)
+    return LOCKFILES.get(name) or toolchain.lockfile_kind(name, deps_root())
 
 
 async def lockfiles_at(repo: str, env: dict, base: str) -> list[str]:
@@ -1206,7 +1208,13 @@ async def prepare_dependencies(repo: str, env: dict, base: str, root: str) -> di
     for path in await lockfiles_at(repo, env, base):
         cache = os.path.join(root, lockfile_key(repo, path))
         kind = lockfile_kind(path)
-        if kind in ("npm", "pnpm", "yarn"):
+        if kind == "deno":  # lane D
+            if not os.path.isdir(os.path.join(cache, "deno")):
+                raise DependencyError(f"no dependency cache for {path}")
+            env.update(toolchain.deno_env(cache))
+        if kind in ("npm", "pnpm", "yarn", "bun") or (  # lane D: Deno beside a package.json
+            kind == "deno" and os.path.isdir(os.path.join(cache, "node_modules"))
+        ):
             modules = os.path.join(cache, "node_modules")
             if not os.path.isdir(modules):
                 raise DependencyError(f"no dependency cache for {path}")
@@ -1214,11 +1222,11 @@ async def prepare_dependencies(repo: str, env: dict, base: str, root: str) -> di
             if not os.path.lexists(link):
                 os.symlink(modules, link)
             exclude.append("/" + os.path.join(os.path.dirname(path), "node_modules").lstrip("/"))
-        else:
+        elif kind != "deno":
             venv = os.path.join(cache, "venv")
             if not os.path.isdir(os.path.join(venv, "bin")):
                 raise DependencyError(f"no dependency cache for {path}")
-            venvs.append((path.count("/"), kind != "uv", path, venv))
+            venvs.append((path.count("/"), kind not in ("uv", "poetry"), path, venv))
     # Q16 (C18): the shallowest lockfile's venv (uv.lock before requirements.txt
     # at one depth) is first on PATH and is VIRTUAL_ENV — not the last in path order
     for *_, venv in sorted(venvs, reverse=True) if deps_q16_on() else venvs:
@@ -1241,7 +1249,9 @@ PACKAGE_JSON_DEPENDENCIES = (
 )  # fmt: skip
 PNPM_DEPENDENCIES = ("overrides", "patchedDependencies")  # package.json "pnpm": {...}
 # a manifest whose lockfile (and so the image's cache) can follow it (C16)
-MANIFEST_LOCKS = {"package.json": ("npm", "pnpm", "yarn"), "pyproject.toml": ("uv",)}
+MANIFEST_LOCKS = {"package.json": ("npm", "pnpm", "yarn", "bun", "deno"),
+                  "pyproject.toml": ("uv", "poetry"),
+                  "deno.json": ("deno",), "deno.jsonc": ("deno",)}  # fmt: skip
 
 
 def manifest_dependencies(path: str, text: str | None):
@@ -1256,7 +1266,11 @@ def manifest_dependencies(path: str, text: str | None):
             pnpm = data.get("pnpm", {})
             if isinstance(pnpm, dict):
                 out.update({f"pnpm.{k}": pnpm[k] for k in PNPM_DEPENDENCIES if k in pnpm})
+            if "bun" in toolchain.kinds(deps_root()):  # lane D
+                out.update({k: data[k] for k in toolchain.BUN_DEPENDENCIES if k in data})
             return out
+        if os.path.basename(path).startswith("deno.json"):  # lane D
+            return toolchain.deno_dependencies(text)
         data = tomllib.loads(text)
     except (ValueError, TypeError, AttributeError):
         return None
@@ -1268,6 +1282,8 @@ def manifest_dependencies(path: str, text: str | None):
                 out[table] = value
         elif isinstance(value, dict):
             out.update({f"{table}.{k}": value[k] for k in keys if k in value})
+    if "poetry" in toolchain.kinds(deps_root()):  # lane D
+        out["tool.poetry"] = toolchain.poetry_dependencies(data)
     return out
 
 
@@ -1284,6 +1300,8 @@ async def _manifest_changes_dependencies(repo: str, env: dict, base: str, path: 
 
 
 def _declares_workspace(repo: str, directory: str, name: str) -> bool:
+    if name in ("deno.json", "deno.jsonc"):  # lane D
+        return toolchain.deno_workspace(os.path.join(repo, directory))
     try:
         with open(os.path.join(repo, directory, name), errors="replace") as f:
             text = f.read()
@@ -1323,7 +1341,7 @@ async def dependency_changes(repo: str, env: dict, base: str) -> list[str]:
     out = []
     for p in touched:
         if lockfile_kind(p) or (
-            os.path.basename(p) in MANIFESTS
+            os.path.basename(p) in MANIFEST_LOCKS
             and _governed(repo, p, locks)
             and await _manifest_changes_dependencies(repo, env, base, p)
         ):

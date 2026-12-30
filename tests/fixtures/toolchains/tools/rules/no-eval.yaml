@@ -1,0 +1,6 @@
+rules:
+  - id: no-eval
+    languages: [python]
+    severity: ERROR
+    message: eval runs whatever it is given
+    pattern: eval(...)

@@ -46,3 +46,25 @@ commits, where that has no meaning.
 It takes less than a second, needs no tool, and what it finds is the wrong direction, not a
 detail: a repair on top of it would be thrown away. The cost is that a task with both sees
 the lint errors only after it.
+
+## LD-005 — A tool is a version, addresses and checksums in one file (D1)
+
+`deploy/tools.lock` is that file, and the build of the target image is the only thing that
+fetches: a file whose checksum is another ends the build, wherever it comes from (a release,
+PyPI, npm). A repository names a tool by its major version or by the exact one of the lock;
+one the lock does not have goes into the profile's `[[toolchain.tool]]` with a checksum of
+its own. Nothing resolves "latest", neither at build nor at task time.
+
+## LD-006 — The conformance check finds mistakes, not malice (D1)
+
+`containerfile = "<path>"` builds whatever the repository's owner wrote, on the agent image,
+from the base commit. The check afterwards looks at what the swarm stands on: the user, the
+entry point, `/app`, git, the interpreter, the loader's and Python's settings, and that the
+build after it is not steered. It is no defence against an owner who means harm: they own the
+machine. A change of an agent cannot reach it, because the file is read at the base commit.
+
+## LD-007 — `python_skip` names what is left out of the image (D1)
+
+GPU libraries are gigabytes that no check here can use. `profile-init` proposes the list,
+the profile shows it, and the build prints it. What imports such a library without a guard
+is red, which is the truth about that machine.

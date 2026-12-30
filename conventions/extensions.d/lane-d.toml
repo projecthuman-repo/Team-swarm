@@ -15,6 +15,18 @@ entry = "conventions/canon.toml#[[entry]]"
 check = "tests/test_lane_d_canon.py"
 
 [[extension]]
+kind = "tool"
+name = "buf"
+entry = "deploy/tools.lock#[[tool]]"
+check = "tests/test_lane_d_toolchain.py"
+
+[[extension]]
+kind = "profile-detector"
+name = "protobuf"
+entry = "scripts/profile_stack.py#DETECTORS"
+check = "tests/test_lane_d_toolchain.py"
+
+[[extension]]
 kind = "manifest-reader"
 name = "npm"
 entry = "agent/manifests.py#_read"

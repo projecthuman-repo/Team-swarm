@@ -1,0 +1,10 @@
+syntax = "proto3";
+
+package swarm.v1;
+
+import "google/protobuf/timestamp.proto";
+
+message Note {
+  string text = 1;
+  google.protobuf.Timestamp written = 2;
+}

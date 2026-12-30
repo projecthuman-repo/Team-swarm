@@ -24,6 +24,7 @@ import tomllib
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from agent import checks_profile  # noqa: E402
+from scripts import profile_stack  # noqa: E402
 
 PY_TESTS = ["tests/**", "test/**", "**/test_*.py", "**/*_test.py"]
 JS_TESTS = ["test/**", "tests/**", "**/__tests__/**", "**/*.test.*", "**/*.spec.*"]
@@ -114,11 +115,12 @@ def propose(root: str) -> dict:
     for detect in (_python, _node, _go, _cargo):
         detect(root, out)
     out["protected"] = {"paths": [".forgejo/**", ".github/**"]}
+    profile_stack.extend(root, out)  # lane D: the further tools and the canon
     return out
 
 
 def _value(v) -> str:
-    return json.dumps(v)  # JSON strings, lists and numbers are TOML values
+    return json.dumps(v, ensure_ascii=False)  # JSON strings, lists and numbers are TOML values
 
 
 def render(profile: dict) -> str:
@@ -127,6 +129,8 @@ def render(profile: dict) -> str:
         "# commit as .swarm/checks.toml. Format: conventions/checks-profile.md.",
         "",
     ]
+    head, tail = profile_stack.lines(profile)  # lane D
+    lines += head
     for stage in checks_profile.STAGES:
         for check in profile[stage]:
             lines.append(f"[[{stage}]]")
@@ -140,6 +144,7 @@ def render(profile: dict) -> str:
             for key, value in profile[section].items():
                 lines.append(f"{key} = {_value(value)}")
             lines.append("")
+    lines += tail
     if not any(profile[s] for s in checks_profile.STAGES):
         lines.append("# No checks found in the manifests: add them by hand.")
     return "\n".join(lines).rstrip() + "\n"

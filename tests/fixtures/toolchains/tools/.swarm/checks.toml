@@ -1,0 +1,60 @@
+# Every tool deploy/tools.lock has, and one of the profile's own, each at work on a small
+# file of its kind, without a network (PHC-fit round, D1; scripts/lane_d_proofs.sh tools)
+[[fast]]
+run = ["buf", "format", "--diff", "--exit-code"]
+files = ["proto/**/*.proto"]
+
+[[full]]
+run = ["bun", "test", "./js"]
+[[full]]
+run = ["deno", "test", "--cached-only", "--quiet", "--config", "deno/deno.json", "deno/"]
+[[full]]
+run = ["poetry", "check", "--lock"]
+[[full]]
+run = ["pytest", "-q", "py"]
+[[full]]
+run = ["buf", "lint"]
+[[full]]
+run = ["buf", "build", "-o", "/dev/null"]
+[[full]]
+run = ["protoc", "--proto_path=proto", "--descriptor_set_out=/dev/null", "proto/swarm/v1/note.proto"]
+[[full]]
+run = ["opa", "check", "--strict", "policy"]
+[[full]]
+run = ["opa", "test", "policy"]
+[[full]]
+run = ["semgrep", "scan", "--test", "rules"]
+[[full]]
+run = ["kyverno", "test", "kyverno"]
+[[full]]
+run = ["wrangler", "deploy", "--dry-run", "--config", "worker/wrangler.toml", "--outdir", "/tmp/worker"]
+[[full]]
+run = ["supabase", "--version"]
+[[full]]
+run = ["squawk", "sql/001_note.sql"]
+
+[tests]
+paths = ["py/**", "js/*.test.ts"]
+run = ["pytest", "-q"]
+
+[toolchain]
+node = "22"
+python = "3.12"
+bun = "1"
+deno = "2"
+poetry = "2"
+buf = "1"
+protoc = "37"
+opa = "1"
+semgrep = "1"
+supabase = "3"
+wrangler = "4"
+kyverno = "1.20"
+
+[[toolchain.tools]] # one that deploy/tools.lock need not know
+name = "squawk"
+version = "2.77.0"
+license = "Apache-2.0 OR MIT"
+url = "https://github.com/sbdchd/squawk/releases/download/v{version}/squawk-linux-{arch}"
+arch = { amd64 = "x64", arm64 = "arm64" }
+sha256 = { amd64 = "375bf3d208936ea3832a940fbf487f9651d66504b110a8b68cb9619af37d8d77", arm64 = "adca0189c5b9d3fc87bbfbe9016d9c9bdaef8feae6b7a79a1d357e1ee1c56ebd" }

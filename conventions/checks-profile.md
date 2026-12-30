@@ -51,11 +51,23 @@ allow = ["Express"]              #   it may add this, which the canon avoids
 #[[canon.entry]]                 #   or an entry of its own, in the same form; one with the
 #name = "cache"                  #   name of one there replaces it
 
-[toolchain]                      # what the target image needs (Q8): node, python
-node = "22"
+[toolchain]                      # what the target image needs (Q8): node, python, and a
+node = "22"                      #   tool of deploy/tools.lock by the version it begins with:
+buf = "1"                        #   bun deno buf protoc opa semgrep supabase wrangler kyverno
+                                 #   squawk poetry (docs/STACKS.md; nothing is fetched later)
 uv_groups = ["agent"]            # optional, for the uv.lock nearest the root: groups and
 uv_extras = ["postgres"]         #   extras the checks need beside the default ones
 apt = ["make", "jq"]             # optional: Debian packages the checks need
+python_skip = ["cupy-cuda12x"]   # optional: locked packages not to install (no GPU here)
+containerfile = ".swarm/Containerfile"   # optional: anything else, on the agent image
+
+[[toolchain.tools]]              # optional: a further tool, by name, version and checksum
+name = "squawk"
+version = "2.77.0"
+license = "Apache-2.0 OR MIT"
+url = "https://github.com/sbdchd/squawk/releases/download/v{version}/squawk-linux-{arch}"
+arch = { amd64 = "x64", arm64 = "arm64" }        # what {arch} stands for
+sha256 = { amd64 = "…", arm64 = "…" }            # of the file; bin = "path" in an archive
 ```
 
 Globs: `**` is any number of directories (also none), `*` anything within
