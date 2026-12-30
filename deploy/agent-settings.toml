@@ -235,6 +235,12 @@ group = "gate"
 help = "1 = a test file the change added or edited from which pytest (or unittest) collects no test is red (P3; the escalation lane too); 0 = as before"
 
 [[setting]]
+name = "SWARM_ACCEPTANCE"
+default = "1"
+group = "gate"
+help = "1 = a task that is one prompt of a pack is green only with the tests and CI gates the prompt names (lane B; the engine lanes and the local check too); 0 = the repository's own checks alone"
+
+[[setting]]
 name = "BLOCKED_EXIT"
 default = "1"
 group = "gate"

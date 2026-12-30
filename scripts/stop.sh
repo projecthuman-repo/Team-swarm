@@ -15,6 +15,7 @@ if [ -z "$("$RUNTIME" ps -q --filter label=com.docker.compose.project=deploy)" ]
   echo "nothing is running"
   exit 0
 fi
+./scripts/pack.sh runner-down # lane B: no prompt is released meanwhile
 # the workers first, while what they give their tasks back to still answers
 logged stop compose "--profile '*' stop relay agent-backend agent-frontend agent-review agent-triage"
 logged stop compose "--profile '*' stop"

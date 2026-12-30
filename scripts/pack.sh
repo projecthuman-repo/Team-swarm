@@ -1,0 +1,269 @@
+#!/usr/bin/env bash
+# The commands of prompt packs (lane B; docs/PACKS.md): `pack.sh <command>` for
+#   check     make pack-check FILE=<pack> [REPO=<checkout>]
+#   start     make pack FILE=<pack> [FROM=] [TO=] [ENGINE=] [MODEL=] [REPO=<name>]
+#   continue  make pack-continue PACK=<name> [ANYWAY=1]
+#   status    make pack-status [PACK=<name>]
+#   write     make pack-write SPEC=<plan or brief> [REPO=<checkout>] [OUT=] [ENGINE=]
+#   runner    the pack runner up, if a pack needs it (make start)
+#   runner-down  stopped, for make stop and while make add-repo switches
+#   runner-gone  its container removed, for make down
+# The packs go into the agent image as an archive on standard input; Python runs only
+# there. Works with bash 3.2, the one a Mac has.
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 1
+command="${1:-}"
+# shellcheck disable=SC2034 # read by the library
+ME="pack${command:+-$command}"
+MODEL_TYPED="${MODEL:-}" # the library has a MODEL of its own: the agents'
+# shellcheck source=scripts/product_lib.sh
+. scripts/product_lib.sh
+MODEL_OF_AGENTS="$MODEL"
+TMP="$(mktemp -d)" || exit 1
+trap 'rm -rf "$TMP"' EXIT
+
+# FILE= : one pack, a directory of them, or several separated by spaces or line breaks
+# -> FILES. A link counts as what it points to; a broken one is an error, not left out.
+# A README or an index.md in a directory is about the packs and is none.
+pack_files() {
+  local name words
+  FILES=()
+  [ -n "${FILE:-}" ] || die "$1"
+  if [ -e "$FILE" ]; then words=("$FILE"); else read -r -d '' -a words <<< "$FILE"; fi
+  for name in "${words[@]}"; do
+    if [ -d "$name" ]; then
+      while IFS= read -r name; do
+        case "${name##*/}" in
+          [Rr][Ee][Aa][Dd][Mm][Ee]* | [Ii][Nn][Dd][Ee][Xx].*)
+            echo "$ME: $name is left out: no pack by its name (FILE=<the file> reads it)" >&2 ;;
+          *) FILES+=("$name") ;;
+        esac
+      done \
+        < <(find -L "${name%/}/" -maxdepth 1 \( -type f -o -type l \) \( -iname '*.md' -o -iname '*.markdown' \) ! -name '.*' | LC_ALL=C sort)
+    elif [ -f "$name" ] && [ -r "$name" ]; then FILES+=("$name")
+    else die "FILE=$name: no such file"; fi
+  done
+  [ ${#FILES[@]} -gt 0 ] || die "FILE=$FILE: no pack in it (a Markdown file)"
+}
+# the packs as one archive after the other, in the order of their names in PACK_FILES
+pack_archive() {
+  local i=10000 name # as many digits for each: the archive holds them in their order
+  mkdir -p "$TMP/packs"
+  for name in "${FILES[@]}"; do
+    i=$((i + 1))
+    cat < "$name" > "$TMP/packs/$i" || die "$name cannot be read"
+  done
+  (cd "$TMP/packs" && COPYFILE_DISABLE=1 tar -cf - ./*)
+}
+# the last commit of a checkout under @repo/. What .gitattributes keeps out of an archive
+# (docs, often) belongs in here: the archive is made beside the checkout, with attributes
+# of its own and the checkout's objects
+repo_archive() { # $1 = checkout
+  local objects sha format=''
+  sha="$(git -C "$1" rev-parse -q --verify 'HEAD^{commit}')" || die "REPO=$1 has no commit"
+  objects="$(cd "$1" && cd "$(git rev-parse --git-path objects)" && pwd -P)" || die "REPO=$1: no git objects"
+  # an older git knows neither the question nor the option
+  [ "$(git -C "$1" rev-parse --show-object-format 2> /dev/null)" != sha256 ] || format=--object-format=sha256
+  git init -q --bare ${format:+"$format"} "$TMP/git" || exit 1
+  mkdir -p "$TMP/git/objects/info" "$TMP/git/info"
+  echo "$objects" > "$TMP/git/objects/info/alternates"
+  echo '* -export-ignore -export-subst -filter -working-tree-encoding' > "$TMP/git/info/attributes"
+  git --git-dir="$TMP/git" archive --format=tar --prefix=@repo/ "$sha" ||
+    die "REPO=$1 cannot be archived. A partial clone? This fetches its files: git -C '$1' fetch --refetch --no-filter"
+}
+repo_files() { # $1 = directory: what repo_archive has archived, as files; no link
+  git --git-dir="$TMP/git" --work-tree="$1" read-tree "$(git -C "$REPO" rev-parse HEAD)" &&
+    git --git-dir="$TMP/git" --work-tree="$1" -c core.symlinks=false checkout-index -a -q
+}
+have_image() {
+  [ -n "$RUNTIME" ] || die "neither podman nor docker found: make doctor"
+  "$RUNTIME" info > /dev/null 2>&1 || die "$RUNTIME does not answer: make doctor"
+  "$RUNTIME" image inspect "$AGENT_TAG" > /dev/null 2>&1 || die "$AGENT_TAG is not built: make start"
+}
+is_checkout() { git -C "$1" rev-parse --git-dir > /dev/null 2>&1; }
+# what a checkout is a checkout of: a worktree's directory has another name
+repo_name() { # $1 = checkout
+  local name
+  name="$(git -C "$1" remote get-url origin 2> /dev/null)"
+  name="${name%/}"
+  name="${name%.git}"
+  name="${name##*[/:]}"
+  echo "${name:-$(basename "$(git -C "$1" rev-parse --show-toplevel 2> /dev/null || (cd "$1" && pwd -P))")}"
+}
+# The pack runner (deploy/compose.packs.yaml), with the settings of now; --no-deps: only it
+packs_compose() {
+  COMPOSE_IGNORE_ORPHANS=1 "$RUNTIME" compose -f deploy/compose.yaml -f deploy/compose.packs.yaml "$@"
+}
+runner_up() {
+  local FORGEJO_OWNER FORGEJO_REPO
+  FORGEJO_OWNER="$(active_owner)" FORGEJO_REPO="$(active_repo)"
+  export FORGEJO_OWNER FORGEJO_REPO
+  logged pack-runner packs_compose up -d --no-deps pack-runner
+}
+# its container is there, running or not, or a pack goes on: `make clean` takes a stopped one
+runner_wanted() {
+  local pg
+  runner_there && return 0
+  pg="$(service postgres)"
+  [ -n "$pg" ] && [ "$("$RUNTIME" exec "$pg" psql -U postgres -d swarm -tAc \
+    "SELECT 1 FROM packs WHERE status='running' OR issue IS NOT NULL LIMIT 1" 2> /dev/null)" = 1 ]
+}
+runner_there() {
+  [ -n "$("$RUNTIME" ps -aq --filter label=com.docker.compose.project=deploy \
+    --filter label=com.docker.compose.service=pack-runner 2> /dev/null)" ]
+}
+# what is written down is kept: the runner takes it up whenever it starts
+runner_or_say() {
+  (runner_up) || die "the pack is taken in, and its runner did not start: make start tries again"
+}
+base_branch() { local v; v="$(chosen FORGEJO_BASE_BRANCH)"; echo "${v:-integration}"; }
+agents_model() { local v; v="$(chosen AIDER_MODEL)"; echo "${v:-ollama/$MODEL_OF_AGENTS}"; }
+names() { printf '%s\n' "${FILES[@]}"; }
+# The hosted engine that writes a pack here: the one that is asked for, else the first one
+# HOSTED_ENGINES names. None: the writer runs in the image, which says so of one that is off
+hosted_writer() {
+  local name typed
+  typed="$(tr '[:upper:]' '[:lower:]' <<< "${ENGINE_GIVEN:-}")"
+  for name in claude codex; do
+    if [ "${typed:-$name}" = "$name" ] && engine_is_on "$name"; then
+      echo "$name"
+      return
+    fi
+  done
+}
+# The writer of `make pack-write` -> $1; its status is that of `python -m agent.packs write`.
+# In the image, with what the agents ask their model with; a hosted engine runs on this
+# machine, and reads a copy of the repository's files that is made for it
+writing() {
+  local where=--active engine
+  if [ -n "${REPO:-}" ]; then
+    where=''
+    PACK_REPO_NAME="$(repo_name "$REPO")"
+    export PACK_REPO_NAME
+    { pack_archive; repo_archive "$REPO"; } > "$TMP/in" || exit 1
+  else pack_archive > "$TMP/in" || exit 1; fi
+  # shellcheck source=scripts/engine_env.sh
+  . scripts/engine_env.sh
+  engine="$(hosted_writer)"
+  if [ -n "$engine" ]; then
+    engine_env
+    FORGEJO_OWNER="$(active_owner)" FORGEJO_REPO="$(active_repo)" FORGEJO_BASE_BRANCH="$(base_branch)"
+    export FORGEJO_OWNER FORGEJO_REPO FORGEJO_BASE_BRANCH
+    export DATABASE_URL="${DATABASE_URL:-postgres://postgres:dev@localhost:5432/swarm}"
+    if [ -z "$where" ]; then
+      # without its links: one could lead out of the copy
+      (umask 077 && mkdir "$TMP/checkout" && repo_files "$TMP/checkout") || die "REPO=$REPO cannot be copied"
+    fi
+    "$ENGINE_PYTHON" -m agent.packs write ${where:+"$where"} "--engine=$engine" \
+      "--checkout=$TMP/checkout" < "$TMP/in" > "$1"
+    return
+  fi
+  IN_ENV=(-e PACK_FILES -e PACK_REPO_NAME -e "AIDER_MODEL=$(agents_model)"
+    -e OLLAMA_API_BASE=http://ollama:11434 -e GATEWAY_URL=http://litellm:4000/v1
+    -e "HEADROOM_ENABLED=$(chosen HEADROOM_ENABLED)" -e "FORGEJO_BASE_BRANCH=$(base_branch)")
+  in_image "$AGENT_TAG" python -m agent.packs write ${where:+"$where"} \
+    "--engine=${ENGINE_GIVEN:-}" < "$TMP/in" > "$1"
+}
+
+case "$command" in
+  check)
+    pack_files 'usage: make pack-check FILE=<pack, several of one program, or their directory> [REPO=<checkout>]'
+    have_image
+    PACK_FILES="$(names)"
+    export PACK_FILES
+    if [ -n "${REPO:-}" ]; then
+      is_checkout "$REPO" || die "REPO=$REPO is no checkout"
+      PACK_REPO_NAME="$(repo_name "$REPO")"
+      export PACK_REPO_NAME
+      { pack_archive; repo_archive "$REPO"; } > "$TMP/in" || exit 1
+      "$RUNTIME" run --rm -i --network none --cap-drop ALL --security-opt no-new-privileges=true \
+        -e PACK_FILES -e PACK_REPO_NAME "$AGENT_TAG" python -m agent.packs check < "$TMP/in"
+    else
+      pack_archive > "$TMP/in" || exit 1
+      IN_ENV=(-e PACK_FILES -e "FORGEJO_BASE_BRANCH=$(base_branch)")
+      if running openbao && running forgejo; then
+        in_image "$AGENT_TAG" python -m agent.packs check --active < "$TMP/in"
+      else
+        echo "$ME: the swarm is not running and there is no REPO=<checkout>: IDs are looked up nowhere" >&2
+        "$RUNTIME" run --rm -i --network none --cap-drop ALL --security-opt no-new-privileges=true \
+          -e PACK_FILES "$AGENT_TAG" python -m agent.packs check < "$TMP/in"
+      fi
+    fi
+    ;;
+  start)
+    pack_files 'usage: make pack FILE=<pack, several of one program, or their directory> [FROM=<prompt>] [TO=<prompt>] [ENGINE=local|claude|codex] [MODEL=] [REPO=<owner/name>]'
+    need_started
+    PACK_FILES="$(names)"
+    export PACK_FILES
+    pack_archive > "$TMP/in" || exit 1
+    IN_ENV=(-e PACK_FILES -e "AIDER_MODEL=$(agents_model)" -e "FORGEJO_BASE_BRANCH=$(base_branch)")
+    in_image "$AGENT_TAG" python -m agent.packs start "--repo-name=${REPO:-}" "--from=${FROM:-}" \
+      "--to=${TO:-}" "--engine=${ENGINE_GIVEN:-}" "--model=$MODEL_TYPED" < "$TMP/in" || exit 1
+    runner_or_say
+    echo
+    IN_ENV=()
+    in_image "$AGENT_TAG" python -m agent.packs status --wait 60 < /dev/null
+    ;;
+  continue)
+    [ -n "${PACK_GIVEN:-}" ] || die 'usage: make pack-continue PACK=<name> (make pack-status names them) [ANYWAY=1]'
+    need_started
+    set -- --pack "$PACK_GIVEN"
+    [ "${ANYWAY:-}" != 1 ] || set -- "$@" --anyway
+    IN_ENV=(-e "AIDER_MODEL=$(agents_model)" -e "FORGEJO_BASE_BRANCH=$(base_branch)")
+    in_image "$AGENT_TAG" python -m agent.packs continue "$@" < /dev/null || exit 1
+    runner_or_say
+    echo
+    IN_ENV=()
+    in_image "$AGENT_TAG" python -m agent.packs status --wait 60 < /dev/null
+    ;;
+  status)
+    need_started
+    if running pack-runner; then IN_ENV=(-e PACK_RUNNER=1); else IN_ENV=(-e PACK_RUNNER=0); fi
+    set -- ${PACK_GIVEN:+"$PACK_GIVEN"}
+    in_image "$AGENT_TAG" python -m agent.packs status ${1+"$@"} < /dev/null
+    ;;
+  write)
+    [ -n "${SPEC:-}" ] || die 'usage: make pack-write SPEC=<a plan or brief> [REPO=<checkout>] [OUT=<file or directory>] [ENGINE=local|claude|codex]'
+    [ -f "$SPEC" ] && [ -r "$SPEC" ] || die "SPEC=$SPEC: no such file"
+    # where the pack goes, and the packs that are there already: those of its program count.
+    # An hour's draft is not to fail at its file: what can be known of that is known here
+    OUT="${OUT:-$(dirname -- "$SPEC")}"
+    if [ -d "$OUT" ]; then BESIDE="${OUT%/}"; else
+      BESIDE="$(dirname -- "$OUT")"
+      case "$OUT" in */) die "OUT=$OUT: no such directory" ;; esac
+      [ -d "$BESIDE" ] || die "OUT=$OUT: no directory $BESIDE"
+      [ ! -e "$OUT" ] && [ ! -L "$OUT" ] || die "OUT=$OUT is there already: nothing is written over"
+    fi
+    case "$BESIDE" in -*) BESIDE="./$BESIDE" ;; esac
+    [ -w "$BESIDE/" ] || die "OUT=$OUT: $BESIDE cannot be written to"
+    [ -z "${REPO:-}" ] || is_checkout "$REPO" || die "REPO=$REPO is no checkout"
+    need_started
+    FILES=("$SPEC")
+    while IFS= read -r name; do
+      [ "$name" -ef "$SPEC" ] || [ ! -r "$name" ] || FILES+=("$name")
+    done < <(find -L "$BESIDE/" -maxdepth 1 -type f \( -name '*.md' -o -name '*.markdown' \) ! -name '.*' | LC_ALL=C sort)
+    PACK_FILES="$(names)"
+    export PACK_FILES
+    writing "$TMP/pack.md"
+    code=$?
+    [ $code -le 1 ] && [ -s "$TMP/pack.md" ] || die "no pack was written"
+    if [ -d "$OUT" ]; then
+      name="$(sed -n '/^pack: */{s///p;q;}' "$TMP/pack.md")"
+      OUT="$BESIDE/$name.md"
+      i=2
+      while [ -e "$OUT" ] || [ -L "$OUT" ]; do OUT="$BESIDE/$name-draft-$i.md" i=$((i + 1)); done
+    fi
+    # noclobber: a file that came meanwhile stays
+    if ! (set -C && cat "$TMP/pack.md" > "$OUT") 2> /dev/null; then
+      trap - EXIT
+      die "OUT=$OUT cannot be written, or came meanwhile. The draft is $TMP/pack.md"
+    fi
+    echo "$OUT"
+    if [ $code = 0 ]; then echo "read it, then: make pack FILE=$OUT" >&2; fi
+    exit $code
+    ;;
+  runner) if runner_wanted; then runner_up; fi ;;
+  runner-gone) if [ -n "$RUNTIME" ] && runner_there; then packs_compose rm -sf pack-runner > /dev/null 2>&1; fi ;;
+  runner-down) if running pack-runner; then logged pack-runner packs_compose stop pack-runner; fi ;;
+  *) die "no such command: ${command:-none}" ;;
+esac

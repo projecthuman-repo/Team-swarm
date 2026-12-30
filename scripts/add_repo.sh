@@ -23,6 +23,9 @@ need_started
 mkdir -p "$LOGS" "$LOCAL/repos"
 work="$(mktemp -d)"
 trap 'rm -rf "${work:?}"' EXIT
+# lane B: no prompt of a pack is released while the repository changes, and however this ends
+# the pack runner goes on, with the repository deploy/.env names then
+trap 'rm -rf "${work:?}"; env -u FORGEJO_REPO -u FORGEJO_OWNER ./scripts/pack.sh runner' EXIT
 export GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1
 
 # --- 1. the source -------------------------------------------------------------------
@@ -67,6 +70,7 @@ commit="$(git -C "$work/repo" rev-parse HEAD)" || die "$SRC has no commit"
 export FORGEJO_REPO="$name" FORGEJO_OWNER
 FORGEJO_OWNER="$(active_owner)"
 active="$(env_value FORGEJO_REPO)"
+./scripts/pack.sh runner-down # lane B
 inflight="$("$RUNTIME" exec "$(service postgres)" psql -U postgres -d swarm -tAc \
   "SELECT count(*) FROM tasks WHERE status IN ('pending', 'claimed', 'escalated')")"
 [ "${inflight:-0}" = 0 ] || die "$inflight task(s) on ${active:-sandbox-repo} have not ended: make status, and run this again when they have"
