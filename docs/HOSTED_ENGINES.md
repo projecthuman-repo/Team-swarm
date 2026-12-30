@@ -51,6 +51,10 @@ sealed gate, the swarm's own token.
 | `engine: claude` in a pack's header or a prompt, or `make pack … ENGINE=claude` | [`PACKS.md`](PACKS.md) |
 | `SWARM_HARD_ENGINE=claude` in `deploy/.env` | every `swarm-hard` issue that names no engine; otherwise they go where they went before |
 
+Only these count. A wish in a prompt's sentences, "this must run locally" for one, is not read as a setting:
+where a pack or `ENGINE=` names a hosted engine, write `Engine: local` right under the heading of the prompt
+that has to stay on this machine.
+
 A task that asks for an engine whose lane does not run waits. `make status` says for which engine it
 waits, and why.
 

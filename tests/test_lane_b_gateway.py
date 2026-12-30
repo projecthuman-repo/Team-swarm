@@ -18,6 +18,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 import tomllib
 import types
 from decimal import Decimal
@@ -1165,8 +1166,8 @@ class Gate(ThreadingHTTPServer):
 
     daemon_threads = True
 
-    def __init__(self):
-        super().__init__(("127.0.0.1", 0), GateHandler)
+    def __init__(self, address=("127.0.0.1", 0)):
+        super().__init__(address, GateHandler)
         self.reply, self.asked = (200, "VERDICT: PASS"), []
         self.models = ["swarm-local", "swarm-local-35b", "swarm-api", "anthropic"]
 
@@ -1326,6 +1327,29 @@ def test_litellm_smoke(gate):
     code, marks, said = smoke(url, key="wrong")
     assert (code, marks) == (1, ["ok", "ok", "FAIL", "FAIL", "FAIL", "FAIL"])
     assert smoke("http://127.0.0.1:9")[:2] == (1, ["FAIL", "FAIL"])
+
+
+def test_litellm_smoke_waits_for_a_gateway_that_starts(gate, tmp_path):
+    """`make litellm` ends when the container is started; LiteLLM listens half a minute later."""
+    runtime = tmp_path / "podman"
+    runtime.write_text('#!/bin/sh\ncase "$*" in *service=litellm*) echo 0123 ;; esac\n')
+    runtime.chmod(0o755)
+    late = []
+
+    def comes():
+        time.sleep(8)
+        late.append(Gate(("127.0.0.77", 4000)))
+        late[0].models = ["swarm-local"]
+        late[0].serve_forever()
+
+    threading.Thread(target=comes, daemon=True).start()
+    out = subprocess.run(
+        [os.path.join(ROOT, "scripts", "gateway_smoke.sh")], capture_output=True, text=True,
+        env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "SWARM_BIND_ADDR": "127.0.0.77",
+             "LITELLM_MASTER_KEY": "sk-agents-1"})  # fmt: skip
+    late[0].shutdown()
+    late[0].server_close()
+    assert out.returncode == 0 and out.stdout.endswith("PASS\n"), out.stdout
 
 
 # --- the api tier's desk ------------------------------

@@ -67,9 +67,15 @@ prompt red and one too few checks nothing; a gate is a name, never what is left 
   somebody may only have meant is a note.
 - **A setting that does not stand where it is read is a problem** when it says otherwise than what holds. For
   the engine always: it decides whether text leaves the machine.
-- **The registry's own words bind.** Only a bare title gives way to a document that says more, and a note
-  names the places. A registry that cannot be parsed, a line of it that is not understood, and an entry of
-  `.swarm/packs.toml` without effect stop the check.
+- **The registry's own words bind.** A title with a verb or a full stop is the rule itself. Only a bare title
+  gives way to a document that says more, never to one that takes the rule back, and a note names the places.
+  A registry that cannot be parsed, a line of it that looks like the rule and is not understood, and an
+  entry of `.swarm/packs.toml` without effect stop the check.
+- **Gates.** Behind `CI gates:` every name in backticks between separators or joining words counts. In a
+  sentence a gate counts when the sentence says that it has to pass; one that is only spoken of is a note.
+- **What may be the work itself is a note:** packs about engines, models and repositories, this repository's
+  for one, describe settings without meaning them. A wish without the word `Engine` ("must run locally") is
+  not read at all; `conventions/packs.md` and `docs/HOSTED_ENGINES.md` say so.
 - **A removed or excluded test** is a problem in a list of tests and a note in prose. In a plain pack a heading
   of the second level that is no task is a problem.
 
