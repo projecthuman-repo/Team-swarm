@@ -24,6 +24,8 @@ marks `@-` and `~~`; `scripts/publish.sh`, `&amp;` on the terminal).
 
 **Resume:** `git checkout feature/repos`; `UV_PYTHON=3.12 uv sync --frozen --group agent
 --group dev --extra orchestration`; `make finish-up` where the machine came back empty, `make start`.
+A cloud session's clone follows `main` alone, and the check then finds no pushed commit: `git config
+--add remote.origin.fetch '+refs/heads/feature/repos:refs/remotes/origin/feature/repos'`, `git fetch`.
 
 **For the other lanes:** the last section of `LEDGER.md` says what lanes A, B, D and G need to know,
 with the steps for the real GitHub.
