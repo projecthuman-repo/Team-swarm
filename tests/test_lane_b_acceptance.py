@@ -293,15 +293,58 @@ def test_a_conftest_that_leaves_the_test_out_is_seen(tmp_path):
 
 
 def test_tests_under_other_names_are_told_to_the_model_that_repairs(tmp_path):
-    """A small model writes six good tests and none with the name that was asked for."""
-    nine = "".join(f"def test_slugify_{i}():\n    pass\n\n\n" for i in range(9))
-    repo, base = changed_repo(tmp_path, {"tests/test_slug.py": nine.rstrip() + "\n"})
+    """A small model writes nine good tests and none with the name that was asked for."""
+    tests = "".join(f"def test_slugify_{i}():\n    pass\n\n\n" for i in range(9))
+    repo, base = changed_repo(tmp_path, {"tests/test_slug.py": tests.rstrip() + "\n"})
     found, why = stage(repo, base, names([TEST, f"{TEST}_twice"]), tmp_path)
     assert found[TEST] == (False, "the test runner finds no test of this name")
-    told = "`tests/test_slug.py` holds only tests with other names: `test_slugify_0`, "
-    assert why.count(told) == 1 and "`test_slugify_7` and 1 more. They do not count" in why
-    repo, base = changed_repo(tmp_path / "2", {"tests/test_slug.py": "X = 1\n"})
-    assert "other names" not in stage(repo, base, names([TEST]), tmp_path / "2")[1]
+    told = ("In `tests/test_slug.py` the test runner reports tests that the task does not name: "
+            "`test_slugify_0`, `test_slugify_1`, ")  # fmt: skip
+    assert why.startswith(told) and why.count("the test runner reports") == 1
+    assert "`test_slugify_7` and 1 more. A missing test has to be called exactly as" in why
+
+
+@pytest.mark.parametrize("wanted, there, said", [
+    ([TEST], ["test_slugify", "test_other"], "does not name: `test_other`. A missing"),
+    ([TEST], ["test_slugify"], ""),  # the one there is asked for too, also without its file
+    (["test_slugify"], ["test_slugify"], ""), (["TestA::test_b"], ["TestA"], ""),
+    (["tests/test_slug.py::TestA::test_b"], ["TestA"], ""),
+])  # fmt: skip
+def test_only_what_no_name_of_the_task_means_is_told(tmp_path, wanted, there, said):
+    texts = {"TestA": "class TestA:\n    def test_b(self):\n        pass"}
+    text = "\n\n\n".join(texts.get(n, f"def {n}():\n    pass") for n in there) + "\n"
+    repo, base = changed_repo(tmp_path, {"tests/test_slug.py": text})
+    _, why = stage(repo, base, names([*wanted, f"{TEST}_twice"]), tmp_path)
+    assert f"{TEST}_twice" in why
+    assert said in why if said else why.startswith("The repository's own checks pass.")
+
+
+def test_the_tests_of_an_existing_file_are_no_wrong_names(tmp_path):
+    """Whoever judges need not know that it is protected: the local check does not."""
+    repo, base = changed_repo(tmp_path, {"src/new.py": "X = 1\n"})
+    old = next(p for p in BASE_FILES if p.startswith("tests/test_"))
+    _, why = stage(repo, base, names([f"{old}::test_not_there"]), tmp_path)
+    assert why.startswith("The repository's own checks pass.")
+
+
+def test_a_suite_is_no_other_name_of_the_tests_in_it():
+    """go reports TestSlug beside TestSlug/empty, node slugify beside slugify > empty."""
+    file = "slug_test.go"
+    paths = [["TestSlug"], ["TestSlug", "empty"], ["TestSlug", "long"], ["TestB"]]
+    tests = [{"file": file, "path": p, "outcome": "passed", "said": ""} for p in paths]
+    asked = [f"{file}::TestSlug/empty", f"{file}::TestSlug/blank"]
+    split = {name: tuple(name.split("::")) for name in asked}
+    reports = {name: [acceptance.Report(tests)] for name in asked}
+    results = [{"name": asked[1], "said": acceptance._NO_NAME}]
+    said = acceptance._other_names(acceptance.Held(asked, []), split, reports, results)
+    assert "does not name: `TestSlug > long`, `TestB`. A missing" in said
+
+
+def test_the_other_names_take_no_room_from_what_a_runner_said():
+    one = {"kind": "test", "name": TEST, "ok": False, "said": "fails"}
+    words = "x" * acceptance.MAX_WORDS
+    assert acceptance.red([one], [words], "In `a` …").startswith("In `a` …\n\nxxx")
+    assert acceptance.red([one], [words], "y" * 3000) == acceptance.red([one], [words])
 
 
 def test_an_existing_test_file_is_named_as_what_a_change_cannot_touch(tmp_path):

@@ -30,6 +30,7 @@ Traps of this machine are in `docs/loop/HANDOFF.md`.
 - `agent/sandbox.py`: both sides took the bot's token out of git's arguments. Theirs is `git_auth(env, remote,
   secret)`, here `lane_remote` and `let_in`. Theirs can stand; `agent/hosted/flow.py` (`clones`) then calls it
   too, and `test_the_bots_token_is_on_no_command_line` says whether both lanes still hold.
+- `agent/ci_checker.py`: a paragraph of the module's text and one import beside another. Keep both.
 - `deploy/compose.yaml`, service of `make ingest-container`: keep their list and add `SWARM_HARD_ENGINE`.
 - `scripts/add_repo.sh`: keep the line `./scripts/pack.sh runner-down # lane B` before the switch.
 - `scripts/forgejo_setup.sh`: both made the reading of labels end; either will do.

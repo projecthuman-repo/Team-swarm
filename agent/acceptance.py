@@ -30,7 +30,10 @@ from agent.test_runners import Report, Runner, swarm_names
 
 TITLE = "Named tests and gates"  # the section of a pull request
 MAX_WORDS = 1500  # what the runner said, in a red text
-MAX_LIST = 2200  # its list of names; a repair prompt keeps the last 4000 characters
+MAX_LIST = 2200  # its list of names
+# all of it with the names of other tests in front: a repair prompt keeps the last 4000
+# characters, and which test files were put back is said before all this
+MAX_RED = 3700
 # what the agents' gate is made of in a repository without a checks profile
 SETTINGS = ("SWARM_CHECKS_PROFILE", "QUALITY_FAST_CHECK", "QUALITY_CHECKS")
 RULE = (
@@ -76,6 +79,7 @@ class Held:
     timeout: int = 300
     more: Profile = field(default_factory=Profile)  # checks of the agents' gate that are not here
     changed: list[str] = field(default_factory=list)
+    old: frozenset[str] = frozenset()  # files of the named tests that the base commit has
 
 
 def _digest(path: str) -> str:
@@ -118,6 +122,9 @@ async def prepare(repo: str, env: dict, base: str, names: dict | None,
     for path in await sandbox._git_paths(["ls-files"], repo, env):
         if _can_run(held, path):
             held.files[path] = _digest(os.path.join(repo, path))
+    if named := {file for file, _ in map(swarm_names.split, held.tests) if file in held.files}:
+        held.old = frozenset(await sandbox._git_paths(
+            ["ls-tree", "-r", "--name-only", base, "--", *sorted(named)], repo, env))  # fmt: skip
     return held
 
 
@@ -180,12 +187,14 @@ async def judge(held: Held, repo: str, env: dict, workdir: str) -> tuple[list[di
 
     if why := await _more_checks(held, repo, env):
         return [], why
-    results, words = await _judge_tests(held, repo, env, workdir) if held.tests else ([], [])
+    results, words, others = (
+        await _judge_tests(held, repo, env, workdir) if held.tests else ([], [], "")
+    )
     results += held.gates
     for one in results:
         if not one["ok"]:
             sandbox._failed(f"{one['kind']} {one['name']}")
-    return results, red(results, words)
+    return results, red(results, words, others)
 
 
 async def _more_checks(held: Held, repo: str, env: dict) -> str:
@@ -201,7 +210,7 @@ async def _more_checks(held: Held, repo: str, env: dict) -> str:
 
 
 async def _judge_tests(held: Held, repo: str, env: dict,
-                       workdir: str) -> tuple[list[dict], list[str]]:  # fmt: skip
+                       workdir: str) -> tuple[list[dict], list[str], str]:  # fmt: skip
     """Every command that is a runner runs once for the names without a file, which mean
     every test that has them, and once for the files that no command before it passed: a
     repository can have a command for each of its parts, and which one is a file's own only
@@ -236,7 +245,8 @@ async def _judge_tests(held: Held, repo: str, env: dict,
             ok, said, told = _verdict(file, rest, reports[name], moved, held)
             results.append(_test(name, ok, said))
             words += told
-    return results, list(dict.fromkeys(words))
+    others = _other_names(held, split, reports, results)
+    return results, list(dict.fromkeys(words)), others
 
 
 def _moved(held: Held, repo: str) -> set[str]:
@@ -307,6 +317,7 @@ def _errors(report: Report, file: str) -> list[str]:
     return [e["said"] for e in report.errors if e["file"] == file]
 
 
+_NO_NAME = "the test runner finds no test of this name"
 _LEFT_OUT = {
     "failed": "fails",
     "not run": "did not run",
@@ -341,25 +352,37 @@ def _missing(file: str, rest: str, reports: list[Report],
               for r in heard]  # fmt: skip
     if file and not tests and all(errors):
         return "its file cannot be run", [said for found in errors for said in found]
-    said = "the test runner finds no test of this name" if rest else "it holds no test"
+    said = _NO_NAME if rest else "it holds no test"
     near = [t for t in tests if swarm_names.means(rest, t["path"], t["file"] or "")]
     if near:
         said += f", only {_span('::'.join([near[0]['file'], *near[0]['path']]))}"
     if file in held.protected:
         said += (f"; {file} is an existing test file, and what a change does to one is put back "
                  "unless its task has the label swarm-tests-change")  # fmt: skip
-    if file and rest and tests and not near:
-        return said, [_others(file, tests)]
     return said, [] if file else [said for found in errors for said in found]
 
 
-def _others(file: str, tests: list[dict]) -> str:
-    """For the model that repairs it, once a file: why a named test is missing."""
-    names = list(dict.fromkeys(" > ".join(t["path"]) for t in tests))
-    more = f" and {len(names) - 8} more" if len(names) > 8 else ""
-    return (f"{_span(file)} holds only tests with other names: "
-            f"{', '.join(_span(n, 80) for n in names[:8])}{more}. They do not count as the ones "
-            "that are missing: a test counts under exactly the name the task gives.")  # fmt: skip
+def _other_names(held: Held, split: dict[str, tuple[str, str]],
+                 reports: dict[str, list[Report]], results: list[dict]) -> str:  # fmt: skip
+    """One line for each new file that lacks a named test and holds others: a small model
+    writes six good ones, none under the name it was given, and does not see why that is red."""
+    told = []
+    for file in sorted({split[r["name"]][0] for r in results if r["said"] == _NO_NAME}):
+        if not file or file in held.old:  # what an old one lacks is no question of names
+            continue
+        heard = [r for name in held.tests if split[name][0] == file for r in reports[name]]
+        there = [(t, r) for r in heard if not r.why for t in r.tests if t["file"] == file]
+        around = {tuple(t["path"][:n]) for t, _ in there for n in range(1, len(t["path"]))}
+        names = [" > ".join(t["path"]) for t, r in there
+                 if t["path"] and tuple(t["path"]) not in around
+                 and not any(swarm_names.means(rest, t["path"], file, bool(of) and r.ids)
+                             for of, rest in split.values() if of in ("", file))]  # fmt: skip
+        if names := list(dict.fromkeys(names)):
+            more = f" and {len(names) - 8} more" if len(names) > 8 else ""
+            told.append(f"In {_span(file)} the test runner reports tests that the task does not "
+                        f"name: {', '.join(_span(n, 80) for n in names[:8])}{more}. A missing test "
+                        "has to be called exactly as the task names it.")  # fmt: skip
+    return "\n".join(told)
 
 
 def _span(text: str, limit: int = 160) -> str:
@@ -373,9 +396,10 @@ def lines(results: list[dict]) -> list[str]:
     return [f"{r['kind']} {_span(r['name'], 400)}: {r['said']}" for r in results]
 
 
-def red(results: list[dict], words: list[str]) -> str:
+def red(results: list[dict], words: list[str], others: str = "") -> str:
     """What is missing, for the model that repairs it; "" when nothing is. The names come
-    last: whoever keeps an end of this text, or its last line, keeps those."""
+    last: whoever keeps an end of this text, or its last line, keeps those. `others` comes
+    first, and only where all of it fits: it takes no room from what a runner said."""
     missing = lines([r for r in results if not r["ok"]])
     if not missing:
         return ""
@@ -391,7 +415,8 @@ def red(results: list[dict], words: list[str]) -> str:
     text = f"{told}\n\n" if told else ""
     text += ("The repository's own checks pass. The task also names tests and gates that must "
              f"be there and pass. {RULE} Not there or not passing{few}:\n")  # fmt: skip
-    return text + "\n".join(f"- {line}" for line in shown)
+    text += "\n".join(f"- {line}" for line in shown)
+    return f"{others}\n\n{text}" if others and len(others) + len(text) < MAX_RED else text
 
 
 async def after_gate(held: Held, repo: str, env: dict, workdir: str, result) -> str:
