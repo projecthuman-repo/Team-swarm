@@ -4063,3 +4063,28 @@ Not changed, and said here so that nobody reads more into it:
 
 Every recording made before this commit is stale, Q13's included, whoever made it. Lane B has
 the same fix for its engine lane on `feature/packs`; it is merged at integration (A5).
+
+## D-114 — Lane Q's ten tasks, and a file the engine left outside its clone (2026-12-30)
+
+Lane Q pushed Q13 on `b59679f` first: 4 of 10 green at the first try, 16,001 s. By the
+owner's rule (D-112) the code is the same, and the branch is merged. Its row, though, is
+`b59679f…-dirty`: in the tenth task an empty `tests/test_ratelimit.py` appeared in the
+checkout that ran the step. `finish-check` never accepts that mark, and it is neither edited
+away nor argued away: the row stays in `docs/loop/lane-q13.tsv`, the report under
+`eval/reports/smoke/2026-12-30/`, and the run begun here goes on to its end. Its row is the one
+that counts for the checks; the side-by-side report shows both.
+
+*Where the file came from.* The swarm hands aider its guidance with `--read`, and aider shows
+the model each such file by its path from the clone: `../../home/…/AGENTS.md`. A model that
+puts the same beginning before a new file's name has aider make it there. Reproduced without a
+model: aider creates the file, empty, then asks git to add it to the clone, git refuses a path
+outside, and the edit ends there. An existing file outside was not changed in the same trial.
+
+*What it does.* In an agent's container the guidance is on a read-only file system: no file
+appears, the edit is lost, and the round may end as one that changed nothing. On a host
+(`make agent`, the evaluation) an empty file is left where the guidance lies. It is no way to
+write content outside the clone, as far as the trial goes.
+
+*Not changed in 4.4.0.* The commands of the user guide run the agents in containers, and any
+change of the agent makes every recording stale again. It is row A5c for 4.5.0: a path outside
+the clone is refused, and the model is told so or is shown names that cannot mislead it.

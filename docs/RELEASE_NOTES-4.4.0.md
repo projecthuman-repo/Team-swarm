@@ -135,6 +135,9 @@ key.
   way to the internet, but could write what they read into a change. Store no key there whose
   loss would harm you.
 - Both are to be closed in 4.5.0.
+- **The model sometimes names a file outside its copy of the repository.** That edit is lost.
+  With agents run outside containers (`make agent`) an empty file may be left beside the
+  swarm's own files.
 - **An agent can keep the checker busy** or fill its queue. That delays other pull
   requests; it merges nothing.
 - One repository is active at a time, and on a processor one task is at the model at a time.

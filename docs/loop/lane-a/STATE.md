@@ -21,5 +21,6 @@ file only holds what the owner added since the charter.
 |---|---|---|---|
 | A5a | The server bounds the bot | OPEN | after `origin/feature/stack` is merged (Forgejo 15); what 4.4.0 allows was tried on Forgejo 11 (D-113) |
 | A5b | An agent container cannot read what it does not need | OPEN | after `origin/feature/stack` is merged; the hosted keys are lane B's (`hosted-<provider>`), the GitHub token lane C's (`github`) |
+| A5c | The engine writes only in its clone | OPEN | lane A's own, from D-114: aider names the guidance by a path outside the clone, a model that copies it loses its edit; on a host an empty file is left there |
 
-Both come before A6: they are recorded on the final code.
+All three come before A6: they are recorded on the final code.
