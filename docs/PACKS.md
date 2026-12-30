@@ -171,6 +171,10 @@ That makes at most three drafts, and an answer that cannot be read counts as one
   for no pack, so the next draft takes its number. The check reads the form, not the sense: read the pack
   before you run it. The writer starts nothing.
 
+The local model's drafts often need a last hand. Of three drafts from one plan of three steps, on the same
+machine, two passed the check at once and one kept a decision number that no prompt uses through all
+three rounds: take the line out of `adrs:`, and the comment at the end with it.
+
 A small model needs a window that holds the question and the answer. Ollama cuts what is longer without
 telling who asked, so the command compares what was read with the window the model was loaded with: when it
 was too small, it says so and names `OLLAMA_CONTEXT_LENGTH`.

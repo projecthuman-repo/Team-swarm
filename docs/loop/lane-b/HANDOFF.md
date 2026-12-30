@@ -1,4 +1,4 @@
-LANE-B: OPEN 8
+LANE-B: READY
 
 Resume here: `docs/loop/lane-b/CHARTER.md` is the post, `make lane-b-check` says what is left,
 `JOURNAL.md` ends with the next step. Branch `feature/packs`; one commit per unit
@@ -25,7 +25,19 @@ Traps of this machine are in `docs/loop/HANDOFF.md`.
 - The bot's token on git's command line in 4.4 (worker, escalation lane) is lane A's, on
   `feature/code-quality`. The engine lanes' own way stays.
 
-**Where this branch meets `feature/code-quality`** (tried on 2026-12-30 against `15e2273`; whoever folds it in):
+**Not verified here:**
+
+- **Lane G's, in a codespace:** a task done by the real Claude Code or the real Codex, on a sign-in (`login`) or
+  on a key (`key`); a real provider behind the gateway; the prices in `agent/hosted/prices.toml` and
+  `deploy/litellm/routes.toml` against a real bill. `docs/HOSTED_ENGINES.md` ends with the whole list.
+- macOS, Podman and GNU Make 3.81 themselves. The scripts were run under Bash 3.2 on Linux, in part.
+- PHC's own packs: none was at hand. The reader was tried on packs written after the charter's description.
+- This branch together with `feature/code-quality` or `feature/codespace`: the merge was tried for conflicts, and
+  nobody has run the tests on the result.
+- The local model's drafts are not steady: three rounds of the recorded one kept a decision number that no
+  prompt uses (`proofs/draft-by-the-local-model.md`, 21 minutes); two trials before it passed with the first draft.
+
+**Where this branch meets `feature/code-quality`** (tried on 2026-12-30 against `11d8748`; whoever folds it in):
 
 - `agent/sandbox.py`: both sides took the bot's token out of git's arguments. Theirs is `git_auth(env, remote,
   secret)`, here `lane_remote` and `let_in`. Theirs can stand; `agent/hosted/flow.py` (`clones`) then calls it

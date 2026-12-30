@@ -175,6 +175,9 @@ reads back; a difference goes to the writer like any other finding of the check.
   steps, half of them "test what the one before wrote", and numbered them as decisions. A number that
   nobody defines is taken off a prompt's title: the command assigns the numbers.
 - **A stopped command leaves no writer behind.** An hour of the model's work would go on for nobody.
+- **Known:** the local model numbers a step as a decision though the plan names none, and does not take it back
+  when told (the recorded draft; two of three drafts on this plan passed at once). A number that no prompt
+  uses stays a problem: taking it away unasked would hide a real decision that a prompt forgot to name.
 
 ## LB-9 — a pack's prompt is held to its names, after the repository's own checks
 
