@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
 from dataclasses import replace
 
-from . import again, leftover, migrations
+from . import migrations
 from .acceptance import ids_in
 from .model import Named, Pack, id_key
-from .registry import OVER, SETTINGS, Repository, Rule, is_decision, own_of, words
+from .registry import SETTINGS, Repository, Rule, is_decision, words
 
 CHECKED = ("INV-", "ADR-")  # these resolve wherever a pack names them
-_FILE = re.compile(r"(?<![\w./-])[\w.-]+(?:/[\w.-]+)+")
+# a status with which a decision binds nobody any more
+_OVER = re.compile(
+    r"\b(?:super[sc]eded|deprecated|rejected|withdrawn|retired|obsolete|replaced by"
+    r"|ersetzt|abgelöst|abgelehnt|veraltet)(?![a-z])", re.I)  # fmt: skip
 
 
 def in_order(packs: list[Pack]) -> list[Pack]:
@@ -22,20 +24,13 @@ def in_order(packs: list[Pack]) -> list[Pack]:
     return packs
 
 
-def check(packs: list[Pack], repository: Repository | None, every: bool = False) -> None:
-    """Problems go to the pack they are in. The packs come in the program's order. With `every`,
-    as the commands ask for it, a note names each registry that gave way to a text elsewhere."""
+def check(packs: list[Pack], repository: Repository | None) -> None:
+    """Problems go to the pack they are in. The packs come in the program's order."""
     readable = [p for p in packs if p.form not in ("", "design tool")]
     _numbers(readable)
-    _depends(readable)
     _ids(readable, repository)
     _gates(readable)
     _migrations(readable, repository)
-    for pack in readable:
-        leftover.look(pack, repository)
-        again.look(pack)
-        if repository:
-            again.registries(pack, repository, every)
 
 
 def _numbers(packs: list[Pack]) -> None:
@@ -52,18 +47,6 @@ def _numbers(packs: list[Pack]) -> None:
     programs = {p.program for p in packs if p.program}
     if len(programs) > 1:
         packs[-1].problem(0, "packs of different programs: " + ", ".join(sorted(programs)))
-
-
-def _depends(packs: list[Pack]) -> None:
-    order = {pack.name.lower(): i for i, pack in enumerate(packs)}
-    for i, pack in enumerate(packs):
-        for name in pack.depends_on:
-            at = order.get(name.lower())
-            if at is None:
-                pack.note(pack.depends_at, f"it depends on {name}, which is not among these packs")
-            elif at >= i:
-                pack.problem(pack.depends_at, f"it depends on {name}, which "
-                             + ("is this pack" if at == i else "comes later"))  # fmt: skip
 
 
 def _ids(packs: list[Pack], repository: Repository | None) -> None:
@@ -90,9 +73,7 @@ def _ids(packs: list[Pack], repository: Repository | None) -> None:
                 assigned[key] = (pack, line, title)
         used = {id_key(c.name) for p in pack.prompts for c in p.constraints}
         for prompt in pack.prompts:
-            text = f"{prompt.title}\n{prompt.text}"
-            used |= _named(text) | {id_key(name) for path in _FILE.findall(text)
-                                    if (name := own_of(path)[0])}  # fmt: skip
+            used |= _named(f"{prompt.title}\n{prompt.text}")
         for name, (_, line) in pack.adrs.items():
             if id_key(name) not in used:
                 pack.problem(line, f"{name} is assigned and no prompt uses it")
@@ -112,13 +93,7 @@ def _resolve(pack: Pack, assigned: dict[str, tuple[Pack, int, str]],
             continue
         seen.add((constraint.name, constraint.line))
         rule = repository.rule(constraint.name) if repository else None
-        if rule and rule.unread and what:
-            better = " and ".join(rule.unread[:3])
-            pack.problem(constraint.line, f"{what}{constraint.name}: {better} comes first and is "
-                         f"not understood, and {rule.path}:{rule.line} would bind instead. Write "
-                         f"`- {constraint.name}: …` there, or name the registry in "
-                         f"{SETTINGS}")  # fmt: skip
-        elif rule and rule.also and what:
+        if rule and rule.also and what:
             places = " and ".join([f"{rule.path}:{rule.line}", *rule.also[:3]])
             here = all(at.rpartition(":")[0] == rule.path for at in rule.also)
             instead = f"or name the registry in {SETTINGS}" if not here else (
@@ -135,10 +110,8 @@ def _resolve(pack: Pack, assigned: dict[str, tuple[Pack, int, str]],
             if what:
                 pack.problem(constraint.line, f"{constraint.name}: no repository to look it up in")
         else:
-            holds = ", ".join(repository.holding(constraint.name)[:3])
             pack.problem(constraint.line, f"{what}{constraint.name} resolves to nothing: neither "
-                         f"{repository.name} defines it nor a pack up to this one"
-                         + (f"; not read as a definition: {holds}" if holds else ""))  # fmt: skip
+                         f"{repository.name} defines it nor a pack up to this one")  # fmt: skip
 
 
 def _note(pack: Pack, constraint: Named, rule: Rule) -> None:
@@ -150,11 +123,8 @@ def _note(pack: Pack, constraint: Named, rule: Rule) -> None:
             else "; its beginning is cut too")  # fmt: skip
         pack.note(constraint.line, f"{name} is long: the task gets the main part and the path, "
                                    f"{place}{lost}")  # fmt: skip
-    if OVER.search(rule.status):
+    if _OVER.search(rule.status):
         pack.note(constraint.line, f"{name} may bind no more, {place} says “{rule.status}”")
-    if rule.others and not rule.also:
-        pack.note(constraint.line, f"{name}: {place} binds; {', '.join(rule.others[:3])} has more "
-                                   "or less of it, or an exception")  # fmt: skip
 
 
 def _named(text: str) -> set[str]:
@@ -199,13 +169,8 @@ def _migrations(packs: list[Pack], repository: Repository | None) -> None:
     for pack in packs:
         bare = {(entry.line, m.number) for entry in pack.migrations
                 if (m := migrations.named(entry.name)) and m.file.isdigit()}  # fmt: skip
-        found, more = _named_migrations(pack, there)
-        told = len(pack.problems)
-        for i, (m, line) in enumerate([*found, *more]):
-            if i == len(found) and len(pack.problems) > told:
-                break  # the header's list first
+        for m, line in _named_migrations(pack, list(there)):
             in_repo = there.get(m.place, {}).get(m.number, {})
-            last = top.get(m.place, ()) if i < len(found) else max(there.get(m.place, [()]))
             if m.name in in_repo:  # a pack that has run, or a file a prompt reads
                 if (line, m.number) in bare:
                     pack.note(line, f"migration number {_shown(m.number)} is {m.place}{m.file}, "
@@ -217,13 +182,14 @@ def _migrations(packs: list[Pack], repository: Repository | None) -> None:
                     holds = f"{other.file} ({holder.path}:{at})"
                     pack.problem(line, f"migration number {_shown(m.number)} is taken by {holds}")
                 continue
-            if in_repo and repository:
-                pack.problem(line, f"migration number {_shown(m.number)} is taken by "
-                                   f"{m.place}{min(in_repo.values())} in "
-                                   f"{repository.name}")  # fmt: skip
-            elif m.number < last:
+            if in_repo:
+                where = (
+                    f"{m.place}{min(in_repo.values())} in {repository.name if repository else ''}"
+                )
+                pack.problem(line, f"migration number {_shown(m.number)} is taken by {where}")
+            elif m.number < top.get(m.place, ()):
                 pack.problem(line, f"migration {m.file} comes after number "
-                                   f"{_shown(last)}: migrations rise")  # fmt: skip
+                                   f"{_shown(top[m.place])}: migrations rise")  # fmt: skip
             taken[m.place, m.number] = (m, pack, line)
             top[m.place] = max(top.get(m.place, m.number), m.number)
 
@@ -232,58 +198,29 @@ def _shown(number: tuple[int, ...]) -> str:
     return ".".join(str(n) for n in number)
 
 
-Told = list[tuple[migrations.Migration, int]]  # (migration, line)
-
-
-def _named_migrations(pack: Pack, there: dict) -> tuple[Told, Told]:
-    """The migrations of the header's list, else as the prompts name them; and what the
-    prompts name beside such a list. An entry without a path is what the prompts call by its
-    name or number, else it is in the only directory of migrations there is, or in the one
-    that holds all the others."""
-    places = [p for p in there if all(q.startswith(p) for q in there)] or list(there)
-    told: Told = []
+def _named_migrations(pack: Pack, places: list[str]) -> list[tuple[migrations.Migration, int]]:
+    """(migration, line): the header's list, else as the prompts name them. An entry
+    without a path is what the prompts call by its name or number, else it is in the only
+    directory of migrations there is, or in the one that holds all the others."""
+    places = [p for p in places if all(q.startswith(p) for q in places)] or places
+    told: list[tuple[migrations.Migration, int]] = []
     if pack.prompts:
         ends = [n.line for n in (*pack.checklist[:1], *([pack.stop] if pack.stop else []))]
         span = range(pack.prompts[0].line, min(ends, default=len(pack.lines) + 1))
-        lines = [(i, pack.lines[i - 1]) for i in span]
-        told = [(_in_app(m, places), i) for i, line in lines for m in migrations.in_text(line)]
-        for i, line in lines:
-            for one in migrations.by_name(line, there):
-                same = [t for t, _ in told if t.name == one.name] or [
-                    replace(one, place=p) for p in there if one.name in there[p].get(one.number, {})
-                ]
-                told += _placed(pack, one, i, places, same, lines)
-    listed: Told = []
+        told = [(m, i) for i in span for m in migrations.in_text(pack.lines[i - 1])]
+    listed = []
     for entry in pack.migrations:
-        if re.fullmatch(r"\d+\s*(?:-|–|\.\.+|…|to|bis)\s*\d+", entry.name):
-            pack.problem(entry.line, f"`{entry.name}` is a range: write every number out")
-        elif (m := migrations.named(entry.name)) is None:
+        m = migrations.named(entry.name)
+        if m is None:
             pack.problem(entry.line, f"`{entry.name}` is no migration (a number, or 0007_name.sql)")
-        elif m.place:
-            listed.append((_in_app(m, places), entry.line))
-        else:
-            listed += _placed(pack, m, entry.line, places, [t for t, _ in told if t.number ==
-                              m.number and (t.name == m.name or m.file.isdigit())])  # fmt: skip
-    if not pack.migrations:
-        return sorted(told, key=lambda one: one[1]), []
-    return listed, [one for one in told if one[0] not in [m for m, _ in listed]]
-
-
-def _placed(pack: Pack, m: migrations.Migration, line: int, places: list[str],
-            same: list[migrations.Migration], lines: Iterable[tuple[int, str]] = ()
-            ) -> Told:  # fmt: skip
-    """A migration that is named without its directory, in the one it is in."""
-    if not same and len(places) > 1:
-        near = [p for p in places if any(p in text for i, text in lines if abs(i - line) < 20)]
-        if len(near) != 1:
-            pack.problem(line, f"which directory is migration {m.file} in: "
-                               f"{' or '.join(places[:5])}?")  # fmt: skip
-            return []
-        places = near
-    return [(one, line) for one in dict.fromkeys(same or [replace(m, place=(*places, "")[0])])]
-
-
-def _in_app(m: migrations.Migration, places: list[str]) -> migrations.Migration:
-    """`db/migrations/0004_a.sql` where only `api/db/migrations/` is there."""
-    found = [place for place in places if place.endswith(f"/{m.place}")]
-    return replace(m, place=found[0]) if m.place not in places and len(found) == 1 else m
+            continue
+        same = [] if m.place else [t for t, _ in told if t.number == m.number
+                                   and (t.name == m.name or m.file.isdigit())]  # fmt: skip
+        if not (m.place or same) and len(places) > 1:
+            pack.problem(entry.line, f"which directory is migration {entry.name} in: "
+                                     f"{' or '.join(places[:5])}?")  # fmt: skip
+            continue
+        if not (m.place or same) and places:
+            m = replace(m, place=places[0])
+        listed += [(one, entry.line) for one in dict.fromkeys(same or [m])]
+    return listed or told

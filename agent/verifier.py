@@ -24,7 +24,6 @@ import os
 
 import requests
 
-from agent import gateway  # lane B
 from agent.shared_context import get_handoff
 
 log = logging.getLogger("verifier")
@@ -96,7 +95,7 @@ def review_with_lens(lens: str, bundle: str) -> dict:
     """One lens review over the hand-off bundle. Returns {lens, verdict, notes}."""
     prompt = f"{LENSES[lens]}\n{VERDICT_INSTRUCTIONS}\n\n{bundle}"
     try:
-        resp = gateway.reviewed(prompt) or requests.post(  # lane B: REVIEW_ROUTE
+        resp = requests.post(
             f"{OPENAI_BASE.rstrip('/')}/chat/completions",
             **api_key_header(),
             json={
@@ -165,7 +164,7 @@ def grade_rubric(bundle: str) -> dict:
         f"{RUBRIC}\n\n{bundle}"
     )
     try:
-        resp = gateway.reviewed(prompt) or requests.post(  # lane B: REVIEW_ROUTE
+        resp = requests.post(
             f"{OPENAI_BASE.rstrip('/')}/chat/completions",
             **api_key_header(),
             json={

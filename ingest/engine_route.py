@@ -64,12 +64,6 @@ def durable_of(engine: str) -> str:
     return f"engine-{engine}"
 
 
-async def counts_anew(conn, task_id) -> None:
-    """A person queues the task again (scripts/dlq_triage.py): what its runs on a hosted
-    engine used before no longer counts against what one task may use."""
-    await conn.execute("UPDATE hosted_runs SET counts=false WHERE task_id=$1 AND counts", task_id)
-
-
 def routed(subject: str, task) -> str:
     """`subject`, unless the task belongs to an engine lane: then the lane's. Every place
     that publishes a task goes through here, so a retry never lands on a role's agent."""
