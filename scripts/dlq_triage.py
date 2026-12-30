@@ -53,6 +53,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from swarm.v1 import task_pb2  # noqa: E402
 
+from agent import repos  # noqa: E402
+
 log = logging.getLogger("dlq-triage")
 
 NATS_URL = os.environ.get("NATS_URL", "nats://localhost:4222")
@@ -126,6 +128,24 @@ def issue_body(row) -> tuple[str, str]:
     return title, body
 
 
+def issue_at(repo: str | None, token: str, title: str, body: str) -> int:
+    """Lane C: opened in `repo`, "owner/name". One that Forgejo does not have, or does not
+    show the bot, keeps no other task waiting: the issue goes where all of them went before
+    there were several, and says whose it is."""
+    import requests
+
+    from agent.forgejo_issues import open_needs_human_issue
+
+    try:
+        return open_needs_human_issue(token, title, body, repo)
+    except requests.HTTPError as err:
+        if not repo or err.response is None or err.response.status_code not in (403, 404):
+            raise
+        log.warning("%s takes no issue (%s)", repo, err)
+        body += f"\n\nThe task was for `{repo}`, which is not in Forgejo any more."
+        return open_needs_human_issue(token, title, body)
+
+
 async def triage_failed(pool, token: str | None, open_issue=None) -> int:
     """One needs-human issue per failed, untriaged task; returns how many.
 
@@ -139,21 +159,22 @@ async def triage_failed(pool, token: str | None, open_issue=None) -> int:
         )
         log.warning("no Forgejo token: %d failed task(s) left untriaged for the next pass", waiting)
         return 0
-    if open_issue is None:
-        from agent.forgejo_issues import open_needs_human_issue as open_issue
     opened = 0
     while True:
         async with pool.acquire() as conn:
             async with conn.transaction():
                 row = await conn.fetchrow(
                     "SELECT task_id, title, role, failure_reason, repair_cycles, branch, "
-                    "escalated_at FROM tasks WHERE status='failed' AND triaged_at IS NULL "
+                    "escalated_at, repo FROM tasks WHERE status='failed' AND triaged_at IS NULL "
                     "ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED"
                 )
                 if row is None:
                     return opened
                 title, body = issue_body(row)
-                number = await asyncio.to_thread(open_issue, token, title, body)
+                if open_issue is not None:
+                    number = await asyncio.to_thread(open_issue, token, title, body)
+                else:  # lane C: in the task's own repository
+                    number = await asyncio.to_thread(issue_at, row["repo"], token, title, body)
                 await conn.execute(
                     "UPDATE tasks SET triaged_at=now(), triage_issue=$2 WHERE task_id=$1",
                     row["task_id"],
@@ -221,7 +242,7 @@ def replay_subject(subject: str, role: str) -> str:
     The lane claims only tasks in status `escalated`, and a task is escalated
     at most once (review R11) — a replay is a normal attempt.
     """
-    return f"swarm.tasks.{role}" if subject == "swarm.tasks.escalation" else subject
+    return repos.back_to_role(subject, role)  # lane C: each repository has such a lane
 
 
 async def replay(stream_seq: int) -> None:
@@ -232,6 +253,13 @@ async def replay(stream_seq: int) -> None:
     raw = await js.get_msg("SWARM_TASKS", stream_seq)
     task = task_pb2.Task.FromString(raw.data)
     task.attempt += 1
+    moved = ""  # lane C: its repository may have changed places, or left, since
+    noted = await pool.fetchval("SELECT repo FROM tasks WHERE task_id=$1", uuid.UUID(task.task_id))
+    try:
+        if repos.again(task, noted).repo and os.environ.get("SWARM_REPOS"):
+            moved = repos.subject_of(task)
+    except repos.UnknownRepository as err:
+        raise ReplayRefused(f"seq {stream_seq}: {err}") from err
     async with pool.acquire() as conn:
         async with conn.transaction():
             # R17: as a replay by id — the reason and the triage mark are
@@ -244,7 +272,7 @@ async def replay(stream_seq: int) -> None:
             )
             await conn.execute(
                 "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
-                replay_subject(raw.subject, task.role),
+                moved or replay_subject(raw.subject, task.role),
                 f"replay-{stream_seq}-{uuid.uuid4().hex[:8]}",  # fresh dedupe key
                 task.SerializeToString(),
             )
@@ -264,7 +292,7 @@ async def replay_task_by_id(pool, task_id: str) -> str:
     async with pool.acquire() as conn:
         async with conn.transaction():
             row = await conn.fetchrow(
-                "SELECT status, role, payload FROM tasks WHERE task_id=$1 FOR UPDATE",
+                "SELECT status, role, payload, repo FROM tasks WHERE task_id=$1 FOR UPDATE",
                 uuid.UUID(task_id),
             )
             if row is None:
@@ -280,7 +308,10 @@ async def replay_task_by_id(pool, task_id: str) -> str:
             task = task_pb2.Task.FromString(row["payload"])
             task.attempt += 1
             role = task.role or row["role"]
-            subject = f"swarm.tasks.{role}.{task.tier}" if task.tier else f"swarm.tasks.{role}"
+            try:  # lane C: the queue its repository has today
+                subject = repos.subject(role, task.tier, repos.again(task, row["repo"]).queue)
+            except repos.UnknownRepository as err:
+                raise ReplayRefused(f"task {task_id}: {err}") from err
             await conn.execute(
                 "UPDATE tasks SET status='pending', claimed_by=NULL, heartbeat_at=NULL, "
                 "attempt=attempt+1, failure_reason=NULL, triaged_at=NULL, updated_at=now() "
@@ -328,7 +359,11 @@ def main() -> None:
     if args.replay_task:
         sys.exit(asyncio.run(replay_task(args.replay_task)))
     if args.replay:
-        asyncio.run(replay(args.replay))
+        try:
+            asyncio.run(replay(args.replay))
+        except ReplayRefused as err:
+            log.error("replay refused: %s", err)
+            sys.exit(1)
     else:
         asyncio.run(triage(args.watch))
 

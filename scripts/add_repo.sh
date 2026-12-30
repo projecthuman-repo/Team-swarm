@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# `make add-repo SRC=<path or public URL> [NAME=]` (product round P1): a copy of
+# `make add-repo SRC=<path or address> [NAME=]` (product round P1): a copy of
 # the repository for the swarm to work on, in the local Forgejo.
-#   1. SRC is read and never written; no credential is asked for or stored
+#   1. SRC is read and never written; no credential is asked for or stored. An address of
+#      a private repository is read with this machine's own git or gh login (lane C)
 #   2. the copy: `main` is SRC's current commit, `integration` the same plus the
 #      checks profile (.swarm/checks.toml, proposed where the repository has none)
 #   3. labels, branch rules, the bot's access, the local check of pull requests
@@ -10,31 +11,37 @@
 #   5. the repository's own checks, once, on the untouched integration
 #   6. FORGEJO_OWNER, FORGEJO_REPO and AGENT_IMAGE in deploy/.env, and what reads
 #      them restarted
-# One repository is active at a time. For a repository added before, 2 is what it
-# was and the rest is made sure of: running this again switches.
+# The first repository added takes the sample's place; each further one is served beside
+# those that are there, by containers of its own on its own image (scripts/repos_lib.sh),
+# and deploy/.env stays as it is. For a repository added before, 2 is what it was and the
+# rest is made sure of. SWARM_REPOS_AT_ONCE=0: one is active at a time, and adding switches.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 # shellcheck disable=SC2034 # read by the library
 ME=add-repo
 # shellcheck source=scripts/product_lib.sh
 . scripts/product_lib.sh
-[ -n "${SRC:-}" ] || die "usage: make add-repo SRC=<a checkout, or a public URL> [NAME=<name>]"
+[ -n "${SRC:-}" ] || die "usage: make add-repo SRC=<a checkout, or an address> [NAME=<name>]"
 need_started
 mkdir -p "$LOGS" "$LOCAL/repos"
 work="$(mktemp -d)"
-trap 'rm -rf "${work:?}"' EXIT
+again="" # lane C: the note that it was taken out goes back where this does not come to its end
+trap 'rm -rf "${work:?}"; [ -z "$again" ] || : > "$again"' EXIT
 export GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1
+git() { command git -c core.hooksPath=/dev/null "$@"; } # lane C: no hook of this machine's or shell's
 
 # --- 1. the source -------------------------------------------------------------------
-case "$SRC" in
-  http://*@* | https://*@*) die "SRC has a user or a password in it: none is taken. Clone it yourself and give the path" ;;
-  http://* | https://*)
+kind=path
+! is_address "$SRC" || kind=address
+case "$kind $SRC" in
+  *" http://"*@* | *" https://"*@* | *://*:*@*) die "SRC has a user or a password in it: none is taken. Clone it yourself and give the path" ;;
+  address*)
     url="${SRC%/}" from="$SRC"
-    name="${url##*/}" name="${name%.git}"
-    git -c credential.helper= clone -q --no-tags "$SRC" "$work/repo" 2> "$work/err" \
-      || die "cannot clone $SRC without a credential ($(tail -1 "$work/err")). A private repository is given as a path"
+    name="${url##*[/:]}" name="${name%.git}"
+    say "reading $SRC"
+    own_git "$SRC" -c core.hooksPath=/dev/null clone -q -c core.hooksPath=/dev/null --no-tags -- "$SRC" "$work/repo" || die "cannot read $SRC with this machine's own git or gh login $(no_login "$SRC"). Sign in (gh auth login, or an SSH key), and run this again. Or: Clone it yourself and give the path"
     ;;
-  *://* | *@*:*) die "SRC=$SRC: a path or a public http(s) URL. Clone it yourself and give the path" ;;
+  *://* | *@*:*) die "SRC=$SRC: a path, or an http(s) or SSH address. Clone it yourself and give the path" ;;
   *)
     [ -d "$SRC" ] || die "SRC=$SRC: no such directory"
     from="$(cd "$SRC" && pwd -P)"
@@ -47,7 +54,7 @@ case "$SRC" in
     # status without its lock: it would write the index of SRC
     dirty="$(GIT_OPTIONAL_LOCKS=0 git -C "$from" status --porcelain | wc -l | tr -d ' ')"
     [ "$dirty" = 0 ] || say "note: $dirty uncommitted file(s) in $from stay there; the swarm gets the last commit"
-    git clone -q --no-local --no-tags "$from" "$work/repo" 2> "$work/err" || die "cannot read $from: $(tail -1 "$work/err")"
+    git clone -q -c core.hooksPath=/dev/null --no-local --no-tags "$from" "$work/repo" 2> "$work/err" || die "cannot read $from: $(tail -1 "$work/err")"
     # what is checked out there, be it a branch or a commit alone
     git -C "$work/repo" checkout -q --detach "$(git -C "$from" rev-parse HEAD)" 2> /dev/null \
       || { git -C "$work/repo" fetch -q "$from" HEAD && git -C "$work/repo" checkout -q --detach FETCH_HEAD; } \
@@ -58,22 +65,44 @@ name="${NAME:-$name}"
 [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]] || die "NAME=$name: letters, digits, '.', '_' and '-' only, 100 at most"
 case "$name" in *.git | *.wiki | *.rss | *.atom) die "NAME=$name: Forgejo reserves that ending; give another NAME=" ;; esac
 commit="$(git -C "$work/repo" rev-parse HEAD)" || die "$SRC has no commit"
-! git -C "$work/repo" ls-tree -r HEAD | grep -q '^160000 ' \
+[ -z "$(git -C "$work/repo" ls-tree -r HEAD | sed -n '/^160000 /p')" ] \
   || say "warning: it has submodules; the swarm sees them as empty folders"
 ! git -C "$work/repo" grep -q 'filter=lfs' HEAD -- '*.gitattributes' .gitattributes 2> /dev/null \
   || say "warning: it uses git-lfs; the swarm sees those files as small pointers"
 
-# a task runs on the repository that is active when an agent takes it
-active="$(env_value FORGEJO_REPO)"
+# a task runs on the repository that is active when an agent takes it. Lane C: only the
+# tasks of whose worker is replaced have to have ended
+active="$(env_value FORGEJO_REPO)" place=first
+[ -z "${REGISTRY:-}" ] || name="$(known_as "$name")"
+if several; then
+  [ -s "$FIRST" ] || note_first "$(first_named)" # this shell's word is another one's below
+  place="$(place_of "$name")" active="$(first_repo)"
+  # one owner holds for all that are served, in every container
+  [ "$place$(more_repos)" = first ] || [ "$(lower "$(active_owner)")" = "$(lower "$(its_owner)")" ] \
+    || die "FORGEJO_OWNER=$(active_owner): the repositories served here are $(its_owner)'s, and all have the same owner: FORGEJO_OWNER=$(its_owner) make add-repo SRC='$SRC'${NAME:+ NAME=$NAME}"
+  if [ "$place" = more ]; then
+    images_know
+    active="$name"
+  fi
+fi
+whose="${active:-sandbox-repo}"
+if [ "$place" = first ] && [ -n "${REGISTRY:-}" ]; then
+  if [ -e "$REGISTRY/$name" ] && [ "$name" != "$(cat "$FIRST" 2> /dev/null)" ]; then
+    # it was one of several: its tasks wait where only a worker of its own looks
+    inflight="$(waiting its_own "$name")" || exit 1
+    [ "$inflight" = 0 ] || die "$inflight task(s) on $name were given while it was served beside others: let them end first$(several || echo ", with SWARM_REPOS_AT_ONCE=1 in deploy/.env and make start")"
+  fi
+  [ ! -s "$FIRST" ] || whose="$(cat "$FIRST")" # the agents may have been started for another one
+  inflight="$(waiting first_under_way)" || exit 1
+elif [ -n "${REGISTRY:-}" ]; then inflight="$(waiting tasks_under_way "$whose")" || exit 1
+else inflight="$(tasks_under_way "$whose")"; fi
 export FORGEJO_REPO="$name" FORGEJO_OWNER
 FORGEJO_OWNER="$(active_owner)"
-inflight="$("$RUNTIME" exec "$(service postgres)" psql -U postgres -d swarm -tAc \
-  "SELECT count(*) FROM tasks WHERE status IN ('pending', 'claimed', 'escalated')")"
-[ "${inflight:-0}" = 0 ] || die "$inflight task(s) on ${active:-sandbox-repo} have not ended: make status, and run this again when they have"
-if [ "${active:-sandbox-repo}" != "$name" ]; then # the check of its pull requests goes with it
-  checking="$(FORGEJO_REPO="${active:-sandbox-repo}" in_image "$AGENT_TAG" python scripts/swarm_status.py checking < /dev/null)" \
-    || die "the pull requests of ${active:-sandbox-repo} cannot be read: make start"
-  [ -z "$checking" ] || die "on ${active:-sandbox-repo} the check of $checking has not ended: make status, and run this again when it has"
+[ "${inflight:-0}" = 0 ] || die "$inflight task(s) on $whose have not ended: make status, and run this again when they have"
+if [ "$place" = first ] && [ "$whose" != "$name" ]; then # the check of its pull requests goes with it
+  checking="$(FORGEJO_REPO="$whose" in_image "$AGENT_TAG" python scripts/swarm_status.py checking < /dev/null)" \
+    || die "the pull requests of $whose cannot be read: make start"
+  [ -z "$checking" ] || die "on $whose the check of $checking has not ended: make status, and run this again when it has"
 fi
 
 # --- 2. the copy -------------------------------------------------------------------------
@@ -93,7 +122,7 @@ else
     'mkdir /tmp/repo && tar -xf - -C /tmp/repo && python scripts/profile_init.py /tmp/repo' 2> "$work/err")" \
     || die "no checks profile could be proposed: $(tail -1 "$work/err")"
 fi
-there="$(admin repo)" || exit 1
+copied="" made="" there="$(admin repo)" || exit 1
 if [ "$there" = missing ] || [ "$there" = "exists -" ]; then
   if [ -n "$proposed" ] && ! grep -qE '^\[\[(fast|types|full)\]\]' <<< "$proposed"; then
     die "no checks were found in $name (no tests, no linter, in Python or Node). Write .swarm/checks.toml — conventions/checks-profile.md says how — commit it, and run this again"
@@ -110,10 +139,11 @@ if [ "$there" = missing ] || [ "$there" = "exists -" ]; then
       -c commit.gpgsign=false -c core.hooksPath=/dev/null \
       commit -qm "The swarm's checks profile" || die "the profile could not be committed"
   fi
-  [ "$there" != missing ] || admin create || exit 1
+  [ "$there" != missing ] || { admin create && made=1; } || exit 1
   # main first and alone: the first branch pushed is the default one
   push "$commit:refs/heads/main"
   push "refs/heads/integration:refs/heads/integration"
+  copied="$commit"
   say "copied $from at ${commit:0:9} to $FORGEJO_OWNER/$name"
 else
   # the same repository, or another one of this name?
@@ -123,7 +153,12 @@ else
     || die "$FORGEJO_OWNER/$name in Forgejo is a copy of something else: give this one another NAME="
   [ "${there#exists }" = "$commit" ] \
     || say "note: the copy stays as it is, main at ${there:7:9}; a new NAME= takes today's commit of $from (${commit:0:9})"
-  say "$FORGEJO_OWNER/$name is there: made the active repository again"
+  # one that did not get to its end: its commit is still to be noted
+  if several && [ ! -e "$SOURCE_AT/$name" ] && git -C "$work/repo" merge-base --is-ancestor "${there#exists }" "$commit" 2> /dev/null; then
+    copied="${there#exists }"
+  fi
+  if [ "$place" = more ]; then say "$FORGEJO_OWNER/$name is there: served beside the others"
+  else say "$FORGEJO_OWNER/$name is there: made the active repository again"; fi
 fi
 
 # --- 3. labels, rules, access, the local check -------------------------------------------------
@@ -136,60 +171,67 @@ AGENT_IMAGE="$(target_tag "$name")"
 export AGENT_IMAGE
 
 # --- 4. the target image --------------------------------------------------------------------------
-./scripts/target_build.sh || die "the target image was not built; ${active:-sandbox-repo} stays the active repository"
+# a note that it was taken out would make every command from here on look at another one
+if several && [ -e "$OUT/$(lower "$name")" ]; then
+  again="$OUT/$(lower "$name")"
+  rm -f "${again:?}"
+fi
+./scripts/target_build.sh || {
+  # a copy of just now is of no use without an image, and the mended commit would not come into it
+  [ -z "$made" ] || ! admin delete > /dev/null \
+    || say "the copy that was made is taken away again: mend what failed, commit it, and run this again"
+  [ "$place" != more ] || die "the target image was not built: $name is not served"
+  die "the target image was not built; ${active:-sandbox-repo} stays the active repository"
+}
+
+rm -f "${ELSEWHERE:-$LOCAL/image-of}/${name:?}" # it is of integration again (scripts/sync.sh)
 
 # --- 5. where the swarm starts from ----------------------------------------------------------------
 say "running the repository's own checks once, on integration, in that image"
-rm -rf "${work:?}/base"
-GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: token $(cat "$root")" \
-  no_proxy=localhost NO_PROXY=localhost \
-  git clone -q --branch integration "http://localhost:3000/$FORGEJO_OWNER/$name.git" "$work/base" \
-  || die "the copy could not be read back"
-base="$(git -C "$work/base" rev-parse HEAD)"
-git -C "$work/base" bundle create -q "$work/bundle" HEAD refs/heads/integration
-nonce="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
-size="$(chosen SANDBOX_TMPFS_SIZE)" limit="$(chosen QUALITY_CHECK_TIMEOUT_S)"
-# shellcheck disable=SC2016 # expanded inside the container
-{ echo "$nonce"; cat "$work/bundle"; } | "$RUNTIME" run --rm -i --init --network none --read-only \
-  --cap-drop ALL --security-opt no-new-privileges --tmpfs "/tmp:size=${size:-4g}" --tmpfs /home/swarm:size=1g \
-  -e "QUALITY_CHECK_TIMEOUT_S=${limit:-300}" "$AGENT_IMAGE" bash -c '
-    IFS= read -r nonce
-    cat > /tmp/bundle && git clone -q --branch integration /tmp/bundle /tmp/repo && rm /tmp/bundle || exit 1
-    exec python -m agent.gate_entry --repo /tmp/repo --base "$1" <<< "$nonce"' _ "$base" \
-  > "$LOGS/base-gate.log" 2>&1
-line="$(sed -n "s/^SWARM-GATE-RESULT $nonce //p" "$LOGS/base-gate.log" | tail -1)"
-gate="the checks did not end (a time limit?); $LOGS/base-gate.log" green=no
-if [ -n "$line" ]; then
-  gate="$(profile python -c '
-import json, sys
-r = json.load(sys.stdin)
-if r["green"]:
-    print("green")
-else:
-    stage = "full" if r["stage2_ms"] is not None else "types" if r["types_ms"] is not None else "setup"
-    print("red in the stage", stage)
-    print("\n".join("  | " + x[:160] for x in r["output"].strip().splitlines()[-15:]))' <<< "$line")"
-  [ "$gate" != green ] || green=yes
-fi
+check_base || die "$gate"
 
-# --- 6. make it the active one --------------------------------------------------------------------------
-put_setting FORGEJO_OWNER "$FORGEJO_OWNER"
-put_setting FORGEJO_REPO "$name"
-put_setting AGENT_IMAGE "$AGENT_IMAGE"
-printf '%s\n' "$from" > "$LOCAL/repos/$name"
-logged gates ./scripts/forgejo_gates.sh
-# what reads the settings, and nothing it stands on
-logged swarm compose "--profile swarm up -d --no-deps --build relay agent-backend agent-frontend agent-review agent-triage"
-# the opt-in engines read the same settings
-if running mini-engine; then logged engines make --no-print-directory engines; fi
-if running codex-engine; then logged codex make --no-print-directory codex-engine; fi
+# --- 6. make it the active one, or one more --------------------------------------------------------------
+if [ "$place" = more ]; then
+  enter "$name"
+  again=""
+  note_source "$name" "$from"
+  [ -z "$copied" ] || note_commit "$name" "$copied"
+  rm -f "${HELD:?}/$name"
+  repos_compose
+  (logged gates ./scripts/forgejo_gates.sh) || {
+    hold "$name" "its local check does not start"
+    repos_compose
+    die "make add-repo again when that is repaired, or make remove-repo NAME=$name"
+  }
+  logged swarm compose "--profile swarm up -d --no-deps $(worker_of "$name" backend)"
+else
+  put_setting FORGEJO_OWNER "$FORGEJO_OWNER"
+  put_setting FORGEJO_REPO "$name"
+  put_setting AGENT_IMAGE "$AGENT_IMAGE"
+  note_source "$name" "$from"
+  [ -z "$copied" ] || note_commit "$name" "$copied"
+  become_first "$name"
+  again=""
+  make_words "$name"
+  logged gates ./scripts/forgejo_gates.sh
+  # what reads the settings, and nothing it stands on
+  logged swarm compose "--profile swarm up -d --no-deps --build relay agent-backend agent-frontend agent-review agent-triage"
+  readers # the opt-in engines and the chats
+fi
+if several; then
+  note_base "$name" "$green" "$base"
+  echo "$name" > "$USED"
+fi
+[ ! -f scripts/github_issues.sh ] || ./scripts/github_issues.sh again < /dev/null # its issues too
 
 echo
-echo "the active repository is $FORGEJO_OWNER/$name: http://localhost:3000/$FORGEJO_OWNER/$name"
+what="the active repository is"
+[ "$place" != more ] || what="served beside the others:"
+echo "$what $FORGEJO_OWNER/$name: http://localhost:3000/$FORGEJO_OWNER/$name"
 echo "its checks (.swarm/checks.toml on integration${proposed:+, proposed by the swarm: read it}):"
-git -C "$work/base" show HEAD:.swarm/checks.toml | sed 's/^/  | /'
+sed 's/^/  | /' <<< "$profile_text"
 grep -h ' has a gates job of its own' "$LOGS/gates.log" || true
-if [ "$green" = yes ]; then
+if [ "$green" = green ]; then
   echo "the swarm starts from GREEN: these checks pass on integration as it is"
 else
   echo "the swarm starts from RED: every task will be red until this is repaired — $gate"

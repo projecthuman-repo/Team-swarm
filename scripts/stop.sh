@@ -16,6 +16,6 @@ if [ -z "$("$RUNTIME" ps -q --filter label=com.docker.compose.project=deploy)" ]
   exit 0
 fi
 # the workers first, while what they give their tasks back to still answers
-logged stop compose "--profile '*' stop relay agent-backend agent-frontend agent-review agent-triage"
+logged stop compose "--profile '*' stop relay agent-backend agent-frontend agent-review agent-triage$(more_workers)"
 logged stop compose "--profile '*' stop"
 echo "stopped. The tasks, the repositories and the models are kept: make start"

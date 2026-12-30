@@ -110,13 +110,14 @@ need_started() {
 in_image() { # $1 = image, rest = command; IN_ENV = more -e / -v flags
   local image="$1"
   shift
+  repo_env
   "$RUNTIME" run --rm -i --network deploy_swarm-internal --cap-drop ALL \
     --security-opt no-new-privileges=true \
     -e DATABASE_URL=postgres://postgres:dev@postgres:5432/swarm \
     -e OPENBAO_ADDR=http://openbao:8200 -e OPENBAO_TOKEN=dev-root \
     -e FORGEJO_URL=http://forgejo:3000 \
     -e "FORGEJO_OWNER=$(active_owner)" -e "FORGEJO_REPO=$(active_repo)" \
-    ${IN_ENV[@]+"${IN_ENV[@]}"} "$image" "$@"
+    ${REPO_ENV[@]+"${REPO_ENV[@]}"} ${IN_ENV[@]+"${IN_ENV[@]}"} "$image" "$@"
 }
 active_owner() { local v; v="$(chosen FORGEJO_OWNER)"; echo "${v:-swarm}"; }
 active_repo() { local v; v="$(chosen FORGEJO_REPO)"; echo "${v:-sandbox-repo}"; }
@@ -132,3 +133,80 @@ compose() { make --no-print-directory compose ARGS="$*"; }
 # scripts/forgejo_admin.py as Forgejo's administrator, whose token goes in on
 # standard input
 admin() { in_image "$AGENT_TAG" python scripts/forgejo_admin.py "$@" < "$SECRETS/swarm-admin.token"; }
+# The active repository's own checks, once, on the untouched integration, in its image,
+# sealed as an agent's gate is. Sets base (the commit), green (green | red) and gate
+# (why it is red); 1 when nothing could be checked, and gate says why
+check_base() {
+  local dir nonce size limit line ran
+  gate="the copy could not be read back"
+  dir="$(mktemp -d)"
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader \
+    GIT_CONFIG_VALUE_0="Authorization: token $(cat "$SECRETS/swarm-admin.token")" \
+    no_proxy=localhost NO_PROXY=localhost \
+    git clone -q --branch integration "http://localhost:3000/$(active_owner)/$(active_repo).git" "$dir/base" \
+    || { rm -rf "${dir:?}"; return 1; }
+  base="$(git -C "$dir/base" rev-parse HEAD)"
+  profile_text="$(git -C "$dir/base" show HEAD:.swarm/checks.toml 2> /dev/null)"
+  git -C "$dir/base" bundle create -q "$dir/bundle" HEAD refs/heads/integration
+  nonce="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  size="$(chosen SANDBOX_TMPFS_SIZE)" limit="$(chosen QUALITY_CHECK_TIMEOUT_S)"
+  mkdir -p "$LOGS"
+  # shellcheck disable=SC2016 # expanded inside the container
+  { echo "$nonce"; cat "$dir/bundle"; } | "$RUNTIME" run --rm -i --init --network none --read-only \
+    --cap-drop ALL --security-opt no-new-privileges --tmpfs "/tmp:size=${size:-4g}" --tmpfs /home/swarm:size=1g \
+    -e "QUALITY_CHECK_TIMEOUT_S=${limit:-300}" "$AGENT_IMAGE" bash -c '
+      IFS= read -r nonce
+      cat > /tmp/bundle && git clone -q --branch integration /tmp/bundle /tmp/repo && rm /tmp/bundle || exit 1
+      exec python -m agent.gate_entry --repo /tmp/repo --base "$1" <<< "$nonce"' _ "$base" \
+    > "$LOGS/base-gate.log" 2>&1
+  ran="${PIPESTATUS[1]}"
+  rm -rf "${dir:?}"
+  # 125: the runtime could not start it, so nothing was checked
+  [ "$ran" != 125 ] || { gate="$AGENT_IMAGE does not start: $(tail -1 "$LOGS/base-gate.log")"; return 1; }
+  line="$(sed -n "s/^SWARM-GATE-RESULT $nonce //p" "$LOGS/base-gate.log" | tail -1)"
+  gate="the checks did not end (a time limit?); $LOGS/base-gate.log" green=red
+  if [ -n "$line" ]; then
+    gate="$("$RUNTIME" run --rm -i --network none "$AGENT_TAG" python -c '
+import json, sys
+r = json.load(sys.stdin)
+if r["green"]:
+    print("green")
+else:
+    stage = "full" if r["stage2_ms"] is not None else "types" if r["types_ms"] is not None else "setup"
+    print("red in the stage", stage)
+    print("\n".join("  | " + x[:160] for x in r["output"].strip().splitlines()[-15:]))' <<< "$line")"
+    [ "$gate" != green ] || green=green
+  fi
+}
+
+# Several repositories at once (lane C). Without the file, one at a time, as in 4.4:
+# these are its answers then
+REPO_ENV=()
+several() { false; }
+use_repo() { [ -z "${REPO:-}" ] || die "REPO=: scripts/repos_lib.sh is missing"; }
+tasks_under_way() { # as 4.4: every task there is
+  "$RUNTIME" exec "$(service postgres)" psql -U postgres -d swarm -tAc \
+    "SELECT count(*) FROM tasks WHERE status IN ('pending', 'claimed', 'escalated')"
+}
+for nothing in repos_prepare repos_start repos_wait repos_line more_workers each_gate repo_key repo_env become_first; do
+  eval "$nothing() { :; }"
+done
+worker_of() { echo "agent-$2"; }
+readers() { # what else reads the first repository's settings, started anew where it runs
+  if running mini-engine; then logged engines make --no-print-directory engines; fi
+  if running codex-engine; then logged codex make --no-print-directory codex-engine; fi
+  # lane C: a chat's task names its repository
+  if running chat-ingress; then logged chat compose "--profile chat up -d --no-deps chat-ingress"; fi
+}
+is_address() { case "$1" in http://* | https://*) ;; *) return 1 ;; esac }
+own_git() { # as 4.4: a public address, without a login
+  shift
+  OWN_ERR="$(LC_ALL=C git -c credential.helper= "$@" 2>&1 > /dev/null)"
+}
+note_source() { printf '%s\n' "$2" > "$LOCAL/repos/$1"; }
+note_commit() { :; }
+no_login() { echo "(${OWN_ERR% })"; }
+# shellcheck source=scripts/repos_lib.sh
+if [ -f scripts/repos_lib.sh ]; then . scripts/repos_lib.sh; fi
+# shellcheck source=scripts/source_lib.sh
+if [ -f scripts/source_lib.sh ]; then . scripts/source_lib.sh; fi

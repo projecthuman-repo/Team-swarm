@@ -1,0 +1,26 @@
+{
+  "GET /repos/team/app/issues": [
+    {
+      "number": 7,
+      "title": "Say hello",
+      "body": "In hello.py.",
+      "body_html": "<p dir=\"auto\">In hello.py.</p>",
+      "state": "open",
+      "labels": [
+        {
+          "name": "swarm-ready"
+        },
+        {
+          "name": "role:backend"
+        }
+      ]
+    }
+  ],
+  "GET /repos/team/app/issues/7/comments": [],
+  "POST /repos/team/app/issues/7/comments": {
+    "id": 1
+  },
+  "PATCH /repos/team/app/issues/comments/1": {
+    "id": 1
+  }
+}

@@ -49,6 +49,8 @@ ssh_port="$(sed -n 's/^  FORGEJO_SSH_PORT=\([0-9]*\)$/\1/p' <<< "$found")" # onl
 # for a request that names another window Ollama loads the model anew
 [ -n "$(chosen MODEL_ONE_WINDOW)" ] || add_setting MODEL_ONE_WINDOW 1
 
+repos_prepare # lane C: the containers of further repositories, before anything reads them
+
 # --- the images ----------------------------------------------------------------------
 fetch_flags
 say "building the images (the first time takes some minutes; $LOGS/build-*.log)"
@@ -59,7 +61,10 @@ for name in agent ingest relay; do
   pids+=("$!:$name")
 done
 for one in "${pids[@]}"; do
-  wait "${one%%:*}" || { tail -15 "$LOGS/build-${one#*:}.log" >&2; die "the image swarm-${one#*:}:dev does not build — $LOGS/build-${one#*:}.log"; }
+  wait "${one%%:*}" || {
+    kill "${pids[@]%%:*}" 2> /dev/null # lane C: the others would leave images after the end
+    wait
+    tail -15 "$LOGS/build-${one#*:}.log" >&2; die "the image swarm-${one#*:}:dev does not build — $LOGS/build-${one#*:}.log"; }
 done
 
 # --- the spine ---------------------------------------------------------------------------
@@ -151,10 +156,13 @@ fi
 
 # --- the local check, the relay and the agents ------------------------------------------------------
 logged gates ./scripts/forgejo_gates.sh
+repos_start # lane C: the further repositories' images and local checks
 logged swarm make --no-print-directory swarm
 for name in relay agent-backend agent-frontend agent-review agent-triage; do
   running "$name" || die "$name does not run — $LOGS/swarm.log, $RUNTIME logs deploy-$name-1"
 done
 say "the relay and the four agents are up"
+repos_wait # lane C
+./scripts/github_issues.sh again < /dev/null # lane C: only where it was turned on
 echo
 ./scripts/status.sh

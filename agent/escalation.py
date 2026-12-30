@@ -30,6 +30,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "gen"))
 
 from swarm.v1 import event_pb2  # noqa: E402
 
+from agent import repos  # noqa: E402
+
 SUBJECT = "swarm.tasks.escalation"  # in SWARM_TASKS, the work-queue stream
 DURABLE = "escalation"
 MAX_DIFF_CHARS = 400_000  # context for the escalation model, never applied
@@ -86,7 +88,7 @@ async def hand_off(
             )
             await conn.execute(
                 "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
-                SUBJECT,
+                repos.subject("escalation", queue=task.queue),  # lane C; SUBJECT for the first one
                 f"escalation-{task.task_id}",
                 task.SerializeToString(),
             )

@@ -52,6 +52,7 @@ from agent import (  # noqa: E402
     model_turns,
     outcome_lessons,
     pull_requests,
+    repos,
     review_gate,
 )
 from agent.budget import (  # noqa: E402
@@ -254,6 +255,8 @@ async def handle_task(
     heartbeat=None,
     holder: str | None = None,
 ) -> None:
+    if why := repos.foreign(task):  # lane C: never on another repository's image
+        raise PoisonError(why)
     # R11: decided on the task as ingested — before the context pack below
     # appends retrieved text to the title, which may itself contain the marker.
     escalate, review = await task_flow(pool, task, holder)
@@ -665,7 +668,7 @@ async def give_back(pool: asyncpg.Pool, m, task: task_pb2.Task, delivered: int) 
     await release(pool, task.task_id)
     if not model_turns.turns() or delivered < delivery.MAX_DELIVER:
         return
-    subject = f"swarm.tasks.{task.role or ROLE}" + (f".{task.tier}" if task.tier else "")
+    subject = repos.subject(task.role or ROLE, task.tier, task.queue)  # lane C: its own queue
     try:
         async with pool.acquire() as conn, conn.transaction():
             waits = await conn.fetchval(
@@ -736,6 +739,7 @@ def stop_on_sigterm() -> None:
 
 async def main() -> None:
     stop_on_sigterm()
+    global ROLE
     logging.basicConfig(
         level=os.environ.get("LOG_LEVEL", "INFO"),
         format="%(asctime)s %(name)s %(levelname)s %(message)s",
@@ -761,8 +765,8 @@ async def main() -> None:
     )
 
     # One durable consumer per tier; "default" keeps the v4.0 subject.
-    subs = []
-    for tier in tiers:
+    subs = await repos.subscriptions(js, tiers)  # lane C: a further repository's; else none
+    for tier in tiers if not subs else []:
         if tier == "default":
             subs.append(await js.pull_subscribe(f"swarm.tasks.{ROLE}", durable=ROLE))
         else:
@@ -784,6 +788,7 @@ async def main() -> None:
                 continue  # nothing pending on this tier; try the next
 
         for m in msgs:
+            ROLE = repos.role_of(getattr(m, "subject", ""), ROLE)  # lane C: one worker, four roles
             await consume(pool, m)
 
     health.cancel()

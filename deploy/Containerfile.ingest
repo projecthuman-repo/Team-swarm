@@ -42,8 +42,9 @@ ENV PATH=/opt/venv/bin:$PATH \
 
 WORKDIR /app
 COPY ingest/ ingest/
-COPY agent/__init__.py agent/openbao.py agent/router.py agent/
+COPY agent/__init__.py agent/openbao.py agent/router.py agent/repos.py agent/
 COPY agent/gen/ agent/gen/
+COPY scripts/swarm_status.py scripts/
 
 RUN useradd --create-home --uid 10001 swarm
 # The files keep the modes they have in the checkout: made under umask 077, or in a

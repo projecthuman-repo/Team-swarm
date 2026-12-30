@@ -1,0 +1,142 @@
+== two-repositories: C1 two repositories, a task each at once, both merged, each on its own image
+== commit eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece, 2026-12-30T08:54:11Z
+
+$ make add-repo SRC=<swarm>/deploy/.local/proofs/lane-c-alpha
+add-repo: copied <swarm>/deploy/.local/proofs/lane-c-alpha at e6c89edb3 to swarm/lane-c-alpha
+target-image: building swarm-target-lane-c-alpha:dev (the first time takes some minutes; deploy/.local/logs/build-target.log)
+target-image: built swarm-target-lane-c-alpha:dev
+add-repo: running the repository's own checks once, on integration, in that image
+
+served beside the others: swarm/lane-c-alpha: http://localhost:3000/swarm/lane-c-alpha
+its checks (.swarm/checks.toml on integration, proposed by the swarm: read it):
+  | # Proposed by the swarm from this repository's manifests (make add-repo).
+  | # Format: conventions/checks-profile.md of the swarm.
+  | [[fast]]
+  | run = ["ruff", "check", "--force-exclude"]
+  | files = ["**/*.py"]
+  | 
+  | [[full]]
+  | run = ["ruff", "check", "."]
+  | 
+  | [[full]]
+  | run = ["pytest", "-q"]
+  | ok = [0, 5]
+  | 
+  | [tests]
+  | paths = ["tests/**", "test/**", "**/test_*.py", "**/*_test.py"]
+  | run = ["pytest", "-q"]
+  | 
+  | [protected]
+  | paths = [".forgejo/**", ".github/**"]
+  | 
+  | [toolchain]
+  | python = "3.12"
+the swarm starts from GREEN: these checks pass on integration as it is
+next: make task TITLE="…" [BODY=<file>]
+
+$ make add-repo SRC=<swarm>/deploy/.local/proofs/lane-c-beta
+add-repo: copied <swarm>/deploy/.local/proofs/lane-c-beta at 4ee97aac4 to swarm/lane-c-beta
+target-image: building swarm-target-lane-c-beta:dev (the first time takes some minutes; deploy/.local/logs/build-target.log)
+target-image: built swarm-target-lane-c-beta:dev
+add-repo: running the repository's own checks once, on integration, in that image
+
+served beside the others: swarm/lane-c-beta: http://localhost:3000/swarm/lane-c-beta
+its checks (.swarm/checks.toml on integration, proposed by the swarm: read it):
+  | # Proposed by the swarm from this repository's manifests (make add-repo).
+  | # Format: conventions/checks-profile.md of the swarm.
+  | [[fast]]
+  | run = ["ruff", "check", "--force-exclude"]
+  | files = ["**/*.py"]
+  | 
+  | [[full]]
+  | run = ["ruff", "check", "."]
+  | 
+  | [[full]]
+  | run = ["pytest", "-q"]
+  | ok = [0, 5]
+  | 
+  | [tests]
+  | paths = ["tests/**", "test/**", "**/test_*.py", "**/*_test.py"]
+  | run = ["pytest", "-q"]
+  | 
+  | [protected]
+  | paths = [".forgejo/**", ".github/**"]
+  | 
+  | [toolchain]
+  | python = "3.12"
+the swarm starts from GREEN: these checks pass on integration as it is
+next: make task TITLE="…" [BODY=<file>]
+
+$ make repos
+  lane-c-one               starts from green at da8d221c9    the four agents, 0 task(s) under way
+    swarm-target-lane-c-one:dev, from <swarm>/deploy/.local/proofs/lane-c-one
+  lane-c-alpha             starts from green at 87ecfd12a    a worker of its own, 0 task(s) under way
+    swarm-target-lane-c-alpha:dev, from <swarm>/deploy/.local/proofs/lane-c-alpha
+* lane-c-beta              starts from green at 00604c052    a worker of its own, 0 task(s) under way
+    swarm-target-lane-c-beta:dev, from <swarm>/deploy/.local/proofs/lane-c-beta
+* is the one that task, status and results mean without REPO=
+
+== a task for each, both commands at once: try 1
+task 0502f39b-d03b-4e75-ba37-373c67ec7687
+issue http://localhost:3000/swarm/lane-c-alpha/issues/1
+repo  swarm/lane-c-alpha
+watch: make status TASK=0502f39b
+task b634dabb-06e0-4707-9c40-8c2b8e565782
+issue http://localhost:3000/swarm/lane-c-beta/issues/1
+repo  swarm/lane-c-beta
+watch: make status TASK=b634dabb
+   at 08:55:00 both are under way: swarm/lane-c-alpha by backend-8248774f, swarm/lane-c-beta by backend-2761ab93
+task      0502f39b-d03b-4e75-ba37-373c67ec7687  (backend, swarm/lane-c-alpha)
+title     Add evenness.py with a function is_even and its tests
+state     merged, 5 s ago; given 17 min ago
+pull      #2 
+          http://localhost:3000/swarm/lane-c-alpha/pulls/2
+change    2 file(s), 12 line(s)
+gate      first try green (fast 0 s, full 1 s), 0 repair(s)
+the gate's last words
+  | $ ruff check .
+  | All checks passed!
+  | 
+  | 
+  | $ pytest -q
+  | ..                                                                       [100%]
+  | 2 passed in 0.01s
+   merged
+task      b634dabb-06e0-4707-9c40-8c2b8e565782  (backend, swarm/lane-c-beta)
+title     Add halving.py with a function half and its tests
+state     merged, 10 min ago; given 17 min ago
+pull      #2 
+          http://localhost:3000/swarm/lane-c-beta/pulls/2
+change    2 file(s), 19 line(s)
+gate      first try green (fast 0 s, full 1 s), 0 repair(s)
+the gate's last words
+  | $ ruff check .
+  | All checks passed!
+  | 
+  | 
+  | $ pytest -q
+  | .....                                                                    [100%]
+  | 5 passed in 0.02s
+   merged
+   swarm/lane-c-alpha: Add evenness.py with a function is_even and its tests, pull request #2, given 08:54:59, claimed by backend-8248774f
+   swarm/lane-c-beta: Add halving.py with a function half and its tests, pull request #2, given 08:54:59, claimed by backend-2761ab93
+
+== which image each ran on: what a repository needs is in it under the sum of its requirements.txt
+   lane-c-alpha: deploy-repo-lane-c-alpha-agent-1 on swarm-target-lane-c-alpha:dev has roman==5.3.post0 and not humanize==4.17.0
+   lane-c-alpha: deploy-repo-lane-c-alpha-gate-sandbox-1 on swarm-target-lane-c-alpha:dev has roman==5.3.post0 and not humanize==4.17.0
+   lane-c-beta: deploy-repo-lane-c-beta-agent-1 on swarm-target-lane-c-beta:dev has humanize==4.17.0 and not roman==5.3.post0
+   lane-c-beta: deploy-repo-lane-c-beta-gate-sandbox-1 on swarm-target-lane-c-beta:dev has humanize==4.17.0 and not roman==5.3.post0
+   on alpha: doubling.py
+   on alpha: evenness.py
+
+$ make status REPO=lane-c-beta
+swarm    all runs: the spine, Forgejo, the relay, four agents, the local check of pull requests
+model    maxwell1500/ornith-9b:Q4_K_M, MODEL_SERVER=container, 41.8 prompt and 3.0 output tokens a second when measured
+repo     swarm/lane-c-beta from <swarm>/deploy/.local/proofs/lane-c-beta  (http://localhost:3000/swarm/lane-c-beta)
+         served too: lane-c-one, lane-c-alpha  (make status REPO=<name>, make repos)
+tasks
+  b634dabb  backend  merged        try 1   11 min  #2    Add halving.py with a function half and its tests
+pull requests open: none
+waits for a human
+  integration is 4 commit(s) ahead of main: make results brings it home
+PROOF: PASS

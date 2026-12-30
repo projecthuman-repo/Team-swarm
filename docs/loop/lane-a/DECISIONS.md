@@ -17,3 +17,26 @@ Folded into `docs/loop/DECISIONS.md` at A5.
 - Read by a subagent with fresh context: three faults (a dirty recording not marked, an empty
   READY file enough for A6, `OWNER 2, and 6 rows open` taken for ready) and five gaps, all
   fixed; every row's every demand is taken away once in the tests.
+
+## LA-2 — The lanes that are ready are merged before A1 is built (2026-12-30)
+
+G (part one), C and D say they are ready, and all of them changed `scripts/start.sh`,
+`agent/sandbox.py`, `scripts/product_lib.sh`, which A1 has to change as well. They are merged
+now, G first by the owner's word, and A1 to A3 are built on the joined code. Lane B follows when
+it is ready.
+
+- *G:* `docs/loop/walkthrough.log` stays 4.4.0's.
+- *C:* `make add-repo` keeps lane C's several repositories and 4.4's guard: where the first
+  repository is replaced, a check of its pull requests under way ends first (D-111). The second
+  swarm of `make selftest` shifts Forgejo's SSH port too, which lane G made a setting; the test
+  that counted ten ports in `doctor.sh` counts nine and asks for the moved range.
+
+## LA-3 — 4.4.0: the bot's token can merge into `main` (2026-12-30)
+
+Lane C found it, and it was tried here on Forgejo 11.0.16 as 4.4.0's own `make start` had set it
+up: the bot opened a pull request from `feature/…` into `main` of the local copy and merged it
+with one call of the API (HTTP 200). `main` is protected against pushes only: no list of who may
+merge, no required check. So 4.4.0's release notes and D-113 are wrong where they say that the
+server refuses the bot at `main`; a direct push is refused, a merge is not. The swarm's own code
+never does this; the user's checkout and GitHub are not reached. Lane C's change closes it
+(`scripts/forgejo_gates.sh`, the two hooks in `deploy/forgejo/`); A5a proves it on what 4.5.0 ships.

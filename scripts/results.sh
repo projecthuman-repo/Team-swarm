@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `make results` (product round P1): what was merged into `integration`, and that
+# `make results [REPO=]` (product round P1): what was merged into `integration`, and that
 # branch brought home: for a repository given as a path, fetched into that checkout
 # as `swarm-integration` — the one thing the product ever writes there. No other
 # branch is made or moved, nothing is checked out, nothing is pushed.
@@ -9,13 +9,14 @@ cd "$(dirname "$0")/.." || exit 1
 ME=results
 # shellcheck source=scripts/product_lib.sh
 . scripts/product_lib.sh
+use_repo # lane C: REPO=, else the one used last
 need_started
 in_image "$AGENT_TAG" python scripts/swarm_status.py results < /dev/null || exit 1
 repo="$(active_owner)/$(active_repo)" url="http://localhost:3000"
 src="$(cat "$LOCAL/repos/$(active_repo)" 2> /dev/null || true)"
 case "$src" in
   "") echo "$repo is the swarm's own sample; add yours: make add-repo SRC=<path or URL>"; exit 0 ;;
-  http://* | https://*)
+  http://* | https://* | ssh://* | [!/]*@*:*) # an address; a folder is noted from its root
     echo "it came from $src; in a checkout of it (Forgejo asks for the user swarm-admin and"
     echo "the password in $(pwd -P)/$SECRETS/swarm-admin.password):"
     echo "  git fetch $url/$repo.git integration:swarm-integration"

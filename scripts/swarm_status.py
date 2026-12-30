@@ -25,6 +25,9 @@ URL = os.environ.get("FORGEJO_URL", "http://forgejo:3000").rstrip("/")
 OWNER = os.environ.get("FORGEJO_OWNER", "swarm")
 REPO = f"{OWNER}/{os.environ.get('FORGEJO_REPO', 'sandbox-repo')}"
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgres://postgres:dev@postgres:5432/swarm")
+# Several repositories at once (lane C): "owner/name=key …", the first one first. A task
+# without a note of its repository is the first one's
+SERVED = [word.partition("=")[0] for word in os.environ.get("SWARM_REPOS", "").split()]
 PAGE = 50
 TASKS, PULLS, WAITS = 8, 6, 6  # on one screen
 WIDTH = 110
@@ -151,20 +154,45 @@ _COLUMNS = (
 )
 
 
+_MINE = "lower(coalesce(repo, $1)) = lower($2)"
+
+
+async def elsewhere(conn) -> None:
+    """One line on the tasks of the other repositories, where one is under way or waits."""
+    said = []
+    others = {name.lower() for name in SERVED} - {REPO.lower()}
+    for row in await conn.fetch(
+        "SELECT coalesce(repo, $1) AS repo, "
+        "count(*) FILTER (WHERE status IN ('pending','claimed')) AS works, "
+        "count(*) FILTER (WHERE status IN ('failed','escalated')) AS waits "
+        "FROM tasks GROUP BY 1 ORDER BY 1", SERVED[0]):  # fmt: skip
+        # one that was taken out has nobody to work on it, and `make repos` does not list it
+        if row["repo"].lower() not in others or not (row["works"] or row["waits"]):
+            continue
+        said.append(f"{row['repo'].split('/')[-1]} {row['works']} under way, "
+                    f"{row['waits']} wait for a human")  # fmt: skip
+    if said:
+        print(f"other repositories: {'; '.join(said)}")
+
+
 async def overview(conn, forgejo: Forgejo) -> None:
+    # lane C: with several, the tasks of this one; with one, all there are, as before
+    only, whose = (f" WHERE {_MINE}", (SERVED[0], REPO)) if len(SERVED) > 1 else ("", ())
     rows = await conn.fetch(
-        f"SELECT {_COLUMNS} FROM tasks ORDER BY "  # nosec B608 - constants only
-        "(status IN ('pending','claimed','escalated')) DESC, created_at DESC LIMIT $1",
+        f"SELECT {_COLUMNS} FROM tasks{only} ORDER BY "  # nosec B608 - constants only
+        "(status IN ('pending','claimed','escalated')) DESC, created_at DESC "
+        f"LIMIT ${len(whose) + 1}",
+        *whose,
         TASKS,
     )
-    total = await conn.fetchval("SELECT count(*) FROM tasks")
+    total = await conn.fetchval(f"SELECT count(*) FROM tasks{only}", *whose)  # nosec B608
     queue, now = await turns(), time.time()
     opened = {p["number"]: p for p in forgejo.pages("/pulls", state="open")}
     print("tasks" if rows else 'tasks    none yet: make task TITLE="…"')
     for row in rows:
         said = state(row, queue)
         number = row["pr_number"]
-        if said == "done" and number and (row["repo"] or REPO) == REPO:
+        if said == "done" and number and (row["repo"] or REPO).lower() == REPO.lower():
             pull = opened.get(number) or forgejo.get(f"/pulls/{number}") or {}
             said = "merged" if pull.get("merged") else "in review" if number in opened else "closed"
         tries = row["attempt"] + 1 if row["status"] != "pending" else row["attempt"]
@@ -185,8 +213,11 @@ async def overview(conn, forgejo: Forgejo) -> None:
         print(f"  … and {len(opened) - PULLS} more in Forgejo")
     waits = []
     for row in await conn.fetch(
-        "SELECT task_id, status, blocked, triage_issue, attempt FROM tasks "
-        "WHERE status IN ('failed', 'escalated') ORDER BY updated_at DESC"
+        "SELECT task_id, status, blocked, triage_issue, attempt FROM tasks "  # nosec B608
+        f"WHERE status IN ('failed', 'escalated'){only.replace('WHERE', 'AND')} "
+        "AND coalesce(repo, '') NOT LIKE '% (deleted)' "  # scripts/repos.sh: nothing is left to do
+        "ORDER BY updated_at DESC",
+        *whose,
     ):
         short = str(row["task_id"])[:8]
         issue = f", issue #{row['triage_issue']}" if row["triage_issue"] else ""
@@ -205,6 +236,8 @@ async def overview(conn, forgejo: Forgejo) -> None:
         print(f"  {cut(line)}")
     if len(waits) > WAITS:
         print(f"  … and {len(waits) - WAITS} more")
+    if whose:
+        await elsewhere(conn)
 
 
 async def one(conn, forgejo: Forgejo, wanted: str) -> None:
@@ -216,10 +249,14 @@ async def one(conn, forgejo: Forgejo, wanted: str) -> None:
     if len(rows) != 1:
         sys.exit(f"status: {'no task' if not rows else 'more than one task'} begins with {wanted}")
     row, now = rows[0], time.time()
+    global REPO
+    if len(SERVED) > 1:  # lane C: an id is enough; without a note it is the first one's
+        whose = (row["repo"] or SERVED[0]).lower()
+        REPO = next((name for name in SERVED if name.lower() == whose), REPO)
     print(f"task      {row['task_id']}  ({row['role']}, {row['repo'] or 'no repository noted'})")
     print(f"title     {cut(row['title'])}")
     pull = None
-    if row["pr_number"] and row["repo"] in (None, REPO):
+    if row["pr_number"] and (row["repo"] or REPO).lower() == REPO.lower():
         pull = forgejo.get(f"/pulls/{row['pr_number']}")
     said = state(row, await turns())
     if said == "done" and pull:

@@ -18,6 +18,7 @@ for vol in $("$RUNTIME" volume ls -q --filter dangling=true); do
   owner="$("$RUNTIME" volume inspect --format \
     '{{ index .Labels "com.docker.compose.project" }}' "$vol" 2>/dev/null || true)"
   case "$vol" in
+    swarm-selftest-lock) continue ;; # lane C: `make selftest` runs, or takes it away itself
     "${PROJECT}_"*) owner="$PROJECT" ;;
   esac
   if [ "$owner" = "$PROJECT" ]; then

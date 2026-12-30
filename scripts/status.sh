@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `make status [TASK=<id>]` (product round P1): what runs, the model server, the
+# `make status [TASK=<id>] [REPO=]` (product round P1): what runs, the model server, the
 # active repository, its tasks and pull requests, what waits for a human. Reads only.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -9,6 +9,7 @@ ME=status
 . scripts/product_lib.sh
 [ -n "$RUNTIME" ] || die "neither podman nor docker found: make doctor"
 "$RUNTIME" info > /dev/null 2>&1 || die "$(basename "$RUNTIME") does not answer: make doctor"
+use_repo # lane C: REPO=, else the one used last
 up="" down=""
 for name in nats postgres valkey openbao seaweedfs apicurio ollama forgejo relay \
   agent-backend agent-frontend agent-review agent-triage; do
@@ -31,6 +32,8 @@ if [ -z "${TASK:-}" ]; then
   echo "model    $MODEL, MODEL_SERVER=${mode:-container}, $speed"
   from="$(cat "$LOCAL/repos/$(active_repo)" 2> /dev/null || true)"
   echo "repo     $(active_owner)/$(active_repo)${from:+ from $from}  (http://localhost:3000/$(active_owner)/$(active_repo))"
+  repos_line # lane C: the others, where there are others
+  ./scripts/github_issues.sh line # lane C: where it is turned on
 fi
 for name in postgres openbao forgejo; do
   running "$name" || { echo "tasks    unknown while $name is down"; exit 1; }

@@ -5,6 +5,7 @@ round P1/P2): run in the agent image, the admin's token on standard input.
     forgejo_admin.py repo             is $FORGEJO_REPO there? prints "missing" or
                                       "exists <sha of main or ->"
     forgejo_admin.py create           makes it, private, without a commit
+    forgejo_admin.py delete           deletes it, with its issues and pull requests (lane C)
     forgejo_admin.py access           the bot and the checker may write; the labels that
                                       change what a task may do exist
     forgejo_admin.py on               only the checker and a human merge into
@@ -80,6 +81,11 @@ def create(api: Api) -> None:
         json={"name": NAME, "private": True, "default_branch": "main"})  # fmt: skip
 
 
+def delete(api: Api) -> None:
+    if api("DELETE", REPO, missing_ok=True) is not None:
+        changed(f"deleted {OWNER}/{NAME}")
+
+
 def access(api: Api) -> None:
     # who merges must be allowed to write; the checker's token never leaves its container
     for user, wanted in ((BOT, "write"), (CHECKER, "write")):
@@ -111,9 +117,10 @@ def rule(api: Api, wanted: dict, what: str) -> None:
         changed(what)
 
 
-def put_workflow(api: Api, text: str) -> None:
-    """Commit the workflow to the protected branch, which only the rule's own
-    administrator can open, for as long as the commit takes."""
+def put_workflow(api: Api, text: str, old: str | None = None) -> None:
+    """Commit the workflow, over the blob `old` where there is one, to the protected
+    branch, which only the rule's own administrator can open, for as long as the
+    commit takes."""
     now = api("GET", RULE)
     keys = ("enable_push", "enable_push_whitelist", "push_whitelist_usernames",
             "protected_file_patterns")  # fmt: skip
@@ -124,9 +131,10 @@ def put_workflow(api: Api, text: str) -> None:
         api("PATCH", RULE, json={"enable_push": True, "enable_push_whitelist": True,
                                  "push_whitelist_usernames": [me],
                                  "protected_file_patterns": ""})  # fmt: skip
-        api("POST", f"{REPO}/contents/{PATH}", json={
+        api("PUT" if old else "POST", f"{REPO}/contents/{PATH}", json={
             "branch": "integration", "message": "The swarm's local check of pull requests",
-            "content": base64.b64encode(text.encode()).decode()})  # fmt: skip
+            "content": base64.b64encode(text.encode()).decode(),
+            **({"sha": old} if old else {})})  # fmt: skip
     finally:
         api("PATCH", RULE, json=before)
     changed(f"put {PATH} on integration")
@@ -146,8 +154,13 @@ def on(api: Api) -> None:
                 off(api, own[0])
                 print(f"own {own[0]} on {own[1]}")
                 return
-    if text_of(api, PATH) is None:
+    there = text_of(api, PATH)
+    if there is None:
         put_workflow(api, render(text_of(api, PROFILE)))
+    elif os.environ.get("SWARM_REPO_KEY") and "GATE_CHECKER" not in there:
+        # lane C: written before a repository could have a checker of its own
+        put_workflow(api, render(text_of(api, PROFILE)),
+                     api("GET", f"{REPO}/contents/{PATH}?ref=integration")["sha"])  # fmt: skip
     # the bot can make no repository of its own, a fork neither: a workflow from there
     # would reach the runner without passing the hook
     user = api("GET", f"/users/{BOT}")
@@ -182,6 +195,8 @@ def main(argv: list[str]) -> int:
             repo(api)
         case ["create"]:
             create(api)
+        case ["delete"]:
+            delete(api)
         case ["access"]:
             access(api)
         case ["on"]:

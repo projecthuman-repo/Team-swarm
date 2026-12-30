@@ -113,6 +113,7 @@ is applied by hand and never by `make migrate`.
 | `013_task_triage.sql` | `tasks.failure_reason`, `tasks.triaged_at`, `tasks.triage_issue` (morning triage: one `needs-human` issue per failed task), `tasks.payload` (the serialized task as published, for `make dlq-replay TASK=<id>`) — review R13. Rows ingested before it have no payload |
 | `014_code_quality.sql` | `tasks.changed_files`, `tasks.changed_lines` (the change against its base commit, Q3) and the code-quality round's other task columns — the round adds to this one file |
 | `015_product.sql` | `tasks.repo` (the repository the task's issue is in), `tasks.last_error` (why the last attempt was given back), `tasks.gate_output` (the end of the gate's output) — what `make task` and `make status` need (product round P1) |
+| `020_task_reports.sql` | table `task_reports` (one row per task whose result was written outside the swarm: the comment on its GitHub issue, what it says, the state of the task it was written of) — lane C, C4 |
 | `010_lessons_embedder.sql` | `lessons.embedder` (`<backend>:<model>` that wrote each vector); `match_lessons_hybrid()` takes the caller's embedder and ranks dense candidates only among its rows (the four-argument function is dropped) |
 
 **Verify:** `\df match_lessons_hybrid` lists the function; `make

@@ -62,7 +62,8 @@ async def _gate(args, env: dict, timings: dict) -> tuple[bool, str]:
 
     if deps_root():
         try:
-            env = await prepare_dependencies(args.repo, env, args.base, deps_root())
+            lockfiles = getattr(args, "lockfiles", None)  # lane C: agent/ci_sandbox.py
+            env = await prepare_dependencies(args.repo, env, args.base, deps_root(), lockfiles)
         except DependencyError as err:
             return False, str(err)
     p2p, f2p = getattr(args, "pass_to_pass", False), getattr(args, "fail_to_pass", "off")
