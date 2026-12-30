@@ -138,42 +138,28 @@ when you switch back.
 
 Drafts a pack from a plan or a brief: any text that says what is wanted. The writer gets the plan, the
 repository's files, the rules it registers, its gates, and the packs of the same program that came
-before. First it names the decisions and the prompts. A decision that is new gets an ADR number, from the
-first free one; one the repository has keeps its own. In doubt it is new: a decision in other words than
-the repository's may get a second number. The command names every entry that it left out, as decided
-already or as no decision. Then every prompt is written. The draft goes through the check of `make
-pack-check` together with the program's earlier packs, and what the check finds goes back to the writer.
-That makes at most three drafts, and an answer that cannot be read counts as one.
+before. First it names the decisions and the prompts; the ADR numbers are assigned from the first free
+one; then every prompt is written. The draft goes through the check of `make pack-check` together with
+the program's earlier packs, and what the check finds goes back to the writer, at most three rounds.
 
 - **Who writes:** the strongest this machine has turned on. A hosted engine (`HOSTED_ENGINES`), else the
   first hosted route of the model gateway that is on, else the local model. `ENGINE=local` keeps it on
   this machine; with the other two the plan and what is named above leave it
   ([`HOSTED_ENGINES.md`](HOSTED_ENGINES.md)). A hosted engine runs here and reads a copy of the
-  repository's last commit, without its links; with both on it is Claude Code, unless `ENGINE=codex`. One
-  command counts as one task: `HOSTED_TASK_USD` and the limits of turns, minutes and tokens hold for all
-  its questions together. An engine that cannot write now ends the command: `ENGINE=local` then writes
-  with the local model.
+  repository's last commit; with both on it is Claude Code, unless `ENGINE=codex`. One that cannot
+  write now ends the command: `ENGINE=local` then writes with the local model.
 - **What it stands on:** `integration` of the active repository, or the last commit of `REPO=<checkout>`.
 - **Where it goes:** `<program>-<number>.md` beside the plan, or `OUT=`, a file that is not there yet or a
-  directory. When that name is taken, by a refused draft or by another run, it is
-  `<program>-<number>-draft-2.md`, and the command says so: both name themselves alike, so keep one.
-- **The program** is `program: <name>` in the plan's front matter (YAML between two lines of `---` at its
-  top), else the plan's file name. A name without letters from a to z, or one that would be cut (more than
-  about 60 characters), is refused: write `program:` then.
+  directory. The program is `program: <name>` in the plan's front matter, else the plan's file name.
 - **What counts as an earlier pack:** those in that directory, those in the repository and those that
-  `make pack` was given. Their numbers and ADR numbers are taken, in every version there is of them, and
-  their decisions can be named. A pack is a file with `pack:`, `adrs:`, `gates:` or `form:` in its header,
-  or with prompts in the chained, charter or six-part form that name exact tests, gates or *Accept:*. A
-  registry, a note or another plan is none, nor is the plan itself. Whether a file defines rules is
-  another question: only one with `pack:` does not, as in `make pack-check`.
+  `make pack` was given. Their numbers and ADR numbers are taken, their decisions can be named.
 - **What comes out** passes the check, or the command fails and lists what is still wrong. The draft is
   there all the same, with that list in a comment at its end. Until you take the comment away it counts
   for no pack, so the next draft takes its number. The check reads the form, not the sense: read the pack
   before you run it. The writer starts nothing.
 
-A small model needs a window that holds the question and the answer. Ollama cuts what is longer without
-telling who asked, so the command compares what was read with the window the model was loaded with: when it
-was too small, it says so and names `OLLAMA_CONTEXT_LENGTH`.
+A small model needs a window that holds the plan and the answer: when it was cut off, the command says so
+and names `OLLAMA_CONTEXT_LENGTH`.
 
 ## Where it is kept
 

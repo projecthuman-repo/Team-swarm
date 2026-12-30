@@ -107,7 +107,6 @@ done
 # Only the host-run `make escalation` worker binds it; nothing is published
 # there unless ROUTE_API_FALLBACK=1.
 add_consumer escalation swarm.tasks.escalation
-for name in claude codex; do add_consumer "engine-$name" "swarm.tasks.engine.$name"; done # lane B: the engine lanes (make engine-lane)
 
 # Event/audit stream
 if ! stream_exists SWARM_EVENTS; then

@@ -17,7 +17,6 @@ _PATH = re.compile(
     r"(?:[\w.@-]+/){0,3}?)"
     r"((?:V\d[\w.]*?__|R__|\d{3,14}[-_.])[\w.-]*\w|V?\d{1,14}\.\w+)(?:/[\w.-]+)?"
 )
-_FILE = re.compile(r"`((?:V\d[\w.]*?__|\d{3,14}[-_])[\w.-]*\w\.[a-z]{2,4})`")
 _LARAVEL = re.compile(r"^(\d{4})_(\d{2})_(\d{2})_(\d{6})_")
 _FLYWAY = re.compile(r"^V(\d+(?:[._]\d+)*)__")
 _NUMBER = re.compile(r"^(\d{1,14})(?=[-_.]|$)")
@@ -44,7 +43,7 @@ def number_of(name: str) -> tuple[int, ...] | None:
 
 def named(text: str) -> Migration | None:
     """A path, a file's name or a bare number, as a header lists it."""
-    text = re.sub(r"^(?:\.{1,2}/)+", "", text.strip())
+    text = text.strip().removeprefix("./")
     place, _, name = text.rpartition("/")
     if found := _PATH.fullmatch(text):
         place, name = found[1].rstrip("/"), found[2]
@@ -60,15 +59,6 @@ def in_text(line: str) -> list[Migration]:
         return []
     found = [m for m in (named(p[0]) for p in _PATH.finditer(line)) if m]
     return [m for m in found if not (_NOT_ONE.search(m.place) or m.file.endswith((".md", ".mdx")))]
-
-
-def by_name(line: str, there: dict[str, dict[tuple[int, ...], dict[str, str]]]) -> list[Migration]:
-    """Those a line names by the file alone, `0004_ledger.sql`: a file of the kind that is
-    in the repository's directories of migrations."""
-    kinds = {file.rpartition(".")[2] for numbers in there.values()
-             for files in numbers.values() for file in files.values()}  # fmt: skip
-    found = [named(m[1]) for m in _FILE.finditer(line[:5000]) if m[1].rpartition(".")[2] in kinds]
-    return [m for m in found if m]
 
 
 def in_tree(
