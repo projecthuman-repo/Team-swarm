@@ -1937,6 +1937,7 @@ async def run_sandboxed_aider(
                 timings: dict = {"stage1_ms": None, "stage2_ms": None}
                 failed_checks: list[str] = []  # Q15
                 tests: list[str] = []  # P3: listed before the gate runs the change's code
+                back = ""  # lane B: B3, what only the repair prompt says before the output
                 empty["last"] = not allow_empty_change() and await unchanged(repo, env, base)
                 if empty["last"]:  # Q3: red without running a check
                     green, check_out = False, NO_CHANGE_OUTPUT
@@ -1974,8 +1975,7 @@ async def run_sandboxed_aider(
                 if green and held:  # lane B: B3
                     if why := await acceptance.after_gate(held, repo, env, workdir, result):
                         green, check_out = False, why
-                        if restored:
-                            check_out = f"{restored_note(restored)}\n\n{why}"
+                        back = f"{restored_note(restored)}\n\n" if restored else ""
                         failed_checks = ["the tests and gates the task's prompt names"]
                 if not green and cycle == 0 and first and outcome_lessons_on():  # Q15
                     check = "no change" if empty["last"] else (failed_checks or ["the gate"])[0]
@@ -1999,7 +1999,7 @@ async def run_sandboxed_aider(
                         cycle + 1,
                         MAX_REPAIR_CYCLES,
                     )
-                    prompt = repair_message(original, check_out, cycle + 1)
+                    prompt = repair_message(original, back + check_out, cycle + 1)
             return green, check_out
 
         green, check_out = await engine_until_green(message, first=True)

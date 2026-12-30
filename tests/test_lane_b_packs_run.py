@@ -1885,7 +1885,7 @@ async def test_a_pack_that_is_passed_takes_no_new_prompts(swarm):
 
 async def test_two_people_at_once_wait_for_each_other(swarm, monkeypatch):
     """The second reads what the first has written."""
-    other = await asyncpg.connect(os.environ["DATABASE_URL"], server_settings={
+    other = await asyncpg.connect(runner.DATABASE_URL, server_settings={
         "search_path": await swarm.conn.fetchval("SHOW search_path")})  # fmt: skip
     try:
         begun = asyncio.Event()

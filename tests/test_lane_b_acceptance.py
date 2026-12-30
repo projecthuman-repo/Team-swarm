@@ -343,12 +343,22 @@ def test_a_suite_is_no_other_name_of_the_tests_in_it():
 
 
 @pytest.mark.parametrize("path, rest, said", [
-    (["TestA"], "TestA/a case", True), (["TestA", "a_case"], "TestA/a case", False),
-    (["slugify"], "slugify > empty", True), (["slug"], "slugify > empty", False),
-    (["slugify"], '"slugify empty"', True), (["slugify"], "slugify", False),
+    (["TestA"], "TestA/a case", True), (["TestA", "a_case"], "TestA/a case/deep", True),
+    (["TestB"], "TestA/a case", False), (["TestA"], "TestA", False),
+    # a flat test("slugify") is no suite: node, vitest and jest report none
+    (["slugify"], "slugify > empty", False), (["slugify keeps"], '"slugify keeps digits"', False),
 ])  # fmt: skip
 def test_a_suite_around_a_name(path, rest, said):
     assert acceptance.swarm_names.begins(path, rest) is said
+
+
+def test_the_names_of_other_tests_leave_room_for_what_was_put_back():
+    """repair_message() keeps the last 4000 characters of both."""
+    results = [{"kind": "test", "name": TEST, "ok": False, "said": acceptance._NO_NAME}]
+    note = sandbox.restored_note([f"tests/test_module_{n}.py" for n in range(12)])
+    texts = [acceptance.red(results, ["x" * 1500], "OTHERS" + "y" * n) for n in range(0, 3000, 50)]
+    told = [text for text in texts if text.startswith("OTHERS")]
+    assert 0 < len(told) < len(texts) and max(map(len, told)) + len(note) + 2 <= 4000
 
 
 def test_the_other_names_take_no_room_from_what_a_runner_said():

@@ -286,7 +286,7 @@ def outline(spec: str, around: Setting, ask: Ask, wrong: str = "") -> dict:
         title = _line(p.get("title"))
         # a small writer numbers its prompts as decisions: ADR-0002 is none of the repository's
         if (number := _ADR_FIRST.match(title)) and id_key(f"ADR-{number[1]}") not in ruled:
-            title = title[number.end() :]
+            title = title[number.end() :] or ("" if objective else title)
         prompt = {"title": title or objective[:80], "objective": objective}
         if prompt["title"] and prompt not in prompts:
             prompts.append(prompt)

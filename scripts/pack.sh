@@ -141,7 +141,8 @@ hosted_writer() {
 # process there: hence this, and --init
 stop_writer() {
   local i=0 # one that is being made just now has no name yet
-  while [ ! -s "$TMP/writer" ] && [ $i -lt 60 ] && kill -0 "${WRITER:-none}" 2> /dev/null; do
+  while [ ! -s "$TMP/writer" ] && [ $i -lt 60 ] &&
+    { [ $i -lt 3 ] || kill -0 "${WRITER:-none}" 2> /dev/null; }; do
     sleep 1
     i=$((i + 1))
   done

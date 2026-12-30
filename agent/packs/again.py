@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from functools import lru_cache
 
 from ingest.engine_route import LOCAL
 
@@ -40,6 +39,7 @@ _JOIN = re.compile(rf"{_FILL}(?P<by>[/+&|]{{1,2}}|(?:then|plus|with|as +well +as
 _MARKS = re.compile(
     r"(?:\[!\w{1,20}\]|[^\w~]|\d{1,3}(?:\.\d{1,3}){0,3}[.)]?\s|[a-zA-Z][.)]\s|[xX]\]|_)*"
 )
+_PLAIN_MARKS = re.compile(r"(?:[^\w~]|\d{1,3}[.)]\s|[xX]\]|_)*")
 # Engine: …, Note: Engine (required): …, Tool for this prompt — …; and behind a stop in the line
 _SETS = re.compile(
     r"(?:^(?:(?:\w{1,20}\s){0,2}\w{1,20}(?:[*_]*:[*_]*\s*|[*_]{1,3}\s+))?|(?<=[.!;,·|*(\[—–]\s)|(?<=[(\[]))"
@@ -213,6 +213,11 @@ def _if_no_gate(pack: Pack, prompt: Prompt, first: Lines) -> dict[tuple[int, str
 # --- the engine -----------------------------------------------------------------------------
 
 
+def _after(marks: re.Pattern, line: str) -> int:
+    m = marks.match(line)
+    return m.end() if m else 0
+
+
 def _engines(pack: Pack) -> None:
     """A line that sets an engine in other words than are read, and not the one that holds."""
     skip = pack.settings | leftover._headers(replace(pack, problems=[], notes=[]))
@@ -232,7 +237,7 @@ def _engines(pack: Pack) -> None:
         if i in skip or (opens.get(i) if fenced else i) in told:
             continue
         line = _BLANKS.sub(" ", m[4] if (m := _ROW.match(whole)) else whole)
-        begin = _MARKS.match(line).end()  # type: ignore[union-attr]
+        begin = _after(_MARKS, line)
         if re.search(r"[:：][\s*_]*$", line):  # Engine:, and what it is on the next line
             below = next((x.strip(" -*+") for x in lines[i + 1 :] if x.strip()), "")
         else:
@@ -247,7 +252,9 @@ def _engines(pack: Pack) -> None:
                      for one in _ENGINE.findall(_TWO.sub(r"\1 ", wish.lower()))]  # fmt: skip
             # Tool: Postgres, and `local port` on the next line: that may be no engine
             alone = re.sub(r"[*_`]", "", line[begin + m.end() :]).lower()
-            here = "engine" in m["key"].lower() or _ENGINE.search(alone)
+            # nor in `## 1.1 Target: local development`
+            here = "engine" in m["key"].lower() or (
+                _ENGINE.search(alone) and _after(_PLAIN_MARKS, line) == begin)  # fmt: skip
             begins = m.start() == 0 and here and not (
                 fenced or whole.lstrip()[:1] == "|" or _SPAN.fullmatch(whole))  # fmt: skip
             if named and holds not in named and begins:
@@ -281,6 +288,7 @@ _FRONT = re.compile(r"(?:readme|index)\.", re.I)
 _RANGES = re.compile(r"\d\s{0,9}(?:[/,&–—…-]|\.\.+|\b(?:to|and|through)\b)\s{0,9}"
                      r"(?:[A-Z][A-Z0-9-]*-)?\d")  # fmt: skip
 _BETWEEN = "[-_ \u2010\u2011]?0*"  # also a hyphen where no line may break
+Several = dict[str, dict[str, int]]  # a text -> the IDs of its ranges: read once for all of a pack
 OWN, MANY, INDEX, OTHERS = range(4)  # the ID's own file, one of many rules, of another ID
 
 
@@ -293,6 +301,7 @@ def registries(pack: Pack, repository: Repository, every: bool) -> None:
         if rule := repository.rule(constraint.name):
             bound.setdefault(id_key(constraint.name), (constraint, rule))
     files = [one for one in repository._texts() if one[0] < 2] if bound else []
+    several: Several = {}
     for key, (constraint, rule) in bound.items():
         # the ID however it is written: INV-001, INV_001, inv001, D7
         spelled = _BETWEEN.join(map(re.escape, key.split("-")))
@@ -301,7 +310,7 @@ def registries(pack: Pack, repository: Repository, every: bool) -> None:
         better = [(order, at, text) for place, path, text in files
                   if (order := _order(key, loose, place, path)) < mine and order[0] < 2
                   # of two that rank the same the other one has to begin a line with the ID
-                  and (at := (_held(key, loose, order[1] == OWN, text)
+                  and (at := (_held(key, loose, order[1] == OWN, text, several)
                               if order[:2] < mine[:2] or order[1] == OWN
                               else _leads(loose, text)))]  # fmt: skip
         if not better:
@@ -333,12 +342,14 @@ def _line(text: str, m: re.Match) -> int:
     return text.count("\n", 0, m.start()) + 1
 
 
-def _held(key: str, loose: re.Pattern, own: bool, text: str) -> int:
+def _held(key: str, loose: re.Pattern, own: bool, text: str, several: Several) -> int:
     """The first line that holds the ID, also as one of INV-001 to INV-003 or INV-001/002; of
     the file named after it at least 1; or 0."""
     if m := loose.search(text):
         return _line(text, m)
-    return _several(text).get(key, int(own))
+    if text not in several:
+        several[text] = _several(text)
+    return several[text].get(key, int(own))
 
 
 def _leads(loose: re.Pattern, text: str) -> int:
@@ -350,7 +361,6 @@ def _leads(loose: re.Pattern, text: str) -> int:
     return 0
 
 
-@lru_cache(512)  # a file is asked for each ID that a pack names
 def _several(text: str) -> dict[str, int]:
     """The IDs of ranges and of numbers behind one ID, each with its first line."""
     found: dict[str, int] = {}

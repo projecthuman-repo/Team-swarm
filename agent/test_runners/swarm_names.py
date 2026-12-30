@@ -37,12 +37,9 @@ def _parts(names: list) -> list:
 
 
 def begins(path: list, rest: str) -> bool:
-    """Whether `path` is a suite around what `rest` names: go reports TestA beside TestA/b."""
-    if title(rest):
-        return title(rest).startswith(" ".join(path) + " ")
-    text = rest.replace(" ", "_").replace("/", SEP) if _GO.match(rest) else rest
-    wanted, there = _parts([text]), _parts(path)
-    return len(there) < len(wanted) and wanted[: len(there)] == there
+    """Whether `path` is the go test around the case that `rest` names: TestA of TestA/b. The
+    other runners report no suites."""
+    return bool(_GO.match(rest)) and rest.replace(" ", "_").split("/")[: len(path)] == path
 
 
 def means(rest: str, path: list, file: str = "", whole: bool = False) -> bool:

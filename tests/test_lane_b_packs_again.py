@@ -401,7 +401,8 @@ def test_marks_and_a_word_before_the_engine_hide_nothing(line):
 @pytest.mark.parametrize("lines", [
     "- Tool: Postgres 16\n  (local port 5433)", "Run in:\n\n- local: `make up`\n- CI: the job `e2e`",
     "- Target: the cluster\n  of the local kind", "It is a cluster. Target: the local kind",
-    "Docker first. Tool: local make", "- **Search** — engine: Meilisearch, runs locally in Docker",
+    "Docker first. Tool: local make", "#### 1.1 Target: local development",
+    "   a) Target: the local Postgres that `make up` starts.", "- **Search** — engine: Meilisearch, runs locally in Docker",
     "### Search — engine: a local Meilisearch", "We use MySQL. Engine: InnoDB with a local buffer",
 ])  # fmt: skip
 def test_the_next_line_makes_no_engine_of_a_tool(lines):
@@ -547,10 +548,11 @@ def test_the_registry_that_gave_way_is_the_one_with_the_rule(files, binds):
 
 
 def test_a_registry_of_ranges_and_blanks_is_read_once():
-    """Thirty IDs, and a file whose every line holds 150 of them or 4,900 blanks."""
+    """Thirty IDs, 600 files, and one whose every line holds 150 IDs or 4,900 blanks."""
     lines = ["- INV-1000 to INV-1150: reserved."] * 1000 + ["- INV-1000" + " " * 4900 + "| x"] * 10
     rules = "\n".join(f"- INV-{n:03}: No amount {n} is ever a float." for n in range(1, 31))
     files = {"docs/invariants/a.md": "\n".join(lines), "docs/invariants/z.md": rules}
+    files |= {f"docs/invariants/b{n}.md": f"- INV-{5000 + n}: No.\n" * 24 for n in range(600)}
     took = time.process_time()
     assert said(bound(*(f"INV-{n:03}" for n in range(1, 31))), files, every=True) == ([], [])
     assert time.process_time() - took < 5

@@ -416,11 +416,12 @@ def test_make_pack_write_without_a_draft_leaves_no_file(pack_write, model):
 
 
 @pytest.mark.parametrize(
-    "sig, made", [(signal.SIGTERM, 0), (signal.SIGINT, 0), (signal.SIGTERM, 5)]
+    "sig, made",
+    [(signal.SIGTERM, 0), (signal.SIGINT, 0), (signal.SIGTERM, 5), (signal.SIGTERM, "6; exit 1")],
 )
 def test_a_writer_that_is_stopped_leaves_no_container(tmp_path, sig, made):
     """The signal reaches the script alone, as when make is stopped and not its group. `made`:
-    how long the container takes to be there."""
+    how long the container takes to be there; one never comes, and is not waited for."""
     runtime = tmp_path / "docker"
     runtime.write_text(f"""#!/bin/bash
 case "$1" in
@@ -441,8 +442,10 @@ esac
             break
         time.sleep(0.1)
     script.send_signal(sig)
-    assert script.wait(20) == 143 and (tmp_path / "killed").read_text() == "0123\n"
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["docker", "killed", "plan.md", "runs"]
+    assert script.wait(20) == 143
+    killed = [] if made == "6; exit 1" else ["killed"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["docker", *killed, "plan.md", "runs"]
+    assert not killed or (tmp_path / "killed").read_text() == "0123\n"
 
 
 # --- what a fresh reader found -----------------------------------------------------------
@@ -517,7 +520,8 @@ def test_a_directory_that_is_no_repository_name_is_left_out(name, line):
     ("ADR7: The report", "The report"), ("ADR0002 - The report", "The report"),
     ("SHA-256 digests", "SHA-256 digests"), ("UTF-8: names", "UTF-8: names"),
     ("ADR-0002-style names", "ADR-0002-style names"), ("ADR-0005: The report", "The report"),
-    ("INV-001: The report", "INV-001: The report"),  # a rule of the repository stays named
+    # a rule of the repository stays named
+    ("INV-001: The report", "INV-001: The report"), ("ADR-0004: Cents", "ADR-0004: Cents"),
     ("The report of ADR-0009", "The report of ADR-0009"), ("ADR-0002", "It prints."),
 ])  # fmt: skip
 def test_a_prompt_that_the_writer_numbers_as_a_decision_loses_the_number(title, taken):
@@ -762,24 +766,19 @@ def test_make_pack_write_names_the_repository_by_its_remote(pack_write, model):
     assert "<--active>" not in calls and "<--active>" in pack_write(REPO=None)[3]
 
 
-@pytest.mark.skipif(not os.environ.get("REQUIRE_POSTGRES"), reason="needs Postgres")
-async def test_the_packs_that_were_given_count(monkeypatch):
-    import asyncpg
+async def test_the_packs_that_were_given_count(pg, monkeypatch):
+    """In a schema of its own: the database may be that of a product that is at work."""
+    from tests.conftest import DATABASE_URL
 
-    conn = await asyncpg.connect(os.environ["DATABASE_URL"])
-    try:
-        with open(os.path.join(ROOT, "db", "schema.sql")) as f:
-            await conn.execute(f.read())
-        text = drafted(GOOD)[0]
-        await conn.execute("DELETE FROM packs WHERE repo IN ('swarm/app', 'swarm/app2')")
-        await conn.execute("INSERT INTO packs(repo, name, program, number, path, text) VALUES "
-                           "('swarm/app', 'Ledger-1', 'ledger', 1, 'p.md', $1), "
-                           "('swarm/app2', 'o', 'ledger', 7, 'p.md', $1)", text)  # fmt: skip
-        assert [(p.name, p.number) for p in await write._given("app")] == [("Ledger-1", 1)]
-        assert [p.name for p in await write._given("swarm/app")] == ["Ledger-1"]
-    finally:
-        await conn.execute("DELETE FROM packs WHERE repo IN ('swarm/app', 'swarm/app2')")
-        await conn.close()
+    schema = await pg.fetchval("SELECT current_schema()")
+    mark = "&" if "?" in DATABASE_URL else "?"
+    monkeypatch.setenv("DATABASE_URL", f"{DATABASE_URL}{mark}search_path={schema}%2Cpublic")
+    text = drafted(GOOD)[0]
+    await pg.execute("INSERT INTO packs(repo, name, program, number, path, text) VALUES "
+                     "('swarm/app', 'Ledger-1', 'ledger', 1, 'p.md', $1), "
+                     "('swarm/app2', 'o', 'ledger', 7, 'p.md', $1)", text)  # fmt: skip
+    assert [(p.name, p.number) for p in await write._given("app")] == [("Ledger-1", 1)]
+    assert [p.name for p in await write._given("swarm/app")] == ["Ledger-1"]
 
 
 # --- what the third reader found ----------------------------------------------------------

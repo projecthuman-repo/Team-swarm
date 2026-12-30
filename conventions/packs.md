@@ -218,7 +218,9 @@ that was read, takes back no problem and no note, and only adds:
   words is a problem when that is not the engine that holds, however the sentence goes on. It is a
   note when the engine that holds is named too, and in a fence, a table, a code span or the middle
   of a line or a heading (`## Warm the cache (target: local Redis)`), and where only the line below
-  a tool or a target says `local`. The header of another pack in a fence (it has `pack:`) says nothing.
+  a tool or a target says `local`, or a tool, a target or an agent stands behind a number such as
+  `1.1`, a letter (`a)`) or an alert mark (`[!NOTE]`). The header of another pack in a fence (it
+  has `pack:`) says nothing.
 - **Gates in plain words.** A usual gate (`lint`, `unit`, `types`, `typecheck`, `format`, `contract`,
   `e2e`, `integration`, `smoke`, `fast`, `full`) or one of the header's, without backticks beside the
   word gate or behind `gates` up to the full stop, is a note. It is not asked for.
