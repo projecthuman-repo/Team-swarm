@@ -292,6 +292,18 @@ def test_a_conftest_that_leaves_the_test_out_is_seen(tmp_path):
     assert found[TEST] == (False, "the test runner finds no test of this name")
 
 
+def test_tests_under_other_names_are_told_to_the_model_that_repairs(tmp_path):
+    """A small model writes six good tests and none with the name that was asked for."""
+    nine = "".join(f"def test_slugify_{i}():\n    pass\n\n\n" for i in range(9))
+    repo, base = changed_repo(tmp_path, {"tests/test_slug.py": nine.rstrip() + "\n"})
+    found, why = stage(repo, base, names([TEST, f"{TEST}_twice"]), tmp_path)
+    assert found[TEST] == (False, "the test runner finds no test of this name")
+    told = "`tests/test_slug.py` holds only tests with other names: `test_slugify_0`, "
+    assert why.count(told) == 1 and "`test_slugify_7` and 1 more. They do not count" in why
+    repo, base = changed_repo(tmp_path / "2", {"tests/test_slug.py": "X = 1\n"})
+    assert "other names" not in stage(repo, base, names([TEST]), tmp_path / "2")[1]
+
+
 def test_an_existing_test_file_is_named_as_what_a_change_cannot_touch(tmp_path):
     repo, base = changed_repo(tmp_path, SLUGIFY)
     wanted = names(["tests/test_app.py::test_new"])

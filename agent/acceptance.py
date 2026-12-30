@@ -348,7 +348,18 @@ def _missing(file: str, rest: str, reports: list[Report],
     if file in held.protected:
         said += (f"; {file} is an existing test file, and what a change does to one is put back "
                  "unless its task has the label swarm-tests-change")  # fmt: skip
+    if file and rest and tests and not near:
+        return said, [_others(file, tests)]
     return said, [] if file else [said for found in errors for said in found]
+
+
+def _others(file: str, tests: list[dict]) -> str:
+    """For the model that repairs it, once a file: why a named test is missing."""
+    names = list(dict.fromkeys(" > ".join(t["path"]) for t in tests))
+    more = f" and {len(names) - 8} more" if len(names) > 8 else ""
+    return (f"{_span(file)} holds only tests with other names: "
+            f"{', '.join(_span(n, 80) for n in names[:8])}{more}. They do not count as the ones "
+            "that are missing: a test counts under exactly the name the task gives.")  # fmt: skip
 
 
 def _span(text: str, limit: int = 160) -> str:
