@@ -1,8 +1,7 @@
 """What a prompt's acceptance names: exact tests and gates, and the IDs that bind it.
 
 Every entry of a list under `Tests:` or `CI gates:` is read or is a problem: a name that
-gets lost here is a check nobody runs. What stands outside such a list and was not read is
-found by the last look (agent.packs.leftover).
+gets lost here is a check nobody runs.
 """
 
 from __future__ import annotations
@@ -12,7 +11,7 @@ import shlex
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from .markdown import BRACKETS, CODE, LINK, Block, blocks, cells, plain, words
+from .markdown import CODE, Block, blocks, cells, plain, words
 from .model import ID, Named, Pack
 
 # a test file by its own name, never by the word somewhere in its path
@@ -26,121 +25,57 @@ _TEST_FILE = re.compile(
     r"|tests?/(?:[\w-]+/)*[\w-]+\.(?:rs|sh)|[\w.-]+\.bats"
     r")$"
 )
-_CASE = r"(?:\[(?:(?!\], ).)*\])?$"  # [one two], and not the first of `test_a[1], test_a[2]`
-_PY_NAME = re.compile(rf"[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*{_CASE}")
+_PY_NAME = re.compile(r"[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*(?:\[.*\])?$")
 _IN_FILE = re.compile(r"^([^\s:>›][^:>›]*?\.\w+)(?:::| > | › )(\S.*)$")
 _WORD = r"(?:test_\w+|\w+_test|Test[A-Z0-9_]\w*|\w+Tests?|test[A-Z]\w*)"
-_BARE = re.compile(rf"^(?:\w+(?:::|\.))*{_WORD}(?:(?:::|\.|#)\w+)*{_CASE}")
+_BARE = re.compile(rf"^(?:\w+(?:::|\.))*{_WORD}(?:(?:::|\.|#)\w+)*(?:\[.+\])?$")
 _SUBTEST = re.compile(r"^Test[A-Z0-9_]\w*(?:/[^\s/]+)+$")  # Go: TestPost/zero_amount
 _RUST = re.compile(r"^(?:\w+::)*tests?::\w+$")  # ledger::tests::rejects_zero
 _TESTISH = re.compile(r"(?:^|[^A-Za-z])(?:tests?|spec)(?![a-z])|(?:^|\W)Test[A-Z]")
 _VAGUE = re.compile(r"\*|…|\.\.\.|<[^>]*>")
 _NONE = {"none", "n a", "na", "nothing", "no new test", "no new tests", "no tests", "no gates",
-         "none new", "no gate", "no test", "no constraints", "no new constraints"}  # fmt: skip
+         "none new", "no gate", "no test"}  # fmt: skip
 _ALL = {"all", "all gates", "all of them", "all green", "every gate", "as in the header",
         "all gates of the header", "the header s", "all of the header s"}  # fmt: skip
 RUNNERS = {"pytest", "py.test", "python", "python3", "uv", "uvx", "poetry", "npx", "npm", "pnpm",
            "yarn", "bunx", "bun", "vitest", "jest", "node", "go", "cargo", "make", "bash", "sh",
-           "tox", "nox", "hatch", "deno", "playwright", "rspec", "bundle", "phpunit", "gradle",
-           "gradlew", "mvn", "mvnw", "dotnet", "swift", "mix", "bats", "ctest", "php", "ruby",
-           "flutter", "dart", "sbt", "bazel"}  # fmt: skip
-# these read a test's file and run nothing in it
-READERS = {"ruff", "mypy", "black", "isort", "eslint", "prettier", "tsc", "biome", "fmt",
-           "clippy", "shellcheck", "git", "grep", "rg", "cat", "ls", "wc", "diff"}  # fmt: skip
-_LEFT_OUT = re.compile(r"--(?:deselect|ignore|skip|exclude)\b|-k\s+[\"']?not\b")
+           "tox", "nox", "hatch", "deno", "playwright", "rspec", "bundle", "phpunit"}  # fmt: skip
 _WHAT = (r"(?:(?:all|exact|named|new|required|the|its|unit|integration|regression|contract|e2e|"
-         r"end-to-end|acceptance|smoke|property|functional|merge|quality|green|blocking|existing)"
-         r"\s+){0,4}(?P<what>tests?(?:\s+names?)?|(?:ci[\s-]+)?gates?(?:\s+list)?|"
-         r"ci(?:\s+checks?)?|(?<=required )checks?)"
-         r"(?:\s+(?:that\s+)?(?:must|have\s+to|to)\s+\w+(?:\s+green)?)?"
-         r"\s*(?:\((?P<remark>[^)]*)\))?")  # fmt: skip
-# `Tests:`, `**Exact test names:**`, `CI gates (all green):`, `**Tests** — `, "the gate `x`": at
-# the start or after a stop, gates after a comma too
+         r"end-to-end|acceptance|smoke|property|functional|merge|quality)\s+){0,4}"
+         r"(?P<what>tests?(?:\s+names?)?|(?:ci\s+)?gates?(?:\s+list)?|ci(?:\s+checks?)?|"
+         r"(?<=required )checks?)"
+         r"\s*(?:\([^)]*\))?")  # fmt: skip
+# `Tests:`, `**Exact test names:**`, `CI gates (all green):` at the start or after a stop
 _LABEL = re.compile(
-    rf"(?:^|(?<=[.;]\s)|(?<=,\s)(?=(?:the\s+)?(?:ci[\s-]+)?gates?\b))\s*[*_]{{0,2}}{_WHAT}"
-    r"(?:\s*[*_]{0,2}\s*:(?!:)\s*[*_]{0,2}|(?:\*\*|__)?\s+[—–-]\s+|(?:\*\*|__)\s+(?=[`\w])|\s*(?=`))",
-    re.I)  # fmt: skip
+    rf"(?:^|(?<=[.;]\s))\s*[*_]{{0,2}}{_WHAT}\s*[*_]{{0,2}}\s*:\s*[*_]{{0,2}}", re.I)  # fmt: skip
 _BOLD_LABEL = re.compile(rf"^(\*\*|__){_WHAT}\s*\1\s*$", re.I)
 _STOP = re.compile(r"\.(?=\s|$)")
 _AND_MORE = re.compile(r"\b(?:also|plus|and|too|as well|gates?|checks?|stages?|jobs?)\b", re.I)
 _COMMAS = re.compile(r"\s*[,;·\n]\s*(?:(?:and|or)\s+)?(?![^\[\n]{0,200}\])|\s+and\s+")
-_GLOB = re.compile(r"(?<![\w*])(?=\w*test)\w+\*(?![\w*]|\.\w)", re.I)  # test_ledger_*
-_NOT = re.compile(r"~~|\b(?:not|but|except|without|excluding|apart from|no)\b", re.I)
+_NOT = re.compile(r"\b(?:not|but|except|without|excluding|apart from|no)\b", re.I)
 _DASH = re.compile(r"\s+[—–]\s+|\s+-{1,2}\s+")
-_HELD = re.compile("\ue000(\\d+)\ue001")  # a name, taken out while a text is divided
-_NAME = _HELD.pattern.replace("(", "").replace(")", "")
-_WRITTEN = re.compile(r"(?:[^\s,;()`\[\]|&+\ue000\ue001]|\[[^\[\]\n]{0,200}\])+")
-_QUOTED = re.compile(r"(?<![\w=])([\"'])(?=\S)([^\"'\n]{1,200})(?<=\S)\1(?!\w)")
-_JOINT = re.compile(r"(/|–|—|\.\.+|…|→|->|-{1,2}|~)")  # test_a/test_b, test_a–test_c
-_NEXT_FILE = re.compile(r"\s*(?:[,;]|\band\b)\s*(?:and\s+)?(?=[^\s,;]+\.\w+(?:::| > | › )\S)")
-# test_a to test_c, test_a … test_c; a dash only between two names without a file
-_FROM_TO = re.compile(
-    rf"({_NAME})\s*(?:\b(?:to|through|thru|until|till|bis)\b|\.\.+|…|→|->|~|([—–-]{{1,2}}))\s*"
-    rf"({_NAME})"
-)
-_OLD = r"(?:(?:the|its|old|former|tests?|file)\s+)*"
-_GOES = re.compile(  # not `x`, all but `x`, replaces `x`; `x` is removed; ~~`x`~~
-    rf"\b(?:not|except(?:\s+for)?|without|excluding|instead\s+of|rather\s+than|all\s+but"
-    rf"|(?:replac|remov|delet)(?:es?|ing)|drops)\s+{_OLD}{_NAME}(?:\s+(?:and|or)\s+{_NAME})*"
-    rf"|{_NAME}\W{{0,3}}(?:(?:is|are|was|were|gets?|be|has\s+been)\s+)?(?:now\s+)?(?:removed"
-    r"|deleted|dropped|gone|retired|replaced|renamed|not\s+needed"
-    r"|no\s+longer\s+(?:exists?|needed|there|required|runs?))\b"
-    r"|~~[^~]*~~", re.I)  # fmt: skip
-# what stands before a bare test name that is meant, and after one
-_MEANT = re.compile(
-    r"(?:^|[(:,;/+&|\n\ue001]|\b(?:and|or|also|plus|tests?|by|see))[\s*_\"'\[\]xX]*$", re.I
-)
-_PASSES = re.compile(
-    rf"^[\s*_\"'),]*(?:(?:{_NAME}|still|now|again|must|both|all|and|is|are|be|stays?)[\s,]+)*"
-    r"(?:pass(?:es)?|green|holds?|proves?|covers?|checks?|shows?)\b", re.I)  # fmt: skip
+_SPAN = re.compile("\ue000(\\d+)\ue001")  # a code span, taken out while a text is divided
 _PREFIX = r"(?:[A-Z][A-Z0-9]{0,15}-){1,4}(?:(?:19|20)\d\d-)?"  # as in model.ID
-_TO = (r"(?:\.\.+|…|~|\b(?:up\s+)?to\b(?:\s+and\s+including\b)?|\bthrough\b|\bthru\b|\buntil\b"
-       r"|\bbis\b)")  # fmt: skip
+_TO = r"(?:\.\.+|…|\bto\b|\bthrough\b|\bbis\b)"
 _AFTER = r"(?![\w%-])(?!\s*(?!(?:and|or)\b)[\w%])"  # INV-003 — 5 retries: no end of a range
-# INV-001 to INV-004, INV-001 - INV-004, INV-001..004; INV-001–004, INV-001 - 004 and
-# INV-001-004 only with as many digits
+# INV-001 to INV-004, INV-001 - INV-004, INV-001..004; INV-001–004 and INV-001-004 only with
+# as many digits
 _RANGE = re.compile(
-    rf"\b({_PREFIX})(\d{{1,5}})(?:\s*(?:{_TO}|[–—]|-{{1,2}})\s*\1(\d{{1,5}})(?![\w-])"
-    rf"|\s*{_TO}\s*(\d{{1,5}}){_AFTER}|(?:\s*[–—]\s*|-|\s+-{{1,2}}\s+)(\d{{1,5}}){_AFTER})"
+    rf"\b({_PREFIX})(\d{{1,5}})(?:\s*(?:{_TO}|[–—-])\s*\1(\d{{1,5}})(?![\w-])"
+    rf"|\s*{_TO}\s*(\d{{1,5}}){_AFTER}|(?:\s*[–—]\s*|-)(\d{{1,5}}){_AFTER})"
 )
 _MORE = re.compile(  # INV-001/002, ADR-0001, 0002 and 0005
     rf"\b({_PREFIX})(\d{{1,5}})((?:\s*(?:/|,|&|\band\b)\s*\d{{1,5}}(?![\w-])"
     r"(?=\s*(?:$|[,/;.)&]|and\b)))+)"
 )
-# what else is a range, and nobody can write it out: SEC-1.1 to SEC-1.4, INV-001 → INV-004,
-# INV-001 ff., INV-001+, INV-00x, INV-{1..4}
-_ENDS = re.compile(
-    rf"(?:\bbetween\s+{ID.pattern}\s+and\s+|{ID.pattern}(?:\s*{_TO}\s*|[–—-]|\s*(?:→|->)\s*))"
-    rf"{ID.pattern}|{ID.pattern}(?:\s*\+(?!\s*[A-Z\d])|\s*ff\b|\s+f\.|\s*,?\s*(?:…|\.\.\.|etc\b)"
-    r"|\s+(?:onwards?|upwards?|and\s+(?:up|above|following|later|higher))\b)"
-    rf"|\b{_PREFIX}(?:\d*[xX*]+(?!\w)|[{{\[(]\d)"
-)
-# INV-001 to INV-004 except INV-003; INV-003 does not apply here
-_BUT = re.compile(
-    rf"\b(?:not|except(?:\s+for)?|excluding|without|but)\s+(?:for\s+)?(?={ID.pattern})"
-    rf"|~~\W*(?={ID.pattern})|{ID.pattern}\W+(?:(?:does|do|is|are)\s+not|(?:does|is)n['’]t)\b",
-    re.I,
-)
-# no ID, though it looks like one: a norm, a licence, a model
-_NORM = re.compile(r"(?:UTF|SHA|ISO|IEC|DIN|BSD|[AL]?GPL|MPL|CVE|GPT|PEP|HTTP|TLS|AES|WCAG)-\d")
-# the label or the heading of a list of what binds, by its words
-_BINDS = re.compile(
-    r"(?:(?:all|the|hard|additional|further|other|global|common|general|relevant|architectur\w+"
-    r"|binding|its|our)\s)*(?:constraints?|invariants?|adrs?|decisions)(?:\s(?:ids?|and|by|only"
-    r"|adrs?|invariants?|constraints?|decisions|to (?:keep|hold|respect|follow)"
-    r"|that (?:must )?(?:bind|apply|hold)|(?:for|of|in) (?:all|every|each|the|this)(?: \w+)?))*"
-)
-_LIST = re.compile(
-    r"(?:^|(?<=[.;]\s))\s*[*_]{0,2}([A-Za-z][\w'’ -]{2,60}?)\s*(?:\([^)]*\)\s*)?"
-    r"[*_]{0,2}\s*:[*_]{0,2}(?=\s|$)")  # fmt: skip
-_ALSO = re.compile(r"^(?:and|also|plus)\s+|\s+(?:too|as well)\.?$", re.I)
+_ENDS = re.compile(rf"{ID.pattern}(?:\s*{_TO}\s*|[–—-]){ID.pattern}")
 MAX_RANGE = 200
 
 
 def is_test(name: str) -> bool:
     """An exact test name: a pytest id, a test file, `file::title`, a bare test name or
     a quoted title."""
-    if len(name) > 2 and name[0] == name[-1] and name[0] in "\"'" and name[0] not in name[1:-1]:
+    if len(name) > 2 and name[0] == name[-1] and name[0] in "\"'":
         return True
     if _VAGUE.search(re.sub(r"\[.*\]", "", name)):
         return False
@@ -164,26 +99,13 @@ def _names_a_test(text: str) -> bool:
     return bool(_TESTISH.search(text) and _VAGUE.search(text)) and " " not in text
 
 
-def by_file(name: str) -> bool:
-    return "::" in name or "/" in name or "." in name
-
-
-def in_command(text: str) -> list[str]:
-    """The tests a command line runs: `cd api && DB=x pytest -q tests/test_a.py::test_one`."""
+def _in_command(text: str) -> list[str]:
+    """The tests a command line runs: `pytest -q tests/test_a.py::test_one`."""
     try:
         argv = shlex.split(text)
     except ValueError:
         return []
-    found, runs = [], False
-    for word in argv:
-        name = word.rsplit("/", 1)[-1]
-        if word in ("&&", "||", ";", "|") or name in READERS:
-            runs = False
-        elif runs:  # -Dtest=LedgerTest, FullyQualifiedName~LedgerTests
-            found += [w for w in (word, re.split("[=~]", word)[-1]) if is_test(w)][:1]
-        else:
-            runs = name in RUNNERS
-    return found
+    return [a for a in argv[1:] if is_test(a)] if argv and argv[0] in RUNNERS else []
 
 
 def _named_part(text: str) -> str:
@@ -191,149 +113,59 @@ def _named_part(text: str) -> str:
     return _DASH.split(re.sub(r"[ \t]+", " ", text))[0]
 
 
-class Held:
-    """A text with the names in it taken out, so that it can be divided: code spans, and
-    without quotes exact test names (and in a list of tests the titles in quotation marks)."""
-
-    def __init__(self, text: str, titles: bool = False, tests: bool = True) -> None:
-        self.names: list[str] = []
-        self.marked: list[bool] = []
-        text = CODE.sub(lambda m: self._take(m[2].strip(), True), text)
-        if titles and not self.names:
-            text = _QUOTED.sub(lambda m: self._take(m[0], False), text)
-        self.text = _WRITTEN.sub(self._bare, text) if tests else text
-
-    def _take(self, name: str, marked: bool) -> str:
-        self.names.append(name)
-        self.marked.append(marked)
-        return f"\ue000{len(self.names) - 1}\ue001"
-
-    def _bare(self, m: re.Match) -> str:
-        word = m[0].lstrip("*\"'").rstrip("*\"'.:")
-        parts = [word] if is_test(word) else _JOINT.split(word)
-        names = [p for p in parts[::2] if p]
-        called = m.string[m.end() : m.end() + 1] == "(" and not by_file(word)  # test_client()
-        if called or not names or not all(map(is_test, names)):
-            return m[0]
-        held = "".join(self._take(p, False) if p in names else p for p in parts)
-        return m[0].replace(word, held, 1)
-
-    def of(self, text: str) -> list[int]:
-        return [int(i) for i in _HELD.findall(text)]
-
-    def shown(self, text: str) -> str:
-        """`text` as it was written."""
-        return short(_HELD.sub(
-            lambda m: f"`{self.names[int(m[1])]}`" if self.marked[int(m[1])]
-            else self.names[int(m[1])], text))  # fmt: skip
-
-    def left_out(self) -> dict[int, str]:
-        """The tests a text names because they go, or do not count -> the words for it."""
-        return {i: self.shown(m[0]) for m in _GOES.finditer(self.text) for i in self.of(m[0])
-                if is_test(self.names[i])}  # fmt: skip
-
-    def ranges(self, line: int, pack: Pack) -> None:
-        """`test_a` to `test_c`: nobody can tell what is between them."""
-        for m in _FROM_TO.finditer(self.text):
-            ends = [self.names[i] for i in self.of(m[0])]
-            if all(map(is_test, ends)) and not (m[2] and any(map(by_file, ends))):
-                pack.problem(line, f"write every test of this range out: {self.shown(m[0])}")
-
-
-def _vague(text: str, line: int, pack: Pack) -> None:
-    """What is not in quotes, speaks of a test and does not say which."""
-    for word in text.split():
-        word = word.strip("()*\"'.,;:")
-        if ("::" in word and _TESTISH.search(word)) or _names_a_test(word):
-            pack.problem(line, f"not an exact test name: {short(word)}")
+def _loose(text: str, line: int, pack: Pack) -> list[str]:
+    """The tests a text names without quotes, wherever in it: by file, or a bare name at
+    its start (`test_two passes`)."""
+    found = []
+    for i, word in enumerate(CODE.sub(" ", text).split()):
+        word = plain(word).strip("()\"'").rstrip(".,;:")
+        by_file = "::" in word or "/" in word or "." in word
+        if is_test(word) and (by_file or i == 0):
+            found.append(word)
+        elif "::" in word and _TESTISH.search(word):
+            pack.problem(line, f"not an exact test name: {_short(word)}")
+    return found
 
 
 def tests_of(text: str, line: int, pack: Pack) -> list[Named]:
     """The test names of one entry under `Tests:`."""
     if words(_named_part(text)) in _NONE:
         return []
-    marked = bool(CODE.search(text))
-    whole = "" if marked else re.sub(r"[ \t]+", " ", plain(text)).rstrip(".;,")
-    if whole and all(map(is_test, titled := _NEXT_FILE.split(whole))):
-        return [Named(name, line) for name in titled]
-    held = Held(text if marked else whole, titles=True)
-    parts = _DASH.split(held.text)  # what follows a dash explains, unless it begins with a name
-    listed = [p for i, p in enumerate(parts) if held.of(p) and (
-        i == 0 or (_HELD.match(p.strip(" *(")) and is_test(held.names[held.of(p)[0]])))
-    ] or parts[:1]  # fmt: skip
-    told, goes = len(pack.problems), held.left_out()
-    for said in dict.fromkeys(goes.values()):
-        pack.problem(line, f"“{said}”: name the tests that have to pass, not those that are left "
-                           "out or removed")  # fmt: skip
-    held.ranges(line, pack)
-    _vague(held.text, line, pack)
+    marked = [m[2].strip() for m in CODE.finditer(text)]
     found: list[str] = []
-    inside = {i for part in listed for i in held.of(part)}
-    for m in _HELD.finditer(held.text):
-        i, before = int(m[1]), held.text[max(m.start() - 40, 0) : m.start()]
-        name = held.names[i]
-        if i in goes:
-            continue
-        if held.marked[i] and not is_test(name):
-            if _names_a_test(name):
-                pack.problem(line, f"`{name}` is not an exact test name")
-            elif _LEFT_OUT.search(name):
-                pack.problem(line, f"`{name}` leaves tests out: name those that have to pass")
-            found += in_command(name)
-        elif held.marked[i] or (i in inside and (_snake(name) or _MEANT.search(before))):
-            found.append(name)
-    explained = False
-    for piece in (p.strip().rstrip(".") for part in listed for p in _COMMAS.split(part)):
-        names = held.of(piece)
-        if marked:  # in a list of names each is one; a span in a sentence explains
-            if found and _HELD.fullmatch(piece) and not (
-                    is_test(name := held.names[names[0]]) or _names_a_test(name)
-                    or in_command(name)):  # fmt: skip
+    if marked:
+        vague = [name for name in marked if not is_test(name) and _names_a_test(name)]
+        for name in vague:
+            pack.problem(line, f"`{name}` is not an exact test name")
+        for name in marked:
+            found += [name] if is_test(name) else _in_command(name)
+        # in a list of names each is one; a span in a sentence explains
+        for piece in _COMMAS.split(_named_part(text)) if found else ():
+            alone = CODE.fullmatch(piece.strip(" ."))
+            if alone and (name := alone[2].strip()) not in vague and not (
+                    is_test(name) or _in_command(name)):  # fmt: skip
                 pack.problem(line, f"not an exact test name: `{name}`")
-        elif names:
-            explained = explained or bool(words(_HELD.sub(" ", piece)))
-        elif piece and not explained:  # tests/test_a.py::test_one passes, and what it proves
-            pack.problem(line, f"not an exact test name: {short(piece)}")
-    if marked and not found and len(pack.problems) == told:
-        pack.problem(line, f"names no exact test: {short(text)}")
+        for piece in _COMMAS.split(CODE.sub(" ", _named_part(text))):
+            found += _loose(piece, line, pack)  # and those beside them without quotes
+        if not found and not vague:
+            pack.problem(line, f"names no exact test: {_short(text)}")
+        return [Named(name, line) for name in found]
+    whole = re.sub(r"[ \t]+", " ", plain(text)).rstrip(".;,")
+    if is_test(whole):
+        return [Named(whole, line)]
+    whole, explained = _DASH.split(whole)[0], False
+    for piece in _COMMAS.split(whole):
+        piece = piece.strip().rstrip(".")
+        if not piece:
+            continue
+        if is_test(piece):
+            found.append(piece)
+        elif inside := _in_command(piece) or _loose(piece, line, pack):
+            found += inside  # tests/test_a.py::test_one passes, and what it proves
+            explained = True
+        elif not explained or _names_a_test(piece):
+            pack.problem(line, f"not an exact test name: {_short(piece)}")
     return [Named(name, line) for name in found]
-
-
-def _snake(name: str) -> bool:
-    """A name that is surely no other word: `TestClient` may be one."""
-    return "_" in name or by_file(name) or name[0] in "\"'"
-
-
-def in_prose(text: str, line: int, pack: Pack) -> list[Named]:
-    """The exact tests a sentence of the acceptance names: in backticks, with its file, or
-    a bare name where one stands (`test_two passes`)."""
-    held = Held(text)
-    goes, found = held.left_out(), []
-    held.ranges(line, pack)
-    _vague(held.text, line, pack)
-    dash = _DASH.search(held.text)
-    for m in _HELD.finditer(held.text):
-        i, start = int(m[1]), m.start()
-        name, before = held.names[i], held.text[max(start - 40, 0) : start]
-        after, at = held.text[m.end() : m.end() + 80], line + held.text.count("\n", 0, start)
-        if i in goes:
-            pack.note(at, f"{name} is not looked for: “{goes[i]}”")
-        elif held.marked[i]:
-            if name[:1] in "\"'":
-                continue  # outside a list of tests a quoted word is a value
-            if is_test(name):
-                found.append(Named(name, at))
-            elif _names_a_test(name):
-                pack.problem(at, f"`{name}` is not an exact test name")
-            else:
-                found += [Named(test, at) for test in in_command(name)]
-        elif by_file(name) or _PASSES.search(after) or (
-                _MEANT.search(before) if _snake(name) else not words(before + after)):  # fmt: skip
-            found.append(Named(name, at))
-        elif _snake(name) and not (dash and dash.start() < start):
-            pack.problem(at, f"is {name} a test that has to pass? Name it behind `Tests:` or in "
-                             "backticks (a function: with its brackets)")  # fmt: skip
-    return found
 
 
 def gates_of(text: str, line: int, pack: Pack, item: bool = False) -> list[Named]:
@@ -343,43 +175,35 @@ def gates_of(text: str, line: int, pack: Pack, item: bool = False) -> list[Named
         return []
     if words(_named_part(text)) in _ALL:
         if not pack.gates:
-            pack.problem(line, f"“{short(text)}”: the header lists no gates")
+            pack.problem(line, f"“{_short(text)}”: the header lists no gates")
         return [Named(g.name, line) for g in pack.gates]
-    held = Held(text, tests=False)
-    known = {g.name.lower() for g in pack.gates}
-    remarks = [m[0][1:-1] for m in BRACKETS.finditer(held.text)]
-    text = re.sub(r"[ \t]+", " ", plain(BRACKETS.sub("", held.text)))
+    spans = [m[2].strip() for m in CODE.finditer(text)]
+    counter = iter(range(len(spans)))
+    text = CODE.sub(lambda m: f"\ue000{next(counter)}\ue001", text)
+    text = re.sub(r"[ \t]+", " ", plain(re.sub(r"\([^)]*\)", "", text)))
     if item:
         text = _DASH.split(text)[0]
+    known = {g.name.lower() for g in pack.gates}
     found: list[Named] = []
+
+    def shown(name: str) -> str:
+        return _short(_SPAN.sub(lambda m: f"`{spans[int(m[1])]}`", name))
+
     for piece in _COMMAS.split(text):
         name = re.split(r":(?=\s|$)", _DASH.split(piece)[0])[0].strip().rstrip(".")
         if not name or (found and words(name) == "all green"):
             continue
-        first = re.match(rf"(?:the\s+)?{_NAME}(?:\s*{_NAME})*", name)  # `lint` runs `ruff`
-        inside = held.of(first[0] if first else name)
+        inside = _SPAN.findall(name)
         if _NOT.search(name):
-            pack.problem(line, f"“{held.shown(name)}”: name the gates, not those that are left out")
+            pack.problem(line, f"“{shown(name)}”: name the gates, not those that are left out")
         elif inside:
-            found += [Named(held.names[i], line) for i in inside]
+            found += [Named(spans[int(i)], line) for i in inside]
         elif re.fullmatch(r"[A-Za-z0-9][\w./:+-]*", name) or name.lower() in known \
                 or name.split(" ")[0] in RUNNERS:  # fmt: skip
             found.append(Named(name, line))
         else:
-            pack.problem(line, f"not a gate's name: {held.shown(name)} (one of several words "
-                               "stands in backticks)")  # fmt: skip
-    taken = {g.name.lower() for g in found}
-    for remark in remarks:
-        named = [held.names[i] for i in held.of(remark)] + re.findall(r"[\w-]+", remark)
-        also = re.match(r"\s*(?:(?:and|or|also|plus|with|as well as)\s+)+", remark)
-        alone = words(held.shown(remark[also.end() if also else 0 :]))
-        for name in (n for n in named if n.lower() not in taken):
-            # (and contract), but (with ruff)
-            meant = also and "with" not in also[0] and words(name) == alone
-            if not (name.lower() in known or meant):
-                continue
-            say = pack.problem if also or words(name) == alone else pack.note
-            say(line, f"{name} is not read as a gate: it stands in brackets")
+            pack.problem(line, f"not a gate's name: {shown(name)} (one of several words stands in "
+                               "backticks)")  # fmt: skip
     return found
 
 
@@ -417,7 +241,15 @@ class _Reader:
         elif kind == "gates":
             self.gates += gates_of(text, line, self.pack, item)
         else:
-            self.tests += in_prose(text, line, self.pack)
+            for m in CODE.finditer(text):
+                name = m[2].strip()
+                if name[:1] in "\"'":
+                    continue  # outside a list of tests a quoted word is a value
+                if is_test(name):
+                    self.tests.append(Named(name, line + text.count("\n", 0, m.start())))
+                elif _names_a_test(name):
+                    self.pack.problem(line, f"`{name}` is not an exact test name")
+            self.tests += [Named(name, line) for name in _loose(text, line, self.pack)]
 
     def left_over(self, rest: str, line: int) -> None:
         """What stands after the full stop that ended a line of gates."""
@@ -463,7 +295,7 @@ def acceptance(lines: Iterable[tuple[int, str]], pack: Pack) -> tuple[list[Named
     read = _Reader(pack)
     label: _Open | None = None
     ended = ""  # the sentence that ended a list of gates
-    found = blocks(lines, starts=reads_label)
+    found = blocks(lines, starts=_LABEL.match)
     for i, block in enumerate(found):
         text, line = block.text, block.line()
         after = found[i + 1] if i + 1 < len(found) else None
@@ -471,12 +303,6 @@ def acceptance(lines: Iterable[tuple[int, str]], pack: Pack) -> tuple[list[Named
             read.column = read.column if block.kind == "ruler" else {}
         if block.kind == "ruler":
             continue
-        labels = _labels(text)
-        bare = CODE.sub("", text) if block.kind != "code" else ""
-        if "`" in bare and (labels or _TESTISH.search(text)):
-            pack.problem(line, f"a backtick is missing: {short(text)}")
-        if bare.count("*") % 2 and (m := _GLOB.search(bare)):
-            pack.problem(line, f"not an exact test name: {m[0]}")
         if block.kind == "heading":
             name = words(text)
             kind = ("gates" if re.search(r"\bgates?\b|^ci$", name)
@@ -493,12 +319,11 @@ def acceptance(lines: Iterable[tuple[int, str]], pack: Pack) -> tuple[list[Named
             label = _Open(_kind(bold["what"]), block.indent, block.kind == "item", True)
             ended = ""
             continue
+        labels = list(_LABEL.finditer(text))
         if labels:
             read.take("", text[: labels[0].start()], line)
             for n, m in enumerate(labels):
                 kind = _kind(m["what"])
-                if kind == "tests" and m["remark"]:  # Tests (in `tests/test_a.py`): …
-                    read.take("", m["remark"], line)
                 piece = text[m.end() : labels[n + 1].start() if n + 1 < len(labels) else None]
                 rest = ""
                 if kind == "gates" and (stop := _STOP.search(piece)):  # gates: full. And so on
@@ -517,35 +342,20 @@ def acceptance(lines: Iterable[tuple[int, str]], pack: Pack) -> tuple[list[Named
             if text.endswith(":"):
                 continue  # what stands above more of the same list
             if not label.heading:
-                ended = f"“{text}”" if label.kind == "gates" else ""
+                ended = text if label.kind == "gates" else ""
                 label = None
         elif label:
-            ended = "" if block.kind == "text" or label.kind != "gates" else "the line of gates"
             label = None
-        name = _ALSO.sub("", text)
-        if ended and block.kind == "item" and _lone_name(name) and not is_test(name.strip("` ")):
-            pack.problem(line, f"is {short(name)} a gate? It stands after {short(ended)}, "
+        if ended and block.kind == "item" and _lone_name(text):
+            pack.problem(line, f"is {_short(text)} a gate? It stands after “{_short(ended)}”, "
                                "which ends the list of gates")  # fmt: skip
         read.take("", text, line)
     return _once(read.tests), _once(read.gates)
 
 
-def _labels(text: str) -> list[re.Match]:
-    """The labels in a text. Without a colon a word is one in bold, before a dash or, of
-    gates, before a name in backticks: “CI — green on every push” and “test `x`” are none."""
-    found = []
-    for m in _LABEL.finditer(text):
-        gates, dash = "gate" in m["what"].lower(), re.search(r"\s[—–-]\s+$", m[0])
-        if ":" in m[0] or re.search(r"(?:\*\*|__)\s+(?:[—–-]\s+)?$", m[0]) or (
-                gates or (dash and _kind(m["what"]) == "tests")):  # fmt: skip
-            found.append(m)
-    return found
-
-
 def reads_label(line: str) -> bool:
     """`Tests: …` or `CI gates: …`, whatever part of a prompt it stands in."""
-    found = _labels(line)
-    return bool(found and not found[0].start()) or bool(_BOLD_LABEL.match(line.strip()))
+    return bool(_LABEL.match(line) or _BOLD_LABEL.match(line.strip()))
 
 
 def _kind(what: str) -> str:
@@ -575,56 +385,20 @@ def ids_in(text: str, say=lambda why: None) -> list[str]:
     """Every ID `text` names, `INV-001 to INV-004` and `INV-001/002` written out. `say`
     gets why one is not: a range that runs backwards or is no list any more."""
     found: list[str] = []
-    text = LINK.sub(r"\1", text)
     for m in _RANGE.finditer(text):
-        low, high = int(m[2]), int(m[3] or m[4] or m[5])
-        if ID.fullmatch(m[0]):  # ADR-2024-004
-            continue
+        end = m[3] or m[4] or m[5]
         if _unclear(m):
-            say(f"{' '.join(m[0].split())}: a range? Write every ID of it out")
-        elif not low < high < low + MAX_RANGE:
+            continue
+        low, high = int(m[2]), int(end)
+        if not low < high <= low + MAX_RANGE:
             say(f"{' '.join(m[0].split())}: "
                 + ("runs backwards" if high <= low else f"more than {MAX_RANGE} IDs"))  # fmt: skip
         else:
             found += [f"{m[1]}{n:0{len(m[2])}d}" for n in range(low, high + 1)]
     for m in _MORE.finditer(text):
         found += [f"{m[1]}{n}" for n in (m[2], *re.findall(r"\d+", m[3]))]
-    for m in _ENDS.finditer(_RANGE.sub(lambda m: m[0] if _unclear(m) else " ", text)):
-        say(f"write every ID of this range out: {short(m[0])}")
     found += ID.findall(text)
-    return [name for name in dict.fromkeys(found) if not _NORM.match(name)]
-
-
-def listed(lines: Iterable[tuple[int, str]], pack: Pack) -> list[Named]:
-    """The IDs of every list that calls itself one of constraints or invariants, by its
-    heading or its label, whatever form the pack has and wherever the list stands."""
-    found: list[Named] = []
-    by_heading, label = False, None
-    for block in blocks(lines, lambda line: (m := _LIST.match(line)) and binds(m[1])):
-        text, line = block.text.lstrip("> "), block.line()
-        if block.kind in ("heading", "code", "ruler"):
-            by_heading = binds(text) if block.kind == "heading" else by_heading
-            label = None if block.kind == "heading" else label
-            continue
-        labels = [m for m in _LIST.finditer(text) if binds(m[1])]
-        if labels:  # up to the end of the sentence
-            text = re.split(rf"\.\s+(?!{ID.pattern})", text[labels[0].end() :])[0]
-            label = _Open("", block.indent, block.kind == "item", not text.strip())
-        elif not by_heading and not (label and label.covers(block)):
-            label = None
-            continue
-        found += _list_of(text, line, pack)
-    return _once(found)
-
-
-def _list_of(text: str, line: int, pack: Pack) -> list[Named]:
-    if _BUT.search(LINK.sub(r"\1", text)):
-        pack.problem(line, f"name the IDs that bind, not those that do not: {short(text)}")
-    return [Named(name, line) for name in ids_in(text, lambda why: pack.problem(line, why))]
-
-
-def binds(title: str) -> bool:
-    return bool(_BINDS.fullmatch(words(title)))
+    return list(dict.fromkeys(found))
 
 
 def constraints(lines: Iterable[tuple[int, str]], pack: Pack) -> list[Named]:
@@ -634,24 +408,24 @@ def constraints(lines: Iterable[tuple[int, str]], pack: Pack) -> list[Named]:
     read = blocks(lines)
     for block, after in zip(read, [*read[1:], None], strict=False):
         head = block.kind == "row" and after and after.kind == "ruler"
-        if head or block.kind in ("heading", "ruler") or words(block.text) in _NONE \
-                or not re.search(r"\w", block.text):  # fmt: skip
+        if head or block.kind in ("heading", "ruler") or words(block.text) in _NONE:
             continue
-        text, line, told = plain(LINK.sub(r"\1", block.text)), block.line(), len(pack.problems)
-        ids = _list_of(text, line, pack)
-        clear = len(pack.problems) == told
+        text, line = plain(block.text), block.line()
+        ids = ids_in(text, lambda why, line=line: pack.problem(line, why))
         if not ids:
-            if clear and not text.endswith(":"):
-                pack.problem(line, f"a constraint is named by its ID only: {short(text)}")
+            if not text.endswith(":"):
+                pack.problem(line, f"a constraint is named by its ID only: {_short(text)}")
             continue
-        found += ids
-        rest = ID.sub(" ", _RANGE.sub(" ", _MORE.sub(" ", text)))
-        lead = re.split(r"\w*[A-Za-z]{2,}", re.sub(r"\b(?:and|or)\b", ",", _named_part(rest)))[0]
-        if clear and (re.search(r"\d{3}|\d(?=\s*(?:[^\w\s]|$))", lead)
-                      or re.search(rf"\b{_PREFIX}\d", rest)):  # fmt: skip
-            pack.problem(line, f"write every ID out, a part of this is not read: {short(text)}")
+        found += [Named(name, line) for name in ids]
+        rest = _RANGE.sub(lambda m: m[0] if _unclear(m) else " ", _MORE.sub(" ", text))
+        if _ENDS.search(rest):  # SEC-1.1 to SEC-1.4
+            pack.problem(line, f"write every ID of this range out: {_short(text)}")
+        rest = ID.sub(" ", rest)
+        lead = re.split(r"\w*[A-Za-z]{2,}", re.sub(r"\band\b", " ", _named_part(rest)))[0]
+        if re.search(r"\d", lead) or re.search(rf"\b{_PREFIX}\d", rest):
+            pack.problem(line, f"write every ID out, a part of this is not read: {_short(text)}")
         if re.search(r"[A-Za-z]{2,}", re.sub(r"\band\b", " ", rest)):
-            pack.note(line, f"the words beside {ids[0].name} are not read: its text comes from the "
+            pack.note(line, f"the words beside {ids[0]} are not read: its text comes from the "
                             "repository's own registry")  # fmt: skip
     return _once(found)
 
@@ -660,6 +434,6 @@ def _once(names: list[Named]) -> list[Named]:
     return list({n.name: n for n in reversed(names)}.values())[::-1]
 
 
-def short(text: str) -> str:
+def _short(text: str) -> str:
     text = " ".join(text.split())
     return text if len(text) <= 80 else text[:77] + "…"
