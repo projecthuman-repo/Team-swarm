@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   repo          text,                             -- P1: the Forgejo repository its issue is in (owner/name)
   last_error    text,                             -- P1: why the last attempt was given back
   gate_output   text,                             -- P1: the end of the gate's output, last attempt
+  engine        text NOT NULL DEFAULT '',         -- lane B: claude|codex, an engine lane's task; '' = the agents' own
+  model         text NOT NULL DEFAULT '',         -- lane B: the model that engine is asked for
   created_at    timestamptz NOT NULL DEFAULT now(), -- SLA tracking (runbook §17)
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
@@ -66,6 +68,81 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS changed_files int,
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS repo text,
   ADD COLUMN IF NOT EXISTS last_error text,
   ADD COLUMN IF NOT EXISTS gate_output text;
+-- PHC-fit round, lane B (mirrors 017_task_engine.sql).
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS engine text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS model text NOT NULL DEFAULT '';
+-- Prompt packs (mirrors 016_packs.sql).
+CREATE TABLE IF NOT EXISTS packs (
+  pack_id     bigserial PRIMARY KEY,
+  repo        text NOT NULL,                      -- owner/name on the local Forgejo
+  name        text NOT NULL,
+  program     text NOT NULL DEFAULT '',           -- packs of one program run one after the other
+  number      int,                                -- its place in the program
+  title       text NOT NULL DEFAULT '',
+  path        text NOT NULL DEFAULT '',           -- the file as it was given
+  text        text NOT NULL,                      -- its content: what is read again for every release
+  engine      text NOT NULL DEFAULT '',           -- ENGINE= and MODEL= as typed; '' = the file's
+  model       text NOT NULL DEFAULT '',
+  status      text NOT NULL DEFAULT 'waiting',    -- waiting|running|red|held|gate|passed
+  until       int,                                -- TO=: the position of the last prompt to release
+  base_sha    text,                               -- integration when its first prompt was released
+  reason      text,                               -- why it is red, or what it waits for
+  issue       int,                                -- the needs-human issue of a red prompt or the STOP gate
+  checklist   jsonb NOT NULL DEFAULT '[]',        -- [{"text","line","state","said"}]
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (repo, name)
+);
+CREATE TABLE IF NOT EXISTS pack_prompts (
+  pack_id     bigint NOT NULL REFERENCES packs(pack_id) ON DELETE CASCADE,
+  position    int  NOT NULL,                      -- 1, 2, …: the order of release
+  number      text NOT NULL,                      -- as the pack numbers it
+  title       text NOT NULL,
+  digest      text NOT NULL,                      -- of its number, title and text
+  role        text NOT NULL,
+  engine      text NOT NULL DEFAULT '',           -- claude|codex; '' = the agents' own
+  model       text NOT NULL DEFAULT '',
+  status      text NOT NULL DEFAULT 'waiting',    -- waiting|released|merged|red|skipped
+  issue       int,
+  task_id     uuid REFERENCES tasks(task_id),
+  pr_number   int,
+  merged_sha  text,
+  reason      text,
+  released_at timestamptz,
+  merged_at   timestamptz,
+  PRIMARY KEY (pack_id, position)
+);
+CREATE INDEX IF NOT EXISTS pack_prompts_task_idx ON pack_prompts (task_id);
+-- Runs of the hosted engines (mirrors 018_hosted_runs.sql).
+CREATE TABLE IF NOT EXISTS hosted_runs (
+  run_id       bigserial PRIMARY KEY,
+  engine       text NOT NULL,                      -- claude|codex
+  mode         text NOT NULL,                      -- login|key
+  purpose      text NOT NULL,                      -- write|repair|review|pack
+  task_id      uuid,                               -- NULL: no task's (pack-write)
+  model        text NOT NULL DEFAULT '',
+  reserved_usd numeric(12,6) NOT NULL DEFAULT 0,   -- held while it runs; key mode
+  cost_usd     numeric(12,6),                      -- as the tool reports it; NULL: still running, or lost
+  tokens_in    bigint,
+  tokens_out   bigint,
+  turns        int,
+  outcome      text,                               -- ok|failed|stopped: <limit>|stopped with its lane
+  started_at   timestamptz NOT NULL DEFAULT now(),
+  seen_at      timestamptz,                        -- when tokens and turns were noted while it ran
+  finished_at  timestamptz,
+  counts       boolean NOT NULL DEFAULT true       -- false: a person queued its task again after it
+);
+CREATE INDEX IF NOT EXISTS hosted_runs_task_idx ON hosted_runs (task_id);
+-- The engine lanes that run (`make engine-lane`), for `make status`: a lane writes its row
+-- every few seconds and removes it when it is stopped.
+CREATE TABLE IF NOT EXISTS hosted_lanes (
+  lane_id    text PRIMARY KEY,                    -- the claimed_by of its tasks
+  engine     text NOT NULL,                       -- claude|codex
+  mode       text NOT NULL,                       -- login|key
+  waiting    text,                                -- why it takes no task now; NULL: it does
+  started_at timestamptz NOT NULL DEFAULT now(),
+  beat_at    timestamptz NOT NULL DEFAULT now()
+);
 
 CREATE TABLE IF NOT EXISTS outbox (
   id           bigserial PRIMARY KEY,

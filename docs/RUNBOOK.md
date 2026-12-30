@@ -111,6 +111,9 @@ is applied by hand and never by `make migrate`.
 | `013_task_triage.sql` | `tasks.failure_reason`, `tasks.triaged_at`, `tasks.triage_issue` (morning triage: one `needs-human` issue per failed task), `tasks.payload` (the serialized task as published, for `make dlq-replay TASK=<id>`) — review R13. Rows ingested before it have no payload |
 | `014_code_quality.sql` | `tasks.changed_files`, `tasks.changed_lines` (the change against its base commit, Q3) and the code-quality round's other task columns — the round adds to this one file |
 | `015_product.sql` | `tasks.repo` (the repository the task's issue is in), `tasks.last_error` (why the last attempt was given back), `tasks.gate_output` (the end of the gate's output) — what `make task` and `make status` need (product round P1) |
+| `016_packs.sql` | `packs` and `pack_prompts`: which prompts of a prompt pack are released, merged or red, and where the pack stands (lane B, `docs/PACKS.md`) |
+| `017_task_engine.sql` | `tasks.engine`, `tasks.model`: the hosted engine a task is routed to and the model it is asked for; empty for the agents' own (lane B) |
+| `018_hosted_runs.sql` | `hosted_runs`: every run of a hosted engine, its cost as the tool reports it, what is held for the ones still running, and what counts against its task's limits; `hosted_lanes`: the engine lanes that run now (lane B, `docs/HOSTED_ENGINES.md`) |
 | `010_lessons_embedder.sql` | `lessons.embedder` (`<backend>:<model>` that wrote each vector); `match_lessons_hybrid()` takes the caller's embedder and ranks dense candidates only among its rows (the four-argument function is dropped) |
 
 **Verify:** `\df match_lessons_hybrid` lists the function; `make

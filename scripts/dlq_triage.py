@@ -53,6 +53,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from swarm.v1 import task_pb2  # noqa: E402
 
+from ingest import engine_route  # noqa: E402
+
 log = logging.getLogger("dlq-triage")
 
 NATS_URL = os.environ.get("NATS_URL", "nats://localhost:4222")
@@ -242,6 +244,7 @@ async def replay(stream_seq: int) -> None:
                 "WHERE task_id=$1",
                 uuid.UUID(task.task_id),
             )
+            await engine_route.counts_anew(conn, task.task_id)  # lane B: a hosted engine's task
             await conn.execute(
                 "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
                 replay_subject(raw.subject, task.role),
@@ -281,12 +284,14 @@ async def replay_task_by_id(pool, task_id: str) -> str:
             task.attempt += 1
             role = task.role or row["role"]
             subject = f"swarm.tasks.{role}.{task.tier}" if task.tier else f"swarm.tasks.{role}"
+            subject = engine_route.routed(subject, task)  # lane B: stays with its engine lane
             await conn.execute(
                 "UPDATE tasks SET status='pending', claimed_by=NULL, heartbeat_at=NULL, "
                 "attempt=attempt+1, failure_reason=NULL, triaged_at=NULL, updated_at=now() "
                 "WHERE task_id=$1",
                 uuid.UUID(task_id),
             )
+            await engine_route.counts_anew(conn, task_id)  # lane B: a hosted engine's task
             await conn.execute(
                 "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
                 subject,

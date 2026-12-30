@@ -118,6 +118,7 @@ x-agent-base: &agent-base
     PROTECT_TESTS: "${PROTECT_TESTS:-1}"
     REPRO_ENFORCE: "${REPRO_ENFORCE:-1}"
     TESTS_MUST_COLLECT: "${TESTS_MUST_COLLECT:-1}"
+    SWARM_ACCEPTANCE: "${SWARM_ACCEPTANCE:-1}"
     BLOCKED_EXIT: "${BLOCKED_EXIT:-1}"
     SWARM_DEPS_Q16: "${SWARM_DEPS_Q16:-1}"
     QUALITY_FAST_CHECK: "${QUALITY_FAST_CHECK-ruff check --force-exclude}"
@@ -309,6 +310,7 @@ services:
       CHAT_SOURCES: telegram # add: slack,discord (+ channel ids below)
       SLACK_CHANNEL_ID: ""
       DISCORD_CHANNEL_ID: ""
+      SWARM_HARD_ENGINE: ${SWARM_HARD_ENGINE:-} # lane B: make ingest-container, the engine of a swarm-hard issue
     depends_on:
       postgres:
         condition: service_healthy

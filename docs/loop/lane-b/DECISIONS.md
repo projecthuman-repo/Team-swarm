@@ -27,3 +27,23 @@ those tests, and a test of this lane checks their targets instead.
 The `Makefile` already sets `ENGINE ?= mini` and `PACK ?= …` for the evaluation. The lane's targets
 therefore will take these two only when they were typed (`$(origin …)`), so `make pack FILE=x` without
 `ENGINE=` never means `mini`.
+
+## LB-4 — a pack is read by its form, and what is not understood is a problem
+
+`agent/packs/` reads packs in the agent image; the host passes them in as an archive on standard
+input (D-105: Python runs in the product's images). Four forms, recognised in the order chained,
+charter, six-part, plain; `form:` in a header decides. The names of the header's keys are this
+repository's, with the usual spellings as aliases: no pack of PHC's was in reach of this round, so
+that PHC's own packs read without a change is **not verified**. An unknown key is a note, one that
+looks like a known key is a problem.
+
+A chained prompt has to name a test and a gate or say `none`: the charter wants exact names, and a
+forgotten list would otherwise read like a decision.
+
+## LB-5 — an ID resolves to its definition, not to a mention
+
+ADR files, invariant and decision files first, then documents; a heading, list item, table row or
+`id:` entry that begins with the ID defines it. Without a repository (no `REPO=`, the swarm not
+running) every constraint is a problem: a prompt whose rules nobody can read is not checked. `REPO=`
+is read at its last commit, `.gitattributes` `export-ignore` notwithstanding: repositories keep their
+documents out of archives, and the rules are in the documents.
