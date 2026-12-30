@@ -8,3 +8,27 @@ kind = "lane-check-row"
 name = "lane-b"
 entry = "scripts/lane_b_check.sh:row B0"
 check = "tests/test_lane_b_check.py:EVIDENCE"
+
+[[extension]]
+kind = "pack-form"
+name = "chained"
+entry = "agent/packs/forms.py:_read_chained"
+check = "tests/test_lane_b_packs_read.py:test_a_chained_pack"
+
+[[extension]]
+kind = "pack-form"
+name = "charter"
+entry = "agent/packs/forms.py:_read_charter"
+check = "tests/test_lane_b_packs_read.py:test_a_charter"
+
+[[extension]]
+kind = "pack-form"
+name = "six-part"
+entry = "agent/packs/forms.py:_read_six_part"
+check = "tests/test_lane_b_packs_read.py:test_a_six_part_task_and_two_of_them"
+
+[[extension]]
+kind = "pack-form"
+name = "plain"
+entry = "agent/packs/forms.py:_read_plain"
+check = "tests/test_lane_b_packs_read.py:test_plain_markdown"
