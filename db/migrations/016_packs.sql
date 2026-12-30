@@ -26,13 +26,11 @@ CREATE TABLE IF NOT EXISTS pack_prompts (
   position    int  NOT NULL,                      -- 1, 2, …: the order of release
   number      text NOT NULL,                      -- as the pack numbers it
   title       text NOT NULL,
-  digest      text NOT NULL,                      -- of its title and text: a prompt is known by it
+  digest      text NOT NULL,                      -- of its number, title and text
   role        text NOT NULL,
   engine      text NOT NULL DEFAULT '',           -- claude|codex; '' = the agents' own
   model       text NOT NULL DEFAULT '',
   status      text NOT NULL DEFAULT 'waiting',    -- waiting|released|merged|red|skipped
-  tries       int NOT NULL DEFAULT 0,             -- how often it was released; each time a new issue and task
-  sent        text NOT NULL DEFAULT '',           -- the digest of what the task carries
   issue       int,
   task_id     uuid REFERENCES tasks(task_id),
   pr_number   int,
