@@ -22,6 +22,7 @@ hook=/data/git/repositories/"$(tr '[:upper:]' '[:lower:]' <<< "$owner/$repo")".g
 forgejo="$(service forgejo)"
 [ -s "$SECRETS/swarm-admin.token" ] || die "no administrator's token in $SECRETS: make start"
 SERVICES="actions-runner gate-checker gate-sandbox"
+./scripts/services.sh up # lane D: beside the checks, the ones CHECK_SERVICES names
 
 if [ "$(chosen SWARM_LOCAL_CI)" = 0 ]; then
   admin off

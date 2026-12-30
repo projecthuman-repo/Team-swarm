@@ -36,7 +36,16 @@ import time
 import tomllib
 from dataclasses import dataclass, field
 
-from agent import canon, checks_profile, engines, model_turns, sealed_gate, toolchain
+from agent import (
+    canon,
+    checks_profile,
+    engines,
+    model_turns,
+    sealed_gate,
+    services,
+    strays,
+    toolchain,
+)
 from agent.budget import ValkeyBudget
 
 log = logging.getLogger("sandbox")
@@ -908,8 +917,9 @@ async def _run_on_base(repo: str, env: dict, base: str, files: list[str],
             os.makedirs(os.path.dirname(target) or scratch, exist_ok=True)
             shutil.copyfile(os.path.join(repo, path), target)
         try:
-            code, out = await _run([*run, *runnable], scratch, env, QUALITY_CHECK_TIMEOUT_S,
-                                   check=False)  # fmt: skip
+            async with services.beside(env) as env:  # lane D
+                code, out = await _run([*run, *runnable], scratch, env, QUALITY_CHECK_TIMEOUT_S,
+                                       check=False)  # fmt: skip
         except FileNotFoundError as err:
             return None, _not_run(run[0], err), pytest_run
         return code, f"$ {' '.join(run + runnable)}\n{out}", pytest_run
@@ -1015,21 +1025,23 @@ async def tests_collected(files: list[str], run: list[str], cwd: str,
     skipped or deselected holds some. Another runner cannot say: no verdict."""
     collect = _collecting(run)
     empty, uncounted, shown = [], [], ""
-    for path in files:
-        code, out = None, ""
-        named = _TEST_FILE.search(os.path.basename(path))
-        if collect is not None and path.endswith(".py") and not named:
-            continue  # by its name no test file to pytest and unittest: a helper
-        if collect is not None and named:
-            cmd = [*collect, path]
-            with contextlib.suppress(FileNotFoundError, TimeoutError):
-                code, out = await _run(cmd, cwd, env, QUALITY_CHECK_TIMEOUT_S, check=False)
-        # 0 with "no tests collected": a conftest.py that makes a success of it
-        if (code == 5 or (code == 0 and _NO_TESTS.search(out))) and not _NOT_EMPTY.search(out):
-            empty.append(path)
-            shown += f"\n\n$ {' '.join(cmd)}\n{out[-1000:]}"
-        elif code not in (0, 5):
-            uncounted.append(path)
+    counted = [p for p in files if collect and _TEST_FILE.search(os.path.basename(p))]
+    # lane D: collecting imports them; one run for all, and none when there is nothing to run
+    async with services.beside(env) if counted else contextlib.nullcontext(env) as env:
+        for path in files:
+            code, out = None, ""
+            if collect is not None and path.endswith(".py") and path not in counted:
+                continue  # by its name no test file to pytest and unittest: a helper
+            if collect and path in counted:
+                cmd = [*collect, path]
+                with contextlib.suppress(FileNotFoundError, TimeoutError):
+                    code, out = await _run(cmd, cwd, env, QUALITY_CHECK_TIMEOUT_S, check=False)
+            # 0 with "no tests collected": a conftest.py that makes a success of it
+            if (code == 5 or (code == 0 and _NO_TESTS.search(out))) and not _NOT_EMPTY.search(out):
+                empty.append(path)
+                shown += f"\n\n$ {' '.join(cmd)}\n{out[-1000:]}"
+            elif code not in (0, 5):
+                uncounted.append(path)
     if not empty:
         return None, uncounted
     return (
@@ -1059,6 +1071,7 @@ async def _suite(repo: str, env: dict, base: str) -> tuple[list[str], int]:
         profile = await checks_profile.load(_run, repo, env, base)
     except checks_profile.ProfileError:
         profile = None
+    _with_services(profile)  # lane D: each run of the tests has them beside it
     run = profile.tests_run if profile and profile.tests_run else DEFAULT_TESTS_RUN
     return run, (profile.timeouts.get("full", QUALITY_CHECK_TIMEOUT_S) if profile
                  else QUALITY_CHECK_TIMEOUT_S)  # fmt: skip
@@ -1075,7 +1088,8 @@ async def junit_outcomes(cwd: str, env: dict, run: list[str], timeout: int,
     os.remove(report)
     try:
         try:
-            await _run([*run, f"--junitxml={report}"], cwd, env, timeout, check=False)
+            async with services.beside(env) as env:  # lane D
+                await _run([*run, f"--junitxml={report}"], cwd, env, timeout, check=False)
         except (FileNotFoundError, TimeoutError):
             return None
         try:
@@ -1458,6 +1472,7 @@ _OWN_GROUPS: contextvars.ContextVar[bool] = contextvars.ContextVar("own_groups",
 
 @contextlib.contextmanager
 def own_process_groups():
+    strays.adopt(services.DIRECTORY)  # lane D: what leaves its group is ended all the same
     token = _OWN_GROUPS.set(True)
     try:
         yield
@@ -1487,6 +1502,7 @@ def _kill_group(pgid: int) -> None:
         pass  # the group is already empty
 
 
+@strays.counted  # lane D
 async def _run(
     cmd: list[str],
     cwd: str,
@@ -1520,6 +1536,7 @@ async def _run(
                "not executable, or on a noexec mount: Docker's default for the agents' /tmp "
                "(SANDBOX_TMPFS_SIZE=4g,exec allows it)")  # fmt: skip
         raise CannotExecute(err.errno, f"{cmd[0]} cannot be executed here: {why}") from err
+    strays.began(proc.pid)  # lane D
     try:
         out_bytes, _ = await asyncio.wait_for(proc.communicate(stdin_data), timeout=timeout)
     except TimeoutError as err:
@@ -1730,12 +1747,23 @@ async def _stage(checks: list, repo: str, env: dict, timeout: int,
     return green, outputs
 
 
+def _with_services(profile) -> None:
+    """Lane D: the runs that follow have the profile's services beside them. Then a program a
+    command left running ends with that command, in every gate alike (own_process_groups is
+    the agents' only): it could hold a service of the next run."""
+    services.want(profile)
+    if profile and profile.services:
+        strays.adopt(services.DIRECTORY)
+        _OWN_GROUPS.set(True)
+
+
 async def profile_gate(profile, repo: str, env: dict, verify_cmd: str, timings: dict,
                        base: str, git_env: dict | None = None) -> tuple[bool, str]:  # fmt: skip
     """Q5: canon (lane D) -> fast -> types -> full -> verify_cmd. A red stage returns at once
     with only its own output. Timings: stage1_ms (fast), types_ms, stage2_ms
     (full + verify_cmd); None = not run."""
     timings["types_ms"] = None
+    _with_services(profile)  # lane D
     timeout = profile.timeouts
     green, stack = await canon.stage(profile, repo, git_env or env, base, _run, timings)  # lane D
     if not green:
@@ -1757,12 +1785,14 @@ async def profile_gate(profile, repo: str, env: dict, verify_cmd: str, timings: 
         if not green:
             return False, "\n\n".join(out)
     start = time.monotonic()
-    green, outputs = await _stage(profile.full, repo, env,
-                                  timeout.get("full", QUALITY_CHECK_TIMEOUT_S))  # fmt: skip
+    async with services.beside(env) as beside:  # lane D: shared, as by the steps of a CI job
+        green, outputs = await _stage(profile.full, repo, beside,
+                                      timeout.get("full", QUALITY_CHECK_TIMEOUT_S))  # fmt: skip
     if verify_cmd:  # per-subtask verification (T3.1)
         argv = shlex.split(verify_cmd)
         try:
-            code, vout = await _run(argv, repo, env, QUALITY_CHECK_TIMEOUT_S, check=False)
+            async with services.beside(env) as beside:  # lane D: not what the stage left there
+                code, vout = await _run(argv, repo, beside, QUALITY_CHECK_TIMEOUT_S, check=False)
         except FileNotFoundError as err:
             code, vout = 127, _not_run(argv[0], err)
         green = green and code == 0
@@ -2322,8 +2352,9 @@ async def run_after_gate(plan: AfterGate, workdir: str) -> tuple[str | None, boo
         scratch, scratch_env = plan.trees["f2p"]
         runnable = [f for f in plan.files if f.endswith(".py")] if plan.pytest_run else plan.files
         try:
-            code, out = await _run([*plan.run, *runnable], scratch, scratch_env,
-                                   QUALITY_CHECK_TIMEOUT_S, check=False)  # fmt: skip
+            async with services.beside(scratch_env) as scratch_env:  # lane D
+                code, out = await _run([*plan.run, *runnable], scratch, scratch_env,
+                                       QUALITY_CHECK_TIMEOUT_S, check=False)  # fmt: skip
         except FileNotFoundError as err:
             code, out = None, _not_run(plan.run[0], err)
         failed = _fails(code, plan.pytest_run)
@@ -2494,7 +2525,7 @@ async def run_escalated_patch(task, secret: str, patch: str) -> RunResult:
         raise PoisonError(
             f"the sealed escalation gate is unavailable: {err}; model-written code not run"
         ) from err
-    except (RuntimeError, FileNotFoundError, TimeoutError) as err:
+    except (RuntimeError, FileNotFoundError, TimeoutError, services.ServicesUnavailable) as err:
         # the lane makes one attempt: a timeout is a failure with a reason too
         raise PoisonError(str(err).replace(secret, "***") if secret else str(err)) from err
     finally:

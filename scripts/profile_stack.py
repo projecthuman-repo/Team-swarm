@@ -18,7 +18,7 @@ import shlex
 import tomllib
 from collections.abc import Callable, Iterable
 
-from agent import canon, checks_profile, manifests, toolchain
+from agent import canon, checks_profile, manifests, services, toolchain
 
 SKIPPED = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".next",
            "vendor", "fixtures", "testdata"}  # fmt: skip
@@ -27,6 +27,7 @@ GPU = ("cupy*", "nvidia-*", "cuda-*", "cudf*", "cuml*", "cugraph*", "pylibcudf*"
        "dask-cudf*", "jax-cuda*", "jaxlib-cuda*", "tensorrt*", "triton", "flash-attn", "vllm",
        "bitsandbytes", "deepspeed", "onnxruntime-gpu", "faiss-gpu*")  # fmt: skip
 TORCH = ("torch", "torchvision", "torchaudio")  # with nvidia-* beside them they are CUDA builds
+ENV_FILES = (".env.example", ".env.sample", ".env.template", ".env.dist", ".env.test")
 FAST_FILES = {"python": ["**/*.py"], "proto": ["**/*.proto"]}
 
 
@@ -330,6 +331,56 @@ def worker(tree: Tree, out: dict) -> None:
         check(out, "full", ["wrangler", *dry])
 
 
+# the services speak without TLS: nobody but the run is there to listen
+PLAIN = {"rediss": "redis", "valkeys": "valkey"}
+
+
+def query(address: str) -> str:
+    """What follows the `?` of an address, as far as it holds for a service of ours."""
+    said = address.split("?", 1)[1] if "?" in address else ""
+    kept = [x for x in said.split("&") if x and not re.search(r"[{}$]", x)
+            and not re.match(r"(sslmode|ssl|tls|sslrootcert|sslcert|sslkey)=", x)]  # fmt: skip
+    if re.search(r"(^|&)sslmode=", said):
+        kept.append("sslmode=disable")
+    return "?" + "&".join(kept) if kept else ""
+
+
+def beside(tree: Tree, out: dict) -> None:
+    """[services]: by the packages, the settings' example and the compose files. What is a
+    sign of which service is deploy/services/services.toml's (`signs`)."""
+    settings: dict[str, str] = {}
+    for path in tree.like(*ENV_FILES):
+        for line in tree.read(path).splitlines():
+            m = re.match(
+                r"\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*[\"']?([^\s\"'#]*)", line
+            )
+            if m:
+                settings.setdefault(m.group(1), m.group(2))
+    composed = [p for p in tree.like("*compose*.yaml", "*compose*.yml")]
+    images = {n for p in composed for w, n in names(p, tree.read(p)) if w == "images"}
+    for name, known in services.catalog().items():
+        signs, default = known.get("signs", {}), known.get("env", {})
+        env = {}
+        for key, value in settings.items():
+            scheme, there, rest = value.partition("://")
+            if there and scheme.split("+")[0] in signs.get("schemes", []):
+                path = "/{database}" if "database" in known.get("values", {}) else ""
+                who = "{user}:{password}@" if "user" in known.get("values", {}) else ""
+                env[key] = (
+                    f"{PLAIN.get(scheme, scheme)}://{who}{{host}}:{{port}}{path}{query(rest)}"
+                )
+        seen = (
+            tree.npm & set(signs.get("npm", []))
+            or tree.pypi & set(signs.get("pypi", []))
+            or {i for i in images if any(fnmatch.fnmatch(i, g) for g in signs.get("images", []))}
+            or set(settings) & set(signs.get("settings", []))
+            or env
+        )
+        if seen:
+            env = {**default, **env}
+            out["services"][name] = {} if env == default else {"env": env}
+
+
 def used(tree: Tree, out: dict) -> None:
     """[canon]: what the repository already stands on is not what a change brings in."""
     try:
@@ -347,12 +398,12 @@ def used(tree: Tree, out: dict) -> None:
 
 DETECTORS: tuple[Callable[[Tree, dict], None], ...] = (
     python, uv_groups, gpu, bun, vite, deno, expo, worker, supabase, protobuf, rego, semgrep,
-    kyverno, used,
+    kyverno, beside, used,
 )  # fmt: skip
 
 
 def extend(root: str, out: dict) -> None:
-    out.update({"notes": [], "canon": {}})
+    out.update({"notes": [], "services": {}, "canon": {}})
     tree = Tree(root)
     for detect in DETECTORS:
         try:
@@ -371,4 +422,14 @@ def lines(out: dict) -> tuple[list[str], list[str]]:
         allow = json.dumps(out["canon"]["allow"], ensure_ascii=False)
         tail += ["# It already uses these, against conventions/canon.toml: a change may add more.",
                  "[canon]", f"allow = {allow}", ""]  # fmt: skip
+    if out.get("services"):
+        tail += ["# Beside the tests, new for each run (docs/STACKS.md).", "[services]"]
+        tail += [f"{name} = {{}}" for name, said in out["services"].items() if not said]
+        tail.append("")
+        for name, said in out["services"].items():
+            if said:
+                tail.append(f"[services.{name}.env]")
+                tail += [
+                    f"{k} = {json.dumps(v, ensure_ascii=False)}" for k, v in said["env"].items()
+                ] + [""]
     return [*head, ""] if head else [], tail

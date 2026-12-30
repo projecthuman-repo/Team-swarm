@@ -140,6 +140,7 @@ GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authori
   no_proxy=localhost NO_PROXY=localhost \
   git clone -q --branch integration "http://localhost:3000/$FORGEJO_OWNER/$name.git" "$work/base" \
   || die "the copy could not be read back"
+. scripts/services_lib.sh && services_of "$work/base" # lane D: what runs beside the checks
 base="$(git -C "$work/base" rev-parse HEAD)"
 git -C "$work/base" bundle create -q "$work/bundle" HEAD refs/heads/integration
 nonce="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
@@ -147,7 +148,7 @@ size="$(chosen SANDBOX_TMPFS_SIZE)" limit="$(chosen QUALITY_CHECK_TIMEOUT_S)"
 # shellcheck disable=SC2016 # expanded inside the container
 { echo "$nonce"; cat "$work/bundle"; } | "$RUNTIME" run --rm -i --init --network none --read-only \
   --cap-drop ALL --security-opt no-new-privileges --tmpfs "/tmp:size=${size:-4g}" --tmpfs /home/swarm:size=1g \
-  -e "QUALITY_CHECK_TIMEOUT_S=${limit:-300}" "$AGENT_IMAGE" bash -c '
+  -e "QUALITY_CHECK_TIMEOUT_S=${limit:-300}" ${BESIDE[@]+"${BESIDE[@]}"} "$AGENT_IMAGE" bash -c '
     IFS= read -r nonce
     cat > /tmp/bundle && git clone -q --branch integration /tmp/bundle /tmp/repo && rm /tmp/bundle || exit 1
     exec python -m agent.gate_entry --repo /tmp/repo --base "$1" <<< "$nonce"' _ "$base" \
@@ -171,6 +172,7 @@ fi
 put_setting FORGEJO_OWNER "$FORGEJO_OWNER"
 put_setting FORGEJO_REPO "$name"
 put_setting AGENT_IMAGE "$AGENT_IMAGE"
+keep_services # lane D
 printf '%s\n' "$from" > "$LOCAL/repos/$name"
 logged gates ./scripts/forgejo_gates.sh
 # what reads the settings, and nothing it stands on

@@ -5,9 +5,9 @@
 Nobody but `swarm-checker`, whose token only this process has, and a human may merge
 into `integration`; Forgejo wants the status of the job `gates` and this account's
 approval besides. Neither would do alone: whoever may push, the bot too, can post any
-status, and Forgejo 11 keeps an approval when the branch is force-pushed. So the merge
-is asked for here, for the one commit that was checked (`head_commit_id`): Forgejo
-refuses it when the branch has moved.
+status, and Forgejo keeps an approval when the branch is force-pushed (11 and 15). So
+the merge is asked for here, for the one commit that was checked (`head_commit_id`):
+Forgejo refuses it when the branch has moved.
 
 `GET /check/<number>` — asked by the job `gates` (.forgejo/workflows/swarm-gates.yaml),
 answered line by line, the last one `verdict: green` or `verdict: red`:
@@ -158,6 +158,8 @@ def in_the_sandbox(bundle: dict, say) -> dict:
         result = json.loads(answer)
         if not isinstance(result["green"], bool):
             raise TypeError("green")
+        if result.get("not_checked"):  # lane D: a service beside the checks was not there
+            raise NotChecked(str(result.get("output")))
         return result
     except (ValueError, KeyError, TypeError):
         return {"green": False, "stage": "setup", "failed": [], "stages": {},

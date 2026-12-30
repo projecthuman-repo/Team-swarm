@@ -1065,6 +1065,19 @@ def test_a_worker(tmp_path):
     assert "node node_modules/wrangler/bin/wrangler.js deploy --dry-run" in runs(got)[-1]
 
 
+def test_services_and_their_settings(tmp_path):
+    got, _ = proposed(tmp_path, {
+        "package.json": '{"dependencies": {"pg": "8", "ioredis": "5"}}',
+        ".env.example": "DB_URL=postgres://u:p@localhost:5432/app?sslmode=disable\n# X=nats://x\n"
+        "NATS_SERVERS='nats://localhost:4222'\nPORT=3000\n",
+        "compose.yaml": "services:\n  s3:\n    image: minio/minio:latest\n"})  # fmt: skip
+    services = got["services"]
+    assert services["postgres"]["env"]["DB_URL"] == (
+        "postgres://{user}:{password}@{host}:{port}/{database}?sslmode=disable")  # fmt: skip
+    assert services["nats"]["env"]["NATS_SERVERS"] == "nats://{host}:{port}"
+    assert set(services) == {"postgres", "nats", "valkey", "seaweedfs"}
+
+
 def test_what_the_repository_stands_on_is_allowed(tmp_path):
     got, text = proposed(tmp_path, {"package.json": '{"dependencies": {"express": "5"}}'})
     assert got["canon"] == {"allow": ["Express"]} and "against conventions/canon.toml" in text

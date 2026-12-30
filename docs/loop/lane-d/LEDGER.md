@@ -26,3 +26,13 @@ Every file, command, variable or default this lane touched. Nothing is removed.
 | `deploy/Containerfile.agent`, `.dockerignore` | extended | D1 — the lock and the two modules travel in the agent image |
 | `conventions/licensing.md` | extended | D1 — one row for each tool that ends in an image |
 | `tests/test_lane_d_toolchain.py`, `tests/fixtures/toolchains/`, `tests/fixtures/conftest.py` | new | D1 |
+| `.swarm/checks.toml` | extended | D2 — `[services]`; a profile without it is judged as before (proof `alone`) |
+| `deploy/services/services.toml`, `deploy/services/serve.py`, `deploy/Containerfile.services`, `deploy/compose.services.yaml`, `scripts/services.sh`, `scripts/services_lib.sh`, `agent/services.py` | new | D2 — PostgreSQL 16 with pgvector and Apache AGE, Valkey, NATS, SeaweedFS, Apicurio, OpenBao beside the checks; the images are `swarm-check-*:dev`, made on this machine |
+| `CHECK_SERVICES` | new | D2 — which of them run; `make add-repo` writes it from the profile; **unset = none, as before** |
+| `CHECK_SERVICES_MEM_LIMIT`, `CHECK_SERVICES_TMPFS_SIZE` | new | D2 — the limits of each |
+| `make check-services` | new | D2 — start or refresh them by hand; `DOWN=1` takes them away |
+| `agent/strays.py` | new | D2 — a program a command left running ends with it; **only where a profile names services**, elsewhere as before |
+| `scripts/add_repo.sh`, `scripts/escalation_lane.sh`, `scripts/forgejo_gates.sh`, `scripts/triage_lessons.py` | extended | D2 — a marked line each: start the services, hand their sockets on, pass over a run that was no verdict |
+| `agent/sandbox.py`, `agent/candidates.py`, `agent/ci_sandbox.py`, `agent/ci_checker.py`, `agent/gate_entry.py`, `agent/sealed_gate.py`, `agent/pull_requests.py` | extended | D2 — every run of a profile's tests has the services beside it; without them there is no verdict |
+| `deploy/images.lock`, `conventions/licensing.md` | extended | D2 — Apache AGE; the services' rows |
+| `tests/test_lane_d_services.py`, `tests/test_lane_d_strays.py`, `tests/fixtures/services/` | new | D2 |

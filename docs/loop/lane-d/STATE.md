@@ -7,7 +7,7 @@ The verdict is `make lane-d-check`, never this table. Branch `feature/stack`, fr
 |---|---|---|
 | D0 | orientation, the lane's check | done |
 | D1 | toolchains | done |
-| D2 | services beside the checks | open |
+| D2 | services beside the checks | done |
 | D3 | PHC's eight stack shapes | open |
 | D4 | the stack canon as data | done |
 | D5 | a supported Forgejo | open |

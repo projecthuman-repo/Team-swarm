@@ -68,3 +68,41 @@ machine. A change of an agent cannot reach it, because the file is read at the b
 GPU libraries are gigabytes that no check here can use. `profile-init` proposes the list,
 the profile shows it, and the build prints it. What imports such a library without a guard
 is red, which is the truth about that machine.
+
+## LD-008 — A service has no network, and a socket is its only door (D2)
+
+The charter asks for a network without egress. A private network still has neighbours: two
+runs at once would meet there, and compose makes it on whatever address range the machine
+has left. So each service runs with `network_mode: none`, and the gate reaches it through a
+unix socket in a volume that is mounted read-only beside the gate. The gate listens on
+`127.0.0.1` and passes on; tests see an ordinary address. From inside a service nothing at
+all answers, which is more than the row asks.
+
+## LD-009 — New for each run means a lease (D2)
+
+A gate container cannot start containers (that would need the runtime's socket), and a fresh
+container per run costs seconds. So a service waits, ready, for one run: the gate holds a
+connection for as long as it needs it, and when it lets go the container ends itself and the
+runtime starts a new one with nothing in it (its data are on a tmpfs). One run at a time;
+others wait. The wait is not part of a check's time limit.
+
+## LD-010 — The process that guards a service is not the service's user (D2)
+
+A test may be a superuser in Postgres and start programs there. In the first version such a
+program could take the socket and serve the next run. Now the container's process 1 empties
+the folder of the socket as one user, runs the service as another, gives up what it had as
+root before the first byte from outside, and ends the container when the run ends.
+
+## LD-011 — What a command leaves running ends with it, where there are services (D2)
+
+A daemon left by one check could hold a service of the next. Each gate becomes the parent of
+what its commands leave behind (Linux's child subreaper) and ends it. That makes a check that
+relies on a daemon from the check before red in every gate, where it used to differ from gate
+to gate. A profile without services keeps the behaviour of 4.4.
+
+## LD-012 — No service is no verdict (D2)
+
+A test that fails because Postgres is not there says nothing about the change. So this is
+never red and never green: the agent's task is tried again, the pull request keeps no
+verdict and the reason is in the log, the escalation lane stops. A change that shuts a
+service down from its own test therefore is never judged; it is never merged either.

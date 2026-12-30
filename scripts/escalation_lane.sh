@@ -38,6 +38,7 @@ export OLLAMA_API_BASE="${OLLAMA_API_BASE:-http://localhost:11434}"
 # Q16 (C17): the agents' image from deploy/.env reaches the sealed gate too
 AGENT_IMAGE="${AGENT_IMAGE:-$(./scripts/dotenv_value.sh AGENT_IMAGE)}"
 if [ -n "$AGENT_IMAGE" ]; then export AGENT_IMAGE; else unset AGENT_IMAGE; fi
+export CHECK_SERVICES="${CHECK_SERVICES-$(./scripts/dotenv_value.sh CHECK_SERVICES)}" # lane D
 
 ensure_gate_image() {
   [ "${ESCALATION_GATE:-container}" = container ] || return 0

@@ -39,10 +39,11 @@ COPY scripts/ scripts/
 COPY skills/ skills/
 COPY conventions/ conventions/
 COPY deploy/images.lock deploy/images.lock
-# what a checks profile may name (PHC-fit round, D1)
+# what a checks profile may name (PHC-fit round, D1 and D2)
 COPY deploy/tools.lock deploy/tools.lock
 COPY deploy/tools/ deploy/tools/
 COPY deploy/target/place_tools.py deploy/target/place_tools.py
+COPY deploy/services/services.toml deploy/services/services.toml
 COPY AGENTS.md identity.md user.md guardrails.md karpathy-guidelines.md .aider.conf.yml ./
 
 # The home is a tmpfs at run time (deploy/compose.yaml). Docker gives that mount

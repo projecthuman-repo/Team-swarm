@@ -27,7 +27,7 @@ RECENT = 200  # the most recently triaged tasks looked at per pass
 
 
 def fetch(token: str, path: str):
-    """GET a Forgejo 11 API path of the swarm's repository."""
+    """GET a Forgejo API path of the swarm's repository."""
     import requests
 
     from agent.forgejo_issues import _headers, _repo

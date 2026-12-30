@@ -51,6 +51,11 @@ allow = ["Express"]              #   it may add this, which the canon avoids
 #[[canon.entry]]                 #   or an entry of its own, in the same form; one with the
 #name = "cache"                  #   name of one there replaces it
 
+[services]                       # optional: beside the tests, new for each run: postgres,
+nats = {}                        #   valkey, nats, seaweedfs, apicurio, openbao
+[services.postgres.env]          #   with settings of your own, or `postgres = {}` for the
+DATABASE_URL = "postgresql://{user}:{password}@{host}:{port}/{database}"  # usual ones
+
 [toolchain]                      # what the target image needs (Q8): node, python, and a
 node = "22"                      #   tool of deploy/tools.lock by the version it begins with:
 buf = "1"                        #   bun deno buf protoc opa semgrep supabase wrangler kyverno
@@ -87,6 +92,14 @@ red. Timings: `tasks.gate_stage1_ms` (fast), `tasks.gate_types_ms`,
 `tasks.gate_stage2_ms` (full + `verify_cmd`). The escalation lane's sealed
 gate (R15) reads the same file from the same base commit inside its
 container. `SWARM_CHECKS_PROFILE=0` ignores the file: the gate before Q5.
+
+The services of `[services]` are there for the full stage, `verify_cmd` and every other run
+of the tests, not for fast and types: containers without a network, reached through a
+socket on 127.0.0.1, one run at a time, with the settings `env` names (PHC-fit round, D2;
+docs/STACKS.md). The commands of the full stage share them, in their order, so one can
+prepare what the next uses; `verify_cmd` and each other run begins with new, empty ones.
+`make add-repo` starts those the profile on `integration` names. A service that is not
+there is never green: the task is tried again, a pull request has no verdict.
 
 `tests.run` with pytest: a bug fix's new test files (only the Python ones)
 must fail on the base with exit 1 — a collection or usage error is not a

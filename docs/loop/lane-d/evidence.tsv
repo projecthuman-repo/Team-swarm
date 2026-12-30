@@ -2,3 +2,8 @@
 D0 tests	PASS	7811de3d56dbdae07f8ebf530a94f0d302376cc4	77	2026-12-29T23:10:35Z
 D4 tests	PASS	03d075ea8e7cc1876856573614f06143eb6546cf	21	2026-12-30T00:57:07Z
 D4 the canon turns a real gate red and an override turns it green	PASS	03d075ea8e7cc1876856573614f06143eb6546cf	11	2026-12-30T00:57:18Z
+D1 tests	PASS	46f724baa8d7170d5be73bfa054f79cd248034af	30	2026-12-30T02:07:33Z
+D1 a tool with a wrong checksum fails the build	PASS	46f724baa8d7170d5be73bfa054f79cd248034af	51	2026-12-30T02:08:24Z
+D1 every tool answers in its image	PASS	46f724baa8d7170d5be73bfa054f79cd248034af	141	2026-12-30T02:10:45Z
+D1 a containerfile is built on the agent image and checked	PASS	46f724baa8d7170d5be73bfa054f79cd248034af	123	2026-12-30T02:12:48Z
+D1 an image built with none of this is what it was	PASS	46f724baa8d7170d5be73bfa054f79cd248034af	21	2026-12-30T02:13:09Z

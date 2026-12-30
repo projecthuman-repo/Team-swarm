@@ -139,3 +139,54 @@ runs without a network.
 the manifests, lockfiles, policies, rules and migrations it finds (`scripts/profile_stack.py`).
 What no check here can do, native mobile builds or anything on a GPU, it says in a comment at
 the head of the profile.
+
+## Services: what runs beside the tests
+
+`[services]` of a profile names them; each comes with its usual settings, or with those `env`
+gives. `make profile-init` proposes them from the packages, the settings' example
+(`.env.example`) and the compose files.
+
+| name | what | its settings, when the profile gives none |
+|---|---|---|
+| `postgres` | PostgreSQL 16 with pgvector and Apache AGE | `DATABASE_URL`, `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` |
+| `valkey` | Valkey 9 | `VALKEY_URL` |
+| `nats` | NATS with JetStream | `NATS_URL` |
+| `seaweedfs` | SeaweedFS, over S3 | `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` |
+| `apicurio` | Apicurio Registry 3, in memory | `APICURIO_URL`, `SCHEMA_REGISTRY_URL` |
+| `openbao` | OpenBao in dev mode | `BAO_ADDR`, `BAO_TOKEN`, `VAULT_ADDR`, `VAULT_TOKEN` |
+
+```toml
+[services]
+nats = {}
+[services.postgres.env]            # settings of the repository's own names
+DB_URL = "postgresql://{user}:{password}@{host}:{port}/{database}?sslmode=disable"
+```
+
+- **New for each run.** The full stage has them, and its commands share them in their order: one
+  may migrate, the next test. The verify command and each other run of the tests has new, empty
+  ones. One run at a time holds a service; another waits its turn.
+- **No network.** Each is a container without any network, not even a private one. A gate reaches
+  it through a unix socket in a volume it can only read, and finds it on `127.0.0.1`, on the
+  usual port or, where that is taken, on another: the settings say which, so tests have to read
+  them. The passwords are fixed and in the open: nothing in there is anybody's.
+- **Not a run's to change.** The code under test may do as it likes inside a service (through
+  Postgres it can start programs there). So the service runs as another user than the process
+  that guards it and its socket, and both end with the run. In a repository with services, what
+  a command leaves running ends with that command, in every gate: a check that needs a daemon
+  of its own starts it itself (`sh -c "…"`), and does not leave it to the next one.
+- **No verdict without them.** A service that is not there, or that ends before the run does,
+  makes the agent's task try again, leaves a pull request without a verdict, stops the
+  escalation lane's push with that reason, and makes `make add-repo` say what is missing. So does
+  a time limit that was spent on waiting for other runs, and a test that shuts a service down.
+- **Which run:** `make add-repo` writes `CHECK_SERVICES` into `deploy/.env` from the profile on
+  `integration`, builds and starts those, and takes the others away. `make check-services` does
+  it by hand (`CHECK_SERVICES=postgres,nats`, or `DOWN=1`). A profile that names another service
+  later needs `make add-repo` again. `CHECK_SERVICES_MEM_LIMIT` and `CHECK_SERVICES_TMPFS_SIZE`
+  are the limits of each.
+- **On Kubernetes** there are none yet: the sockets are this compose project's volumes. A profile
+  that names services is not judged there.
+
+**A further service, or another version:** a table in `deploy/services/services.toml` (its head
+explains each key), a stage of the same name in `deploy/Containerfile.services` with its image
+in `deploy/images.lock` and its licence in `conventions/licensing.md`, and `check-<name>` in
+`deploy/compose.services.yaml`. `tests/test_lane_d_services.py` says what is missing.

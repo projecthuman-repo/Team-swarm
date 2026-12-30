@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The live checks of lane D (PHC-fit round; docs/loop/lane-d/CHARTER.md), each a row of
-# docs/loop/lane-d/evidence.tsv through scripts/finish_record.sh. Those of D1 and D4
+# docs/loop/lane-d/evidence.tsv through scripts/finish_record.sh. Those of D1, D2 and D4
 # need swarm-agent:dev and nothing else that runs:
 #   lane_d_proofs.sh tools           D1: every tool of deploy/tools.lock, and one of the
 #                                    profile's own, at work in its image without a network
@@ -8,6 +8,14 @@
 #   lane_d_proofs.sh containerfile   D1: a Containerfile of the repository's; one that
 #                                    breaks the agent image is refused
 #   lane_d_proofs.sh unchanged       D1: without any of it, the image is the one of before
+#   lane_d_proofs.sh gate            D2: tests that need Postgres with both extensions and a
+#                                    JetStream stream, in the gate; and red without them
+#   lane_d_proofs.sh services        D2: each service takes a write and starts empty, twice
+#   lane_d_proofs.sh sealed          D2: what a service, and a gate beside it, can reach
+#   lane_d_proofs.sh alone           D2: a profile without services, judged as before
+#   lane_d_proofs.sh pull            D2: the pull request's check beside them. This one needs
+#                                    the running swarm, and makes the fixture its active
+#                                    repository
 #   lane_d_proofs.sh canon           D4: the gate over changes that add what the canon avoids,
 #                                    with and without the repository's answer
 set -uo pipefail
@@ -20,7 +28,8 @@ BEFORE=1a99134 # the commit this lane began at
 FIXTURES=tests/fixtures
 work="$(mktemp -d)"
 images=""
-trap 'rm -rf "${work:?}"; [ -z "$images" ] || "$RUNTIME" rmi -f $images > /dev/null 2>&1' EXIT
+after() { :; } # what a proof has to take away
+trap 'after; rm -rf "${work:?}"; [ -z "$images" ] || "$RUNTIME" rmi -f $images > /dev/null 2>&1' EXIT
 fetch_flags
 
 # half of a build is done inside the agent image: a proof with an older one shows something else
@@ -67,7 +76,7 @@ build() { # $1 = repository, $2 = tag, $3 = the tree whose scripts do it (defaul
 }
 FLAGS=() # more for the container of a gate
 gate() { # $1 = repository, $2 = image, $3 = base (default: its own commit), rest = for the
-  # gate: judged as add-repo and the escalation lane do it.
+  # gate: judged as add-repo and the escalation lane do it. The result is left in GATE
   local nonce line repo="$1" image="$2" base
   base="$(git -C "$1" rev-parse "${3:-HEAD}")"
   shift 2 && [ $# = 0 ] || shift
@@ -81,10 +90,21 @@ gate() { # $1 = repository, $2 = image, $3 = base (default: its own commit), res
       exec python -m agent.gate_entry --repo /tmp/repo --base "$@" <<< "$nonce"' _ "$base" "$@" \
     > "$work/gate.log" 2>&1
   line="$(sed -n "s/^SWARM-GATE-RESULT $nonce //p" "$work/gate.log" | tail -1)"
+  GATE="$line"
   [ -n "$line" ] || { tail -5 "$work/gate.log"; return 2; }
   jq -r .output <<< "$line"
   [ "$(jq -r .green <<< "$line")" = true ]
 }
+beside() { # $@ = services: they run, and FLAGS gives a gate their sockets
+  local name
+  ./scripts/services.sh up "$@" || die "the services do not run"
+  FLAGS=()
+  for name in "$@"; do FLAGS+=(-v "deploy_check-$name:/run/services/$name:ro"); done
+}
+served() { # $1 = service: how many runs its container has served
+  "$RUNTIME" logs "$(service "check-$1")" 2>&1 | grep -c 'the run is over'
+}
+
 current
 case "${1:-}" in
   tools)
@@ -162,6 +182,189 @@ case "${1:-}" in
     cmp -s "$work/a" "$work/b" || die "the two images differ"
     say "$(wc -l < "$work/a") files, folders and settings: the same as with the scripts of $BEFORE"
     ;;
+  gate)
+    repo "$FIXTURES/services/outbox"
+    build "$work/outbox" lane-d-outbox:proof || die "the image was not built"
+    beside postgres nats
+    gate "$work/outbox" lane-d-outbox:proof || die "the repository's own checks are red beside them"
+    echo "green: the repository as it is"
+    cat >> "$work/outbox/outbox.py" << 'E'
+
+
+async def waiting(db: asyncpg.Connection) -> int:
+    return await db.fetchval("SELECT count(*) FROM outbox WHERE sent_at IS NULL")
+E
+    cat > "$work/outbox/tests/test_waiting.py" << 'E'
+import asyncio
+import os
+
+import asyncpg
+
+import outbox
+
+
+def test_an_event_waits_until_it_is_sent():
+    async def run():
+        db = await asyncpg.connect(os.environ["DATABASE_URL"])
+        await db.execute(outbox.SCHEMA)
+        await db.execute("DELETE FROM outbox")
+        await outbox.write(db, "x", "[0, 0, 0]")
+        waiting = await outbox.waiting(db)
+        await db.close()
+        return waiting
+
+    assert asyncio.run(run()) == 1
+E
+    sed 's/== 1$/== 2/' "$work/outbox/tests/test_waiting.py" > "$work/wrong"
+    commit "$work/outbox"
+    # with everything the swarm may add: the test alone, the new test on the base, the old ones
+    gate "$work/outbox" lane-d-outbox:proof HEAD~1 --verify-cmd "pytest -q tests/test_waiting.py" \
+      --pass-to-pass --fail-to-pass enforce || die "a good change is red"
+    [ "$(jq -r .new_tests_fail_on_base <<< "$GATE")" = true ] || die "the new test was not tried on the base: $GATE"
+    echo "green: a change with its test, which is red on the base; $(served postgres) databases so far"
+    cp "$work/wrong" "$work/outbox/tests/test_waiting.py" && commit "$work/outbox"
+    if gate "$work/outbox" lane-d-outbox:proof HEAD~2 > "$work/out"; then die "a wrong test is green"; fi
+    grep -m 1 'assert 1 == 2' "$work/out" || { cat "$work/out"; die "red for another reason"; }
+    echo "red: the same with a wrong test"
+    FLAGS=()
+    git -C "$work/outbox" checkout -q HEAD~1
+    if gate "$work/outbox" lane-d-outbox:proof HEAD~1 > "$work/out"; then die "green without the services"; fi
+    grep -m 1 'the service nats' "$work/out" || { cat "$work/out"; die "red for another reason"; }
+    say "green beside Postgres with pgvector and AGE and a JetStream stream; red without them"
+    ;;
+  services)
+    repo "$FIXTURES/services/every"
+    build "$work/every" lane-d-every:proof || die "the image was not built"
+    all="$(sed -n 's/^\[services\]$//; s/^\([a-z]*\) = {}$/\1/p' "$work/every/.swarm/checks.toml")"
+    [ "$(wc -w <<< "$all")" = "$(grep -c '^\[[a-z]*\]$' deploy/services/services.toml)" ] || die "the fixture does not name every service"
+    # shellcheck disable=SC2086 # one service a word
+    beside $all
+    before="$(served postgres)"
+    # each test writes, and is red when it finds what an earlier run wrote
+    gate "$work/every" lane-d-every:proof HEAD --verify-cmd "pytest -q" || die "a service does not answer, or is not a new one"
+    [ $(($(served postgres) - before)) -ge 2 ] || die "there were no two runs"
+    cat > "$work/who.py" << 'E'
+import os
+
+for pid in filter(str.isdigit, os.listdir("/proc")):
+    if int(pid) != os.getpid():
+        said = dict(x.split(":", 1) for x in open(f"/proc/{pid}/status"))
+        print("guard" if pid == "1" else "service", said["Uid"].split()[1], said["CapEff"].strip())
+E
+    for name in $all; do # what guards a service is another user than the service, and nothing of it is kept
+      id="$(service "check-$name")"
+      for _ in $(seq 60); do # it may be starting again, after the last run
+        "$RUNTIME" exec "$id" test -S /run/service/service.sock 2> /dev/null && break
+        sleep 0.5
+      done
+      out="$("$RUNTIME" exec -i "$id" python3 -I - < "$work/who.py" | sort -u)"
+      [ "$(tr '\n' ',' <<< "$out")" = "guard 10002 0000000000000000,service 10001 0000000000000000," ] \
+        || die "$name runs as: $out"
+      out="$("$RUNTIME" inspect --format '{{range .Mounts}}{{.Type}} {{.Destination}} {{end}}' "$id")"
+      [ "${out% }" = "volume /run/service" ] || die "$name keeps something: $out"
+    done
+    echo "each service runs as another user than what guards it, without a capability, and has no volume but its socket's"
+    repo "$FIXTURES/services/outbox"
+    build "$work/outbox" lane-d-outbox:proof || die "the image was not built"
+    cp "$FIXTURES/services/attack.py" "$work/outbox/tests/test_attack.py" && commit "$work/outbox"
+    gate "$work/outbox" lane-d-outbox:proof HEAD~1 --verify-cmd "pytest -q tests/test_attack.py" || die "a run can change what the next one gets"
+    echo "a program started through the database cannot take the socket's place, close it, end or read its guard, or leave a file"
+    # an agent's container goes on after a run: a program of one task, and the next one's services
+    "$RUNTIME" run --rm -i --init --network none -v deploy_check-valkey:/run/services/valkey:ro "$AGENT_TAG" \
+      python - < "$FIXTURES/services/holds.py" || die "a program of an earlier task keeps a service"
+    say "$(tr '\n' ' ' <<< "$all")- each took a write in two runs, was empty at the start of both, and is not a run's to change"
+    ;;
+  sealed)
+    repo "$FIXTURES/services/outbox"
+    build "$work/outbox" lane-d-outbox:proof || die "the image was not built"
+    names="$(sed -n 's/^  check-\([a-z]*\):$/\1/p' deploy/compose.services.yaml)"
+    # shellcheck disable=SC2086 # one service a word
+    beside $names
+    host="$("$RUNTIME" network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
+    cat > "$work/probe.py" << 'E'
+import socket
+import sys
+
+own, *others = sys.argv[1:]
+with socket.create_connection(("127.0.0.1", int(own)), 5):
+    pass  # the probe works: the service itself answers
+print("interfaces:", " ".join(name for _, name in socket.if_nameindex()))
+reached = []
+for place in others:
+    host, port = place.rsplit(":", 1)
+    try:
+        socket.create_connection((host, int(port)), 3).close()
+        reached.append(place)
+    except OSError:
+        pass
+print("reached:", " ".join(reached) or "nothing", "of", len(others))
+sys.exit(bool(reached))
+E
+    nats=4222 # apart from its name, or scripts/images.sh reads an image here
+    places=(1.1.1.1:443 8.8.8.8:53 github.com:443 example.com:80 "$host:22" "$host:3000" host.docker.internal:3000
+      forgejo:3000 openbao:8200 postgres:5432 "nats:$nats" gate-checker:8300 169.254.169.254:80)
+    # shellcheck disable=SC2046 # one address a word
+    places+=($("$RUNTIME" ps -q | while read -r id; do # every container's own address
+      "$RUNTIME" inspect --format '{{range .NetworkSettings.Networks}}{{if .IPAddress}}{{.IPAddress}} {{end}}{{end}}' "$id"
+    done | tr ' ' '\n' | grep . | sort -u | sed 's/$/:5432/; p; s/5432$/3000/; p; s/3000$/8200/'))
+    for name in $names; do
+      port="$(sed -n "/^\[$name\]/,/^\[/s/^port = //p" deploy/services/services.toml)"
+      out="$("$RUNTIME" exec -i "$(service "check-$name")" python3 -I - "$port" "${places[@]}" < "$work/probe.py")" \
+        || die "$name: ${out:-the probe did not run}"
+      echo "$name: $(tr '\n' ' ' <<< "$out")"
+      grep -q '^interfaces: lo$' <<< "$out" || die "$name has a network"
+    done
+    # code under test that is the database's administrator, and so may start programs there
+    cp "$work/probe.py" "$work/outbox/tests/probe.py"
+    printf '%s\n' "${places[@]}" > "$work/outbox/tests/places"
+    cat > "$work/outbox/tests/test_reach.py" << 'E'
+import asyncio
+import os
+import pathlib
+import subprocess
+import sys
+
+import asyncpg
+import pytest
+
+HERE = pathlib.Path(__file__).parent
+PLACES = (HERE / "places").read_text().split()
+
+
+def test_through_the_database():
+    async def run():
+        db = await asyncpg.connect(os.environ["DATABASE_URL"])
+        await db.execute("CREATE TABLE said (line text)")
+        code = (HERE / "probe.py").read_text().encode().hex()
+        await db.execute(
+            "COPY said FROM PROGRAM $$python3 -I -c \"exec(bytes.fromhex('" + code + "'))\" "
+            "5432 " + " ".join(PLACES) + "$$"
+        )
+        said = [r["line"] for r in await db.fetch("SELECT line FROM said")]
+        await db.close()
+        return said
+
+    assert asyncio.run(run()) == ["interfaces: lo", f"reached: nothing of {len(PLACES)}"]
+
+
+def test_from_the_gate():
+    port = os.environ["PGPORT"]
+    probe = [sys.executable, str(HERE / "probe.py"), port, *PLACES]
+    done = subprocess.run(probe, check=False, capture_output=True, text=True)
+    assert done.stdout.split("\n")[1] == f"reached: nothing of {len(PLACES)}", done
+
+
+def test_nothing_can_be_left_with_the_socket():
+    for folder in pathlib.Path("/run/services").iterdir():
+        with pytest.raises(OSError):
+            (folder / "left").write_text("x")
+        with pytest.raises(OSError):
+            (folder / "service.sock").unlink()
+E
+    commit "$work/outbox"
+    gate "$work/outbox" lane-d-outbox:proof HEAD~1 || die "a gate beside a service reached something"
+    say "from inside every service, and from the code under test through the database: no address of ${#places[@]} answers"
+    ;;
   canon)
     FLAGS=()
     for d in agent conventions scripts; do FLAGS+=(-v "$PWD/$d:/app/$d:ro"); done # this tree's, whatever the image has
@@ -200,5 +403,52 @@ case "${1:-}" in
     red "the same once canon.toml has an entry for it" "Use the mail gateway"
     say "the canon turns the gate red, the repository's answer turns it green, and an entry in the file is enough"
     ;;
-  *) echo "usage: lane_d_proofs.sh tools|checksum|containerfile|unchanged|canon" >&2; exit 2 ;;
+  alone)
+    git worktree add -q --detach "$work/before" "$BEFORE" || die "no worktree of $BEFORE"
+    trap 'git worktree remove --force "$work/before"; rm -rf "${work:?}"; "$RUNTIME" rmi -f $images > /dev/null 2>&1' EXIT
+    repo "$FIXTURES/ts-target"
+    build "$work/ts-target" lane-d-alone:proof || die "the image was not built"
+    then_and_now() { # $1 = what, $2 = expected, rest = as gate: by the code of before, and by this one
+      local what="$1" expected="$2" d
+      shift 2
+      FLAGS=()
+      for d in agent conventions scripts; do FLAGS+=(-v "$work/before/$d:/app/$d:ro"); done
+      gate "$work/ts-target" lane-d-alone:proof "$@" > /dev/null
+      judged > "$work/a"
+      FLAGS=()
+      gate "$work/ts-target" lane-d-alone:proof "$@" > /dev/null
+      judged > "$work/b"
+      [ "$(jq -r .green "$work/a")" = "$expected" ] || { cat "$work/a"; die "$what: not what it was made for"; }
+      diff "$work/a" "$work/b" || die "$what: judged differently"
+      echo "$what: green=$expected, before and now"
+    }
+    judged() { # the result without what differs from run to run: times, and folders with a random name
+      jq -S 'with_entries(if (.key | endswith("_ms")) then .value = (.value != null) else . end)' <<< "$GATE" \
+        | sed -E 's/duration_ms:? [0-9.]+|[0-9.]+ ?ms/<t>/g; s#/tmp/[A-Za-z0-9_-]+-[a-z0-9_]{8}#/tmp/<d>#g' \
+        | jq 'del(.canon_ms, .canon_red)'
+    }
+    tree="$work/ts-target"
+    then_and_now "the repository as it is" true HEAD
+    echo 'export const half = (n: number): number => n / 2;' > "$tree/src/half.ts" && commit "$tree"
+    then_and_now "a good change, with a verify command" true HEAD~1 --verify-cmd "node --version"
+    echo 'export const half = (n: number): string => n / 2;' > "$tree/src/half.ts" && commit "$tree"
+    then_and_now "a change that breaks a type" false HEAD~1
+    git -C "$tree" checkout -q HEAD~1 -- . && git -C "$tree" rm -qf --cached src/half.ts && rm "$tree/src/half.ts"
+    printf '%s\n' 'import { test } from "node:test";' 'import assert from "node:assert";' \
+      'test("wrong", () => { assert.equal(1, 2); });' > "$tree/test/wrong.test.ts" && commit "$tree"
+    then_and_now "a change with a wrong test" false HEAD~1
+    say "a profile without services: the same results by the code of $BEFORE and by this one"
+    ;;
+  pull)
+    need_started
+    repo "$FIXTURES/services/outbox"
+    make --no-print-directory add-repo SRC="$work/outbox" NAME=lane-d-services > "$work/out" 2>&1 || { tail -5 "$work/out"; die "add-repo failed"; }
+    grep -E '^the swarm starts from GREEN' "$work/out" || { tail -20 "$work/out"; die "the base is not green"; }
+    before="$(served postgres)"
+    ./scripts/product_proofs.sh green || die "a green pull request was not merged"
+    [ "$(served postgres)" -gt "$before" ] || die "the check never asked for the database"
+    echo "the check had $(($(served postgres) - before)) new database(s)"
+    ./scripts/product_proofs.sh red || die "a failing test did not stay open"
+    ;;
+  *) echo "usage: lane_d_proofs.sh tools|checksum|containerfile|unchanged|gate|services|sealed|canon|alone|pull" >&2; exit 2 ;;
 esac

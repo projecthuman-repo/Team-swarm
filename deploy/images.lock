@@ -46,3 +46,6 @@ bufbuild/buf:1.76.0	sha256:d81ef436d89faaffda2f5241ebccc9e4a5a9c3aed626a2dab1a54
 
 # Forgejo's own runner (the local check of pull requests, P2); ran here on 2026-12-29.
 data.forgejo.org/forgejo/runner:13.3.0	sha256:99467ac759767c1e47088d766dc452d70a64cd737b077e9a374cf97927c2f015
+
+# Beside the checks (lane D, D2): Apache AGE's files for the Postgres of deploy/Containerfile.services.
+apache/age:release_PG16_1.6.0	sha256:16aa423d20a31aed36a3313244bf7aa00731325862f20ed584510e381f2feaed
