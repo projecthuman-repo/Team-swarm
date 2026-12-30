@@ -121,7 +121,7 @@ CREATE TABLE IF NOT EXISTS hosted_runs (
   engine       text NOT NULL,                      -- claude|codex
   mode         text NOT NULL,                      -- login|key
   purpose      text NOT NULL,                      -- write|repair|review|pack
-  task_id      uuid,                               -- NULL: no task's (pack-write)
+  task_id      uuid,                               -- a pack-write has one of its own, not in tasks
   model        text NOT NULL DEFAULT '',
   reserved_usd numeric(12,6) NOT NULL DEFAULT 0,   -- held while it runs; key mode
   cost_usd     numeric(12,6),                      -- as the tool reports it; NULL: still running, or lost

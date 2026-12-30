@@ -1,11 +1,11 @@
 # Lane B of the PHC-fit round: prompt packs and hosted engines
 # (docs/PACKS.md, docs/HOSTED_ENGINES.md). Included by the last line of the Makefile.
-.PHONY: lane-b-check pack-check pack pack-continue pack-status
+.PHONY: lane-b-check pack-check pack pack-continue pack-status pack-write
 .PHONY: litellm-routes litellm-smoke api-tier api-tier-stop
 
 # What is typed reaches the script as it is: make expands nothing in it. Not as variables of
 # the target: `override export` there stops GNU Make 3.81, the one a Mac has, in every target.
-ifneq ($(filter pack-check pack pack-continue pack-status engine-lane hosted-key,\
+ifneq ($(filter pack-check pack pack-continue pack-status pack-write engine-lane hosted-key,\
   $(MAKECMDGOALS)),)
 # PACK and ENGINE have defaults of other targets in the Makefile: only what is typed counts
 PACK_GIVEN := $(if $(filter command environment,$(origin PACK)),$(value PACK))
@@ -18,8 +18,10 @@ override REPO := $(value REPO)
 override FROM := $(value FROM)
 override TO := $(value TO)
 override MODEL := $(value MODEL)
+override SPEC := $(value SPEC)
+override OUT := $(value OUT)
 override PROVIDER := $(value PROVIDER)
-export FILE REPO FROM TO MODEL ANYWAY PACK_GIVEN ENGINE_GIVEN PROVIDER
+export FILE REPO FROM TO MODEL ANYWAY PACK_GIVEN ENGINE_GIVEN SPEC OUT PROVIDER
 endif
 
 # B3: the switch, and what a gate's name means to the agents, reach the local check
@@ -52,6 +54,9 @@ down: pack-runner-gone
 .PHONY: pack-runner-gone
 pack-runner-gone:
 	-@./scripts/pack.sh runner-gone
+
+pack-write: ## draft a pack from a plan, checked, never started: SPEC=<plan or brief> [REPO=<checkout>] [OUT=<file or directory>] [ENGINE=]
+	@./scripts/pack.sh write
 
 # --- the model gateway's hosted routes (row B6; deploy/litellm/routes.toml) ----------------
 litellm-routes: ## model gateway with the hosted routes you turned on: a key in OpenBao and HOSTED_ROUTE_CAPS=<route>=<US dollars>

@@ -32,6 +32,16 @@ _AT_THE_TOP = re.compile(
 _GONE = re.compile(
     r"\b(?:no|not|never|without|none|nothing|gone|absent|missing|un\w+ed"
     r"|(?:delet|remov|dropp|retir|renam|mov|replac)ed)\b|n[’']t\b", re.I)  # fmt: skip
+# of a test or a gate only what is said of its own name counts, "`a` and `b` are deleted", "no
+# `c` is left": "`full` is green and nothing is skipped" asks for a green one
+_SPAN = "`[^`]+`"
+_NAME_GONE = re.compile(
+    rf"\bno (?:\w+ )?{_SPAN}(?: or {_SPAN})*"
+    r"(?:(?: is| are)? (?:left|there|exists?|any ?more)\b|\W*$)"
+    rf"|{_SPAN}(?:(?:,? and |, )(?:the )?(?:\w+ )?{_SPAN})*"
+    r"(?: (?:tests?|files?|gates?|checks?|is|are|was|were|has|have|been|do|does|now|both|all))*"
+    r" (?:gone|(?:delet|remov|dropp|retir|renam|mov|replac)ed|(?:not|no longer) (?:there|exists?))"
+    r"\b", re.I)  # fmt: skip
 # "all CI gates", "every named test": what the item says of all of them is looked at
 _ALL_GATES = re.compile(
     r"\b(?:all|every)\s+(?:(?:of|the|its|named|ci|pack[’']s)\s+)*gates?\b", re.I
@@ -41,11 +51,12 @@ _ALL_TESTS = re.compile(r"\b(?:all|every)\s+(?:(?:of|the|its)\s+)*named\s+tests?
 # BASE is the branch it was looked at on: "The gate <green> and <green> are green on <base>,
 # and <there> exists". Any other word is for a person
 GREEN, THERE, BASE = "\ue000", "\ue001", "\ue002"
-_ON = f"(?: (?:in|on) (?:the )?(?:tip of )?(?:branch )?{BASE})"
+_ON = f"(?: (?:in|on) (?:the )?(?:tip of (?:the )?)?(?:(?:branch )?{BASE}|{BASE} branch))"
 
 
 def _says(name: str, nouns: str, what: str) -> str:
-    one = f"(?:the )?(?:(?:named )?(?:{nouns}) )?{name}"
+    listed = f"{name}(?:(?:,? and |, ){name})*"
+    one = f"(?:the )?(?:(?:named )?(?:{nouns}) )?{name}(?: \\({listed}\\))?(?: (?:{nouns}))?"
     is_ = f"(?:(?:is|are) )?(?:(?:now|still|both|all) )?(?:{what})"
     return (f"(?:both )?{one}(?:(?:,? and |, ){one})* "
             f"(?:{is_}(?: and {is_})*{_ON}?|(?:is|are){_ON})")  # fmt: skip
@@ -85,6 +96,12 @@ def names_of(text: str, pack: Pack) -> tuple[list[str], list[str], list[str]]:
     if _ALL_TESTS.search(text):
         tests += [t.name for p in pack.prompts for t in p.tests]
     return tuple(list(dict.fromkeys(x)) for x in (tests, named, files))  # type: ignore[return-value]
+
+
+def _gone(text: str) -> set[str]:
+    """The names, in lower case, of which an item says that they are gone."""
+    text = " ".join(text.replace("**", "").lower().split())
+    return {m[2].strip() for said in _NAME_GONE.finditer(text) for m in CODE.finditer(said[0])}
 
 
 def beyond(text: str, pack: Pack) -> tuple[bool, list[str]]:
@@ -133,7 +150,7 @@ def evaluate(pack: Pack, since: str | None, forge, ask=None) -> list[dict]:
                 down = ""
     out = []
     for item, own_tests, own_gates, files in items:
-        said, bad, unknown, gone = [], False, False, bool(_GONE.search(CODE.sub(" ", item.name)))
+        said, bad, unknown, gone = [], False, False, _gone(item.name)
         for kind, names in (("test", own_tests), ("gate", own_gates)):
             for name in names:
                 ok, why = results.get((kind, name), (False, ""))
@@ -141,11 +158,11 @@ def evaluate(pack: Pack, since: str | None, forge, ask=None) -> list[dict]:
                     unknown = True
                     said.append(f"{name}: not looked at ({down or 'no result'})")
                 else:
-                    bad = bad or not ok
+                    bad = bad or not (ok or name.lower() in gone)
                     said.append(f"{name}: {why or ('green' if ok else 'red')}")
         for path in files:
             there = forge.there(path)
-            bad = bad or not (there or gone)
+            bad = bad or not (there or _GONE.search(CODE.sub(" ", item.name)))
             said.append(f"{path}: {'is there' if there else 'is not there'}")
         more, unknown_spans = beyond(item.name, pack)
         said += [f"{span}: not looked at" for span in unknown_spans if said]

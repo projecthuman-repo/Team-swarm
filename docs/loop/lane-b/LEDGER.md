@@ -63,3 +63,6 @@ switch that restores the old one.
 | `swarm-hard` issues may go to an engine lane | extended — `SWARM_HARD_ENGINE` empty: as in 4.4 | B5 |
 | `docs/HOSTED_ENGINES.md` | generated (new) | B5, B6 |
 | `tests/test_lane_b_engine*.py`, `tests/hosted_tools.py` | generated (new) | B5 |
+| `make pack-write`, `agent/packs/write.py` | generated (new) | B4 — LB-8 |
+| `scripts/lane_b_proofs.sh`, `docs/loop/lane-b/proofs/`: the live proofs of B2, B4 and B6 | generated (new) — run only when typed | B2, B4, B6 |
+| `tests/test_lane_b_packs_write.py` | generated (new) | B4 |

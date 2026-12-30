@@ -62,6 +62,17 @@ word. What came of them, beyond the single repairs: a line of more than 10,000 c
 (patterns stay linear); an unknown label does not end a list of tests, since a name too many makes a
 prompt red and one too few checks nothing; a gate is a name, never what is left of a sentence.
 
+- **The closing look** (`agent/packs/leftover.py`), at the end of the check, compares what stands in a pack
+  with what was read of it. What was lost and changes what a prompt does is a problem with its line; what
+  somebody may only have meant is a note.
+- **A setting that does not stand where it is read is a problem** when it says otherwise than what holds. For
+  the engine always: it decides whether text leaves the machine.
+- **The registry's own words bind.** Only a bare title gives way to a document that says more, and a note
+  names the places. A registry that cannot be parsed, a line of it that is not understood, and an entry of
+  `.swarm/packs.toml` without effect stop the check.
+- **A removed or excluded test** is a problem in a list of tests and a note in prose. In a plain pack a heading
+  of the second level that is no task is a problem.
+
 ## LB-7 — running a pack: rows, a runner of its own, and the pull request as the only truth
 
 `make pack` writes rows; a service (`pack-runner`, `deploy/compose.packs.yaml`) releases prompts. A
@@ -104,8 +115,14 @@ of it.
   and what a command leaves out or holds back is said.
 - **`FROM=` names the first prompt to run behind what is out.** It is "the same again" only where it names the
   first one that ran.
-  `pack_prompts.sent` holds the digest of the text that went out: a merge of a text that has been changed
-  since stops the pack and says so, instead of counting for the new one.
+- **A pack whose predecessor leaves the program does not start unasked:** it builds on work that is still
+  running. The command names `make pack-continue`. A command with several packs writes all rows before it
+  decides which one starts.
+- **A red prompt that is gone from the file is left out with `ANYWAY=1` only.** `FROM=` runs everything from
+  there on, also what was left out behind it, and the refusals say so.
+- **A test or gate counts as gone only by what is said of its own name;** in doubt the item stays not met.
+- **What was sent is kept as a digest** (`pack_prompts.sent`): a merge of a text that has been changed since
+  stops the pack and says so, instead of counting for the new one.
 - **What is no longer wanted is closed by its mark.** Every issue of a pack carries `<!-- pack:<name>/… -->`;
   the runner closes whatever is open under that name beside the one it waits for. So a run that was cut
   short between Forgejo and the database leaves nothing open for long.
@@ -120,6 +137,30 @@ of it.
   agents of the other repository. It comes back however the switch ends.
 - **An issue is asked for once.** The helper of 4.4 repeats a call three times, which makes two issues of
   one when only the answer was lost; the next look finds the first by its mark.
+
+## LB-8 — the writer gives parts, the pack is put together here
+
+A small model asked for a whole pack gets its form wrong before its content. So the writer answers in
+JSON of a given form, first the decisions and the list of prompts, then every prompt's sections, and
+`agent/packs/write.py` makes the chained pack of it: the ADR numbers are assigned between the two, and
+nothing the writer says can open or close a section. What was given is compared with what the reader
+reads back; a difference goes to the writer like any other finding of the check.
+
+- **Three rounds,** then the last draft is written with what is wrong with it in a comment. A draft with
+  that comment counts for no pack: else each failed try would take a number and be told to the next
+  writer as work that exists.
+- **`ENGINE=` that names no engine is refused.** "The strongest" may be a hosted one, and a typing error
+  must not send a plan off the machine.
+- **In doubt a decision is new.** Small models count from 1, so a number says little: an entry of the outline is
+  an existing decision only when it says that decision's title or names the ID and nothing more. A decision
+  that is there twice is seen, a lost one is not; every entry that is left out is printed.
+- **Two questions, two rules.** Which numbers are taken is asked widely: any file that looks like a pack counts.
+  Which files define rules is the registry's to say, for this command as for the check.
+- **One `make pack-write` is one task** to `HOSTED_TASK_USD`, turns, minutes and tokens.
+- **A question that Ollama cut is refused.** 0.40.25 cuts one that is too long to about half of the window and
+  says so only in its log; the command looks at the number of tokens that were read.
+- **A draft names a test for every prompt.** The reader accepts `none` from a person; from a model it is
+  the easy way out, and a prompt without a test is accepted unseen.
 
 ## LB-9 — a pack's prompt is held to its names, after the repository's own checks
 

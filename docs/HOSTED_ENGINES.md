@@ -19,6 +19,8 @@ review, `deploy/Containerfile.codex`; a lane does not use that one.
   engine reads of the repository. It can read all of the clone.
 - **`tier:api` tasks:** the task's text, the repository's guidance and the files the engine reads.
 - **`REVIEW_ROUTE`:** the task's text and the whole change.
+- **`make pack-write` with a hosted engine or route:** the plan and what is told of the repository; an
+  engine reads the checkout as well.
 
 It goes to the maker of the model and to nobody else. What the maker keeps is in its own terms: the
 `anthropic` route's model, for one, keeps what is sent to it for 30 days (`deploy/litellm/routes.toml`

@@ -13,6 +13,7 @@ ITEM = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s+)?(.*)$")
 # **Steps**, **Steps:** text, __Steps.__ text
 LABEL = re.compile(r"^\s*(?:(?:[-*+]|\d{1,3}[.)])\s+)?(\*\*|__)(.{1,60}?)\1\s*[:.—–-]?\s*(.*)$")
 PLAIN_LABEL = re.compile(r"^([A-Za-z][A-Za-z '/()-]{2,40}):(?:\s+(.*))?$")
+BRACKETS = re.compile(r"\([^()]*(?:\([^()]*\)[^()]*)*\)")  # (a word), (one (and one in it))
 # a run of backticks is closed by one of the same length, no part of a longer one
 CODE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.S)
 _NUMBER = re.compile(r"^\W*(?:\d{1,3}|[A-Za-z])[.)]\s+")  # ### 3. Steps
@@ -128,7 +129,7 @@ def plain(text: str) -> str:
 
 def words(text: str) -> str:
     """For comparing a section's name: lower case, no punctuation, no bracketed remark."""
-    text = re.sub(r"\([^)]*\)", " ", plain(text)).lower()
+    text = BRACKETS.sub(" ", plain(text)).lower()
     return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
 
 
