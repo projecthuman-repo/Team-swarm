@@ -181,10 +181,10 @@ class Forge:
             return "green", "its checks are green: a person merges it, or it is about to be"
         return "open", "its checks run" if any(words) else "waits for its checks"
 
-    def withdraw(self, pull: dict | None, comment: str) -> dict | None:
-        """Closes a pull request of an earlier try. -> it, when it is merged into
+    def withdraw(self, pull: dict | None, comment: str) -> bool:
+        """Closes a pull request of an earlier try. -> whether it is merged into
         `integration` all the same: somebody was faster."""
         if pull and pull["state"] == "open":
             self._close("pulls", pull["number"], comment)
             pull = self.pull(pull["number"], "")
-        return pull if pull and pull.get("merged") and pull["base"]["ref"] == self.base else None
+        return bool(pull and pull.get("merged") and pull["base"]["ref"] == self.base)
