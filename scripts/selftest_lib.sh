@@ -109,6 +109,11 @@ networks:
     MODEL_YAML="volumes:
   ollama: { external: true, name: deploy_ollama }"
   fi
+  # the first one's models, and no choice of its own (docs/MODELS.md)
+  GIVE+=(MODEL_AUTO=0)
+  for name in AIDER_MODEL AIDER_EDITOR_MODEL VERIFIER_MODEL VERIFIER_API_BASE MODEL_PROFILES; do
+    [ -z "$(chosen "$name")" ] || GIVE+=("$name=$(chosen "$name")")
+  done
 }
 needs_gb() { # the memory that has to be free: 3 for the second swarm, and 8 for the model
   # where nobody has loaded it yet; not on a GPU, nor beside a Mac's virtual machine

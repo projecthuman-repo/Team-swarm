@@ -184,6 +184,103 @@ else:
   fi
 }
 
+# --- the model (PHC-fit round, A1; docs/MODELS.md) ------------------------------------------
+OLLAMA_V1=http://ollama:11434/v1 # the model server for whoever speaks OpenAI's way
+bare() { local v="${1#ollama_chat/}"; echo "${v#ollama/}"; } # the tag in an engine's name for it
+model_now() { # $1 = architect | editor | review: the tag that works in that role now
+  local v
+  v="$(chosen AIDER_MODEL)" v="$(bare "${v:-$MODEL}")"
+  case "$1" in
+    editor) set -- "$(chosen AIDER_EDITOR_MODEL)" ;;
+    review) set -- "$(chosen VERIFIER_MODEL)" ;;
+    *) set -- "" ;;
+  esac
+  [ -z "$1" ] || v="$(bare "$1")"
+  echo "$v"
+}
+served_here() { # $1 = architect | editor | review: does Ollama serve that role? openai/… is another
+  # server's (vLLM), and a role that names no model asks where the engine does
+  local v
+  case "$1" in editor) v="$(chosen AIDER_EDITOR_MODEL)" ;; *) v="" ;; esac
+  if [ "$1" = review ] && [ -n "$(chosen VERIFIER_API_BASE)" ]; then
+    [ "$(chosen VERIFIER_API_BASE)" = "$OLLAMA_V1" ]
+    return
+  fi
+  case "${v:-$(chosen AIDER_MODEL)}" in openai/*) return 1 ;; esac
+}
+
+# how fast it is here
+time_limit() { # $1, $2 = tokens a second it reads and writes: seconds for one engine run
+  local run
+  # One engine run reads some 40,000 tokens and writes 8,000 (measured on small tasks,
+  # 2026-12). The code's default of 1800 s holds where that fits; where it does not,
+  # the limit is that time, in steps of ten minutes, two hours at most.
+  run="$(awk -v p="$1" -v o="$2" 'BEGIN {
+    if (p <= 0 || o <= 0) { print 7200; exit }
+    s = 600 * int((40000 / p + 8000 / o) / 600 + 0.999); print (s > 7200 ? 7200 : s) }')"
+  echo "$run"
+}
+write_limits() { # $1 = time_limit's answer: into deploy/.env, where nothing is chosen
+  [ "$1" -gt 1800 ] || return 0
+  [ -n "$(chosen TASK_TIMEOUT_S)" ] || add_setting TASK_TIMEOUT_S "$1"
+  # two runs that hit the limit end the task; time spent waiting does not count
+  [ -n "$(chosen MAX_TASK_WALL_S)" ] || add_setting MAX_TASK_WALL_S $((2 * $1))
+  [ -n "$(chosen AIDER_TIMEOUT)" ] || add_setting AIDER_TIMEOUT "$1"
+  # the checks share the processor with the model
+  [ -n "$(chosen QUALITY_CHECK_TIMEOUT_S)" ] || add_setting QUALITY_CHECK_TIMEOUT_S 900
+}
+forget_limits() { # those that were written for the model $LOCAL/speed is of, and no others:
+  # one given to make start stands there with the same mark
+  local prompt output run one
+  [ -s "$LOCAL/speed" ] || return 0
+  read -r prompt output _ < "$LOCAL/speed"
+  run="$(time_limit "$prompt" "$output")"
+  [ "$run" -gt 1800 ] || return 0
+  for one in "TASK_TIMEOUT_S $run" "MAX_TASK_WALL_S $((2 * run))" "AIDER_TIMEOUT $run" "QUALITY_CHECK_TIMEOUT_S 900"; do
+    if in_env_file "${one% *}" && ours "${one% *}" && [ "$(env_value "${one% *}")" = "${one#* }" ]; then drop_setting "${one% *}"; fi
+  done
+}
+drop_setting() { # $1 = name: its lines leave deploy/.env
+  local rest
+  rest="$(grep -vE "^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=" deploy/.env 2> /dev/null || true)"
+  { [ -z "$rest" ] || printf '%s\n' "$rest"; } > deploy/.env
+}
+measured() { # $1 = mode, $2 = tag: $LOCAL/speed is of them ("<reads> <writes> <mode> [<tag>]")
+  local mode tag
+  [ -s "$LOCAL/speed" ] && read -r _ _ mode tag < "$LOCAL/speed" || return 1
+  [ "$mode" = "$1" ] && [ "${tag:-$MODEL}" = "$2" ]
+}
+measure_model() { # $1 = mode, $2 = tag (else the engine's): how fast it is here, and time
+  # limits that fit it
+  local tag="${2:-}" url words answer prompt output
+  if [ -z "$tag" ]; then
+    served_here architect || { say "$(chosen AIDER_MODEL) is another server's: not measured"; return 0; }
+    tag="$(model_now architect)"
+  fi
+  url="$(ollama_url)"
+  if ! measured "$1" "$tag"; then
+    say "measuring the model (a minute or two on a processor)"
+    words="$(for i in $(seq 120); do printf 'line %d of a text to read. ' "$i"; done)"
+    answer="$(curl -sf --noproxy '*' -m 1200 "$url/api/generate" -d "{\"model\":\"$tag\",
+      \"prompt\":\"$words Write a short story about it.\",\"stream\":false,\"options\":{\"num_predict\":48}}")" \
+      || die "the model did not answer: $RUNTIME logs $(service ollama)"
+    number() { sed -n "s/.*\"$1\":\([0-9]*\).*/\1/p" <<< "$answer"; }
+    rate() { awk -v n="$(number "$1_count")" -v ns="$(number "$1_duration")" 'BEGIN { printf "%.1f", ns ? n * 1e9 / ns : 0 }'; }
+    forget_limits
+    # measured again when the mode or the model changes
+    [ "$tag" != "$MODEL" ] || tag=""
+    mkdir -p "$LOCAL"
+    echo "$(rate prompt_eval) $(rate eval) $1${tag:+ $tag}" > "$LOCAL/speed"
+  fi
+  read -r prompt output _ < "$LOCAL/speed"
+  say "the model reads $prompt and writes $output tokens a second"
+  write_limits "$(time_limit "$prompt" "$output")"
+}
+if [ -f scripts/models_lib.sh ]; then
+  # shellcheck source=scripts/models_lib.sh
+  . scripts/models_lib.sh
+fi
+
 # Several repositories at once (lane C). Without the file, one at a time, as in 4.4:
 # these are its answers then
 REPO_ENV=()
@@ -193,7 +290,7 @@ tasks_under_way() { # as 4.4: every task there is
   "$RUNTIME" exec "$(service postgres)" psql -U postgres -d swarm -tAc \
     "SELECT count(*) FROM tasks WHERE status IN ('pending', 'claimed', 'escalated')"
 }
-for nothing in repos_prepare repos_start repos_wait repos_line more_workers each_gate repo_key repo_env repos_map become_first; do
+for nothing in repos_prepare repos_start repos_wait repos_line more_workers each_gate repo_key repo_env repos_map repos_compose become_first; do
   eval "$nothing() { :; }"
 done
 worker_of() { echo "agent-$2"; }

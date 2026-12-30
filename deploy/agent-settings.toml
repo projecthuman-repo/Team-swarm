@@ -30,6 +30,12 @@ group = "models"
 help = "aider's editor model; empty = AIDER_MODEL"
 
 [[setting]]
+name = "MODEL_PROFILES"
+default = ""
+group = "models"
+help = "what the engine is told of a model beside its name: <aider name>|temperature|top_p|top_k|edit format|editor's edit format|reasoning tag, `;` between two; make model-use writes it from the catalogue (docs/MODELS.md); empty = Ornith's alone, as before"
+
+[[setting]]
 name = "CODEX_MODEL"
 default = ""
 group = "models"

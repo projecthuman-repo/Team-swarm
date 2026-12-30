@@ -5,5 +5,18 @@
 lane-a-check: ## PHC-fit round: decide every row of docs/loop/lane-a/ from artifacts; last line LANE-A: READY | OWNER <n> | OPEN <n>
 	@./scripts/lane_a_check.sh
 
+# --- A1: models that fit the computer (docs/MODELS.md) ---------------------------------------
+# the names of what was typed; the values go by the environment, whatever is in them
+typed-of = $(foreach v,$(1),$(if $(filter command,$(firstword $(origin $(v)))),$(v)))
+.PHONY: model-add model-use model-qualify
+model-add: ## a model the swarm does not know: TAG=<a tag of the model server, or a GGUF file> [NAME=]; refused when it does not fit here
+	@TYPED='$(call typed-of,TAG NAME)' ./scripts/models.sh add
+
+model-use: ## NAME=<name in make models> is this machine's choice [ROLE=architect|editor|review]
+	@TYPED='$(call typed-of,NAME ROLE)' ./scripts/models.sh use
+
+model-qualify: ## the ten small tasks once on NAME=, beside the same on the model in use [TASKS=<the first n>]
+	@TYPED='$(call typed-of,NAME TASKS)' ./scripts/models.sh qualify
+
 release-check: ## every lane's check, make product-check and make finish-check; last line RELEASE-CHECK: READY | OPEN <n>
 	@./scripts/release_check.sh

@@ -288,9 +288,7 @@ def test_start_stops_where_doctor_finds_something_missing(tree):
     (1000, 60, None), (40, 3.2, 3600), (20, 0.9, 7200), (0, 0, 7200),
 ])  # fmt: skip
 def test_time_limits_fit_what_was_measured(tree, prompt, output, limit):
-    text = (tree.dir / "scripts/start.sh").read_text()
-    rule = text[text.index('run="$(awk') : text.index("# --- the local check, the relay")]
-    tree.bash(f"prompt={prompt} output={output}; {rule}\n:")
+    tree.bash(f'write_limits "$(time_limit {prompt} {output})"')
     env = tree.dir / "deploy/.env"
     if limit is None:
         assert not env.exists()  # the defaults in the code stay

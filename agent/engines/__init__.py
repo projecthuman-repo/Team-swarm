@@ -141,12 +141,13 @@ def limits(budget_tokens: int, timeout_s: int) -> tuple[int, int]:
 
 def sampling(model: str) -> dict:
     """Q2's sampling for `model` as litellm keyword arguments ({} = the engine's own)."""
-    from agent.sandbox import ORNITH_TEMPERATURE, model_settings, model_settings_on
+    from agent.sandbox import model_settings, model_settings_on
 
     entries = model_settings([model]) if model_settings_on() else []
     if not entries:
         return {}
-    return {"temperature": ORNITH_TEMPERATURE, **entries[0]["extra_params"]}
+    known = {"temperature": entries[0].get("use_temperature")}
+    return {**{k: v for k, v in known.items() if v is not None}, **entries[0]["extra_params"]}
 
 
 def mini_config(guidance: str, steps: int, seconds: int, model: str) -> dict:

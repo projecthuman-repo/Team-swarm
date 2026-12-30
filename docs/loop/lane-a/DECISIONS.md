@@ -88,3 +88,30 @@ Tests of lanes B and C that changed, each because the join moved what it names: 
 migrations of lane B's contract, where the count of tasks stands (`scripts/repos_lib.sh`), the
 stand-in for the sandbox (it takes lane C's `human_head`), lane D's Containerfile in the list of the
 sealed Codex, and lane C's count of field numbers, which is of `Task` alone now.
+
+## LA-6 — Models that fit the computer (2026-12-30)
+
+- **The order is by size.** `strength` in the catalogue goes by parameters, then precision. Only the
+  default has done the swarm's tasks; the guide and the catalogue say so. `make model-qualify` measures.
+- **On the processor the default stays,** whatever the memory: each step up is slower still, and this
+  VM needs 10 to 25 minutes for a small task with the default.
+- **What a model needs** is a sum over its own file's header: weights, the window's share, the state of
+  recurrent layers, working memory, and 1 GiB that the server keeps free. The catalogue's numbers are
+  that sum for the real files; `make model-add` reads the first 64 KiB of any other from its registry.
+  The sum was not compared with a real card: there is none here.
+- **`make start` chooses once** and writes the choice down, also when it is the default. Otherwise the
+  second start would choose again, with a card that the first one's model fills.
+- **Where a card's memory is held by the model server itself** it counts as free (`/api/ps`); what
+  another program holds does not.
+- **A Mac** takes no bf16 model by itself: whether its chip computes in it was not tried.
+- **The review role** gets its server written down with its model, because the writer's may be vLLM or
+  the api tier's gateway. No review is switched on by it: `make model-use` says how.
+- **An entry without an edit format** reaches aider as `aider/extra_params`: a full entry would take
+  away what aider knows of that model.
+- `make models` keeps pulling, as in 4.4, and prints the list first.
+- The post asks for "the reviewer models the tree already documents": those are `gpt-oss:20b` and
+  `qwen2.5-coder:7b`, for the review role only.
+
+A reader found four must-fix faults and twelve smaller ones in the first version (among them: vLLM's
+model name pulled from Ollama, a second start that changed the model, the keys of a vision tower read as
+the text's). All fixed, each with a test.

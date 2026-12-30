@@ -1,0 +1,17 @@
+# Ledger of lane A
+
+What was added, what was extended, and how each thing goes back to what it was. Nothing of
+4.4 is removed. Folded into `docs/loop/LEDGER.md` at the close (A5).
+
+| what | how | row — and what restores it |
+|---|---|---|
+| `mk/lane-a.mk`, `scripts/lane_a_check.sh`, `scripts/release_check.sh`, `tests/test_lane_a_check.py`, `docs/loop/lane-a/` | generated (new) | A0 |
+| `scripts/services_lib.sh`, `tests/test_lane_a_join.py`; `CHECK_SERVICES` is worked out for all repositories that are served | generated (new) / extended | A5, LA-4 — a line of the user's own in `deploy/.env` stays |
+| packs and engine lanes for every repository that is served; `make engine-lane REPO=`; `db/migrations/028_lane_repository.sql`; `tests/test_lane_a_join_packs.py` | extended / generated (new) | A5, LA-5 — with one repository nothing differs |
+| `make start` takes the strongest model that fits a graphics card or a Mac, and writes `AIDER_MODEL` and `OLLAMA_CONTEXT_LENGTH` | extended (new default) | A1, LA-6 — `MODEL_AUTO=0` in `deploy/.env`: the product's default, as 4.4; a line of the user's own wins in any case |
+| `deploy/models.catalog.toml`, `scripts/models.sh`, `scripts/models_lib.sh`, `scripts/model_qualify.py`, `docs/MODELS.md`, `tests/test_lane_a_models.py`; `make model-add`, `model-use`, `model-qualify` | generated (new) | A1 |
+| `make models` prints the catalogue against this machine and pulls the models that are in use, not always the default | extended | A1 — with nothing chosen it pulls what it pulled |
+| `make models-bf16` pulls `ornith:9b-bf16`; the tag it had never existed. `scripts/evaluate.py` names the same | repaired | A1 |
+| `MODEL_PROFILES` (`deploy/agent-settings.toml`, `agent/sandbox.py model_settings`, `agent/engines sampling`) | extended | A1 — empty, the default: Ornith's settings alone, as before |
+| `make doctor` lists the graphics cards, what fits and the choice; `$LOCAL/speed` names the model when it is another than the default; the time limits `make start` wrote are written anew when the model or the mode changes | extended | A1 |
+| the self-test's second swarm takes the first one's model | extended | A1 |

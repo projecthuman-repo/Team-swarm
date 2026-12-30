@@ -289,8 +289,11 @@ migrate: ## apply db/migrations/*.sql in order (idempotent; optional/ is applied
 
 EMBED_MODEL ?= all-minilm
 REVIEW_MODEL ?=
-models: ## pull the default Ornith model, the embedding model (EMBED_MODEL) and, with REVIEW_MODEL=<tag>, a second model for the reviewers (Q11) into the model server (MODEL_SERVER)
-	./scripts/model_server.sh ollama pull maxwell1500/ornith-9b:Q4_K_M
+MODELS_HERE = $(shell [ ! -x scripts/models.sh ] || ./scripts/models.sh tags)
+models: ## the models that are known, against this machine (docs/MODELS.md); pulls the one in use, the embedding model (EMBED_MODEL) and, with REVIEW_MODEL=<tag>, a second model for the reviewers (Q11) into the model server (MODEL_SERVER)
+	@[ ! -x scripts/models.sh ] || ./scripts/models.sh list || true
+	$(if $(MODELS_HERE),$(foreach tag,$(MODELS_HERE),./scripts/model_server.sh ollama pull $(tag) &&) true)
+	$(if $(MODELS_HERE),@: )./scripts/model_server.sh ollama pull maxwell1500/ornith-9b:Q4_K_M
 	./scripts/model_server.sh ollama pull $(EMBED_MODEL)
 	$(if $(REVIEW_MODEL),./scripts/model_server.sh ollama pull $(REVIEW_MODEL))
 	@./scripts/images.sh models
@@ -308,7 +311,7 @@ models-35b: ## 35B MoE Q4 for 24GB+ nodes (both architect and editor roles)
 	./scripts/model_server.sh ollama pull maxwell1500/ornith-35b:Q4_K_M
 
 models-bf16: ## 9B bf16 for 48-80GB nodes (T4.5 lineup; higher fidelity)
-	./scripts/model_server.sh ollama pull maxwell1500/ornith-9b:bf16
+	./scripts/model_server.sh ollama pull ornith:9b-bf16
 
 test:
 	pytest -q

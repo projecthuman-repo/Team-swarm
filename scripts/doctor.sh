@@ -110,6 +110,34 @@ case "$mode" in
   *) missing "MODEL_SERVER=$mode means nothing" "set it to container, container-nvidia or host (deploy/.env or the shell)" ;;
 esac
 
+# --- which model ------------------------------------------------------------------------
+KIND=processor ROOM=0 BEST="" NEXT="" choice="" picks="" more_disk=0
+default_choice() { choice="$(field "$(model_row "$MODEL")" name) ($MODEL) — the product's default$1"; }
+if [ "$up" = 1 ] && [ -f scripts/models_lib.sh ] && [ -f "$CATALOG" ]; then
+  machine "$mode" "${vram:-0}"
+  ok "this machine: $MACHINE"
+  strongest
+  best="$(field "$BEST" name)"
+  if [ -n "$(chosen AIDER_MODEL)" ]; then
+    now="$(model_now architect)" row="$(model_row "$(model_now architect)")"
+    choice="$(field "$row" name)" choice="${choice:-$now} ($now)"
+    if ours AIDER_MODEL && [ "$(env_value AIDER_MODEL)" = "$(chosen AIDER_MODEL)" ]; then choice="$choice — as chosen before (deploy/.env)"; else choice="$choice — you chose it"; fi
+    # what the choice itself takes of a card is there for the next one
+    if served_here architect && [ "$(field "$BEST" strength)" -gt "$(field "$row" strength | grep . || echo 0)" ] \
+      && [ "$KIND" != processor ] && [ "$KIND" != elsewhere ]; then
+      choice="$choice. A stronger one fits: make model-use NAME=$best"
+    fi
+  elif [ "$(chosen MODEL_AUTO)" = 0 ]; then default_choice "; MODEL_AUTO=0 switches the choosing off"
+  elif [ "$KIND" = processor ]; then default_choice ", on the processor: a larger one is slower still"
+  elif [ "$KIND" = elsewhere ]; then default_choice ": the machine with the model server was not measured"
+  else
+    picks=1
+    if ! curl -sf --noproxy '*' -m 5 "$(ollama_url)/api/tags" 2> /dev/null | grep -qF "\"$(field "$BEST" tag)\""; then
+      more_disk=$(($(field "$BEST" bytes) / 1000000000 + 1))
+    fi
+  fi
+fi
+
 # --- memory and disk -----------------------------------------------------------------------
 if [ "$up" = 1 ]; then
   # what the runtime has: on a Mac that is its virtual machine
@@ -140,11 +168,20 @@ if [ "$up" = 1 ]; then
   absent 1 data.forgejo.org/forgejo/forgejo
   if [ "$mode" != host ]; then
     absent 13 ollama/ollama
-    "$RUNTIME" volume inspect deploy_ollama > /dev/null 2>&1 || need=$((need + 6))
+    # with a card the weights are those of the choice, which are not here yet
+    [ "$more_disk" -gt 0 ] || "$RUNTIME" volume inspect deploy_ollama > /dev/null 2>&1 || need=$((need + 6))
   fi
   where="$("$RUNTIME" info --format '{{.DockerRootDir}}' 2> /dev/null)"
   [ -d "$where" ] || where=. # a Mac: inside the virtual machine; its disk file is here
   free="$(df -Pk "$where" | awk 'NR == 2 { print int($4 / 1000000) }')"
+  small=6
+  ! "$RUNTIME" volume inspect deploy_ollama > /dev/null 2>&1 || small=0 # the default, as 4.4 counts it
+  if [ -n "$picks" ] && [ "$(field "$BEST" tag)" != "$MODEL" ] && [ "$free" -lt $((need + more_disk)) ]; then
+    warn "$best fits the graphics memory and not the disk: $free GB free, $((need + more_disk)) needed" \
+      "free some and make model-use NAME=$best; until then it is the product's default"
+    BEST="$(model_row "$MODEL")" best="$(field "$BEST" name)" more_disk="$small"
+  elif [ -n "$picks" ] && [ "$(field "$BEST" tag)" = "$MODEL" ]; then more_disk="$small"; fi
+  need=$((need + more_disk))
   if [ "$free" -ge "$need" ]; then ok "disk: $free GB free, about $need needed"
   else missing "disk: $free GB free, about $need needed" "free some: make disk-usage shows what containers take, make clean removes what nothing uses"
   fi
@@ -226,9 +263,21 @@ while read -r tier needs; do # agent/capacity.py's table
 done <<< "$(sed -n 's/^    "\([a-z0-9-]*\)": \([0-9_]*\),$/\1 \2/p' agent/capacity.py)"
 echo
 echo "model: $mode — $why; fits:${fits:- cpu-only (a 9B model on the processor: a small task takes 10 to 25 minutes)}"
+[ -z "$picks" ] || choice="$best ($(field "$BEST" tag)) — the strongest that fits: it needs $(need_mb "$BEST") MiB of $ROOM"
+if [ -n "$choice" ]; then
+  echo "choice: $choice"
+  echo "  fits here: $(fitting | cut -f 1 | tr '\n' ' ')(make models)"
+  if [ -n "$NEXT" ]; then echo "  the next stronger one, $(field "$NEXT" name), needs $(need_mb "$NEXT") MiB; here are $ROOM"
+  elif [ "$KIND" = gpu ] || [ "$KIND" = mac ]; then echo "  nothing in the catalogue is stronger"; fi
+fi
 echo "settings:"
 [ -n "$(chosen MODEL_SERVER)" ] || echo "  MODEL_SERVER=$mode"
 [ -n "$(chosen AGENT_IMAGE)" ] || echo "  AGENT_IMAGE=$AGENT_TAG"
+if [ -n "$picks" ]; then # written down also when it is the default: the next start finds it chosen
+  echo "  AIDER_MODEL=ollama/$(field "$BEST" tag)"
+  # the numbers are for this window; Ollama's own choice depends on the card
+  [ -n "$(chosen OLLAMA_CONTEXT_LENGTH)" ] || echo "  OLLAMA_CONTEXT_LENGTH=$(field "$BEST" window)"
+fi
 [ -z "$ssh_moved" ] || echo "  FORGEJO_SSH_PORT=$ssh_moved"
 echo "  (make start writes these and its time limits to deploy/.env; what you set there stays)"
 echo

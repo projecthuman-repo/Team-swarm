@@ -205,9 +205,11 @@ A red pull request stays open in Forgejo with the output of its check as a revie
 | `container-nvidia` | on an NVIDIA GPU, in a container | Linux, or Windows with WSL 2, with the NVIDIA Container Toolkit |
 | `host` | in the Ollama installed on the machine | a Mac, whose GPU no container can use; start Ollama before `make start` |
 
-After changing it, `make start` measures again. Limits it wrote for the old mode (the
-lines `TASK_TIMEOUT_S`, `MAX_TASK_WALL_S`, `AIDER_TIMEOUT`, `QUALITY_CHECK_TIMEOUT_S` in
-`deploy/.env`) can be deleted first; it writes new ones where they are needed.
+After changing it, `make start` measures again and writes new time limits where they are needed.
+
+**Which model runs** depends on the graphics memory: `make start` takes the strongest one that
+fits, `make models` lists them all against your machine, and `make model-use NAME=` takes another.
+[Models that fit your computer](MODELS.md) has the rest.
 
 By default the model server asks nobody for anything; `OLLAMA_NO_CLOUD=0` allows Ollama
 its own requests to `ollama.com`.

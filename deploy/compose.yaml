@@ -79,6 +79,7 @@ x-agent-base: &agent-base
     # — models
     AIDER_MODEL: "${AIDER_MODEL:-ollama/maxwell1500/ornith-9b:Q4_K_M}"
     AIDER_EDITOR_MODEL: "${AIDER_EDITOR_MODEL:-}"
+    MODEL_PROFILES: "${MODEL_PROFILES:-}"
     CODEX_MODEL: "${CODEX_MODEL:-}"
     VERIFIER_MODEL: "${VERIFIER_MODEL:-}"
     VERIFIER_API_BASE: "${VERIFIER_API_BASE:-}"

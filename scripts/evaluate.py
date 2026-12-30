@@ -66,7 +66,7 @@ DEFAULT = "default"
 # The model tags per capacity tier (Makefile: models, models-35b, models-bf16)
 TIER_MODELS = {
     "9b-q4": "ollama/maxwell1500/ornith-9b:Q4_K_M",
-    "9b-bf16": "ollama/maxwell1500/ornith-9b:bf16",
+    "9b-bf16": "ollama/ornith:9b-bf16",
     "35b-q4": "ollama/maxwell1500/ornith-35b:Q4_K_M",
 }
 # An engine that is not aider runs in its own image (Codex's lane, Q12's sealed image)

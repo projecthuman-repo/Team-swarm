@@ -10,6 +10,7 @@ metadata:
 data:
   AIDER_MODEL: "openai/Ornith-1.0-35B"
   AIDER_EDITOR_MODEL: ""
+  MODEL_PROFILES: ""
   CODEX_MODEL: ""
   VERIFIER_MODEL: ""
   VERIFIER_API_BASE: ""

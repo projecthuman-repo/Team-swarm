@@ -43,7 +43,8 @@ def targets(text):
 def test_every_make_target_named_exists(name):
     text = opening() if name == "README.md" else read(name)
     named = targets(text)
-    there = set(re.findall(r"^([a-z][a-z0-9-]*):", read("Makefile"), re.M))
+    makefiles = ["Makefile", *(f"mk/{f}" for f in os.listdir(f"{ROOT}/mk"))]
+    there = set(re.findall(r"^([a-z][a-z0-9-]*):", "\n".join(map(read, makefiles)), re.M))
     assert named and named <= there, sorted(named - there)
     if name in ("README.md", GUIDE, NOTES):
         assert {"doctor", "start", "add-repo", "task", "status", "results", "stop"} <= named

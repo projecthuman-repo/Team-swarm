@@ -137,6 +137,46 @@ def engine_env(env: dict) -> dict:
     return {**env, "PYTHONHASHSEED": "0"}
 
 
+PROFILE = ("use_temperature", "top_p", "top_k", "edit_format", "editor_edit_format",
+           "reasoning_tag")  # fmt: skip
+
+
+def model_profiles() -> dict[str, dict]:
+    """MODEL_PROFILES (scripts/models.sh writes it): name -> what the catalogue says."""
+    found = {}
+    for one in filter(None, os.environ.get("MODEL_PROFILES", "").split(";")):
+        name, *values = one.strip().split("|")
+        said = {k: v for k, v in zip(PROFILE, values, strict=False) if v}
+        found[name] = {k: float(v) if k in ("use_temperature", "top_p") else int(float(v))
+                       if k == "top_k" else v for k, v in said.items()}  # fmt: skip
+    return found
+
+
+def _known_by_aider(some: list[str], profiles: dict, names: list[str]) -> list[dict]:
+    """An entry takes the place of all that aider knows of a model — how it wants changes,
+    whether it gets the map of the repository. So for one whose catalogue entry does not say
+    how it wants changes there is none, but aider's own `aider/extra_params`, which is added
+    to whatever a model has. It is added to every model: sampling goes in only when all of
+    `names` have the same."""
+    if not some:
+        return []
+    extra = {}
+    if set(names) <= set(some) and len({str(profiles[n]) for n in some}) == 1:
+        extra = {k.removeprefix("use_"): v for k, v in profiles[some[0]].items()
+                 if k in ("use_temperature", "top_p", "top_k")}  # fmt: skip
+    if model_num_ctx():
+        extra["num_ctx"] = model_num_ctx()
+    return [{"name": "aider/extra_params", "extra_params": extra}] if extra else []
+
+
+def _profile_entry(name: str, said: dict) -> dict:
+    extra = {k: said[k] for k in ("top_p", "top_k") if k in said}
+    if model_num_ctx():
+        extra["num_ctx"] = model_num_ctx()
+    return {"name": name, **{k: v for k, v in said.items() if k not in extra},
+            "extra_params": extra}  # fmt: skip
+
+
 def model_settings(names: list[str]) -> list[dict]:
     """aider model-settings entries (its ModelSettings fields) for each Ornith
     model among `names`: the maker's sampling and reasoning tag. The edit
@@ -144,8 +184,14 @@ def model_settings(names: list[str]) -> list[dict]:
     (whole; editor-whole), kept as they are. Ollama takes top_k as an option
     (litellm maps it); an OpenAI-compatible server (vLLM) takes it outside the
     OpenAI schema, so it goes in extra_body there."""
-    entries = []
+    entries, profiles = [], model_profiles()
+    entries += _known_by_aider([n for n in dict.fromkeys(names) if n in profiles
+                                and "edit_format" not in profiles[n]], profiles, names)  # fmt: skip
     for name in dict.fromkeys(names):
+        if name in profiles:  # A1: a model of the catalogue that somebody chose
+            if "edit_format" in profiles[name]:
+                entries.append(_profile_entry(name, profiles[name]))
+            continue
         if "ornith" not in name.lower():
             continue
         extra: dict = {"top_p": ORNITH_TOP_P}

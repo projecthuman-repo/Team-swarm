@@ -7,7 +7,7 @@ each row from artifacts and never reads it. The round began on 2026-12-30 on
 | id | row | status | note |
 |---|---|---|---|
 | A0 | Start the round | code and tests committed | recorded with the others on the last code |
-| A1 | Models that fit the computer | OPEN | |
+| A1 | Models that fit the computer | code and tests committed | the live proof (a second model reviews, one task merged) is open |
 | A2 | A model server on another machine | OPEN | |
 | A3 | Machines in the cloud for bigger models | OPEN | |
 | A4 | While the lanes work | done | B, C and D said READY, G handed over part one |
