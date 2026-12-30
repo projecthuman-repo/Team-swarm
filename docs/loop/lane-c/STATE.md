@@ -26,7 +26,7 @@ then changed to "Merged". A wrong token was refused before. The token stood in
 ## Machine
 
 4 processors, 15 GB of memory, 61 GB of disk free, no GPU, Docker client 29.10.2 without a
-running daemon. uv 0.11.32 with Python 3.12 (`UV_PYTHON=3.12`); no shellcheck, no syft.
+running daemon. uv 0.11.32 with Python 3.12 (`UV_PYTHON=3.12`); syft, no shellcheck.
 The suite on the untouched code, without Postgres: 1,151 passed, 296 skipped (539 s).
 The hosts that this session needs were tested on 2026-12-30: `data.forgejo.org`,
 `registry.ollama.ai` with its file host, `deb.debian.org`, `pkg-containers.githubusercontent.com` answer;
