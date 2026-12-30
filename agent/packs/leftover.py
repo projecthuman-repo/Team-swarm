@@ -9,18 +9,21 @@ does is a problem with its line; what somebody may have meant is a note.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
+from itertools import takewhile
 
 from ingest.engine_route import LOCAL, engine_named
 
 from .acceptance import (
+    HELD,
     READERS,
     RUNNERS,
     Held,
     by_file,
-    gates_of,
     ids_in,
+    is_gate,
     is_test,
+    passes,
     reads_label,
     short,
 )
@@ -43,15 +46,44 @@ from .model import Pack, Prompt, id_key
 from .registry import Repository
 
 DEFAULT_ROLE = "backend"
-Say = Callable[[int, str], None]
 _KEY = (r"(?:(?:target|coding|agent|hosted|default|preferred|prompt|pack|its|this|the|ai)[\s_-]+)"
         r"{0,2}(?P<key>engine|tool|surface|agent|target|runs?\s+(?:with|on|in)|model|llm"
         r"|repositor(?:y|ies)|repos?|role)")  # fmt: skip
-# Engine: codex; > Engine — codex; | Engine | codex |; **R1 · Title.** Engine: codex
+# Engine: codex; > Engine — codex; | Engine | codex |; **R1 · Title.** Engine: codex; Engine
+# (required): codex; The engine must be codex
 _SAYS = re.compile(
-    rf"(?:^[\s>|*_`+(\[-]*|(?<=[.;,·|*]\s)[*_`]{{0,3}}){_KEY}[*_`]{{0,3}}"
-    r"(?P<sep>\s*(?:[:：=→]|->|[—–|])|\s-(?=\s)|\s(?:is\s)?)[\s*_`:|]*(?P<value>\S[^\n]*)",
-    re.I)  # fmt: skip
+    rf"(?:^[\s>|*_`+(\[-]*|(?:(?<=[.;:,·|*]\s)|(?<=\s\())[*_`]{{0,3}}){_KEY}[*_`]{{0,3}}"
+    r"(?:\s*\([^()]{0,40}\)|\s+for\s+(?:this|the|every|each|all)\s+\w+)?"
+    r"(?P<sep>\s*(?:[:：=→]|->|[—–|])|\s-(?=\s)|\s(?:(?:is(?: always| only)?"
+    r"|(?:must|should|has to) be|stays)\s)?)"
+    r"[\s*_`:|]*(?P<value>\S[^\n]*)", re.I)  # fmt: skip
+# the engine in the first words of a value, but not a local Postgres; and the words before it
+# that say nothing else
+_ENGINE = re.compile(
+    r"(?P<here>(?<![\w-])(?:local(?:ly)?|self-hosted)(?=[\W_]*(?:$|[^\w\s])|\s+(?:only|always"
+    r"|preferred|engine|model|one|agent|machine|inference|because|since|as|for|on|and|or|if)\b)"
+    r"|\bthis\s+(?:machine|computer)\b"
+    r"|\b(?:no|not|none|never)\s+(?:(?:an?|the|of)\s+)*(?:hosted|cloud|external)\b)"
+    r"|(?<![\w/.-])(?:claude|codex|aider|ornith)(?![\w/]|\.\w)", re.I)  # fmt: skip
+_BARRED = re.compile(r"\s+(?:(?:is|must|may|should|can|does|will)\s+)?"
+                     r"(?:not|never|cannot|forbidden)\b", re.I)  # fmt: skip
+_FILL = re.compile(
+    r"(?:\W*\b(?:use|not|never|only|must|has|to|be|the|an?|runs?|with|always|on|in|by|is|stays?"
+    r"|our|openai|anthropic)\b)*\W*", re.I)  # fmt: skip
+_CALL = re.compile(r"`[^`]*[(\"'][^`]*`")  # `run(engine="codex")`
+# `claude` or `codex`; not: `local`, `claude` is not allowed
+_CHOICE = re.compile(r"[\s:=]*`[^`]+`(?:\s*(?:[,/|]|\bor\b)\s*)+`(?![^.;]*\b(?:not|never|no)\b)",
+                     re.I)  # fmt: skip
+_ONLY = re.compile(
+    r"^(?:(?:use|only|always|must be|has to be|stays)\s+)+|\s+(?:only|always)$", re.I
+)
+# the first directory of a part of this repository
+_PART = re.compile(r"(?:packages|apps?|libs?|services|src|modules|crates|pkg|internal|components"
+                   r"|docs|tests?)/", re.I)  # fmt: skip
+# the head of a column that names prompts, and a sentence that says how one runs
+_OF_PROMPTS = re.compile(r"\b(?:prompts?|tasks?|titles?|pr)\b|^\W*(?:no|nr)?\W*$", re.I)
+_RUNS = re.compile(r"\b(?:prompts?|packs?|tasks?|runs?|settings|needs?|here)\b"
+                   r"|^\W*(?:engine|model|use)\b", re.I)  # fmt: skip
 _COLUMN = re.compile(_KEY, re.I)
 _MODEL = re.compile(
     r"(?:claude|gpt|codex|o\d|opus|sonnet|haiku|fable|gemini|gemma|llama|mistral|mixtral|devstral"
@@ -72,12 +104,27 @@ _ACCEPTS = re.compile(r"\b(?:accept\w*|tests?|gates?|verif\w+|definition of done
 _ABOUT_IDS = re.compile(r"\b(?:constraint|invariant)s?\b")
 _ORDERS = re.compile(r"\b(?:respect|obey|honou?r|observe|bound by|binding|must hold|keep in mind"
                      r"|stick to|comply with)\b", re.I)  # fmt: skip
-_GATES = re.compile(
-    r"\bgates?\b|\bCI\b|^\W*(?:\w+\s+){0,2}(?:checks?|jobs?|stages?|pipeline)\s*[:—–]", re.I
+# a sentence that lists what has to be green, and the words of one that does nothing else
+_SPEAKS = re.compile(r"(?<!feature )(?<!feature-)\bgates?\b|\bCI\b|\brequired (?:check|job)s?\b"
+                     r"|^\W*(?:\w+\s+){0,2}"
+                     r"(?:checks|jobs|stages|pipeline)\s*[:—–]", re.I)  # fmt: skip
+_TALK = set(
+    "the a ci gate gates check checks job jobs stage stages pipeline required blocking our all both"
+    " and or also too then plus as well is are be must have has to stay stays still again remain"
+    " remains green pass passes passing in of this prompt none".split()
 )
-_LISTED = re.compile(r"\bgates?\b\s*[(:—–-]?\s*(\w[\w-]*)((?:,\s*\w[\w-]*)+\))?", re.I)
+_JOBS = {"job", "jobs", "check", "checks", "stage", "stages", "pipeline"}
+_USUAL = {"lint", "unit", "types", "typecheck", "format", "contract", "e2e", "integration", "smoke"}
 _STAGES = {"fast", "types", "full"}  # of every repository's profile
-_BRANCHES = {"integration", "main", "master", "develop", "staging", "production", "true", "false"}
+_ONE = rf"(?:{HELD}|[A-Za-z][\w-]*)"
+_AND = r"(?:\s*(?:[,/+&|→]|->)\s*(?:(?:and|or|then)\s+)?|\s+(?:and|or|then|plus)\s+)"
+_CALLED = (r"(?<!feature )(?<!feature-)\b(?P<gate>gates?|(?:CI|required)\s+(?:jobs?|checks?"
+           r"|stages?))\b")  # fmt: skip
+_SOME = rf"(?P<names>\b{_ONE}(?:{_AND}{_ONE}){{0,20}})".replace(r"\b", r"(?<![\w-])", 1)
+_REST = r"(?=(?P<rest>.{0,200}))"
+_BEHIND = re.compile(rf"{_CALLED}(?:\s+are\b)?\s*[:(=→—–-]*\s*{_SOME}{_REST}", re.I)
+_BEFORE = re.compile(rf"{_SOME}\s+{_CALLED}{_REST}", re.I)
+_EACH = re.compile(rf"{HELD}|(?<![\w-])(?!(?:and|or|then|plus)\b)[A-Za-z][\w-]*", re.I)
 _NOT = re.compile(r"\b(?:no|not|never|without|except)\b|n[’']t\b", re.I)
 _VAGUE = re.compile(r"\btests?\s+`((?:\w+_\w*|[^`/.]+ [^`/.]+))`", re.I)  # the test `adds up`
 
@@ -99,19 +146,39 @@ def look(pack: Pack, repository: Repository | None) -> None:
 # --- where a prompt runs ------------------------------------------------------------------
 
 
-def _names_one(key: str, value: str) -> str:
+def _engine_in(value: str, prose: bool) -> str:
+    """The engine the first words of a value name (`local only`, `the local model`), or “not
+    codex”. `prose`: these words may say something else than which engine it is."""
+    value = " ".join(value.split())[:200]
+    near, at = len(" ".join(value.split()[:4])) + 1, 0
+    no: list[str] = []
+    for m in _ENGINE.finditer(value):
+        between, at = value[at : m.start()], m.end()
+        if m.start() > near or not (prose or no or _FILL.fullmatch(between)):
+            break
+        name = LOCAL if m["here"] else engine_named(m[0]) or ""
+        if not (_NOT.search(between) or between.endswith(" but ") or _BARRED.match(value, at)
+                or no and re.fullmatch(r"\W*(?:or|nor|and)?\W*", between)):  # fmt: skip
+            return name
+        no.append(name)
+    return f"not {' or '.join(no)}" if no else ""
+
+
+def _names_one(key: str, value: str, prose: bool = False) -> str:
     """The engine, the model, the repository or the role a value names, or ""."""
     value = re.sub(r"[*`]", "", value).strip(" |_.)]")
-    first = re.split(r"\s+\(|\s+[—–|·-]\s+|[;,]\s|\.\s|\s*\|", value)[0].strip()
-    word = (first.split() or [""])[0]
     if key == "engine":
-        return engine_named(first) or (engine_named(word) if word.lower() != LOCAL else "") or ""
+        return _engine_in(value, prose)
+    first = re.split(r"\s+\(|\s+[—–|·-]\s+|[;,]\s|\.\s|\s*\|", value)[0].strip()
+    first = _ONLY.sub("", first)
+    word = (first.split() or [""])[0]
     if key == "model":
         return m[0] if (m := _MODEL.match(first)) and not _SOURCE.search(word) else ""
     if key == "role":
         return first.lower() if first.lower() in ROLES else ""
     one = word if "/" in word else first
-    return one if _REPO.match(first) and not _SOURCE.search(word) else ""
+    named = _REPO.match(first) and not _SOURCE.search(word) and not _PART.match(word)
+    return one if named else ""
 
 
 def _key(text: str) -> str:
@@ -132,6 +199,8 @@ def _in_force(pack: Pack, prompt: Prompt | None, key: str, repository: Repositor
 
 
 def _same(key: str, said: str, holds: str) -> bool:
+    if said.startswith("not "):
+        return holds not in said[4:].split(" or ")
     if key == "repository":
         said, holds = (re.sub(r"(?:\.git)?/?$", "", x).rsplit("/", 1)[-1] for x in (said, holds))
     return said.lower() == holds.lower()
@@ -141,8 +210,8 @@ def _settings(pack: Pack, repository: Repository | None, skip: set[int]) -> None
     """A line that sets an engine, a model, a repository or a role and was not read there:
     only what holds anyway may be said again."""
     lines = pack.lines
-    columns: dict[int, str] = {}
     text = _text_lines(pack) - skip - pack.settings
+    table = 0  # the line below the last table that was read as one
     owner = {i: p for p in pack.prompts for i in range(p.line - 1, p.span.stop)}
     for i in sorted(text):
         line, h = lines[i], heading(lines[i])
@@ -150,29 +219,33 @@ def _settings(pack: Pack, repository: Repository | None, skip: set[int]) -> None
             line = re.sub(r"[(\[]|\s[—–-]\s", ". ", h[1])
         elif re.search(r"[:：][\s*_]*$", line):  # Engine:, and codex on the next line
             line += " " + next((x.strip(" -*+") for x in lines[i + 1 :] if x.strip()), "")
-        row = line.lstrip().startswith("|")
-        if not row:
-            columns = {}
-        elif i + 1 < len(lines) and RULER.match(lines[i + 1]):
-            columns = {n: _key(m["key"]) for n, cell in enumerate(cells(line))
-                       if (m := _COLUMN.fullmatch(plain(cell)))}  # fmt: skip
-        elif columns and not RULER.match(line):
-            _row(pack, repository, i, columns)
+        if i < table:
             continue
+        if line.lstrip().startswith("|") and i + 1 < len(lines) and RULER.match(lines[i + 1]):
+            table = _table(pack, repository, i)
+        line = _CALL.sub(" ", line)
         for m in _SAYS.finditer(line):
             key, value = _key(m["key"]), m["value"]
-            one = _names_one(key, value)
+            one = _names_one(key, value, prose=m["key"].lower() == "engine")
             if m["sep"].strip() in ("", "is") and (
                     m.start() or plain(value).strip(" .)]").lower() != one.lower()):  # fmt: skip
                 one = ""  # engine codex
+            if _CHOICE.match(line, m.end("sep")):
+                one = ""
             if one and not _same(key, one, _in_force(pack, owner.get(i), key, repository)):
                 # Agent: Claude writes the first draft
                 rest = re.split(r"[.;,(|]\s", value)[0].split()[len(one.split()) :]
                 prose = len(rest) > 3 and m["key"].lower() != "engine"
-                _too_low(pack, i + 1, key, one, pack.note if prose else pack.problem)
+                a_word = key == "repository" and re.fullmatch(r"[\w.-]+", one)  # `orders`
+                # `engine: codex` in the file is refused; it prints the row (engine: codex)
+                before = line[: m.end("sep")]
+                quoted = before.count("`") % 2 and re.search(
+                    r"`\W*\b(?!(?:only|always|for|because|since|as|please)\b)", value)  # fmt: skip
+                aside = line[: m.start()].endswith("(")
+                _too_low(pack, i + 1, key, one, sure=not (prose or a_word or quoted or aside))
     for at, name, value in pack.unused:
-        m = _COLUMN.fullmatch(re.sub(r"[_-]", " ", name.lower()).removesuffix(" id"))
-        one = _names_one(key := _key(m["key"]), value) if m else ""
+        known = _COLUMN.fullmatch(re.sub(r"[_-]", " ", name.lower()).removesuffix(" id"))
+        one = _names_one(key := _key(known["key"]), value) if known else ""
         if one and not _same(key, one, _in_force(pack, None, key, repository)):
             _too_low(pack, at, key, one)
         else:
@@ -182,30 +255,47 @@ def _settings(pack: Pack, repository: Repository | None, skip: set[int]) -> None
             inner = [x for x in lines[prompt.span.start + first + 1 : prompt.span.start + last]
                      if x.strip()]  # fmt: skip
             sets = [(key_of(x), x.partition(":")[2]) for x in inner]
+            above = lines[prompt.span.start : prompt.span.start + first]
+            said = next((x for x in reversed(above) if x.strip()), "")
+            runs = _RUNS.search(CODE.sub(" ", said)) and not re.search(r"\.\w+`", said)
+            if re.search(r"\w\W.*:\W*$", said) and not runs:
+                continue  # The default of the config file becomes:; Write `config.yaml`:
             if inner and all(k in (*SETS, "role") and _names_one(k, v) for k, v in sets):
                 _too_low(pack, prompt.span.start + first + 1, sets[0][0], sets[0][1].strip())
 
 
-def _row(pack: Pack, repository: Repository | None, at: int, columns: dict[int, str]) -> None:
-    """A row of a table with a column of engines: what it says of its prompt, or of any."""
-    row = [plain(cell) for cell in cells(pack.lines[at])]
-    first = row[0].lower()
-    called = (first, re.sub(r"^(?:prompt|p)?\s*#?", "", first))
-    mine = [p for p in pack.prompts if p.number.lower() in called or p.title.lower() in called]
-    if not mine and set(columns.values()) <= {"model"}:
-        return  # a table about models
+def _table(pack: Pack, repository: Repository | None, at: int) -> int:
+    """A table with a column of engines: what each row says of its prompt, or of any. Without
+    a column of prompts one with several engines, or that begins with roles or models, is
+    about these. -> the line below it, or 0: it has no such column"""
+    head = [plain(cell) for cell in cells(pack.lines[at])]
+    columns = {n: _key(m["key"]) for n, x in enumerate(head) if (m := _COLUMN.fullmatch(x))
+               and not _names_one(_key(m["key"]), "".join(head[n + 1 : n + 2]))}  # fmt: skip
+    if not columns:
+        return 0
+    lines = takewhile(lambda line: line.lstrip().startswith("|"), pack.lines[at + 2 :])
+    rows = [[plain(cell) for cell in cells(line)] for line in lines]
+    called = [{row[0].lower(), re.sub(r"^(?:prompt|p)?\s*#?", "", row[0].lower())} for row in rows]
+    own = [[p for p in pack.prompts if names & {p.number.lower(), p.title.lower()}]
+           for names in called]  # fmt: skip
+    of_prompts = any(map(_OF_PROMPTS.search, head))
     for n, key in columns.items():
-        one = _names_one(key, row[n]) if n < len(row) else ""
-        if one and not any(_same(key, one, _in_force(pack, p, key, repository))
-                           for p in mine or pack.prompts):  # fmt: skip
-            _too_low(pack, at + 1, key, one)
+        named = [_names_one(key, row[n]) if n < len(row) else "" for row in rows]
+        about = key == "model" or not of_prompts and (
+            len({*named} - {""}) > 1 or (key == "role" and n == 0))  # fmt: skip
+        for i, one in enumerate(named if any(own) or not about else ()):
+            if one and not any(_same(key, one, _in_force(pack, p, key, repository))
+                               for p in own[i] or pack.prompts):  # fmt: skip
+                _too_low(pack, at + 3 + i, key, one)
+    return at + 2 + len(rows)
 
 
-def _too_low(pack: Pack, line: int, key: str, value: str, say: Say | None = None) -> None:
+def _too_low(pack: Pack, line: int, key: str, value: str, sure: bool = True) -> None:
     write = value if len(value.split()) == 1 else "…"
-    (say or pack.problem)(line, f"the {key} “{short(value)}” stands where it is not read: write "
-                                f"`{key.capitalize()}: {write}` right under the prompt's heading, "
-                                f"or `{key}: {write}` in the header")  # fmt: skip
+    say, when = (pack.problem, "") if sure else (pack.note, "if this prompt is meant, ")
+    say(line, f"the {key} “{short(value)}” stands where it is not read: {when}write "
+              f"`{key.capitalize()}: {write}` right under the prompt's heading, or "
+              f"`{key}: {write}` in the header")  # fmt: skip
 
 
 def _text_lines(pack: Pack) -> set[int]:
@@ -273,21 +363,43 @@ def _tests(held: Held) -> list[str]:
     return names
 
 
-def _gate_names(text: str, held: Held, known: set[str]) -> list[str]:
-    """The names in a text that are gates by all that can be told."""
-    spans = [name for name, marked in zip(held.names, held.marked, strict=True) if marked]
-    found = [name for name in spans if name.lower() in known and not is_test(name)]
-    bare, about = CODE.sub(" ", text), _GATES.search(CODE.sub(" ", text))
+def _gate_names(text: str, held: Held, known: set[str], read: bool = True) -> dict[str, bool]:
+    """The names in a text that are gates by all that can be told -> whether they have to pass:
+    “the gate `x` comes later” only names one. `read`: what a label begins was read there."""
+    marked = {name for name, code in zip(held.names, held.marked, strict=True) if code}
+    found = {n: True for n in held.names if n in marked and n.lower() in known and not is_test(n)}
+    bare = CODE.sub(" ", text)
+    about = bool(_SPEAKS.search(bare))
     for piece in re.split(r"(?<=[:=→.;—–])\s*|\n|\s(?:are|is)\s", bare):  # lint, unit and types
         names = [w for w in re.findall(r"[\w-]+", piece) if w not in ("All", "all", "and", "of")]
-        if (about or piece == text or len(names) > 1) and not re.search(r"\(|:$", piece):
-            found += names if all(name.lower() in known for name in names) else []
-    if about:
-        found += [name for name in spans if re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", name)
-                  and name not in _BRANCHES and name not in found]  # fmt: skip
-        for m in _LISTED.finditer(CODE.sub("`", text)):
-            if m[1].lower() in known | _STAGES or m[2]:
-                found += [m[1], *re.findall(r"\w[\w-]*", m[2] or "")]
+        if (about or piece == text or len(names) > 1) and not re.search(
+                r"\(|:$", piece) and all(name.lower() in known for name in names):  # fmt: skip
+            found |= dict.fromkeys(names, True)
+    usual = known | _USUAL
+    for part in re.split(r"(?<=[.;])\s|\n", held.text):
+        if read and reads_label(held.written(part)):
+            continue
+        speaks = bool(_SPEAKS.search(part))
+        for m in (*_BEHIND.finditer(part), *_BEFORE.finditer(part)) if speaks else ():
+            clear = passes(m["rest"])
+            some = [held.names[int(x[1:-1])] if x[0] == "\ue000" else x
+                    for x in _EACH.findall(m["names"])]  # fmt: skip
+            behind = m.start("gate") < m.start("names")  # gates lint, unit; and the lint gate
+            a_list = behind and ("," in m["names"] or any(x.lower() in usual for x in some))
+            told = usual | _STAGES if behind else usual
+            for name in some:
+                if name in marked and is_gate(name):
+                    found[name] = bool(clear or (clear is None and m["gate"][-1] in "sS"))
+                elif clear and name not in marked and name.lower() not in _TALK:
+                    if a_list or name.lower() in told:
+                        found.setdefault(name, True)
+        rest = re.findall(r"\w+", re.sub(HELD, " ", part))
+        spans = [n for i in held.of(part) if (n := held.names[i]) in marked and is_gate(n)]
+        said, some = {x.lower() for x in rest}, [x for x in rest if x.lower() in usual]
+        # `contract` is green in CI; lint and unit are green; the job unit is green
+        if said <= _TALK | usual and (speaks or "green" in said and (
+                len(some) + len(usual.intersection(spans)) > 1 or said & _JOBS)):  # fmt: skip
+            found |= dict.fromkeys([*spans, *some], True)
     return found
 
 
@@ -308,14 +420,12 @@ def _acceptance(pack: Pack, prompt: Prompt) -> None:
             if not is_test(m[1]) and m[1].split()[0] not in RUNNERS and m[1] not in said:
                 pack.problem(block.line(), f"`{m[1]}` is not an exact test name: name its file, "
                                            "or call it test_…")  # fmt: skip
-        named = _gate_names(block.text, held, known)
-        if any(name.lower() in gates for name in named):
-            named = [name for name in named if name.lower() in known]
-        for name in dict.fromkeys(named):
+        for name, green in _gate_names(block.text, held, known).items():
             if name.lower() not in gates and name not in said:
-                say = pack.note if _NOT.search(block.text) else pack.problem
+                sure = green and not _NOT.search(block.text)
+                say, when = (pack.problem, "") if sure else (pack.note, "if it has to pass, ")
                 say(block.line(), f"{name} stands in the acceptance and is not read as a gate: "
-                                  "name it behind `CI gates:`")  # fmt: skip
+                                  f"{when}name it behind `CI gates:`")  # fmt: skip
 
 
 def _parts(pack: Pack, prompt: Prompt) -> Iterator[tuple[int, str, list[tuple[int, str]]]]:
@@ -353,14 +463,13 @@ def _elsewhere(pack: Pack, prompt: Prompt) -> None:
         text = "\n".join(line for _, line in below)
         held = Held(text)
         names = [name for name in _tests(held) if name not in tests]
-        about = "gate" in said or said.startswith("ci")
-        names += [n for n in _gate_names(f"gates {text}" if about else text, held, known)
-                  if n.lower() not in gates]  # fmt: skip
-        if about and not names:
-            alone = Pack(pack.path, pack.form)
-            read = [g.name for _, x in below for g in gates_of(x.strip(" -*+"), 1, alone, True)]
-            names = [n for n in read if n.lower() not in gates and re.fullmatch(r"[\w-]+", n)
-                     and n != "CI"]  # fmt: skip
+        about = bool(re.search(r"(?<!feature )\bgates?\b|^ci\b", said))
+        if about:
+            text = "\n".join(f"gates: {x}" for _, line in below if (x := line.strip(" -*+")))
+        found = _gate_names(text, Held(text), known, read=False)
+        lone = re.findall(r"^gates: ([\w-]+)$", text, re.M) if about else []
+        names += [n for n in dict.fromkeys([*(n for n in found if found[n]), *lone])
+                  if n.lower() not in gates | _TALK]  # fmt: skip
         if names:
             done = below[-1][0]
             say = pack.note if prompt.tests and not about else pack.problem
