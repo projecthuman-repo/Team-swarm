@@ -293,7 +293,7 @@ services:
       FORGEJO__repository__ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT: "false"
     volumes: ["forgejo-data:/data"]
     networks: [swarm-internal, egress]
-    ports: ["${SWARM_BIND_ADDR:-127.0.0.1}:3000:3000", "${SWARM_BIND_ADDR:-127.0.0.1}:2222:22"]
+    ports: ["${SWARM_BIND_ADDR:-127.0.0.1}:3000:3000", "${SWARM_BIND_ADDR:-127.0.0.1}:${FORGEJO_SSH_PORT-2222}:22"]
 
   # ---- profile: chat (Telegram baseline; Slack/Discord optional) -------
   chat-ingress:

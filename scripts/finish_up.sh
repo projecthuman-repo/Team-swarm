@@ -59,6 +59,7 @@ setting() {
   grep -qE "^$1=" deploy/.env 2> /dev/null && return
   [ -z "$(tail -c 1 deploy/.env 2> /dev/null)" ] || echo >> deploy/.env # a last line without its end
   echo "$1=$2 # finish-up" >> deploy/.env
+  chmod go= deploy/.env # where a default ACL overrides the umask
 }
 # Codex cannot work in the 4096 tokens Ollama gives a model on the processor;
 # with a GPU, Ollama chooses by its memory

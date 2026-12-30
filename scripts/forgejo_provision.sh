@@ -32,6 +32,7 @@ say() { echo "forgejo-provision: $*"; }
 . scripts/jq.sh
 umask 077
 mkdir -p "$SECRETS"
+chmod go= "$SECRETS" # a directory with a default ACL (every GitHub codespace's) ignores the umask
 trap 'rm -f "$SECRETS"/new.*' EXIT
 
 header() { printf 'Authorization: token %s\n' "$(cat "$SECRETS/$1")"; } # $1 = token file
@@ -145,9 +146,11 @@ if [ "$(api "$root" GET "$repo" | jq .empty)" = true ]; then
   cp -r "$SEED/." "$work/"
   git -C "$work" init -q -b main
   git -C "$work" add -A
-  git -C "$work" -c user.name="$ADMIN" -c user.email="$ADMIN@swarm.local" commit -q -m "A small task tracker"
+  # nobody's signature and nobody's hooks: the user's own git configuration may ask for both
+  git -C "$work" -c user.name="$ADMIN" -c user.email="$ADMIN@swarm.local" \
+    -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m "A small task tracker"
   GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="$(header "$root")" \
-    git -C "$work" push -q "$FORGEJO_URL/$FORGEJO_OWNER/$FORGEJO_REPO.git" main
+    git -C "$work" -c push.gpgSign=false -c core.hooksPath=/dev/null push -q "$FORGEJO_URL/$FORGEJO_OWNER/$FORGEJO_REPO.git" main
   rm -rf "${work:?}"
   for _ in $(seq 30); do # the API knows a pushed branch a moment later
     has "$root" "$repo/branches/main" && break

@@ -16,7 +16,7 @@ What each command did is in `deploy/.local/logs/`. A command that fails names it
 |---|---|---|
 | `… is installed but does not answer` | the container runtime is not running, or your user may not use it | start Docker; on Linux `sudo usermod -aG docker $USER`, then log in again |
 | `the swarm of another checkout uses this machine` | two directories of the swarm would share containers and data | go back to that directory, or remove its containers from there: `docker compose -f deploy/compose.yaml --profile '*' down`. The data stays |
-| `ports in use by another program` | the swarm needs 3000, 2222, 4222, 5432, 6379, 8081, 8200, 8222, 8333 and 11434 on this machine | find it with `lsof -i :<port>` and stop it. For 11434 see the next row |
+| `ports in use by another program` | the swarm needs 3000, 2222, 4222, 5432, 6379, 8081, 8200, 8222, 8333 and 11434 on this machine | find it with `lsof -i :<port>` and stop it. 2222 is only for git over SSH: where it is taken, `make start` takes the next free port by itself (`FORGEJO_SSH_PORT` in `deploy/.env`). For 11434 see the next row |
 | `an Ollama runs on this machine, but containers cannot reach it` | on Linux it listens on the loopback only | stop it, or do what `make doctor` prints: let it listen on the address of the container bridge |
 | `disk: … needed` | images and models are large | `make disk-usage` shows what containers take; `make clean` removes stopped containers and what nothing uses, of other projects too, and keeps the swarm's data |
 | `memory: … needed` | the model on the processor needs 7 to 8 GB, the rest about 3 | on a Mac give Docker Desktop more (Settings, Resources), or run the model elsewhere: `MODEL_SERVER` |

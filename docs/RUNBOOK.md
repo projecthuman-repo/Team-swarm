@@ -60,7 +60,9 @@ Istio's, NATS's and OpenSearch's do not yet.
 5. **`make forgejo-provision`**: the local Forgejo, its accounts and
    `swarm/sandbox-repo`. The generated secrets are in `deploy/.secrets/`
    (git-ignored) and the bot's token in OpenBao — whose development server
-   forgets it on restart: run the target again.
+   forgets it on restart: run the target again. Where another program has port
+   2222 (every GitHub codespace), run `make start` once first, or set
+   `FORGEJO_SSH_PORT` in `deploy/.env`.
 6. **`make finish-check`** says what is proven on this machine.
 
 A Docker daemon that `make finish-up` started keeps the proxy it was started

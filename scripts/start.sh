@@ -9,6 +9,7 @@
 # remembered there:
 #   MODEL_SERVER   what doctor found        MODEL_TURNS=1   tasks take turns at the model
 #   AGENT_IMAGE    swarm-agent:dev          SWARM_LOCAL_CI=1
+#   FORGEJO_SSH_PORT  only where another program has 2222: the next free one
 #   HOSTPORTS      what this runtime needs  OLLAMA_CONTEXT_LENGTH=16384 (container mode)
 #   TASK_TIMEOUT_S, MAX_TASK_WALL_S, QUALITY_CHECK_TIMEOUT_S, AIDER_TIMEOUT
 #                  only where the model is slow: limits that fit what was measured
@@ -28,14 +29,18 @@ say "$(sed -n 's/^model: \([^;]*\);.*/the model runs in mode \1/p' <<< "$found")
 
 # --- deploy/.env --------------------------------------------------------------------
 [ -f deploy/.env ] || { (umask 077 && : > deploy/.env); say "made deploy/.env"; }
+chmod go= deploy/.env # a directory with a default ACL (every GitHub codespace's) ignores the umask
+[ -n "${FORGEJO_SSH_PORT:-}" ] || unset FORGEJO_SSH_PORT # empty is no choice, but compose would take it for one
 # given in the shell or on the command line: later commands must see the same
 for name in FETCH_PROXY FETCH_CA FETCH_NETWORK MODEL_SERVER MODEL_SERVER_HOST MODEL_SERVER_PORT \
-  OLLAMA_API_BASE OLLAMA_CONTEXT_LENGTH HOSTPORTS SWARM_BIND_ADDR SWARM_LOCAL_CI MODEL_TURNS \
+  OLLAMA_API_BASE OLLAMA_CONTEXT_LENGTH HOSTPORTS SWARM_BIND_ADDR FORGEJO_SSH_PORT SWARM_LOCAL_CI MODEL_TURNS \
   TASK_TIMEOUT_S MAX_TASK_WALL_S AIDER_TIMEOUT QUALITY_CHECK_TIMEOUT_S SANDBOX_TMPFS_SIZE; do
   keep_setting "$name"
 done
 [ -n "$(chosen MODEL_SERVER)" ] || add_setting MODEL_SERVER "$mode"
 [ -n "$(chosen AGENT_IMAGE)" ] || add_setting AGENT_IMAGE "$AGENT_TAG"
+ssh_port="$(sed -n 's/^  FORGEJO_SSH_PORT=\([0-9]*\)$/\1/p' <<< "$found")" # only where it has to move
+[ -z "$ssh_port" ] || { put_setting FORGEJO_SSH_PORT "$ssh_port"; say "Forgejo's SSH goes to port $ssh_port: another program has the one before"; }
 [ -n "$(chosen MODEL_TURNS)" ] || add_setting MODEL_TURNS 1
 [ -n "$(chosen SWARM_LOCAL_CI)" ] || add_setting SWARM_LOCAL_CI 1
 # Codex cannot work in the 4096 tokens Ollama gives a model on the processor
