@@ -7,12 +7,8 @@ cd "$(dirname "$0")/.." || exit 1
 ME=status
 # shellcheck source=scripts/product_lib.sh
 . scripts/product_lib.sh
-IN_ENV=(-e PACK_RUNNER=1)
-running pack-runner || IN_ENV=(-e PACK_RUNNER=0)
+IN_ENV=()
 for name in HOSTED_ENGINES HOSTED_BUDGET_USD HOSTED_TASK_USD; do
   IN_ENV+=(-e "$name=$(chosen "$name")")
 done
-# the model gateway's hosted routes, and whether the api tier's agents run (row B6)
-IN_ENV+=(-e GATEWAY_URL=http://litellm:4000/v1)
-running api-agent-backend && IN_ENV+=(-e API_TIER_UP=1)
 in_image "$AGENT_TAG" python scripts/lane_b_status.py < /dev/null

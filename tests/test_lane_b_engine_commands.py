@@ -113,10 +113,7 @@ def test_nothing_is_said_to_be_stored_when_it_is_not(store, bao):
 def lane(tmp_path, monkeypatch):
     """A tree with the lane's script, and a `uv` whose Python prints how it was started."""
     root, bin_dir = tmp_path / "tree", tmp_path / "bin"
-    scripts = [
-        f"scripts/{name}.sh"
-        for name in ("engine_lane", "engine_env", "product_lib", "dotenv_value")
-    ]
+    scripts = [f"scripts/{name}.sh" for name in ("engine_lane", "product_lib", "dotenv_value")]
     settings = ["deploy/agent-settings.toml", ".env.example", "Makefile", "mk/lane-b.mk"]
     for path in scripts + settings:
         (root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -164,35 +161,6 @@ def test_make_expands_nothing_of_what_is_typed(lane, tmp_path):
     assert done.returncode and "PROVIDER=" in done.stderr + done.stdout and not made.exists()
 
 
-TYPED = {"engine-lane": ["ENGINE"], "hosted-key": ["PROVIDER", "FILE"], "pack-status": ["PACK"],
-         "pack-check": ["FILE", "REPO"], "pack-continue": ["PACK", "ANYWAY"],
-         "pack": ["FILE", "REPO", "FROM", "TO", "ENGINE", "MODEL"],
-         "pack-write": ["SPEC", "REPO", "OUT", "ENGINE", "MODEL"]}  # fmt: skip
-
-
-def test_what_is_typed_for_a_target_of_the_lane_is_never_run(tmp_path):
-    """make would run $(shell …) of a variable on its command line as soon as it exports it."""
-    for part in ("Makefile", "mk", "deploy", "scripts", ".env.example"):
-        source = os.path.join(ROOT, part)
-        if os.path.isdir(source):
-            shutil.copytree(source, tmp_path / part, ignore=shutil.ignore_patterns(".env"))
-        else:
-            shutil.copy(source, tmp_path / part)
-    for script in ("pack", "engine_lane", "hosted_key"):
-        (tmp_path / f"scripts/{script}.sh").write_text("#!/bin/bash\nenv\n")
-    ran = tmp_path / "ran"
-    lane = (tmp_path / "mk/lane-b.mk").read_text()
-    for target, names in TYPED.items():
-        if f"\n{target}: ##" not in lane:
-            continue  # its row is not here yet
-        typed = [f"{name}=$(shell touch {ran})" for name in names]
-        done = subprocess.run(["make", "-s", target, *typed], cwd=tmp_path, text=True,
-                              capture_output=True, timeout=120)  # fmt: skip
-        assert done.returncode == 0, (target, done.stderr)
-        assert done.stdout.count(f"=$(shell touch {ran})") >= len(names), (target, done.stdout)
-        assert not ran.exists(), target
-
-
 def test_make_of_a_mac_reads_the_lanes_file():
     """GNU Make 3.81 reads only one word after `override` (read.c): it takes the rest of
     `target: override export X := …` for a rule, and stops, whatever target was asked for."""
@@ -235,7 +203,7 @@ def test_every_setting_of_the_lanes_is_written_down():
         names |= set(re.findall(r'"(HOSTED_[A-Z_]+)"', read(path)))
         names |= {f"{p}{e}" for p in re.findall(r'f"(HOSTED_[A-Z]+_)\{', read(path))
                   for e in ("CLAUDE", "CODEX")}  # fmt: skip
-    written = set(re.findall(r"^#(HOSTED_(?!ROUTE)[A-Z_]+)=", read(".env.example"), re.M))
+    written = set(re.findall(r"^#(HOSTED_[A-Z_]+)=", read(".env.example"), re.M))
     assert names and names == written
     text = read(".env.example")
     for name, value in (("HOSTED_ENGINES", ""), ("HOSTED_BUDGET_USD", "0"),
@@ -295,8 +263,7 @@ def test_neither_tool_is_in_an_image_a_compose_file_or_a_manifest():
                     ".forgejo", ".github", "*Containerfile*", "*Dockerfile*")  # fmt: skip
     assert "deploy/compose.yaml" in ships and "requirements-ingest.txt" in ships
     tool = re.compile(r"@anthropic-ai/|(?<!nano-)\bclaude-code\b|@openai/codex|openai/codex\b"
-                      r"|claude\.ai/install|agent\.hosted\.(?!api_tier\b)|HOSTED_(?!ROUTE)",
-                      re.IGNORECASE)  # fmt: skip
+                      r"|claude\.ai/install|agent\.hosted|HOSTED_", re.IGNORECASE)  # fmt: skip
     named = {path for path in ships if tool.search(read(path))}
     assert named - SEALED_CODEX == set()
     assert "@anthropic-ai/" not in "".join(read(path) for path in SEALED_CODEX)
@@ -312,9 +279,6 @@ def test_nothing_in_an_image_imports_what_runs_the_tools():
              and "agent.hosted" in read(path)]  # fmt: skip
     assert set(users) <= {"scripts/lane_b_status.py", "scripts/engine_lane.sh"} | {
         path for path in users if path.startswith(("agent/packs/", "scripts/pack"))}  # fmt: skip
-    for name in ("api_tier", "routes_status"):  # the gateway's routes (row B6), no tool
-        used = re.findall(r"^ *(?:from|import) .*", read("agent", "hosted", f"{name}.py"), re.M)
-        assert not [line for line in used if "agent.hosted" in line], name
     imports = re.findall(r"^(?:from|import) .*", read("agent", "hosted", "status.py"), re.M)
     assert imports == ["from __future__ import annotations",
                        "from agent.hosted import ledger, settings",
