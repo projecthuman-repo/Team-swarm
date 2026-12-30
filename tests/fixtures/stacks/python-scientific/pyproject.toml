@@ -6,14 +6,11 @@ readme = "README.md"
 requires-python = "==3.12.*"
 dependencies = [
     "array-api-compat>=1.16",
+    "jax[cuda13]>=0.10; sys_platform == 'linux'",
     "numpy>=2.5",
     "pandas>=3.1",
     "scipy>=1.18",
-    "torch>=2.16",
 ]
-
-[project.optional-dependencies]
-cupy = ["cupy-cuda13x>=14.3; sys_platform == 'linux'"]
 
 [dependency-groups]
 dev = [
@@ -33,7 +30,7 @@ build-backend = "hatchling.build"
 testpaths = ["tests"]
 addopts = ["-ra", "--strict-markers"]
 filterwarnings = ["error"]
-markers = ["gpu: needs a CUDA device and the library that drives it (CuPy or PyTorch)"]
+markers = ["gpu: needs a CUDA device and the library that drives it (JAX, CuPy or PyTorch)"]
 
 [tool.ruff]
 line-length = 100
@@ -47,6 +44,6 @@ strict = true
 
 # read as Any whether they are installed or not: the same verdict on every machine
 [[tool.mypy.overrides]]
-module = ["array_api_compat.*", "cupy.*", "torch.*"]
+module = ["array_api_compat.*", "cupy.*", "jax.*", "torch.*"]
 ignore_missing_imports = true
 follow_imports = "skip"

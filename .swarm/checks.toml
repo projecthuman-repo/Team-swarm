@@ -52,8 +52,8 @@ paths = ["tests/**"]
 run = ["pytest", "-q"]
 
 [protected]
-# deploy/tools: what target images are built with (lane D); a person updates it
-paths = [".forgejo/**", ".github/**", "deploy/tools/**"]
+# lane D: what target images are built with, and the stack's rules; a person updates them
+paths = [".forgejo/**", ".github/**", "deploy/tools/**", "conventions/canon.toml"]
 
 [timeouts]
 fast = 300

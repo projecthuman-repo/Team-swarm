@@ -26,6 +26,7 @@ cache whose key matches the lockfile at the task's base commit.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import os
 import re
@@ -72,10 +73,14 @@ def toolchain(target: str) -> dict[str, str | list[str]]:
     }  # agent/toolchain.py
     unknown = sorted(set(chain) - SUPPORTED - set(TOOLCHAIN_LISTS) - ours)
     if unknown:
+        those = [n for n in unknown if n in ("pnpm", "yarn")]  # lane D
         raise TargetError(
             f"target-image: toolchain {', '.join(unknown)} is not supported in this round "
-            f"(only {', '.join(sorted(SUPPORTED))}); nothing built"
-        )
+            f"(only {', '.join(sorted(SUPPORTED | set(tools.recorded())))}, or a table "
+            "[[toolchain.tools]]); nothing built"
+            + (f". `node` alone brings {' and '.join(those)}, in the version `packageManager` of "
+               "package.json names" if those else "")
+        )  # fmt: skip
     node = str(chain.get("node", "22"))
     check = os.environ.get("TARGET_NODE_Q16", "1") != "0"  # 0: passed unchecked, as before Q16
     if check and not re.fullmatch(r"\d{1,3}", node):  # Q16 (C21): node:<major>-slim names it
@@ -119,6 +124,40 @@ def write_writes(chain: dict, home: str) -> None:
     if chain.get("node_writes"):
         with open(os.path.join(home, "writes"), "w") as f:
             f.writelines(n + "\n" for n in chain["node_writes"])
+
+
+def write_yarn(target: str, path: str, home: str) -> None:
+    """What the build needs for a yarn.lock of Yarn 3 or later: its version, its settings and
+    the patches it names. A lockfile of Yarn 1 gets nothing more than before."""
+    folder = os.path.join(target, os.path.dirname(path))
+    said = []
+    for name in ("yarn.lock", "package.json", ".yarnrc.yml"):
+        said.append("")
+        there = os.path.join(folder, name)
+        with contextlib.suppress(OSError), open(there, encoding="utf-8", errors="replace") as f:
+            said[-1] = f.read()
+    try:
+        later = tools.yarn_later(*said)
+    except tools.ToolchainError as err:
+        raise TargetError(f"target-image: {path}: {err}; nothing built") from None
+    if later is None:
+        return
+    version, settings, patches = later
+    for name, text in (("yarn", version), (".yarnrc.yml", settings)):
+        with open(os.path.join(home, name), "w") as f:
+            f.write(text)
+    for name in patches:
+        there = os.path.join(folder, name)
+        if os.path.realpath(there) != os.path.join(os.path.realpath(folder), name):
+            raise TargetError(f"target-image: {path}: {name} is a link; nothing built")
+        if not os.path.isfile(there):
+            raise TargetError(f"target-image: {path}: {name} is not there; nothing built")
+        os.makedirs(os.path.join(home, ".yarn", "patches"), exist_ok=True)
+        shutil.copyfile(there, os.path.join(home, name))
+    # Yarn resolves what the lockfile lacks before it refuses it, and an `exec:` package's
+    # script runs in that step: Yarn's process can start no other
+    shutil.copyfile(os.path.join(ROOT, "deploy", "target", "no_child.cjs"),
+                    os.path.join(home, "no_child.cjs"))  # fmt: skip
 
 
 def write_tools(chain: dict, target: str, context: str) -> list[tuple[str, str, str]]:
@@ -184,7 +223,7 @@ def write_tools(chain: dict, target: str, context: str) -> list[tuple[str, str, 
                 if re.search(r'"workspaces"\s*:', f.read()):  # their links lead into a checkout
                     raise TargetError(
                         f"target-image: {path} has workspaces, whose packages a cache cannot "
-                        "hold: give a containerfile; nothing built"
+                        f"hold: {tools.OWN}; nothing built"
                     )
         if kind in ("bun", "deno"):
             write_writes(chain, home)
@@ -246,6 +285,8 @@ def write_context(target: str, context: str) -> tuple[dict, list[tuple[str, str,
                 f.writelines(w + "\n" for w in words)
         if kind in ("npm", "pnpm", "yarn"):  # lane D
             write_writes(chain, out)
+        if kind == "yarn":  # lane D
+            write_yarn(target, path, out)
         if kind == "pip" and chain.get("python_skip"):  # lane D: read by `uv pip install`
             with open(os.path.join(out, "excludes.txt"), "w") as f:
                 f.writelines(n + "\n" for n in chain["python_skip"])

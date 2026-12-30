@@ -1,0 +1,9 @@
+{
+  "name": "yarn3",
+  "private": true,
+  "type": "module",
+  "packageManager": "yarn@3.8.7",
+  "dependencies": {
+    "resolve": "1.22.8"
+  }
+}

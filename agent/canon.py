@@ -316,8 +316,10 @@ async def stage(profile: Any, repo: str, env: dict, base: str, run: Any,
     checked, guidance = split(canon, allowed)
     lines = [f"$ {NAME}", *found, *refused]
     if things:
-        lines.append("The owner of the repository can allow it in .swarm/checks.toml: "
-                     f"[canon] allow = {json.dumps(sorted(things))}")  # fmt: skip
+        whole = sorted({*profile.canon.get("allow", []), *things}, key=str.lower)
+        lines += ["The owner of the repository can allow it in .swarm/checks.toml, with this in "
+                  "place of an `allow` that is there:",
+                  "[canon]", f"allow = {json.dumps(whole)}"]  # fmt: skip
     elif not found and not refused:
         lines.append("nothing added that the stack canon avoids")
     lines += [f"not judged: {path}: {why}" for path, why in sorted(change.unread.items())]

@@ -3,8 +3,9 @@
 # they must have (deploy/target/place_tools.py). `make target-image` takes the newest
 # version that begins as the profile's does ("1" is 1.76.0, "1.19" is 1.19.2).
 #
-# To add a version, add a [[tool]]: the profile names it, no code changes. To add a tool,
-# add its [[tool]] and its row in conventions/licensing.md. The checksums were computed
+# To add a version, add a [[tool]], and its number to the tool's row in
+# conventions/licensing.md: the profile names it, no code changes. To add a tool, add its
+# [[tool]] and a row there (tests/test_lane_d_toolchain.py). The checksums were computed
 # from the files and compared with the ones their publishers give, on 2026-12-29
 # (protoc: from the release's Bazel module; squawk: with the npm package's binary).
 #   bin    command -> its path in the archive ("" = the file is the command); a file whose

@@ -40,6 +40,7 @@ SHAPES=(nest-postgres-buf fastapi-pgvector vite-react-bun worker-supabase
 FORGEJO=("D5:provision Forgejo is provisioned again without a change"
   "D5:push a bot's push to a feature branch" "D5:merge a green pull request is merged by Forgejo"
   "D5:failing a failing test stays open and status names the stage"
+  "- on the running server too the bot may push feature branches alone"
   "- a weakened workflow or profile is not merged" "- the bot's push to main is refused"
   "- no public address answers from inside a job"
   "- a job reads no token and leaves nothing to the next"
@@ -47,7 +48,7 @@ FORGEJO=("D5:provision Forgejo is provisioned again without a change"
 
 # what a row's live proofs prove, the code they run through included: a change there
 # makes them stale. A path that is not there would never change: `scope` asks for each
-GATE=(agent/sandbox.py agent/checks_profile.py agent/gate_entry.py agent/ci_sandbox.py
+GATE=(agent/sandbox.py agent/stack_gate.py agent/toolchain.py agent/checks_profile.py agent/gate_entry.py agent/ci_sandbox.py
   agent/sealed_gate.py agent/canon.py agent/manifests.py agent/services.py agent/strays.py
   conventions/canon.toml)
 BUILD=(deploy/Containerfile.target deploy/Containerfile.agent deploy/target deploy/tools.lock
@@ -59,7 +60,7 @@ SERVER=(deploy/compose.yaml mk/lane-d.mk deploy/images.lock deploy/forgejo agent
   scripts/forgejo_admin.py scripts/forgejo_gates.sh scripts/forgejo_provision.sh
   scripts/forgejo_setup.sh scripts/product_lib.sh scripts/product_proofs.sh scripts/finish_proofs.sh)
 CANON=(conventions/canon.toml agent/canon.py agent/manifests.py)
-SHAPED=(scripts/profile_init.py scripts/profile_stack.py scripts/add_repo.sh scripts/lane_d_shapes.sh
+SHAPED=(scripts/profile_init.py scripts/profile_stack.py scripts/profile_gpu.py scripts/add_repo.sh scripts/lane_d_shapes.sh
   scripts/status.sh)
 # how D1 to D5 are shown: the scripts, what a build is given, and the settings it reads
 PROOFS=(scripts/lane_d_proofs.sh scripts/product_lib.sh scripts/runtime_inputs.sh deploy/agent-settings.toml)
@@ -97,6 +98,14 @@ shown() {
   esac
   todo "$1: $why"
 }
+# the proofs of earlier rounds do not say which Forgejo answered them; `on15` asks it
+on15() {
+  local CODE=("${SCOPE[@]}")
+  shown "$@"
+  judge "$EVIDENCE" "$1" || return 0
+  awk -F '\t' -v n="$1" '$1 == n && $6 ~ /lane_d_proofs\.sh on15 / { found = 1 } END { exit !found }' "$EVIDENCE" \
+    || todo "$1: not recorded through lane_d_proofs.sh on15"
+}
 tests_of() { judge "$EVIDENCE" "$1 tests" PASS any || todo "$1 tests: $WHY"; }
 
 row D0
@@ -116,6 +125,10 @@ scope "${BUILD[@]}" "${GATE[@]}" "${PROOFS[@]}" deploy/images.lock \
   tests/fixtures/{toolchains,ts-target}
 for t in "${TOOLS[@]}"; do
   says deploy/tools.lock "^name = \"$t\"$" || todo "deploy/tools.lock has no entry for $t"
+done
+for f in tools/yarn4/yarn.lock tools/{js/bun.lock,deno/deno.lock,poetry.lock} older/requirements.txt \
+  managers/{npm/package-lock.json,pnpm/pnpm-lock.yaml,yarn/yarn.lock,uv/uv.lock,pip/requirements.txt}; do
+  tracked "tests/fixtures/toolchains/$f" || todo "no fixture has tests/fixtures/toolchains/$f"
 done
 for t in "${TOOLS[@]}" pnpm yarn; do # the last two come with Node's own corepack
   grep -qiE "^\| *\`?$t\`? *\|" conventions/licensing.md || todo "conventions/licensing.md has no row for $t"
@@ -169,8 +182,11 @@ default="$(sed 's/#.*//' deploy/compose.yaml | grep -oE '^ +image:.*forgejo/forg
 case "$default" in "" | *11*) todo "deploy/compose.yaml still starts Forgejo ${default:-of no version}" ;; esac
 tests_of D5
 for p in "${FORGEJO[@]}"; do
-  key="${p%% *}"
-  shown "D5 ${p#* }" "${key#-}"
+  key="${p%% *}" p="${p#* }"
+  case "$p" in # these three start servers of their own, whose version they choose
+    "a bot's push to a feature branch" | *"carried over" | *"still be chosen") shown "D5 $p" "${key#-}" ;;
+    *) on15 "D5 $p" "${key#-}" ;;
+  esac
 done
 close_row
 

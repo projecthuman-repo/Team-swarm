@@ -7,12 +7,14 @@ import contextlib
 import importlib.util
 import json
 import os
+import pathlib
 import re
 import shutil
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import textwrap
 import threading
 import time
@@ -22,10 +24,27 @@ import types
 import pytest
 import yaml
 
-from agent import checks_profile, ci_checker, ci_sandbox, gate_entry, sandbox, sealed_gate, services
+from agent import (
+    checks_profile,
+    ci_checker,
+    ci_sandbox,
+    gate_entry,
+    sandbox,
+    sealed_gate,
+    services,
+    stack_gate,
+)
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 CATALOG = services.catalog()
+
+
+@pytest.fixture
+def tmp_path():
+    """A short one: a socket's path has at most 104 letters on macOS (108 on Linux), whose own
+    folder for temporary files is half as long already."""
+    with tempfile.TemporaryDirectory(prefix="d2-", dir="/tmp") as folder:
+        yield pathlib.Path(folder).resolve()
 
 
 def module(path):
@@ -546,6 +565,7 @@ async def test_the_full_stage_shares_them_and_the_verify_command_has_new_ones(ma
     )
     ask = '    [[full]]\n    run = ["python3", "ask.py", "{}"]\n'
     base = commit(ask.format("first") + ask.format("second") + SAYS)
+    services.want(None)  # the gate itself asks for what the profile names
     async with running(machine):
         green, out = await sandbox.check_workspace(
             str(path), env(), "python3 ask.py verify", {}, base
@@ -604,7 +624,10 @@ async def test_the_checks_after_the_gate_have_them_too(machine, repo, tmp_path, 
         said = await sandbox.junit_outcomes(str(path), env(), run, timeout, str(tmp_path))
         assert set(said.values()) == {"passed"} and len(fresh) == 1
         files = ["tests/test_a.py", "tests/conftest.py"]
-        assert await sandbox.tests_collected(files, run, str(path), env()) == (None, [])
+        said = await stack_gate.tests_collected(
+            sandbox.tests_collected, files, run, str(path), env(), []
+        )
+        assert said == (None, [])
         assert len(fresh) == 2
         (path / "tests/test_b.py").write_text(
             "import os\ndef test_b(): assert not os.environ['ECHO'].startswith('u@')\n"
@@ -889,8 +912,10 @@ def test_every_image_is_locked_and_has_its_licence():
     text = read("deploy/Containerfile.services")
     locked = dict(re.findall(r"^(\S+)\t(sha256:\w{64})$", read("deploy/images.lock"), re.M))
     licences = read("conventions/licensing.md")
+    stages = set(re.findall(r"^FROM .* AS (\S+)$", text, re.M))
     refs = re.findall(r"^FROM (\S+?)@(sha256:\w{64}) ", text, re.M)
-    assert len(refs) == 8
+    every = [x for x in re.findall(r"^FROM (\S+)", text, re.M) if x not in stages]
+    assert len(refs) == len(every) >= 8  # none without its digest; a further service adds its own
     for ref, digest in refs:
         assert locked[ref] == digest
         assert f"`{ref}@{digest}`" in licences

@@ -79,7 +79,8 @@ push() { # $@ = refspecs, as the administrator
     git -C "$work/repo" push -q "http://localhost:3000/$FORGEJO_OWNER/$name.git" "$@" 2> "$work/err" \
     || die "the copy could not be pushed: $(tail -3 "$work/err")"
 }
-profile() { "$RUNTIME" run --rm -i --network none "$AGENT_TAG" "$@"; }
+# PROFILE_STACK, lane D: 0 = what 4.4 proposed
+profile() { "$RUNTIME" run --rm -i --network none -e "PROFILE_STACK=$(chosen PROFILE_STACK)" "$AGENT_TAG" "$@"; }
 if git -C "$work/repo" cat-file -e HEAD:.swarm/checks.toml 2> /dev/null; then
   proposed=""
 else

@@ -6,7 +6,7 @@ Every file, command, variable or default this lane touched. Nothing is removed.
 |---|---|---|
 | `make lane-d-check`, `scripts/lane_d_check.sh`, `mk/lane-d.mk` | new | D0 |
 | `Makefile` | extended | D0 — its last line includes `mk/*.mk`; every target is what it was |
-| `scripts/finish_record.sh` | extended | D0 — for this lane's table everything but documents and reports is code, as for the product round's; the other tables as before |
+| `scripts/finish_record.sh` | extended | D0 — for this lane's table everything but documents and reports is code, as for the product round's, and a row ends with its command; the other tables as before |
 | `conventions/extensions.d/lane-d.toml` | new | D0 |
 | `tests/test_lane_d_check.py` | new | D0 |
 | `docs/loop/lane-d/` | new | D0 |
@@ -18,12 +18,15 @@ Every file, command, variable or default this lane touched. Nothing is removed.
 | `agent/sandbox.py`, `agent/ci_sandbox.py`, `agent/sealed_gate.py`, `agent/checks_profile.py` | extended | D4 — marked lines that call `agent/canon.py`; a red canon is the pull request's stage `canon` |
 | `scripts/lane_d_proofs.sh` | new | D4 — `canon` |
 | `docs/RUNBOOK.md`, `conventions/checks-profile.md` | extended | D4 |
-| `deploy/tools.lock`, `deploy/tools/`, `deploy/target/place_tools.py`, `agent/toolchain.py` | new | D1 — the tools a profile can name, each with its version, its addresses for both architectures and their checksums |
-| `.swarm/checks.toml` | extended | D1 — `[toolchain]` reads bun, pnpm, yarn, deno, poetry, buf, protoc, opa, semgrep, kyverno, supabase, wrangler, squawk; `[[toolchain.tool]]` for further ones; `containerfile`; `python_skip`. A profile without them builds the image it built (proof `unchanged`) |
+| `deploy/tools.lock`, `deploy/tools/`, `deploy/target/place_tools.py`, `deploy/target/no_child.cjs`, `agent/toolchain.py` | new | D1 — the tools a profile can name, each with its version, its addresses for both architectures and their checksums |
+| `.swarm/checks.toml` | extended | D1 — `[toolchain]` reads bun, deno, poetry, buf, protoc, opa, semgrep, kyverno, supabase, wrangler, squawk; `[[toolchain.tools]]` for further ones; `containerfile`; `python_skip`. A profile without them builds the image it built (proof `unchanged`) |
 | `deploy/Containerfile.target`, `scripts/target_image.py`, `scripts/target_build.sh` | extended | D1 — `TARGET_BASE`: the agent image, or the stage with the profile's tools |
 | `scripts/target_base.sh`, `scripts/target_conformance.py` | new | D1 — a repository's own Containerfile, and what its image must still be |
-| `scripts/profile_stack.py`; one marked line in `scripts/profile_init.py` | new | D1 — what `make profile-init` proposes for these tools |
-| `deploy/Containerfile.agent`, `.dockerignore` | extended | D1 — the lock and the two modules travel in the agent image |
+| `scripts/profile_stack.py`, `scripts/profile_gpu.py`; one marked line in `scripts/profile_init.py` | new | D1 — what `make profile-init` proposes for these tools, and `make add-repo` commits in a repository without a profile; **`PROFILE_STACK=0` is the proposal of before** |
+| `PROFILE_STACK` | new | D1 — `.env.example`; read by `scripts/profile_init.py`, handed on by `scripts/add_repo.sh` and `mk/lane-d.mk` |
+| `yarn.lock` of Yarn 3 and later | new | D1 — it ended the build before (`--frozen-lockfile` is Yarn 1's); Yarn 1's is installed as it was |
+| `[protected]` of this repository's `.swarm/checks.toml` | extended | D1, D4 — `deploy/tools/**` and `conventions/canon.toml`: a person changes them |
+| `deploy/Containerfile.agent`, `deploy/Containerfile.codex`, `.dockerignore` | extended | D1, D2 — the lock, the services' settings and the modules travel in the images that judge |
 | `conventions/licensing.md` | extended | D1 — one row for each tool that ends in an image |
 | `tests/test_lane_d_toolchain.py`, `tests/fixtures/toolchains/`, `tests/fixtures/conftest.py` | new | D1 |
 | `.swarm/checks.toml` | extended | D2 — `[services]`; a profile without it is judged as before (proof `alone`) |
@@ -32,7 +35,7 @@ Every file, command, variable or default this lane touched. Nothing is removed.
 | `CHECK_SERVICES_MEM_LIMIT`, `CHECK_SERVICES_TMPFS_SIZE` | new | D2 — the limits of each |
 | `make check-services` | new | D2 — start or refresh them by hand; `DOWN=1` takes them away |
 | `agent/strays.py` | new | D2 — a program a command left running ends with it; **only where a profile names services**, elsewhere as before |
-| `scripts/add_repo.sh`, `scripts/escalation_lane.sh`, `scripts/forgejo_gates.sh`, `scripts/triage_lessons.py` | extended | D2 — a marked line each: start the services, hand their sockets on, pass over a run that was no verdict |
+| `scripts/add_repo.sh`, `scripts/escalation_lane.sh`, `scripts/forgejo_gates.sh`, `scripts/triage_lessons.py` | extended | D2 — a marked line each: start the services, hand their sockets on, pass over a run that was no verdict (`triage_lessons.py`: one word of a comment only) |
 | `agent/sandbox.py`, `agent/candidates.py`, `agent/ci_sandbox.py`, `agent/ci_checker.py`, `agent/gate_entry.py`, `agent/sealed_gate.py`, `agent/pull_requests.py` | extended | D2 — every run of a profile's tests has the services beside it; without them there is no verdict |
 | `deploy/images.lock`, `conventions/licensing.md` | extended | D2 — Apache AGE; the services' rows |
 | `tests/test_lane_d_services.py`, `tests/test_lane_d_strays.py`, `tests/fixtures/services/` | new | D2 |
@@ -50,3 +53,8 @@ Every file, command, variable or default this lane touched. Nothing is removed.
 | `agent/toolchain.py`, `agent/checks_profile.py`, `agent/sandbox.py`, `scripts/target_image.py`, `deploy/Containerfile.target` | extended | D3 — the three keys |
 | `.swarm/checks.toml` | extended | D3 — `ignore`: the lockfiles of the fixtures and of `deploy/tools/` are not this repository's own |
 | `docs/STACKS.md`, `conventions/checks-profile.md` | extended | D3 |
+| `agent/stack_gate.py` | new | D7 — what lane D asks in `agent/sandbox.py` and `agent/candidates.py`, moved into a module of its own behind marked lines |
+| `scripts/help.sh` | extended | D7 — `make help` shows the targets of `mk/*.mk` too |
+| `scripts/escalation_lane.sh` | extended | D7 — `SWARM_CANON` of `deploy/.env` reaches the escalation lane's gate |
+| `scripts/lane_d_proofs.sh on15`, `rights`; `tests/fixtures/toolchains/{managers,older}/`, `tests/fixtures/toolchains/tools/yarn4/`, `tests/fixtures/stacks/_with/worker-supabase/unsafe.patch`, `tests/fixtures/canon/shipped.toml`, `lane_d_proofs.sh suite` | new | D7 — what the completeness reading missed |
+| `docs/REFERENCE.md`, `docs/TROUBLESHOOTING.md` | extended | D7 — the three switches; `./scripts/services.sh down` before the project is taken away |

@@ -20,9 +20,18 @@ from tests.swarm_fixtures import ROOT, git, make_remote, scripted  # noqa: F401
 from tests.test_q0_scripted_engine import worker  # noqa: F401
 from tests.test_q5_checks_profile import gate, repo_at_base
 
+# the owner's to edit, so no test asks what it says; .swarm/checks.toml keeps the swarm off it
+LIVE = os.path.join(ROOT, "conventions", "canon.toml")
+READ = canon.PATH
+SHIPPED = os.path.join(ROOT, "tests", "fixtures", "canon", "shipped.toml")  # as 4.5 came
 GREEN = '[[full]]\nrun = ["true"]\n'
 ALLOW = GREEN + "\n[canon]\nallow = {}\n"
 PACKAGE = json.dumps({"dependencies": {"@nestjs/core": "11"}})
+
+
+@pytest.fixture(autouse=True)
+def shipped(monkeypatch):
+    monkeypatch.setattr(canon, "PATH", SHIPPED)
 
 
 def with_npm(*names):
@@ -79,7 +88,8 @@ def test_red_when_a_change_adds_it_and_green_when_the_repository_allows_it(
     write(where, path, text)
     green, out, timings = gate(where, base)
     assert green is False and f"{path} " in out and f"{thing} is not in this stack" in out, out
-    assert f'allow = ["{thing}"]' in out  # how the owner answers
+    answer = out.partition("`allow` that is there:\n")[2].splitlines()[:2]  # how the owner answers
+    assert tomllib.loads("\n".join(answer)) == {"canon": {"allow": [thing]}}
     assert timings["stage2_ms"] is None  # nothing else ran
     assert ci_sandbox.stage_of(green, timings) == "canon"
 
@@ -87,6 +97,13 @@ def test_red_when_a_change_adds_it_and_green_when_the_repository_allows_it(
     write(where, path, text)
     green, out, _ = gate(where, base)
     assert green is True and "nothing added that the stack canon avoids" in out, out
+
+
+def test_the_answer_keeps_what_the_repository_allows_already(tmp_path):
+    where, base = repo(tmp_path, ALLOW.format('["Tailwind", "Express"]'))
+    write(where, "requirements.txt", "redis\n")
+    out = gate(where, base)[1]
+    assert '\n[canon]\nallow = ["Express", "Redis", "Tailwind"]\n' in out
 
 
 def test_a_change_that_touches_no_manifest_is_judged_as_before(tmp_path):
@@ -377,6 +394,17 @@ def test_a_green_canon_is_not_the_red_stage(tmp_path):
     assert timings["canon_ms"] >= 0 and ci_sandbox.stage_of(False, timings) == "setup"
 
 
+def test_the_gates_own_git_is_used(tmp_path):
+    """The gate's git calls have an environment of their own: the checks' one may be of the
+    change's making."""
+    where, base = repo(tmp_path)
+    write(where, "package.json", with_npm("express"))
+    own = dict(os.environ)
+    ok, out = asyncio.run(sandbox.check_workspace(
+        str(where), {**own, "GIT_DIR": "/nonexistent"}, "", {}, base, git_env=own))  # fmt: skip
+    assert ok is False and "package.json" in out and "is not in this stack" in out
+
+
 def test_the_red_check_has_a_name(tmp_path):
     """What the worker records of a red gate: the names of the checks that failed."""
     where, base = repo(tmp_path)
@@ -493,9 +521,33 @@ def test_the_canon_holds_the_organizations_decisions():
     assert len(checked) == 9 and len(guidance) == 1 and "outbox" in canon.text(found, set())
 
 
+def test_the_live_file_is_one_the_gate_can_read(tmp_path, monkeypatch):
+    """Whatever its owner makes of it: each entry has its form, each thing it avoids is
+    checked or said to be guidance, and the head explains the keys."""
+    assert os.path.realpath(READ) == os.path.realpath(LIVE)  # what the gate and the model read
+    with open(os.path.join(ROOT, ".swarm", "checks.toml"), "rb") as f:
+        assert "conventions/canon.toml" in tomllib.load(f)["protected"]["paths"]
+    found, allowed = canon.load(path=LIVE)
+    checked, guidance = canon.split(found, allowed)
+    said = "\n".join([*checked, *guidance])
+    assert found and all(e.use and e.name in said for e in found)
+    text = canon.text(found, allowed)
+    assert all(f"- {e.name}: {e.use}" in text for e in found)
+    # another stack altogether, by editing the file alone
+    other = tmp_path / "canon.toml"
+    other.write_text('[[entry]]\nname = "web"\nuse = "Express"\n[entry.avoid.NestJS]\n'
+                     'npm = ["@nestjs/*"]\n')  # fmt: skip
+    monkeypatch.setattr(canon, "PATH", str(other))
+    where, base = repo(tmp_path, **{"package.json": "{}"})
+    write(where, "package.json", with_npm("express"))
+    green, out, _ = gate(where, base)
+    assert green is False and "NestJS is not in this stack. Use Express" in out
+    assert "Express is not" not in out
+
+
 def test_no_code_knows_a_name_of_the_canon():
-    with open(canon.PATH, "rb") as f:
-        things = {t.lower() for e in tomllib.load(f)["entry"] for t in e["avoid"]}
+    with open(SHIPPED, "rb") as f:
+        things = {t.lower() for e in tomllib.load(f)["entry"] for t in e.get("avoid", {})}
     with open(canon.__file__) as f:
         code = f.read().split('"""', 2)[2]  # the module's own examples aside
     code = "\n".join(line.split("#")[0] for line in code.splitlines())
@@ -520,8 +572,14 @@ async def test_the_engine_is_given_the_canon_with_the_repositorys_answer(tmp_pat
     assert not any(a.endswith("STACK.md") for a in args)
 
 
-def test_the_canon_reaches_every_gate():
-    assert "SWARM_CANON" in sealed_gate._PASSED
+def test_the_canon_reaches_every_gate(monkeypatch):
+    # the escalation lane's, sealed or not: what the worker is told, the gate is told
+    monkeypatch.setenv("SWARM_CANON", "0")
+    env = sandbox.lane_gate_env(sandbox.build_env())
+    assert env["SWARM_CANON"] == "0"
+    assert "SWARM_CANON=0" in sealed_gate.command("docker", "n", "/r", "b" * 40, "", env)
+    with open(os.path.join(ROOT, "scripts", "escalation_lane.sh")) as f:
+        assert "dotenv_value.sh SWARM_CANON" in f.read()  # from deploy/.env too
     with open(os.path.join(ROOT, "deploy", "compose.yaml")) as f:
         services = yaml.safe_load(f)["services"]
     for name, service in services.items():

@@ -4,7 +4,8 @@
 #   1. `make add-repo` proposes its checks profile, which needs no edit, builds its image and
 #      reports a green base, in that image and without a network
 #   2. a hand-made pull request with a failing test is judged red and stays unmerged
-#   3. one that is good is judged green and merged into `integration` by Forgejo
+#   3. one that a check before the tests refuses is red there, where the shape has one
+#   4. one that is good is judged green and merged into `integration` by Forgejo
 # Run through scripts/finish_record.sh: lane_d_shapes.sh <name>. It makes the copy the active
 # repository (`make add-repo` of the one before switches back); without a server:
 # lane_d_proofs.sh shape <name>. The pull requests come from the bot, as an agent's do.
@@ -35,7 +36,7 @@ as() { # $1 = account, rest = git arguments in the clone
     no_proxy=localhost NO_PROXY=localhost \
     git -C "$work/clone" -c user.name=swarm-bot -c user.email=swarm-bot@swarm.local "$@"
 }
-request() { # $1 = green|failing: a pull request with that change; its number in $n, its commit in $sha
+request() { # $1 = green|failing|unsafe: a pull request with that change; its number in $n, its commit in $sha
   local b="feature/$1-$NOW"
   as swarm-bot fetch -q "$URL/$REPO.git" integration && as swarm-bot checkout -qf -B "$b" FETCH_HEAD \
     && as swarm-bot apply --index "$PWD/$WITH/$1.patch" && as swarm-bot commit -qm "$NAME: $1" \
@@ -91,7 +92,20 @@ grep -m 2 -E '×|✖|●|FAIL|not ok' <<< "$(grep -F "$test" "$work/review")" ||
 echo "pull request $n has a failing test: red, and not merged"
 red="$n"
 
-# --- 3. a good change ---------------------------------------------------------------------------
+# --- 3. what a check before the tests refuses -------------------------------------------------------
+if [ -f "$WITH/unsafe.patch" ]; then
+  request unsafe
+  state="$(verdict)"
+  [ "$state" = failure ] || die "the unsafe change: the check of pull request $n is $state: $(review | head -c 600)"
+  make --no-print-directory status 2>&1 | grep -E "^ *#$n\b" | tee "$work/said"
+  grep -q 'red in fast' "$work/said" || die "it is red, but not before its tests: $(review | head -c 600)"
+  review | grep -m 1 -F "$(sed -n '1s/^Fails: //p' "$WITH/unsafe.patch")" || die "it is red for another reason: $(review | head -c 600)"
+  still_open "is refused"
+  echo "pull request $n $(sed -n '2s/^It //p' "$WITH/unsafe.patch"): red before the tests, and not merged"
+  call swarm-bot PATCH "/pulls/$n" '{"state": "closed"}' > /dev/null
+fi
+
+# --- 4. a good change ---------------------------------------------------------------------------
 request green
 state="$(verdict)"
 [ "$state" = success ] || die "the good change: the check of pull request $n is $state: $(review | head -c 600)"

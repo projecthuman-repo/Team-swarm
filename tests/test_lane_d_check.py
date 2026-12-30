@@ -42,6 +42,7 @@ LIVE = {
         "D5 a bot's push to a feature branch",
         "D5 a green pull request is merged by Forgejo",
         "D5 a failing test stays open and status names the stage",
+        "D5 on the running server too the bot may push feature branches alone",
         "D5 a weakened workflow or profile is not merged",
         "D5 the bot's push to main is refused",
         "D5 no public address answers from inside a job",
@@ -73,9 +74,10 @@ COMPOSE = """services:
     image: ${FORGEJO_IMAGE:-data.forgejo.org/forgejo/forgejo:15.0.1@sha256:b}
 """
 # the files each row's live proofs stand on (a folder: one file in it)
-GATE = ("agent/sandbox.py", "agent/checks_profile.py", "agent/gate_entry.py",
+GATE = ("agent/sandbox.py", "agent/stack_gate.py", "agent/checks_profile.py", "agent/gate_entry.py",
         "agent/ci_sandbox.py", "agent/sealed_gate.py", "agent/canon.py", "agent/manifests.py",
-        "agent/services.py", "agent/strays.py", "conventions/canon.toml")  # fmt: skip
+        "agent/services.py", "agent/strays.py", "agent/toolchain.py",
+        "conventions/canon.toml")  # fmt: skip
 BUILD = ("deploy/Containerfile.target", "deploy/Containerfile.agent", "deploy/target/x",
          "deploy/tools.lock", "deploy/tools/x", "scripts/target_image.py",
          "scripts/target_build.sh", "scripts/target_base.sh", "scripts/target_conformance.py",
@@ -91,12 +93,19 @@ SERVER = ("mk/lane-d.mk", "deploy/compose.yaml",
 CANON = ("conventions/canon.toml", "agent/canon.py", "agent/manifests.py")
 PROOFS = ("scripts/lane_d_proofs.sh", "scripts/product_lib.sh", "scripts/runtime_inputs.sh",
           "deploy/agent-settings.toml")  # fmt: skip
-SHAPED = ("scripts/profile_init.py", "scripts/profile_stack.py", "scripts/add_repo.sh",
+SHAPED = ("scripts/profile_init.py", "scripts/profile_stack.py", "scripts/profile_gpu.py",
+          "scripts/add_repo.sh",
           "scripts/lane_d_shapes.sh", "scripts/status.sh",
           *(f"tests/fixtures/stacks/{s}/README.md" for s in SHAPES),
           *(f"tests/fixtures/stacks/_with/{s}/checks.toml" for s in SHAPES))  # fmt: skip
+LOCKS = (*(f"tests/fixtures/toolchains/tools/{x}" for x in (
+             "yarn4/yarn.lock", "js/bun.lock", "deno/deno.lock", "poetry.lock")),
+         *(f"tests/fixtures/toolchains/managers/{x}" for x in (
+             "npm/package-lock.json", "pnpm/pnpm-lock.yaml", "yarn/yarn.lock", "uv/uv.lock",
+             "pip/requirements.txt")),
+         "tests/fixtures/toolchains/older/requirements.txt")  # fmt: skip
 SCOPES = {
-    "D1": {*BUILD, *GATE, *PROOFS, "deploy/images.lock", "tests/fixtures/toolchains/x",
+    "D1": {*BUILD, *GATE, *PROOFS, *LOCKS, "deploy/images.lock", "tests/fixtures/toolchains/x",
            "tests/fixtures/ts-target/x"},
     "D2": {*BUILD, *BESIDE, *GATE, *SERVER, *PROOFS, "scripts/add_repo.sh",
            "tests/fixtures/services/x", "tests/fixtures/ts-target/x"},
@@ -111,7 +120,7 @@ KEYS = {
     "D2:gate": LIVE["D2"][0], "D2:pull": LIVE["D2"][1], "D2:services": LIVE["D2"][2],
     **{f"D3:{s}": f"D3 {s}" for s in SHAPES},
     "D5:provision": LIVE["D5"][0], "D5:push": LIVE["D5"][1], "D5:merge": LIVE["D5"][2],
-    "D5:failing": LIVE["D5"][3], "D5:data": LIVE["D5"][8], "D5:choice": LIVE["D5"][9],
+    "D5:failing": LIVE["D5"][3], "D5:data": LIVE["D5"][9], "D5:choice": LIVE["D5"][10],
     "D6:cluster": LIVE["D6"][0],
 }  # fmt: skip
 
@@ -178,12 +187,13 @@ class Tree:
         self.git("push", "-q", "-u", "origin", "work")
         return self.git("rev-parse", "HEAD")
 
-    def record(self, name, result, commit=None):
+    def record(self, name, result, commit=None, command="./scripts/lane_d_proofs.sh on15 x"):
         path = self.dir / LOOP / "evidence.tsv"
         rows = path.read_text().splitlines() if path.exists() else []
         rows = [r for r in rows if r.split("\t")[0] != name]
         if result:  # None: never run
-            rows.append(f"{name}\t{result}\t{commit or self.code}\t1\t2026-01-01T00:00:00Z")
+            rows.append(f"{name}\t{result}\t{commit or self.code}\t1\t2026-01-01T00:00:00Z"
+                        f"\t{command}")  # fmt: skip
         path.write_text("\n".join(rows) + "\n")
 
     def check(self):
@@ -461,6 +471,58 @@ def test_the_recorder_and_the_check_call_the_same_things_code(tree):
     (tree.dir / "eval/packs/team-swarm/x.json").unlink()
     tree.commit()
     only_open(tree, "D7", "D7 ci-local: ran on code that is not in this history")
+
+
+def test_a_proof_on_the_server_says_which_one_answered(tree):
+    """The proofs of earlier rounds pass on 11 as well; `on15` does not."""
+    tree.record("D5 the bot's push to main is refused", "PASS",
+                command="./scripts/product_proofs.sh main")  # fmt: skip
+    tree.commit()
+    _, last, rows = tree.check()
+    assert last == "LANE-D: OPEN 1" and "not recorded through lane_d_proofs.sh on15" in rows["D5"]
+    # nor does it once something else has changed that the proof is not about
+    (tree.dir / "README.md").write_text("another\n")
+    commit = tree.commit()
+    for name in ("D7 ci-local", "D7 postgres suite"):
+        tree.record(name, "PASS", commit)
+    tree.commit()
+    _, last, rows = tree.check()
+    assert last == "LANE-D: OPEN 1" and "not recorded through lane_d_proofs.sh on15" in rows["D5"]
+    # these start servers of their own, and choose the version
+    tree.record("D5 the bot's push to main is refused", "PASS")
+    for name in ("D5 a bot's push to a feature branch", "D5 11 can still be chosen",
+                 "D5 data made on 11 is carried over"):  # fmt: skip
+        tree.record(name, "PASS", command="./scripts/lane_d_proofs.sh x")
+    tree.commit()
+    assert tree.check()[1] == "LANE-D: READY"
+
+
+def test_the_recorder_keeps_the_command_for_this_lane_only(tmp_path):
+    for args in (["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                                  "commit", "-q", "--allow-empty", "-m", "x"]):  # fmt: skip
+        subprocess.run(["git", *args], cwd=tmp_path, check=True)
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(os.path.join(ROOT, "scripts/finish_record.sh"), tmp_path / "scripts")
+    for table, more in ((f"{LOOP}/evidence.tsv", ["sh -c true a b"]), ("docs/other.tsv", [])):
+        (tmp_path / table).parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["./scripts/finish_record.sh", table, "x", "--", "sh", "-c", "true",
+                        "a\tb"], cwd=tmp_path, check=True, capture_output=True)  # fmt: skip
+        row = (tmp_path / table).read_text().splitlines()[-1].split("\t")
+        assert row[:2] == ["x", "PASS"] and row[5:] == more
+
+
+def test_help_lists_every_lanes_targets(tmp_path):
+    for name in ("scripts", "mk"):
+        (tmp_path / name).mkdir()
+    shutil.copy(os.path.join(ROOT, "scripts/help.sh"), tmp_path / "scripts")
+    (tmp_path / "Makefile").write_text("lint: ## the linters")
+    (tmp_path / "mk/lane-b.mk").write_text("pack: ## of lane B")  # no newline at its end
+    (tmp_path / "mk/lane-c.mk").write_text("repos: ## of lane C\n")
+    out = subprocess.run(["scripts/help.sh"], cwd=tmp_path, check=True, capture_output=True,
+                         text=True).stdout  # fmt: skip
+    assert [x.split() for x in out.splitlines()[-3:]] == [
+        ["lint", "the", "linters"], ["pack", "of", "lane", "B"], ["repos", "of", "lane", "C"]
+    ]  # fmt: skip
 
 
 def test_the_make_target_and_the_registry():

@@ -88,6 +88,11 @@ give the picture its suffix.
   ```
 
   `make profile-init` proposes `allow` for what a repository already stands on.
+- **A repository added before release 4.5** has a profile that answers nothing. If it is built on
+  something the canon avoids, the first change that adds *more* of it (another Redis client, a
+  second compose file with the image) is red and says what to do. Add `[canon]` to its profile in
+  a pull request of your own, and merge that in Forgejo as `swarm-admin`: only an administrator
+  can merge a change of `.swarm/`. `make profile-init TARGET=<checkout>` prints what it would get.
 - **Off:** `SWARM_CANON=0` leaves out both the guidance and the stage. A repository without a
   checks profile has neither.
 
@@ -100,7 +105,7 @@ runs without a network.
 
 | in `[toolchain]` | what the image gets |
 |---|---|
-| `node = "22"` | the `node` binary, and `node_modules` for each `package-lock.json`, `pnpm-lock.yaml` or `yarn.lock` |
+| `node = "22"` | the `node` binary, and `node_modules` for each `package-lock.json`, `pnpm-lock.yaml` or `yarn.lock`, made by that Node's npm, or by the pnpm or Yarn that `packageManager` names. Those three stay out of the image: a check runs `node node_modules/…` |
 | `python = "3.12"` | a virtual environment for each `uv.lock` or `requirements.txt` (`uv_groups`, `uv_extras`) |
 | `bun`, `deno`, `poetry` | the tool, and the cache of its lockfiles: `node_modules`, Deno's own cache, a virtual environment |
 | `buf`, `protoc`, `opa`, `semgrep`, `supabase`, `wrangler`, `kyverno`, `squawk` | the tool |
@@ -114,8 +119,8 @@ runs without a network.
 - **A version is a beginning.** `opa = "1"` takes the newest version `deploy/tools.lock` has of
   1; `kyverno = "1.19"` the newest 1.19. That file records each version's files, their
   SHA-256 for amd64 and arm64, and its licence. A file with another checksum ends the build.
-  A new version is a new `[[tool]]` there; a new tool also needs its row in
-  `conventions/licensing.md`.
+  A new version is a new `[[tool]]` there and its number in the tool's row of
+  `conventions/licensing.md`; a new tool needs a row of its own.
 - **Tools ask nobody.** Update checks and usage reports of the recorded tools are switched off by
   a launcher that sets only what the caller left unset.
 - **A Containerfile** begins with `ARG AGENT_IMAGE` and `FROM ${AGENT_IMAGE}`, ends with
@@ -132,7 +137,27 @@ runs without a network.
   `/etc/gitconfig` is refused; for `git-lfs`, remove that file in the same `RUN`.
 - **Deno** gets everything `deno.lock` records (version 4 or 5), also what only a source file
   names. **bun** workspaces are refused: their packages lie in the checkout, where a cache
-  cannot point. They need a Containerfile.
+  cannot point. They need a `containerfile` that has them, and the lockfile's path in `ignore`.
+- **Yarn 3 and later** are installed as `node_modules` by the version `packageManager` (or
+  `yarnPath`) names, from the public npm registry or the address the lockfile gives a package
+  (`__archiveUrl`), without build scripts and plugins. A patch has to lie in `.yarn/patches`.
+  Yarn 2, a lockfile whose version nothing names, workspaces and other kinds of packages (`git`,
+  `exec:`, `link:`, `portal:`, `file:`) are refused by name; what of them only `package.json`
+  names ends the build, for Yarn runs there in a process that can start no other
+  (`deploy/target/no_child.cjs`). They need a `containerfile` that has them, and the lockfile's
+  path in `ignore`.
+- **GPU packages** (`scripts/profile_gpu.py`). What your project wants is installed, GPU library
+  or not, as release 4.4 did. `make profile-init` puts into `python_skip` only what jax,
+  TensorFlow and XGBoost bring for a GPU in a `uv.lock` (`nvidia-…`, `jax-cuda…`: some GB, and
+  they compute without it), and all of that or nothing. Nothing, where that lockfile has another
+  library for a GPU (CuPy, RAPIDS, a CUDA build of PyTorch, …), where another package or the
+  project itself asks for one of them, where a `.py`, `.pyi`, `.toml`, `.cfg`, `.ini` or `.sh`
+  file names one, or where the repository has another `uv.lock`, `requirements.txt` or
+  `poetry.lock`: `python_skip` serves them all, and a requirements file does not say what its
+  packages bring. Tests marked `gpu` or `cuda` are not run. The profile names what is left out,
+  and what a `uv.lock` or a requirements file itself names and is not. Where your checks are
+  green without one of those, put it into `python_skip` yourself (Poetry has no such choice):
+  `make add-repo` runs them in that image and says so.
 - **Kyverno 1.20** no longer runs the `kyverno.io` policies (`ClusterPolicy`), only those of
   `policies.kyverno.io`; 1.19 is recorded beside it for the older ones.
 - **The project itself is not installed**, only what its lockfile names. Tests find its code
@@ -143,7 +168,8 @@ runs without a network.
 `make profile-init TARGET=<checkout>` proposes the tools, and the commands that use them, from
 the manifests, lockfiles, policies, rules and migrations it finds (`scripts/profile_stack.py`).
 What no check here can do, native mobile builds or anything on a GPU, it says in a comment at
-the head of the profile.
+the head of the profile. `make add-repo` commits that proposal where a repository has none;
+`PROFILE_STACK=0` gives the one of before: no tools, services or answers to the canon.
 
 ## Services: what runs beside the tests
 
@@ -202,7 +228,7 @@ in `deploy/images.lock` and its licence in `conventions/licensing.md`, and `chec
 `tests/fixtures/stacks/<name>` holds a small project of each kind, as somebody would bring it,
 without a profile. Beside each, under `_with/<name>/`, are the profile `make profile-init`
 proposes for it, unedited, and two changes: `green.patch`, and `failing.patch`, whose test
-fails.
+fails. `worker-supabase` has a third, `unsafe.patch`: a migration that squawk refuses.
 
 | shape | what it is | what runs in the gate |
 |---|---|---|
@@ -212,13 +238,20 @@ fails.
 | `worker-supabase` | a Cloudflare Worker and Supabase migrations | squawk on the change's migrations, tsc, Vitest inside workerd, `wrangler deploy --dry-run` |
 | `express-jsonschema` | an Express service with JSON Schema | eslint, Node's own test runner |
 | `expo-jest` | an Expo app | eslint, tsc, Jest. Native builds need Xcode or the Android SDK: they are not run, and the profile says so |
-| `python-scientific` | numpy, scipy, pandas, with CuPy and PyTorch as further backends | ruff, mypy, pytest without the tests marked `gpu`. The GPU packages are left out, and the profile lists them |
+| `python-scientific` | numpy, scipy, pandas, and JAX for a GPU | ruff, mypy, pytest without the tests marked `gpu`. JAX is installed; what it brings for CUDA is left out, and the profile lists it |
 | `policy-opa-semgrep` | OPA policies, Semgrep rules, a Kyverno policy | `opa check`, `opa test`, Semgrep's rules and their examples, `kyverno test` |
 
 - `./scripts/lane_d_proofs.sh shape <name>` proposes, builds and judges one without a server.
 - `./scripts/lane_d_shapes.sh <name>` brings one to the running swarm with `make add-repo` and
   opens the two changes as pull requests: the failing one stays open until the script closes it at
   its end, the other is merged. The copy is the active repository afterwards.
+
+**A further shape, or a change of one:** the project in `tests/fixtures/stacks/<name>`; its
+profile, as `make profile-init TARGET=<a copy of it>` writes it, and the two changes in
+`_with/<name>/`. The first line of `failing.patch` is `Fails: <the name of the test>`, which has
+to be in the red gate's output. An `unsafe.patch`, if there is one, begins with what the check
+before the tests says (`Fails: …`) and what the change does (`It …`). Then its row in the table
+above; `tests/test_lane_d_stacks.py` finds it by its folder.
 
 What the proposals do not reach:
 
@@ -239,18 +272,21 @@ What the proposals do not reach:
 
 ## The local Forgejo: which version, and whose data
 
-The local git server and its runner are the current long-term release of Forgejo, 15, which its
-makers support until July 2027. The series before it, 11, has had no fixes since July 2026 and
-can still be chosen: `FORGEJO_SERIES=11 make start` (the setting is kept in `deploy/.env`;
-`FORGEJO_SERIES=15 make start` goes back).
+The local git server is the current long-term release of Forgejo, 15, which its makers support
+until July 2027. The series before it, 11, has had no fixes since July 2026 and can still be
+chosen: `FORGEJO_SERIES=11 make start` (the setting is kept in `deploy/.env`;
+`FORGEJO_SERIES=15 make start` goes back). The runner of the local check has versions of its
+own; the one in `deploy/images.lock` works with both.
 
 - **The first start on 15** keeps a whole copy of the data 11 had, then carries the data over:
   repositories, accounts, tokens, pull requests and rules are there as before. People sign in
   again, once. Afterwards `make start` registers the runner with the new server.
 - **Each series has its own data.** Chosen again, it goes on where it was left; what was made on
   the other stays with the other and is never mixed in or deleted. `make start` and `make
-  forgejo-provision` say whose data the server has. A series that never ran here begins with the data of the one before, or empty
-  when it is the older one.
+  forgejo-provision` say whose data the server has. A series that never ran here begins with
+  the data of the one before, or empty when it is the older one.
+- **The accounts belong to the data**, and so do their passwords: `<name>.password` in
+  `deploy/.secrets` is the one of the server that runs, `<name>.password.<series>` keeps each.
 - **The copies** are in the volume `forgejo-kept`, one folder for each series, as large as the
   data. Without room for it and for the way back the server does not start and says so; nothing is
   changed then.

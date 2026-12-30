@@ -15,7 +15,7 @@ What each command did is in `deploy/.local/logs/`. A command that fails names it
 | You see | Why | Do |
 |---|---|---|
 | `… is installed but does not answer` | the container runtime is not running, or your user may not use it | start Docker; on Linux `sudo usermod -aG docker $USER`, then log in again |
-| `the swarm of another checkout uses this machine` | two directories of the swarm would share containers and data | go back to that directory, or remove its containers from there: `docker compose -f deploy/compose.yaml --profile '*' down`. The data stays |
+| `the swarm of another checkout uses this machine` | two directories of the swarm would share containers and data | go back to that directory, or remove its containers from there: `./scripts/services.sh down`, then `docker compose -f deploy/compose.yaml --profile '*' down`. The data stays |
 | `ports in use by another program` | the swarm needs 3000, 2222, 4222, 5432, 6379, 8081, 8200, 8222, 8333 and 11434 on this machine | find it with `lsof -i :<port>` and stop it. For 11434 see the next row |
 | `an Ollama runs on this machine, but containers cannot reach it` | on Linux it listens on the loopback only | stop it, or do what `make doctor` prints: let it listen on the address of the container bridge |
 | `disk: … needed` | images and models are large | `make disk-usage` shows what containers take; `make clean` removes stopped containers and what nothing uses, of other projects too, and keeps the swarm's data |
@@ -91,6 +91,7 @@ These concern the targets behind the seven commands. Most need the developer too
 | `forgejo-series: no room to keep the data …` | the first start on another version keeps a whole copy of the data | make room on the disk, then `make start`; nothing was changed |
 | a service cannot be pulled from Codeberg | Codeberg blocks some addresses | Forgejo's image comes from `data.forgejo.org`, its own mirror |
 | a pull after `make finish-up` fails with `proxyconnect` | a daemon that target started keeps the proxy it was started with | stop that `dockerd`, then `make finish-up`. Images and volumes stay |
+| `canon` is red: `… is not in this stack` | the change adds something `conventions/canon.toml` avoids and the repository's profile does not allow it; a profile made before release 4.5 allows nothing | if the repository is built on it, add `allow = ["…"]` under `[canon]` to its `.swarm/checks.toml` in a pull request of your own and merge it in Forgejo as `swarm-admin`: only an administrator can merge a change of `.swarm/`. Otherwise give the task again ([docs/STACKS.md](STACKS.md)) |
 | a pull request has a green status and is not merged | anyone who may push can post a status; it alone is no gate | the checker's review decides: read it in Forgejo |
 | `make ci-local` finds the lock file changed | another version of `uv` | `uv` 0.11.32 first on the PATH |
 | tests miss packages after `make verify-integration` | one step adds the embeddings extra to `.venv` | the `uv sync` line above |

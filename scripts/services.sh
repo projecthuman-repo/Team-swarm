@@ -27,7 +27,9 @@ away() { # $1 = name
 
 case "${1:-}" in
   of)
-    [ -f "${2:-}/.swarm/checks.toml" ] || exit 0
+    grep -q services "${2:-}/.swarm/checks.toml" 2> /dev/null || exit 0 # it names none
+    "$RUNTIME" run --rm --network none "$AGENT_TAG" test -f agent/services.py \
+      || die "$AGENT_TAG was built before the services were there: run make start, then this again"
     "$RUNTIME" run --rm -i --network none "$AGENT_TAG" sh -c \
       'mkdir -p /tmp/r/.swarm && cat > /tmp/r/.swarm/checks.toml && python -m agent.services /tmp/r' \
       < "$2/.swarm/checks.toml" | tr '\n' ',' | sed 's/,*$//'

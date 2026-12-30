@@ -8,7 +8,8 @@ for name in $USER_COMMANDS; do
 done
 echo
 echo "For operators and developers of the swarm (docs/RUNBOOK.md):"
-sed -n 's/^\([a-z][a-z0-9-]*\):.*## \(.*\)/\1\t\2/p' Makefile | while IFS="$(printf '\t')" read -r name what; do
+# what the lanes of a round added is in mk/
+sed -n 's/^\([a-z][a-z0-9-]*\):.*## \(.*\)/\1\t\2/p' Makefile mk/*.mk 2> /dev/null | while IFS="$(printf '\t')" read -r name what; do
   case " help $USER_COMMANDS " in *" $name "*) continue ;; esac
   printf '  %-22s%s\n' "$name" "$what" | cut -c1-150
 done

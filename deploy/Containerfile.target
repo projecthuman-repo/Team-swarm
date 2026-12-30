@@ -45,7 +45,14 @@ RUN set -eu; [ ! -s /etc/fetch_ca.pem ] || export NODE_EXTRA_CA_CERTS=/etc/fetch
       case "$kind" in \
         npm)  npm ci --ignore-scripts --no-audit --no-fund ;; \
         pnpm) corepack enable && pnpm install --frozen-lockfile --ignore-scripts ;; \
-        yarn) corepack enable && yarn install --frozen-lockfile --ignore-scripts ;; \
+        yarn) if [ -s "$dir/yarn" ]; then \
+                # Yarn 3 and later (scripts/target_image.py write_yarn), from the npm registry
+                [ -z "${HTTPS_PROXY:-}" ] || export YARN_HTTPS_PROXY="$HTTPS_PROXY"; \
+                # no_child.cjs: Yarn runs an exec: package's script before it looks at the lockfile
+                NODE_OPTIONS="--require $dir/no_child.cjs" \
+                  COREPACK_NPM_REGISTRY=https://registry.npmjs.org YARN_NODE_LINKER=node-modules \
+                  YARN_ENABLE_TELEMETRY=0 corepack "yarn@$(cat "$dir/yarn")" install --immutable --mode=skip-build; \
+              else corepack enable && yarn install --frozen-lockfile --ignore-scripts; fi ;; \
         *) ;; \
       esac; \
     done; \

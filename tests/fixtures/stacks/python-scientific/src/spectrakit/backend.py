@@ -1,4 +1,4 @@
-"""Which library does the arithmetic: NumPy on the CPU, CuPy or PyTorch on a GPU.
+"""Which library does the arithmetic: NumPy on the CPU; JAX, CuPy or PyTorch on a GPU.
 
 The GPU libraries are imported only here and only when asked for, so that the package works
 without them. Each backend is a namespace of the array API standard with the two ways across:
@@ -34,6 +34,20 @@ def _numpy() -> Backend:
     return Backend("numpy", array_api_compat.numpy, np.asarray, np.asarray)
 
 
+def _jax() -> Backend:
+    try:
+        import jax
+        import jax.numpy as xp
+    except ImportError as err:
+        raise BackendUnavailable("JAX is not installed") from err
+    try:
+        device = jax.devices("gpu")[0]
+    except RuntimeError as err:
+        raise BackendUnavailable("JAX finds no CUDA device") from err
+    jax.config.update("jax_enable_x64", True)
+    return Backend("jax", xp, lambda a: jax.device_put(a, device), np.asarray)
+
+
 def _cupy() -> Backend:
     try:
         import array_api_compat.cupy as xp
@@ -61,7 +75,12 @@ def _torch() -> Backend:
     )
 
 
-BACKENDS: dict[str, Callable[[], Backend]] = {"cupy": _cupy, "torch": _torch, "numpy": _numpy}
+BACKENDS: dict[str, Callable[[], Backend]] = {
+    "jax": _jax,
+    "cupy": _cupy,
+    "torch": _torch,
+    "numpy": _numpy,
+}
 
 
 def choose(name: str = "auto") -> Backend:

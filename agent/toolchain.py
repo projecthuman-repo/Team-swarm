@@ -48,7 +48,8 @@ ARCHES = ("amd64", "arm64")
 LOCKFILES = {"bun.lock": "bun", "bun.lockb": "bun", "deno.lock": "deno", "poetry.lock": "poetry"}
 MANIFESTS = {"bun": ("package.json",), "deno": ("deno.json", "deno.jsonc"),
              "poetry": ("pyproject.toml",)}  # fmt: skip
-SCRATCH = "/tmp/swarm-deps"  # deploy/Containerfile.target leads `node_writes` there
+# deploy/Containerfile.target leads `node_writes` there; new before every gate (fresh)
+SCRATCH = "/tmp/swarm-deps"  # nosec B108 - the container's own tmpfs
 # commands the agent itself runs: a further tool may not stand in front of them
 RESERVED = re.compile(r"(python|pip|pytest|node|uv|git|sh|bash|env|aider|codex|jq)[\d.]*\Z")
 _NAME = r"[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?"
@@ -231,6 +232,58 @@ def lockfile_kind(name: str, root: str) -> str | None:
 
 # what bun reads of a package.json beside the fields every runner knows
 BUN_DEPENDENCIES = ("catalog", "catalogs", "patchedDependencies", "trustedDependencies")
+
+
+# what of a .yarnrc.yml changes what a lockfile means. The rest is about the machine or a
+# registry's password, or names files (yarnPath, plugins) that are not in the build
+YARN_SETTINGS = ("catalog", "catalogs", "packageExtensions", "supportedArchitectures",
+                 "compressionLevel", "nmHoistingLimits")  # fmt: skip
+
+
+# what a repository can do whose packages cannot be in a cache
+OWN = "give a `containerfile` that has them, and name this lockfile in `ignore`"
+
+
+def yarn_later(lock: str, manifest: str, settings: str) -> tuple[str, str, list[str]] | None:
+    """(the Yarn of 3 or later that wrote this yarn.lock, with the checksum the repository
+    gives it; what the build needs of its settings; the patches it needs); None for one of
+    Yarn 1, which the build installs as it always did."""
+    if not re.search(r"(?m)^__metadata:", lock):
+        return None
+    try:
+        package = json.loads(manifest)
+        package = package if isinstance(package, dict) else {}
+    except ValueError:
+        package = {}
+    said = str(package.get("packageManager", ""))
+    path = re.search(r"(?m)^yarnPath:.*?yarn-(\d[\w.-]*?)\.c?js", settings)
+    found = re.fullmatch(r"yarn@(\d+\.\d+\.\d+(-[\w.]+)?(\+sha\d+\.[0-9a-f]+)?)", said) or path
+    if not found:
+        raise ToolchainError("nothing says which Yarn it is of: package.json needs "
+                             '`"packageManager": "yarn@<version>"`')  # fmt: skip
+    if int(found[1].split(".")[0]) < 3:
+        raise ToolchainError(f"it is of Yarn {found[1]}: 1, or 3 and later")
+    if "workspaces" in package:  # their links lead into a checkout
+        raise ToolchainError(f"it has workspaces, whose packages a cache cannot hold: {OWN}")
+    patches = []
+    for one in re.findall(r"(?m)^  resolution: \"?([^\"\n]*?)\"?\r?$", lock):
+        # `exec:` and git run what they bring; link:, portal: and file: lead into a checkout
+        kind = re.match(r"(@[^@/]+/)?[^@/]+@(npm|patch|workspace):(.*)", one)
+        if not kind or (kind[2] == "workspace" and kind[3] != "."):
+            raise ToolchainError(f"{one}: only packages of the registry, and patches of them, "
+                                 f"can be in a cache: {OWN}")  # fmt: skip
+        for name in kind[3].partition("#")[2].split("::")[0].split("&") * (kind[2] == "patch"):
+            name = name.removeprefix("optional!")
+            if re.fullmatch(r"~?builtin<[\w./-]+>", name):  # ~ is Yarn 3's `optional!`
+                continue
+            name = re.sub(r"^(~/|\./)", "", name)
+            if not re.fullmatch(r"\.yarn/patches/[\w@+-][\w.@+-]*", name):
+                raise ToolchainError(f"{one}: a patch has to lie in .yarn/patches")
+            patches.append(name)
+    settings = re.sub(r"(?m)^[ \t]*#.*\n?", "", settings)
+    blocks = re.findall(r"(?m)^([A-Za-z]\w*):(.*(?:\n(?:[ \t-].*)?)*)", settings)
+    kept = "".join(f"{k}:{v.rstrip()}\n" for k, v in blocks if k in YARN_SETTINGS)
+    return found[1], kept, patches
 
 
 def deno_stand_in(lock: str) -> tuple[str, str, str]:

@@ -28,8 +28,10 @@ run = ["semgrep", "scan", "--test", "rules"]
 run = ["kyverno", "test", "kyverno"]
 [[full]]
 run = ["wrangler", "deploy", "--dry-run", "--config", "worker/wrangler.toml", "--outdir", "/tmp/worker"]
+[[full]] # without a database it can begin a project and a migration
+run = ["sh", "-ec", "mkdir /tmp/supabase; supabase init --workdir /tmp/supabase; supabase migration new note --workdir /tmp/supabase < sql/001_note.sql; cmp sql/001_note.sql /tmp/supabase/supabase/migrations/*_note.sql"]
 [[full]]
-run = ["supabase", "--version"]
+run = ["node", "--test", "yarn4/ms.test.mjs"]
 [[full]]
 run = ["squawk", "sql/001_note.sql"]
 

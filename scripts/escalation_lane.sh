@@ -39,6 +39,8 @@ export OLLAMA_API_BASE="${OLLAMA_API_BASE:-http://localhost:11434}"
 AGENT_IMAGE="${AGENT_IMAGE:-$(./scripts/dotenv_value.sh AGENT_IMAGE)}"
 if [ -n "$AGENT_IMAGE" ]; then export AGENT_IMAGE; else unset AGENT_IMAGE; fi
 export CHECK_SERVICES="${CHECK_SERVICES-$(./scripts/dotenv_value.sh CHECK_SERVICES)}" # lane D
+SWARM_CANON="${SWARM_CANON:-$(./scripts/dotenv_value.sh SWARM_CANON)}" # lane D: 0 = no canon here either
+if [ -n "$SWARM_CANON" ]; then export SWARM_CANON; else unset SWARM_CANON; fi
 
 ensure_gate_image() {
   [ "${ESCALATION_GATE:-container}" = container ] || return 0

@@ -115,7 +115,8 @@ def propose(root: str) -> dict:
     for detect in (_python, _node, _go, _cargo):
         detect(root, out)
     out["protected"] = {"paths": [".forgejo/**", ".github/**"]}
-    profile_stack.extend(root, out)  # lane D: the further tools, services and the canon
+    if os.environ.get("PROFILE_STACK", "1") != "0":  # lane D: 0 = the proposal of 4.4
+        profile_stack.extend(root, out)  # the further tools, services and the canon
     return out
 
 

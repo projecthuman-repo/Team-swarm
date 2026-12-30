@@ -2,8 +2,9 @@
 # The live checks of lane D (PHC-fit round; docs/loop/lane-d/CHARTER.md), each a row of
 # docs/loop/lane-d/evidence.tsv through scripts/finish_record.sh. Those of D1, D2 and D4
 # need swarm-agent:dev and nothing else that runs:
-#   lane_d_proofs.sh tools           D1: every tool of deploy/tools.lock, and one of the
-#                                    profile's own, at work in its image without a network
+#   lane_d_proofs.sh tools           D1: every tool of deploy/tools.lock, one of the profile's
+#                                    own, and a cache of each kind of lockfile, at work in
+#                                    their images without a network
 #   lane_d_proofs.sh checksum        D1: a tool whose checksum is another fails the build
 #   lane_d_proofs.sh containerfile   D1: a Containerfile of the repository's; one that
 #                                    breaks the agent image is refused
@@ -24,6 +25,12 @@
 #                                    the runner of a Forgejo 11 are there on 15; a copy is kept
 #   lane_d_proofs.sh pushed          D5: F4's proof of the bot's rights, on a new server
 #   lane_d_proofs.sh eleven          D5: with FORGEJO_SERIES=11 it is 11 again, with what it had
+#   lane_d_proofs.sh suite           D7: every test of the repository, beside a PostgreSQL of its
+#                                    own, in four parts that run at the same time
+# and two for the running swarm:
+#   lane_d_proofs.sh on15 <command>  D5: the proof <command> of an earlier round, which does not
+#                                    ask what answers it: Forgejo 15 before it and after it
+#   lane_d_proofs.sh rights          D5: what the bot may push there, from integration's own tip
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 # shellcheck disable=SC2034 # read by the library
@@ -118,7 +125,27 @@ case "${1:-}" in
     build "$work/tools" lane-d-tools:proof || die "the image was not built"
     grep -o 'place-tools: .*' "$work/build.log"
     gate "$work/tools" lane-d-tools:proof || die "a tool does not work in its image"
-    say "every tool is at work in the image, without a network"
+    for name in managers older; do
+      repo "$FIXTURES/toolchains/$name"
+      build "$work/$name" "lane-d-$name:proof" || die "the image of $name was not built"
+      gate "$work/$name" "lane-d-$name:proof" || die "$name: something does not work in its image"
+    done
+    mkdir -p "$work/exec/.swarm" "$work/exec/.yarn/patches" # a Yarn that would run a script of the repository's
+    printf '[[full]]\nrun = ["true"]\n[toolchain]\nnode = "22"\n' > "$work/exec/.swarm/checks.toml"
+    printf '%s\n' '{"name": "app", "packageManager": "yarn@4.12.0",' \
+      '"dependencies": {"own": "exec:./.yarn/patches/own.js"}}' > "$work/exec/package.json"
+    printf '%s\n' '__metadata:' '  version: 8' '' '"ms@patch:x":' '  version: 2.1.3' \
+      '  resolution: "ms@patch:ms@npm%3A2.1.3#~/.yarn/patches/own.js::version=2.1.3&hash=1"' \
+      '  languageName: node' '  linkType: hard' > "$work/exec/yarn.lock"
+    # Yarn keeps what it says; the build's first process does not
+    # shellcheck disable=SC2016,SC2028 # JavaScript
+    echo 'require("fs").appendFileSync("/proc/1/fd/2", `the script ran as uid ${process.getuid()}\n`)' > "$work/exec/.yarn/patches/own.js"
+    git -C "$work/exec" init -q -b integration && commit "$work/exec"
+    if build "$work/exec" lane-d-exec:proof > "$work/out"; then die "an exec: package was built"; fi
+    ! grep 'the script ran as' "$work/build.log" || die "the build ran a script of the repository"
+    grep -m 1 -o "a target image's build starts no program for a lockfile" "$work/build.log" \
+      || { cat "$work/out"; die "it failed for another reason: an exec: package"; }
+    say "every tool is at work in the image, without a network; so are npm's, pnpm's, Yarn's, bun's, Deno's, uv's, pip's and Poetry's packages"
     ;;
   checksum)
     ends() { # $1 = what, $2 = profile's tools, $3 = in the refusal, rest = SPOIL
@@ -174,19 +201,27 @@ case "${1:-}" in
     repo "$FIXTURES/ts-target"
     contents() { # every file of the image that is not the agent's, and its settings
       "$RUNTIME" run --rm --network none --user 0 "$1" sh -c '
-        find / -xdev \( -path /proc -o -path /sys -o -path /app -o -path /opt/venv \) -prune -o -type f -print0 | sort -z | xargs -0 sha256sum
-        find / -xdev \( -path /proc -o -path /sys -o -path /app -o -path /opt/venv \) -prune -o \( -type d -o -type l \) -printf "%M %u %p %l\n" | sort' \
+        find / -xdev \( -path /proc -o -path /sys -o -path /app -o -path /opt/venv \) -prune -o -type f ! -name .modules.yaml ! -name .pnpm-workspace-state-v1.json -print0 | sort -z | xargs -0 sha256sum
+        # pnpm writes down when it ran: these two without the hour, all else in them as it is
+        find /opt/swarm-deps -type f \( -name .modules.yaml -o -name .pnpm-workspace-state-v1.json \) | sort | while read -r f; do
+          echo "$(sed -E "s/^( *\"?(prunedAt|lastValidatedTimestamp|recordedAtNs|mtimeNs|ctimeNs)\"?: ).*/\1-/" "$f" | sha256sum | cut -d" " -f1)  $f"
+        done
+        find / -xdev \( -path /proc -o -path /sys -o -path /app -o -path /opt/venv \) -prune -o -printf "%M %U:%G %p %l\n" | sort' \
         | grep -vE ' /(etc/(hosts|hostname|resolv.conf)|\.dockerenv|dev/)'
       "$RUNTIME" image inspect --format '{{json .Config}}' "$1"
     }
-    build "$work/ts-target" lane-d-before:proof "$work/before" || die "the image of before was not built"
-    build "$work/ts-target" lane-d-now:proof || die "the image was not built"
-    contents lane-d-before:proof > "$work/a"
-    contents lane-d-now:proof > "$work/b"
-    [ "$(wc -l < "$work/a")" -gt 1000 ] || die "nothing was compared"
-    diff "$work/a" "$work/b" | head -20
-    cmp -s "$work/a" "$work/b" || die "the two images differ"
-    say "$(wc -l < "$work/a") files, folders and settings: the same as with the scripts of $BEFORE"
+    repo "$FIXTURES/toolchains/managers" # npm's is ts-target; here pnpm, Yarn 1, uv and pip
+    for name in ts-target managers; do
+      build "$work/$name" "lane-d-before-$name:proof" "$work/before" || die "the image of before was not built"
+      build "$work/$name" "lane-d-now-$name:proof" || die "the image was not built"
+      contents "lane-d-before-$name:proof" > "$work/a"
+      contents "lane-d-now-$name:proof" > "$work/b"
+      [ "$(wc -l < "$work/a")" -gt 1000 ] || die "nothing was compared"
+      grep -q ' /opt/swarm-deps/' "$work/a" || die "$name: there is no cache in the image"
+      diff "$work/a" "$work/b" | head -20
+      cmp -s "$work/a" "$work/b" || die "the two images of $name differ"
+      say "$name: $(grep -cE '^[-dl][-rwxsStT]{9} ' "$work/a") files and folders, their contents, modes and owners, and the image's settings are the same as with the scripts of $BEFORE"
+    done
     ;;
   gate)
     repo "$FIXTURES/services/outbox"
@@ -430,7 +465,8 @@ E
     [ -z "$names" ] || beside $names
     gate "$tree" "lane-d-$name:proof" || die "the untouched repository is red"
     echo "green: $name as it is"
-    for change in green failing; do
+    for change in green failing unsafe; do
+      [ -f "$with/$change.patch" ] || continue # `unsafe`: what a check before the tests refuses
       git -C "$tree" checkout -q -B change integration && git -C "$tree" apply --index "$PWD/$with/$change.patch" && commit "$tree" \
         || die "$change.patch does not apply"
       git -C "$tree" checkout -q -B integration change # what gate() takes
@@ -441,6 +477,10 @@ E
         "failing red") test="$(sed -n '1s/^Fails: //p' "$with/failing.patch")"
           grep -m 2 -E '×|✖|●|FAIL|not ok' <<< "$(grep -F "$test" "$work/$change")" || { cat "$work/$change"; die "red for another reason than '$test'"; }
           echo "red: a change with a failing test" ;;
+        "unsafe red") test="$(sed -n '1s/^Fails: //p' "$with/unsafe.patch")"
+          grep -m 1 -F "$test" "$work/$change" || { cat "$work/$change"; die "red for another reason than '$test'"; }
+          [ "$(jq -r .stage2_ms <<< "$GATE")" = null ] || die "it got as far as the tests"
+          echo "red before the tests: a change that $(sed -n '2s/^It //p' "$with/unsafe.patch")" ;;
         *) cat "$work/$change"; die "$change.patch is $said" ;;
       esac
     done
@@ -595,5 +635,64 @@ E
     grep 'the password of swarm-admin is' "$work/said" || die "the password is still 11's"
     say "11 can be chosen, with what it had and from nothing"
     ;;
-  *) echo "usage: lane_d_proofs.sh tools|checksum|containerfile|unchanged|gate|services|sealed|canon|shape <name>|alone|pull|pushed|carried|eleven" >&2; exit 2 ;;
+  suite)
+    image="$(awk -F '\t' '/^pgvector\/pgvector:/ { print $1 "@" $2 }' deploy/images.lock)"
+    beside="lane-d-suite-$$"
+    after() { "$RUNTIME" rm -f "$beside" > /dev/null 2>&1; }
+    "$RUNTIME" run -d --name "$beside" -p 127.0.0.1::5432 -e POSTGRES_HOST_AUTH_METHOD=trust \
+      --tmpfs /var/lib/postgresql/data "$image" > /dev/null || die "no PostgreSQL"
+    port="$("$RUNTIME" port "$beside" 5432/tcp | head -1)" port="${port##*:}"
+    # its first server, which makes the database, listens on the socket alone
+    tries=60; until "$RUNTIME" exec "$beside" psql -h 127.0.0.1 -U postgres -qc 'select 1' > /dev/null 2>&1; do
+      [ $((tries -= 1)) -gt 0 ] || die "PostgreSQL does not answer"; sleep 1; done
+    parts=()
+    for k in 0 1 2 3; do
+      "$RUNTIME" exec "$beside" createdb -U postgres "swarm_$k" || die "no database"
+      mapfile -t files < <(find tests -maxdepth 1 -name 'test_*.py' | sort | awk -v k="$k" 'NR % 4 == k')
+      DATABASE_URL="postgres://postgres@127.0.0.1:$port/swarm_$k" REQUIRE_POSTGRES=1 \
+        uv run --no-sync pytest -q -rsfE -p no:cacheprovider --basetemp="$work/bt$k" "${files[@]}" > "$work/part$k" 2>&1 &
+      parts+=($!)
+    done
+    red=""
+    for k in 0 1 2 3; do wait "${parts[$k]}" || red+=" $k"; done
+    grep -hE '^(FAILED|ERROR|SKIPPED)|(passed|failed).* in ' "$work"/part? | cut -c1-300
+    [ -z "$red" ] || { for k in $red; do
+    sed -n '/^=* \(FAILURES\|ERRORS\) =*$/,/^=* \(warnings summary\|short test\)/p' "$work/part$k" | tail -150 | grep . \
+      || tail -60 "$work/part$k" # it ended before it could say what failed
+  done; die "red in part$red"; }
+    ran=$(($(grep -hoE '[0-9]+ passed' "$work"/part? | cut -d' ' -f1 | paste -sd+)))
+    say "$(find tests -maxdepth 1 -name 'test_*.py' | wc -l) test files beside PostgreSQL: $ran passed"
+    ;;
+  on15)
+    shift
+    [ $# -gt 0 ] || die "usage: lane_d_proofs.sh on15 <command>"
+    answers() { curl -sSf --noproxy '*' http://localhost:3000/api/v1/version | jq -r .version; }
+    was="$(answers)"
+    case "$was" in 15.*) ;; *) die "the running server is Forgejo ${was:-that does not answer}" ;; esac
+    "$@" || exit 1
+    [ "$(answers)" = "$was" ] || die "another server answers now: $(answers)"
+    say "on Forgejo $was"
+    ;;
+  rights)
+    need_started
+    repository="$(active_owner)/$(active_repo)"
+    # a pushed branch needs a commit of its own; the header is no argument of git's
+    header="Authorization: token $(cat "$SECRETS/swarm-bot.token")"
+    as_bot() { GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="$header" \
+      GIT_CONFIG_KEY_1=push.negotiate GIT_CONFIG_VALUE_1=false no_proxy=localhost NO_PROXY=localhost git "$@"; }
+    as_bot clone -q --branch integration "http://localhost:3000/$repository.git" "$work/clone" || die "the repository cannot be read"
+    git -C "$work/clone" -c user.name=x -c user.email=x@example.invalid commit -q --allow-empty -m "a probe"
+    for branch in main integration; do # integration stands on main: neither is refused by git itself
+      if as_bot -C "$work/clone" push -q origin "HEAD:$branch" 2> "$work/said"; then
+        die "the bot pushed to $branch of $repository: take $(git -C "$work/clone" rev-parse HEAD), an empty commit, away again"; fi
+      grep -m 1 -iE 'not allowed to push to protected branch' "$work/said" || { cat "$work/said"; die "$branch: refused for another reason"; }
+    done
+    branch="feature/proof-rights-$(date -u +%s)"
+    as_bot -C "$work/clone" push -q origin "HEAD:$branch" 2> "$work/said" || { cat "$work/said"; die "the bot may not push to $branch"; }
+    as_bot -C "$work/clone" push -q origin ":$branch" 2> "$work/said" || { cat "$work/said"; die "$branch is left on the server"; }
+    may="$(curl -sSf --noproxy '*' -H @<(printf '%s\n' "$header") "http://localhost:3000/api/v1/repos/$repository" | jq -c .permissions)"
+    [ "$(jq -r .admin <<< "$may")" = false ] || die "the bot's rights are ${may:-unknown}"
+    say "$repository: main and integration refuse the bot by their rules, $branch took its push, and the bot is no administrator"
+    ;;
+  *) echo "usage: lane_d_proofs.sh tools|checksum|containerfile|unchanged|gate|services|sealed|canon|shape <name>|alone|pull|pushed|carried|eleven|suite|on15 <command>|rights" >&2; exit 2 ;;
 esac

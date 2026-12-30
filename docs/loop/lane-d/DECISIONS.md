@@ -52,7 +52,7 @@ the lint errors only after it.
 `deploy/tools.lock` is that file, and the build of the target image is the only thing that
 fetches: a file whose checksum is another ends the build, wherever it comes from (a release,
 PyPI, npm). A repository names a tool by its major version or by the exact one of the lock;
-one the lock does not have goes into the profile's `[[toolchain.tool]]` with a checksum of
+one the lock does not have goes into the profile's `[[toolchain.tools]]` with a checksum of
 its own. Nothing resolves "latest", neither at build nor at task time.
 
 ## LD-006 — The conformance check finds mistakes, not malice (D1)
@@ -62,12 +62,46 @@ from the base commit. The check afterwards looks at what the swarm stands on: th
 entry point, `/app`, git, the interpreter, the loader's and Python's settings, and that the
 build after it is not steered. It is no defence against an owner who means harm: they own the
 machine. A change of an agent cannot reach it, because the file is read at the base commit.
+The file has to lie under `.swarm/`: Forgejo refuses the bot every change of that folder, so
+the rule holds on the server too and not only in the gate.
 
 ## LD-007 — `python_skip` names what is left out of the image (D1)
 
 GPU libraries are gigabytes that no check here can use. `profile-init` proposes the list,
-the profile shows it, and the build prints it. What imports such a library without a guard
-is red, which is the truth about that machine.
+the profile shows it, and the build prints it. The first proposal named every such package; a
+reader showed what that does to a repository whose code says `import torch` at its head: its
+base, green on 4.4, turns red. A second rule, "every import of it is guarded", fell to the
+next reader: a guard that only raises a better message, a test that patches `torch.cuda`, a
+package that brings torch under another module's name. The rule now is the other way round
+(`scripts/profile_gpu.py`): a package stays unless the code shows that it goes on without it and
+nothing else that is installed wants it, by the lockfile's own graph; what cannot be told, a
+requirements file included, is installed as before. A third reader broke that as well: a guard
+shows that the code *loads* without `onnxruntime`, not that its tests pass, and they do compute
+with it, on the processor. So no reading of the code decides about a library that computes on a
+processor too; it stays, some GB large, and the profile says that `python_skip` can drop it. A
+fourth reader found ten more ways to need a library that is guarded (`assert find_spec("cupy")`,
+a flag set beside the import and raised on), and a fifth fourteen more after those were read too
+(the guard in one file and its flag in another, a parameter's id, a doctest, a pytest setting).
+Listing them does not end, so the code is not asked any more whether it can do without a library.
+Nor is the lockfile asked who needs what: a sixth reader installed CuPy beside jax, and CuPy loads
+the `nvidia-…` packages that only jax names, and an extra spelled `test_all` is `test-all` in the
+lockfile. What is left is all or nothing: the GPU libraries of jax, TensorFlow and XGBoost are left
+out where they are the only ones in the only Python lockfile and nobody but those three asks for
+one or names it (a seventh reader had a second lockfile whose torch came with another package, an
+eighth had it in the `requirements.txt` of the same folder). The three compute without them: that reader ran each, installed for real, with warnings
+as errors.
+Everything else is installed as on 4.4, and the profile says that `python_skip` can drop it, which
+the owner can try in one run. A project with CuPy or PyTorch pays for it in the size of its image,
+as before. The scientific shape has JAX.
+
+A later Yarn's lockfile is held to the same: its `exec:` protocol runs a script of the
+repository in the build whatever the flags say, so only packages of the registry and patches of
+them are taken, and every other kind is refused by name. That reads the lockfile only. Yarn also
+resolves what `package.json` or a catalog names and the lockfile lacks, and only then says that
+the lockfile is out of date: the script had run by then, as root (4.5.0 to 4.17.0). Reading all
+those files the way each Yarn does is a race; instead `deploy/target/no_child.cjs` is loaded
+before Yarn and takes from its process every way to start another. No code of a repository or a
+package runs in Yarn's own process, and an installation from the registry starts none.
 
 ## LD-008 — A service has no network, and a socket is its only door (D2)
 
@@ -158,3 +192,25 @@ nothing of any project of the owner's. Their manifests say MIT, as such projects
 
 Native builds, GPU packages, a script it cannot take apart: each is a comment at the head of the
 proposed profile. A detector never leaves tests out without a word.
+
+## LD-020 — The canon is strict from the first day (D4)
+
+The charter: red "when a change adds … something the canon avoids and the repository has not
+allowed". A profile made before 4.5 allows nothing, so a repository built on Express is red
+when a change adds more of it, until its owner answers. Letting old profiles pass was the
+other way; it would have made the gate green for want of an answer. The red output says what to
+use and how to allow it, `docs/STACKS.md` and `docs/TROUBLESHOOTING.md` say how an owner puts
+that on `integration` (tried on the running server), and `SWARM_CANON=0` turns it off.
+
+The lane's tests hold the canon's behaviour with a copy of the file as it was shipped, so that
+an owner's edit turns no test red. The file itself is protected in this repository's profile:
+a person changes it, never the swarm.
+
+## LD-021 — F4's proof of a push ran on a new server, and a second one beside it (D5)
+
+`finish_proofs.sh forgejo-push` pushes `main`'s tip to `integration` and expects the refusal of
+the rule. Since the product round `integration` is ahead of `main`, so git itself refuses that
+push, on 11 as on 15. The older proof is not edited: `lane_d_proofs.sh pushed` runs it as it is
+against a new Forgejo 15, and `rights` asks the running server from `integration`'s own tip,
+where only the rule can refuse: `main` and `integration` closed, `feature/*` open, the bot no
+administrator. It reads the bot's token from `deploy/.secrets`, not from OpenBao.

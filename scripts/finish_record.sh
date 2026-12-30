@@ -20,6 +20,8 @@ case "$table" in # the product round calls more things code (scripts/product_che
   */product-evidence.tsv | */lane-d/evidence.tsv) CODE=("${PRODUCT_CODE[@]}") ;;
 esac
 shift 3
+said="" # lane D's table says what was run, too
+case "$table" in */lane-d/evidence.tsv) said=$'\t'"$(tr '\t\n' '  ' <<< "$*" | sed 's/ *$//')" ;; esac
 
 dirty() { [ -n "$(git status --porcelain -- "${CODE[@]}")" ]; }
 commit="$(git rev-parse HEAD)" || exit 2
@@ -37,8 +39,8 @@ case $rc in 0) result=PASS ;; 77) result=SKIP ;; *) result=FAIL ;; esac
 [ -f "$table" ] || printf '# name\tresult\tcommit\tseconds\tutc\n' > "$table"
 tmp="$(mktemp)"
 NAME="$name" awk -F'\t' '$1 != ENVIRON["NAME"]' "$table" > "$tmp"
-printf '%s\t%s\t%s%s\t%s\t%s\n' "$name" "$result" "$commit" "$mark" "$seconds" \
-  "$(date -u +%FT%TZ)" >> "$tmp"
+printf '%s\t%s\t%s%s\t%s\t%s%s\n' "$name" "$result" "$commit" "$mark" "$seconds" \
+  "$(date -u +%FT%TZ)" "$said" >> "$tmp"
 cat "$tmp" > "$table"
 rm -f "$tmp"
 echo "<== [$name] $result (${seconds}s, ${commit:0:7}$mark)"

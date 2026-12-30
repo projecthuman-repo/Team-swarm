@@ -20,14 +20,10 @@ import tomllib
 from collections.abc import Callable, Iterable
 
 from agent import canon, checks_profile, manifests, services, toolchain
+from scripts import profile_gpu
 
 SKIPPED = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".next",
            "vendor", "fixtures", "testdata"}  # fmt: skip
-# Python packages that need a GPU's own libraries: some GB each, and no GPU is there
-GPU = ("cupy*", "nvidia-*", "cuda-*", "cudf*", "cuml*", "cugraph*", "pylibcudf*", "rmm-cu*",
-       "dask-cudf*", "jax-cuda*", "jaxlib-cuda*", "tensorrt*", "triton", "flash-attn", "vllm",
-       "bitsandbytes", "deepspeed", "onnxruntime-gpu", "faiss-gpu*", "nvmath-*")  # fmt: skip
-TORCH = ("torch", "torchvision", "torchaudio")  # with nvidia-* beside them they are CUDA builds
 ENV_FILES = (".env.example", ".env.sample", ".env.template", ".env.dist", ".env.test")
 JS_FILES = ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.mjs", "**/*.cjs"]
 FAST_FILES = {"python": ["**/*.py"], "proto": ["**/*.proto"]}
@@ -127,6 +123,9 @@ def bun(tree: Tree, out: dict) -> None:
 def runners(tree: Tree, out: dict) -> None:
     """What `make profile-init` knew before is Vitest, Jest by its own name, and ESLint."""
     names_, was = tree.npm, ["node", "--test"]
+    said = str(table(tree.json("package.json"), "scripts").get("test", ""))
+    if re.search(r"\bnode\b[^&|;]*\s--test\b", said):
+        names_ = names_ - {"jest-expo", "mocha"}  # its own tests are Node's: another suite's runner
     instead = (
         ["node", "node_modules/jest/bin/jest.js"] if "jest-expo" in names_ else
         ["node", "node_modules/mocha/bin/mocha.js"] if "mocha" in names_ else was
@@ -232,8 +231,9 @@ def vite(tree: Tree, out: dict) -> None:
         # translated modules stays read only: its key does not know tsconfig.json
         out["toolchain"]["node_writes"] = [".tmp", ".vite", ".vite-temp"]
     if "vite" in tree.npm and tree.has("index.html"):  # an application: it has to build
+        there = "/tmp/vite-build"  # nosec B108 - in the gate's own container
         check(out, "full", ["node", "node_modules/vite/bin/vite.js", "build",
-                            "--outDir", "/tmp/vite-build", "--emptyOutDir"])  # fmt: skip
+                            "--outDir", there, "--emptyOutDir"])  # fmt: skip
 
 
 def projects(tree: Tree, out: dict) -> None:
@@ -348,49 +348,40 @@ def uninstalled(tree: Tree, out: dict) -> None:
 
 
 def gpu(tree: Tree, out: dict) -> None:
-    """GPU libraries are not installed, their tests not run, and the profile says which."""
-    locked = tree.has("uv.lock")
-    if locked:
-        packages = tree.toml(locked).get("package") or []
-        names = {p["name"]: str(p.get("version", "")) for p in packages if "name" in p}
-    else:
-        lines = tree.read("requirements.txt").splitlines()
-        names = {manifests.requirement(x): x for x in lines if manifests.requirement(x)}
-    if tree.has("poetry.lock"):  # it has no way to leave a package out
-        names = {}
-    found = {n for n in names if any(fnmatch.fnmatch(n, g) for g in GPU)}
-    cuda = any(n.startswith("nvidia-") for n in found) or not locked
-    found |= {n for n in TORCH if n in names and cuda and "+cpu" not in names[n]
-              or re.search(r"\+(cu|rocm)\d", names.get(n, ""))}  # fmt: skip
-    if found:
-        out["toolchain"]["python_skip"] = sorted(found)
-        own = sorted(found & (tree.pypi | set(TORCH))) or sorted(found)
-        out["notes"].append("Not installed and not tested here, for want of a GPU: "
-                            + ", ".join(own) + ".")  # fmt: skip
-        mypy = "".join(
-            tree.read(p) for p in ("pyproject.toml", "mypy.ini", ".mypy.ini", "setup.cfg")
-        )
-        if {"run": ["mypy", "."]} in out["types"] and "ignore_missing_imports" not in mypy:
-            out["notes"].append("mypy does not find them either: it needs `ignore_missing_imports` "
-                                "for each that the code imports.")  # fmt: skip
-    # pytest 9 reads [tool.pytest] itself, those before it only the table below it
-    pytest = table(tree.toml("pyproject.toml"), "tool", "pytest")
-    options = {**pytest, **table(pytest, "ini_options")}
-    if own_file := tree.has("pytest.toml", ".pytest.toml"):  # pytest 9: it goes first
-        options = table(tree.toml(own_file), "pytest")
-    for path, section in (("pytest.ini", "pytest"), (".pytest.ini", "pytest"),
-                          ("tox.ini", "pytest"), ("setup.cfg", "tool:pytest")):  # fmt: skip
-        own = configparser.RawConfigParser()
-        with contextlib.suppress(configparser.Error):
-            own.read_string(tree.read(path))
-        if own.has_section(section) and not own_file:
-            options = dict(own[section])
-            break
+    """What jax and the like bring for a GPU is not installed where that is safe
+    (scripts/profile_gpu.py), the tests that need a GPU are not run, and the profile says so."""
+    options = _pytest(tree)
     given = options.get("markers", [])
     lines = (
         given.splitlines() if isinstance(given, str) else given if isinstance(given, list) else []
     )
     marked = sorted({re.split(r"[:(]", str(m))[0].strip() for m in lines} & {"gpu", "cuda"})
+    skipped, kept = set[str](), set[str]()
+    locks = tree.like("uv.lock", "requirements.txt", "poetry.lock")
+    for path in locks:
+        if path.endswith("requirements.txt"):  # it does not say what its packages bring
+            text = tree.read(path)
+            names = {manifests.requirement(x) or "": x for x in text.splitlines()}
+            kept |= profile_gpu.found(names, plain="/whl/cpu" not in text)
+        elif path.endswith("uv.lock"):
+            some, others = profile_gpu.spare(tree.toml(path))
+            skipped, kept = skipped | some, kept | others
+    # one python_skip serves every lockfile, and Poetry reads none
+    if len(locks) > 1 or skipped and profile_gpu.named(tree.root):
+        skipped, kept = set(), kept | skipped
+    if kept:
+        first = tree.pypi | set(profile_gpu.TORCH)
+        named = ", ".join(sorted(kept, key=lambda n: (n not in first, n)))
+        out["notes"].append(f"For a GPU, in a lockfile and not left out: {named}. "
+                            + ("" if "poetry" in out["toolchain"] else
+                               "Where the checks are green without one, `python_skip` leaves it "
+                               "out, which can save some GB. ")
+                            + "What only an extra or a group wants that the image does not "
+                              "install is not there anyway.")  # fmt: skip
+    if skipped:
+        out["toolchain"]["python_skip"] = sorted(skipped)
+        out["notes"].append("Not installed and not tested here, for want of a GPU: "
+                            + ", ".join(sorted(skipped)) + ".")  # fmt: skip
     if marked:
         expression = " and ".join(f"not {m}" for m in marked)
         said = options.get("addopts", "")
@@ -402,6 +393,23 @@ def gpu(tree: Tree, out: dict) -> None:
             if one.get("run", [])[:1] == ["pytest"] and "-m" not in one["run"]:
                 one["run"] = [*one["run"], "-m", expression]
         out["notes"].append(f"Tests marked {' or '.join(marked)} are not run: there is no GPU.")
+
+
+def _pytest(tree: Tree) -> dict:
+    """pytest's settings. pytest 9 reads [tool.pytest] itself, those before it only the table
+    below it."""
+    pytest = table(tree.toml("pyproject.toml"), "tool", "pytest")
+    options = {**pytest, **table(pytest, "ini_options")}
+    if own_file := tree.has("pytest.toml", ".pytest.toml"):  # pytest 9: it goes first
+        options = table(tree.toml(own_file), "pytest")
+    for path, section in (("pytest.ini", "pytest"), (".pytest.ini", "pytest"),
+                          ("tox.ini", "pytest"), ("setup.cfg", "tool:pytest")):  # fmt: skip
+        own = configparser.RawConfigParser()
+        with contextlib.suppress(configparser.Error):
+            own.read_string(tree.read(path))
+        if own.has_section(section) and not own_file:
+            return dict(own[section])
+    return options
 
 
 def expo(tree: Tree, out: dict) -> None:
@@ -529,7 +537,8 @@ def worker(tree: Tree, out: dict) -> None:
     config = tree.has("wrangler.toml", "wrangler.json", "wrangler.jsonc")
     if not config:
         return
-    dry = ["deploy", "--dry-run", "--outdir", "/tmp/worker-build"]
+    there = "/tmp/worker-build"  # nosec B108 - in the gate's own container
+    dry = ["deploy", "--dry-run", "--outdir", there]
     if "wrangler" in tree.npm:  # the repository's own version, from its lockfile
         check(out, "full", ["env", "WRANGLER_SEND_METRICS=false", "WRANGLER_HIDE_BANNER=true",
                             "node", "node_modules/wrangler/bin/wrangler.js", *dry])  # fmt: skip

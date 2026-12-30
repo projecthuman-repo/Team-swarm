@@ -43,6 +43,7 @@ COPY deploy/images.lock deploy/images.lock
 COPY deploy/tools.lock deploy/tools.lock
 COPY deploy/tools/ deploy/tools/
 COPY deploy/target/place_tools.py deploy/target/place_tools.py
+COPY deploy/target/no_child.cjs deploy/target/no_child.cjs
 COPY deploy/services/services.toml deploy/services/services.toml
 COPY AGENTS.md identity.md user.md guardrails.md karpathy-guidelines.md .aider.conf.yml ./
 

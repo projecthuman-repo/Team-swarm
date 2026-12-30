@@ -1,7 +1,7 @@
 # Proposed by `make profile-init` (scripts/profile_init.py) — review, then
 # commit as .swarm/checks.toml. Format: conventions/checks-profile.md.
 
-# Not installed and not tested here, for want of a GPU: cupy-cuda13x, torch.
+# Not installed and not tested here, for want of a GPU: jax-cuda13-pjrt, jax-cuda13-plugin, nvidia-cublas, nvidia-cuda-cccl, nvidia-cuda-crt, nvidia-cuda-cupti, nvidia-cuda-nvcc, nvidia-cuda-nvrtc, nvidia-cuda-runtime, nvidia-cudnn-cu13, nvidia-cufft, nvidia-cusolver, nvidia-cusparse, nvidia-nccl-cu13, nvidia-nvjitlink, nvidia-nvshmem-cu13, nvidia-nvvm.
 # Tests marked gpu are not run: there is no GPU.
 
 [[fast]]
@@ -27,4 +27,4 @@ paths = [".forgejo/**", ".github/**"]
 
 [toolchain]
 python = "3.12"
-python_skip = ["cuda-bindings", "cuda-core", "cuda-pathfinder", "cuda-toolkit", "cupy-cuda13x", "nvidia-cublas", "nvidia-cuda-cccl", "nvidia-cuda-cupti", "nvidia-cuda-nvrtc", "nvidia-cuda-runtime", "nvidia-cudnn-cu13", "nvidia-cufft", "nvidia-cufile", "nvidia-cusolver", "nvidia-cusparse", "nvidia-cusparselt-cu13", "nvidia-nccl-cu13", "nvidia-nvjitlink", "nvidia-nvshmem-cu13", "nvidia-nvtx", "nvmath-python", "torch", "triton"]
+python_skip = ["jax-cuda13-pjrt", "jax-cuda13-plugin", "nvidia-cublas", "nvidia-cuda-cccl", "nvidia-cuda-crt", "nvidia-cuda-cupti", "nvidia-cuda-nvcc", "nvidia-cuda-nvrtc", "nvidia-cuda-runtime", "nvidia-cudnn-cu13", "nvidia-cufft", "nvidia-cusolver", "nvidia-cusparse", "nvidia-nccl-cu13", "nvidia-nvjitlink", "nvidia-nvshmem-cu13", "nvidia-nvvm"]

@@ -35,7 +35,7 @@ import shutil
 import tempfile
 from dataclasses import dataclass, field
 
-from agent import checks_profile, sandbox, services
+from agent import checks_profile, sandbox, services, stack_gate
 from agent.budget import BudgetExceeded
 from agent.planner import should_decompose
 
@@ -109,7 +109,7 @@ async def tests_run(repo: str, env: dict, base: str) -> list[str]:
         profile = await checks_profile.load(sandbox._run, repo, env, base)
     except checks_profile.ProfileError:
         profile = None
-    sandbox._with_services(profile)  # lane D
+    stack_gate.with_services(profile)  # lane D
     return profile.tests_run if profile and profile.tests_run else sandbox.DEFAULT_TESTS_RUN
 
 

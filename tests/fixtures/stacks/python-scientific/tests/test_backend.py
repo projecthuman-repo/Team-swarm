@@ -13,7 +13,7 @@ from .conftest import RATE
 
 @pytest.fixture
 def no_gpu_library(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("cupy", "torch"):
+    for name in ("jax", "cupy", "torch"):
         monkeypatch.setitem(sys.modules, name, None)  # what an import then says: ImportError
 
 
@@ -24,15 +24,15 @@ def test_without_a_gpu_library_the_cpu_computes(recording: Host) -> None:
 
 
 @pytest.mark.usefixtures("no_gpu_library")
-@pytest.mark.parametrize("name", ["cupy", "torch"])
+@pytest.mark.parametrize("name", ["jax", "cupy", "torch"])
 def test_a_library_asked_for_by_name_is_not_replaced(name: str) -> None:
     with pytest.raises(BackendUnavailable, match="not installed"):
         choose(name)
 
 
 def test_an_unknown_backend() -> None:
-    with pytest.raises(ValueError, match="jax"):
-        choose("jax")
+    with pytest.raises(ValueError, match="mlx"):
+        choose("mlx")
 
 
 def test_the_arithmetic_holds_on_another_device(
@@ -54,7 +54,7 @@ def test_the_arithmetic_holds_on_another_device(
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize("name", ["cupy", "torch"])
+@pytest.mark.parametrize("name", ["jax", "cupy", "torch"])
 def test_a_gpu_computes_what_the_cpu_does(name: str, recording: Host) -> None:
     pytest.importorskip(name)
     try:

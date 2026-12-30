@@ -5,6 +5,12 @@
 lane-d-check: ## PHC-fit round: decide every row of docs/loop/lane-d/CHARTER.md from artifacts; last line LANE-D: READY | OWNER <n> | OPEN <n>
 	@./scripts/lane_d_check.sh
 
+# D1: what `make profile-init` proposes, as for add-repo; 0 = the proposal of before
+PROFILE_STACK ?= $(shell ./scripts/dotenv_value.sh PROFILE_STACK)
+ifneq ($(strip $(PROFILE_STACK)),)
+profile-init: export PROFILE_STACK := $(PROFILE_STACK)
+endif
+
 # D2: the services beside the checks, when the active repository's profile names any
 CHECK_SERVICES ?= $(shell ./scripts/dotenv_value.sh CHECK_SERVICES)
 ifneq ($(strip $(CHECK_SERVICES)),)

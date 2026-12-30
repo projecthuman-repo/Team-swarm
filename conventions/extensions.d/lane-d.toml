@@ -27,6 +27,12 @@ entry = "deploy/tools.lock#[[tool]]"
 check = "tests/test_lane_d_toolchain.py"
 
 [[extension]]
+kind = "stack-shape"
+name = "nest-postgres-buf"
+entry = "docs/STACKS.md#**A further shape"
+check = "tests/test_lane_d_stacks.py"
+
+[[extension]]
 kind = "profile-detector"
 name = "protobuf"
 entry = "scripts/profile_stack.py#DETECTORS"

@@ -14,7 +14,7 @@ import tomllib
 
 import pytest
 
-from agent import checks_profile, toolchain
+from agent import canon, checks_profile, toolchain
 from scripts import profile_init
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -27,9 +27,22 @@ SHAPES = {
     "worker-supabase": ({"node", "supabase", "squawk"}, set(), ""),
     "express-jsonschema": ({"node"}, set(), 'allow = ["Express"]'),
     "expo-jest": ({"node"}, set(), "Native iOS and Android builds need Xcode"),
-    "python-scientific": ({"python", "python_skip"}, set(), "want of a GPU: cupy-cuda13x, torch"),
+    "python-scientific": ({"python", "python_skip"}, set(),
+                          "for want of a GPU: jax-cuda13-pjrt, "),
     "policy-opa-semgrep": ({"opa", "semgrep", "kyverno"}, set(), ""),
 }  # fmt: skip
+
+
+@pytest.fixture(autouse=True)
+def the_switch_as_shipped(monkeypatch):
+    monkeypatch.delenv("PROFILE_STACK", raising=False)  # whatever this machine has chosen
+
+
+@pytest.fixture(autouse=True)
+def shipped(monkeypatch):
+    """The proposals answer the canon as it was shipped; the live one is the owner's to edit."""
+    path = os.path.join(ROOT, "tests", "fixtures", "canon", "shipped.toml")
+    monkeypatch.setattr(canon, "PATH", path)
 
 
 def read(*parts):
@@ -37,16 +50,19 @@ def read(*parts):
         return f.read()
 
 
+# a further one is a folder here and one in _with, and is held to the same without a line here
+EVERY = sorted(d.name for d in os.scandir(STACKS) if d.is_dir() and d.name != "_with")
+
+
 def test_these_are_the_shapes():
-    there = {d.name for d in os.scandir(STACKS) if d.is_dir()}
-    assert there == {*SHAPES, "_with"}
-    assert set(os.listdir(os.path.join(STACKS, "_with"))) == set(SHAPES)
+    assert set(SHAPES) <= set(EVERY)
+    assert set(os.listdir(os.path.join(STACKS, "_with"))) == set(EVERY)
     with open(os.path.join(ROOT, "docs", "STACKS.md")) as f:
         said = f.read()
-    assert all(f"`{name}`" in said for name in SHAPES)
+    assert all(f"`{name}`" in said for name in EVERY)
 
 
-@pytest.mark.parametrize("name", SHAPES)
+@pytest.mark.parametrize("name", EVERY)
 def test_the_proposal_needs_no_edit(name, tmp_path):
     """The recorded profile is what profile-init says today, and what add-repo will commit."""
     tree = tmp_path / name
@@ -56,15 +72,16 @@ def test_the_proposal_needs_no_edit(name, tmp_path):
     assert text == read("_with", name, "checks.toml")
     profile = checks_profile.parse(text)
     toolchain.resolve(profile.toolchain)  # each tool has its recorded checksum
-    tools, services, note = SHAPES[name]
-    assert tools <= set(profile.toolchain)
-    assert set(profile.services) == services
-    assert note in text
+    if name in SHAPES:
+        tools, services, note = SHAPES[name]
+        assert tools <= set(profile.toolchain)
+        assert set(profile.services) == services
+        assert note in text
     assert profile.full and profile.tests_run
 
 
 @pytest.mark.parametrize("change", ["green", "failing"])
-@pytest.mark.parametrize("name", SHAPES)
+@pytest.mark.parametrize("name", EVERY)
 def test_the_changes_are_a_tasks(name, change, tmp_path):
     """Each applies, has a test in it or beside it, and leaves dependencies and checks alone."""
     tree = tmp_path / name
@@ -102,7 +119,22 @@ def test_the_changes_are_a_tasks(name, change, tmp_path):
     assert not [p for p in listed if manifests.search(p)]
 
 
-@pytest.mark.parametrize("name", SHAPES)
+@pytest.mark.parametrize("name", [n for n in EVERY if os.path.exists(
+    os.path.join(STACKS, "_with", n, "unsafe.patch"))])  # fmt: skip
+def test_an_unsafe_change_is_one_a_check_before_the_tests_sees(name):
+    """Its first lines say what the check has to say and what the change does."""
+    said = read("_with", name, "unsafe.patch").splitlines()
+    assert said[0].startswith("Fails: ") and said[1].startswith("It ")
+    paths = [p.removeprefix("+++ b/") for p in said if p.startswith("+++ ")]
+    fast = checks_profile.parse(read("_with", name, "checks.toml")).fast
+    assert paths and all(any(checks_profile.matches(p, c.files) for c in fast) for p in paths)
+
+
+def test_the_migrations_of_the_worker_have_one():
+    assert os.path.exists(os.path.join(STACKS, "_with", "worker-supabase", "unsafe.patch"))
+
+
+@pytest.mark.parametrize("name", EVERY)
 def test_every_dependency_is_fixed(name):
     """By a lockfile, and none of what a build leaves is in the tree."""
     files = [os.path.relpath(os.path.join(d, f), os.path.join(STACKS, name))

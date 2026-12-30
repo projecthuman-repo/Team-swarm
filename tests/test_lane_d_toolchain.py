@@ -20,16 +20,31 @@ import sys
 import tarfile
 import textwrap
 import tomllib
+import types
 import zipfile
 
 import pytest
 
-from agent import checks_profile, sandbox, toolchain
-from scripts import profile_init, target_conformance, target_image
+from agent import canon, checks_profile, sandbox, stack_gate, toolchain
+from scripts import profile_gpu, profile_init, target_conformance, target_image
+from tests.swarm_fixtures import BASE_FILES, make_remote, scripted  # noqa: F401
+from tests.test_r11_flow import new_task as lane_task
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 TOOLS = os.path.join(ROOT, "tests/fixtures/toolchains/tools")
 SUM = "a" * 64
+
+
+@pytest.fixture(autouse=True)
+def the_switch_as_shipped(monkeypatch):
+    monkeypatch.delenv("PROFILE_STACK", raising=False)  # whatever this machine has chosen
+
+
+@pytest.fixture(autouse=True)
+def shipped(monkeypatch):
+    """The proposals answer the canon as it was shipped; the live one is the owner's to edit."""
+    path = os.path.join(ROOT, "tests", "fixtures", "canon", "shipped.toml")
+    monkeypatch.setattr(canon, "PATH", path)
 
 
 def read(path):
@@ -426,6 +441,7 @@ def test_the_tools_and_their_caches(context):
         ('bun = "0"', {}, "no recorded checksum"),
         ('wrangler = "4"', {}, "wrangler needs"),
         ('rustup = "1"', {}, "not supported"),
+        ('node = "22"\npnpm = "12"', {}, "`node` alone brings pnpm"),
         ('bun = "1"', {"bun.lock": "{}"}, "no package.json beside it"),
         ('deno = "2"', {"deno.lock": "{}", "package.json": "{}"}, "no deno.json or deno.jsonc"),
         ('deno = "2"', {"deno.lock": "{}", "deno.json": "{}"}, "version 4 or 5"),
@@ -466,6 +482,7 @@ def test_the_agent_image_has_all_the_build_reads(tmp_path):
                           text=True)  # fmt: skip
     assert done.returncode == 0, done.stderr[-800:]
     assert (tmp_path / "out/deploy/target/tools/place_tools.py").exists()
+    assert (app / "deploy/target/no_child.cjs").exists()  # for a later Yarn's lockfile
 
 
 def test_every_index_is_asked_with_the_locks_sums(fetch, monkeypatch):
@@ -489,6 +506,183 @@ def test_every_index_is_asked_with_the_locks_sums(fetch, monkeypatch):
         assert line in text
     # the stand-in may add what a package needs and the lock has not said; the sums stay
     assert "deno cache remote.ts; fi" not in text and "--kept ../deno.lock deno.lock" in text
+
+
+LATER = """__metadata:
+  version: 10
+
+"ms@npm:2.1.3":
+  version: 2.1.3
+  resolution: "ms@npm:2.1.3"
+
+"@x/y@patch:@x/y@npm%3A1.0.0#~/.yarn/patches/y.patch":
+  version: 1.0.0
+  resolution: "@x/y@patch:@x/y@npm%3A1.0.0#~/.yarn/patches/y.patch::version=1.0.0&hash=1a2b"
+
+"resolve@patch:resolve@npm%3A^1#optional!builtin<compat/resolve>":
+  version: 1.0.0
+  resolution: "resolve@patch:resolve@npm%3A1.0.0#optional!builtin<compat/resolve>::version=1&hash=c"
+
+"app@workspace:.":
+  version: 0.0.0-use.local
+  resolution: "app@workspace:."
+"""
+
+
+def test_a_lock_of_a_later_yarn_says_which_yarn_it_is_of(context):
+    given = "4.19.0+sha224.953c8233f7a92884eee2de69a1b92d1f2ec1655e66d08071ba9a02fa"
+    package = json.dumps({"packageManager": f"yarn@{given}", "dependencies": {"x": "1"}})
+    settings = (
+        "compressionLevel: 0\n\nyarnPath: .yarn/releases/yarn-4.1.0.cjs\nnpmScopes:\n  x:\n"
+        '    npmAuthToken: "${TOKEN}"\ncatalog:\n  # npmAuthToken: one\n  x: ^1\n\n  y: ^2\n'
+        "# another password\nplugins:\n  - path: .yarn/plugins/a.cjs\nnodeLinker: pnp\n"
+    )
+    profile = '[toolchain]\nnode = "22"\n'
+    _, caches, out = context({
+        ".swarm/checks.toml": profile, "package.json": package, "yarn.lock": LATER,
+        ".yarnrc.yml": settings, ".yarn/patches/y.patch": "p", ".yarn/patches/other": "x",
+        "old/package.json": "{}", "old/yarn.lock": "# yarn lockfile v1\n",
+        "old/.yarnrc.yml": settings,
+    })  # fmt: skip
+    assert [kind for _, kind, _ in caches] == ["yarn", "yarn"]
+    deps = out / "deploy/target/deps"
+    there = deps / key(LATER)
+    assert (there / "yarn").read_text() == given  # with the checksum corepack holds it to
+    # what the lockfile was made with; nothing that names a file or a password
+    assert (there / ".yarnrc.yml").read_text() == (
+        "compressionLevel: 0\ncatalog:\n  x: ^1\n\n  y: ^2\n"
+    )
+    assert os.listdir(there / ".yarn/patches") == ["y.patch"]  # what the lockfile names
+    old = deps / key("# yarn lockfile v1\n")
+    assert sorted(os.listdir(old)) == ["kind", "package.json", "yarn.lock"]  # as before
+    # and nobody but the build says what is loaded before Yarn
+    assert (there / "no_child.cjs").read_text() == read("deploy/target/no_child.cjs")
+
+
+@pytest.mark.parametrize("way", ["file", "folder", "gone"])
+def test_a_patch_is_a_file_of_the_repository(tmp_path, way):
+    (tmp_path / "secret").mkdir()
+    (tmp_path / "secret/y.patch").write_text("bot.password")
+    where = tmp_path / "r/.yarn"
+    (where / "patches").mkdir(parents=True)
+    if way == "file":
+        (where / "patches/y.patch").symlink_to(tmp_path / "secret/y.patch")
+    if way == "folder":
+        (where / "patches").rmdir()
+        (where / "patches").symlink_to(tmp_path / "secret")
+    (tmp_path / "r/yarn.lock").write_text(LATER)
+    (tmp_path / "r/package.json").write_text('{"packageManager": "yarn@4.19.0"}')
+    (tmp_path / "home").mkdir()
+    with pytest.raises(target_image.TargetError, match="is not there" if way == "gone" else "link"):
+        target_image.write_yarn(str(tmp_path / "r"), "yarn.lock", str(tmp_path / "home"))
+    assert not list((tmp_path / "home").rglob("*.patch"))
+
+
+@pytest.mark.parametrize(
+    ("package", "settings", "said"),
+    [
+        ({}, "", 'needs `"packageManager": "yarn@<version>"`'),
+        ({"packageManager": "pnpm@9.0.0"}, "", "nothing says which Yarn"),
+        ({"packageManager": "yarn@2.4.3"}, "", "3 and later"),
+        ({"packageManager": "yarn@4.1.0; rm -rf /"}, "", "nothing says which Yarn"),
+        ({"packageManager": "yarn@4.1.0+sha512.x y"}, "", "nothing says which Yarn"),
+        ({"packageManager": "yarn@4.1.0", "workspaces": ["a"]}, "", "it has workspaces"),
+        ([], "", "nothing says which Yarn"),
+        ({}, "yarnPath: .yarn/releases/yarn-3.8.7.cjs\n", "3.8.7"),
+        ({}, 'yarnPath: ".yarn/releases/yarn-berry.cjs"\n', "nothing says which Yarn"),
+    ],
+)
+def test_a_later_yarn_nobody_can_build_is_refused_by_name(package, settings, said):
+    if said == "3.8.7":
+        got = toolchain.yarn_later(LATER, json.dumps(package), settings)
+        assert got == ("3.8.7", "", [".yarn/patches/y.patch"])
+        return
+    with pytest.raises(toolchain.ToolchainError, match=re.escape(said)):
+        toolchain.yarn_later(LATER, json.dumps(package), settings)
+
+
+@pytest.mark.parametrize(
+    "one",
+    [
+        "gen@exec:./.yarn/patches/gen.js#./.yarn/patches/gen.js::hash=1&locator=app%40workspace%3A.",
+        "x@https://github.com/x/x.git#commit=abc",
+        "@x/y@git@github.com:x/y.git#commit=abc",
+        "foo@link:./packages/foo::locator=app%40workspace%3A.",
+        "foo@portal:./packages/foo::locator=app%40workspace%3A.",
+        "foo@file:./foo.tgz#./foo.tgz::hash=1&locator=app%40workspace%3A.",
+        "foo@workspace:packages/foo",
+        "ms@patch:ms@npm%3A2.1.3#~/builtin<compat/ms>::version=2.1.3&hash=1",
+        "ms@patch:ms@npm%3A2.1.3#./ms.patch::version=2.1.3&hash=1&locator=app%40workspace%3A.",
+        "ms@patch:ms@npm%3A2.1.3#~/.yarn/patches/../../x::version=2.1.3&hash=1",
+    ],
+)
+def test_what_a_later_yarn_would_run_or_look_for_is_refused_by_name(one):
+    """`exec:` runs a script of the repository in the build, whatever --mode says."""
+    for end in ("\n", "\r\n"):
+        lock = f'{LATER}\n"foo@x":\n  version: 1\n  resolution: "{one}"\n'.replace("\n", end)
+        with pytest.raises(toolchain.ToolchainError, match="in a cache|has to lie in"):
+            toolchain.yarn_later(lock, '{"packageManager": "yarn@4.5.0"}', "")
+    # Yarn's own patches, as 3 and as 4 write them
+    for mark in ("~", "optional!"):
+        lock = (
+            f'{LATER}\n"typescript@patch:x":\n  version: 5.3.3\n  resolution: "typescript@patch:'
+            f'typescript@npm%3A5.3.3#{mark}builtin<compat/typescript>::version=5.3.3&hash=1"\n'
+        )
+        assert toolchain.yarn_later(lock, '{"packageManager": "yarn@3.8.7"}', "")[2] == [
+            ".yarn/patches/y.patch"]  # fmt: skip
+    lock = LATER.replace("\n", "\r\n")
+    assert toolchain.yarn_later(lock, '{"packageManager": "yarn@4.5.0"}', "")[0] == "4.5.0"
+
+
+def test_a_program_that_loads_no_child_starts_none(tmp_path):
+    """Yarn resolves an `exec:` package that the lockfile lacks, and so runs its script, before
+    it compares the two; seen with 4.5.0 to 4.17.0, whatever --mode and enableScripts say."""
+    if not shutil.which("node"):
+        pytest.skip("no node here; scripts/lane_d_proofs.sh tools builds with it")
+    (tmp_path / "try.cjs").write_text("""
+        const c = require("child_process"), told = [], ran = ["ran"];
+        const tried = (f) => {
+          try { f(); told.push("no word"); } catch (e) { told.push(e.message.split(":")[0]); }
+        };
+        tried(() => c.spawn("touch", ran)); tried(() => c.spawnSync("touch", ran));
+        tried(() => c.exec("touch ran")); tried(() => c.execSync("touch ran"));
+        tried(() => c.execFile("touch", ran)); tried(() => c.execFileSync("touch", ran));
+        tried(() => c.fork("./try.cjs"));
+        tried(() => new c.ChildProcess().spawn({file: "touch"}));
+        import("node:child_process").then((m) => {
+          tried(() => m.spawnSync("touch", ran));
+          console.log(JSON.stringify(told));
+        });
+    """)
+    run = ["node", "--require", os.path.join(ROOT, "deploy/target/no_child.cjs"), "try.cjs"]
+    done = subprocess.run(run, cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    told = ["a target image's build starts no program for a lockfile"] * 9
+    assert json.loads(done.stdout) == told, done.stderr
+    assert os.listdir(tmp_path) == ["try.cjs"]
+
+
+@pytest.mark.parametrize("ignored", [False, True])
+@pytest.mark.parametrize("lock", ["yarn.lock", "bun.lock"])
+def test_a_lock_no_cache_can_hold_goes_with_a_containerfile(context, lock, ignored):
+    """What the refusal says to do is what works."""
+    chain = '[toolchain]\nnode = "22"\nbun = "1"\ncontainerfile = ".swarm/Containerfile"\n'
+    files = {"package.json": '{"packageManager": "yarn@4.1.0", "workspaces": ["p/*"]}',
+             lock: LATER, ".swarm/Containerfile": "FROM x",
+             ".swarm/checks.toml": chain + f'ignore = ["{lock}"]\n' * ignored}  # fmt: skip
+    if ignored:
+        assert lock not in [path for path, _, _ in context(files)[1]]
+        return
+    with pytest.raises(target_image.TargetError, match=re.escape(toolchain.OWN)):
+        context(files)
+
+
+def test_the_build_installs_a_later_yarns_lock_without_its_scripts():
+    text = re.sub(r"(?m)^ *#.*\n", "", read("deploy/Containerfile.target"))
+    text = re.sub(r"\\\n\s*", "", text)
+    assert 'NODE_OPTIONS="--require $dir/no_child.cjs" COREPACK_NPM_REGISTRY=' in text
+    assert 'corepack "yarn@$(cat "$dir/yarn")" install --immutable --mode=skip-build' in text
+    assert "YARN_NODE_LINKER=node-modules" in text
+    assert "yarn install --frozen-lockfile --ignore-scripts" in text  # Yarn 1's, as before
 
 
 def test_a_lock_that_deno_changed_ends_the_build(fetch, tmp_path):
@@ -993,37 +1187,225 @@ def test_groups_and_extras_that_hold_the_checks(tmp_path):
     assert got["toolchain"]["uv_groups"] == ["lint"] and got["toolchain"]["uv_extras"] == ["test"]
 
 
-def test_gpu_packages_are_skipped_and_listed(tmp_path):
-    lock = "".join(f'[[package]]\nname = "{n}"\nversion = "1"\n' for n in
-                   ("numpy", "torch", "cupy-cuda12x", "nvidia-nccl-cu12", "pytest"))  # fmt: skip
-    got, text = proposed(tmp_path, {"uv.lock": lock, "pyproject.toml": """
+GUARDED = """
+    import pytest
+    cupy = pytest.importorskip("cupy")
+"""
+MARKED = """
+    [tool.pytest.ini_options]
+    markers = ["gpu: needs a GPU", "slow"]
+"""
+
+
+def locked(wants, project=(), extras=()):
+    """A uv.lock: `wants` says what each package brings, `project` what the project asks for."""
+
+    def table(name, brings=(), source='{ registry = "https://pypi.org/simple" }', more=()):
+        version = "2.9.0+cpu" if name == "torch-cpu" else "1"
+        lines = [
+            f'[[package]]\nname = "{name.removesuffix("-cpu")}"\nversion = "{version}"',
+            f"source = {source}",
+            "dependencies = [" + ", ".join(f'{{ name = "{n}" }}' for n in brings) + "]",
+        ]
+        if more:
+            lines.append("[package.optional-dependencies]")
+        lines += [f'{x} = [{", ".join(f"{{ name = {chr(34)}{n}{chr(34)} }}" for n in names)}]'
+                  for x, names in dict(more).items()]  # fmt: skip
+        return "\n".join(lines) + "\n"
+
+    extra = {k: v for k, v in wants.items() if isinstance(v, dict)}
+    return table("x", project, '{ virtual = "." }', extras) + "".join(
+        table(n, () if n in extra else v, more=extra.get(n, ())) for n, v in wants.items()
+    )
+
+
+def of_lock(tmp_path, files):
+    """What is proposed for a project of uv's."""
+    return proposed(tmp_path, {"pyproject.toml": '[project]\nname = "x"\n', **files})
+
+
+CUDA = {"torch": ["nvidia-nccl-cu12", "triton"], "nvidia-nccl-cu12": [], "triton": []}
+# as in their real lockfiles: CuPy loads nvidia-* too, and does not say so
+CUPY = {"cupy-cuda12x": ["cuda-core", "nvmath-python"], "cuda-core": [], "nvmath-python": []}
+JAX = {"jax": {"cuda12": ["jax-cuda12-plugin"]}, "jax-cuda12-plugin": [
+    "jax-cuda12-pjrt", "nvidia-cublas-cu12"], "jax-cuda12-pjrt": [],
+    "nvidia-cublas-cu12": []}  # fmt: skip
+BROUGHT = sorted(set(JAX) - {"jax"})
+
+
+def test_what_jax_brings_for_a_gpu_is_left_out_and_listed(tmp_path):
+    lock = locked({"numpy": [], "pytest": [], **JAX}, ["numpy", "jax", "pytest"])
+    got, text = of_lock(tmp_path, {"uv.lock": lock, "x.py": "import jax\n", "pyproject.toml": f"""
         [project]
         name = "x"
-        dependencies = ["numpy", "torch", "cupy-cuda12x", "pytest"]
-        [tool.pytest.ini_options]
-        markers = ["gpu: needs a GPU", "slow"]
+        dependencies = ["numpy", "jax[cuda12]", "pytest"]
+        {textwrap.dedent(MARKED).strip().replace(chr(10), chr(10) + " " * 8)}
     """})  # fmt: skip
-    assert got["toolchain"]["python_skip"] == ["cupy-cuda12x", "nvidia-nccl-cu12", "torch"]
-    assert "# Not installed and not tested here, for want of a GPU: cupy-cuda12x, torch.\n" in text
+    assert got["toolchain"]["python_skip"] == BROUGHT
+    assert (
+        f"# Not installed and not tested here, for want of a GPU: {', '.join(BROUGHT)}.\n" in text
+    )
     assert runs(got) == ["pytest -q -m not gpu"] and got["tests"]["run"][-1] == "not gpu"
-    assert "# Tests marked gpu are not run" in text
-    # a CPU build of torch is no reason to skip it
-    cpu = '[[package]]\nname = "torch"\nversion = "2.9.0+cpu"\n'
-    got, _ = proposed(tmp_path, {"uv.lock": cpu})
+    assert "# Tests marked gpu are not run" in text and "not left out" not in text
+    # a second proposal, with the first one's profile there, says the same
+    (tmp_path / ".swarm").mkdir()
+    (tmp_path / ".swarm" / "checks.toml").write_text(text)
+    assert proposed(tmp_path, {})[1] == text
+
+
+@pytest.mark.parametrize("name", ["xgboost", "tensorflow", "jaxlib"])
+def test_the_others_that_compute_without_their_gpu_part(tmp_path, name):
+    lock = locked({name: ["nvidia-nccl-cu12"], "nvidia-nccl-cu12": []}, [name])
+    got, text = of_lock(tmp_path, {"uv.lock": lock, "x.py": f"import {name}\n"})
+    assert got["toolchain"]["python_skip"] == ["nvidia-nccl-cu12"]
+    assert "for want of a GPU" in text and "not left out" not in text
+
+
+ALSO = {  # what else the lockfile has, and what the project asks for
+    "CuPy, which loads them and does not say so": (CUPY, ["jax", "cupy-cuda12x"]),
+    "torch": (CUDA, ["jax", "torch"]),
+    "a package that brings torch": ({**CUDA, "openai-whisper": ["torch"]},
+                                    ["jax", "openai-whisper"]),
+    "RAPIDS": ({"cudf-cu12": []}, ["jax", "cudf-cu12"]),
+    "NVIDIA's own Python": ({"cuda-core": []}, ["jax", "cuda-core"]),
+    "onnxruntime": ({"onnxruntime-gpu": []}, ["jax", "onnxruntime-gpu"]),
+    "something that wants one of them": ({"signals": ["nvidia-cublas-cu12"]}, ["jax", "signals"]),
+    "the project itself": ({}, ["jax", "nvidia-cublas-cu12"]),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("where", ["dependencies", "Test_All, an extra", "Test_All, a group",
+                                   "a group of a root that is no package"])  # fmt: skip
+@pytest.mark.parametrize("case", ALSO)
+def test_one_reason_to_need_one_of_them_keeps_them_all(tmp_path, case, where):
+    """Whether the image installs that extra or group is not asked: 4.4 installed it all."""
+    more, asked = ALSO[case]
+    if where == "dependencies":
+        lock = locked({**JAX, **more}, asked)
+    else:  # uv.lock has the name in its own spelling, pyproject.toml in the project's
+        lock = locked({**JAX, **more}, ["jax"], {"test-all": asked[1:]})
+    if where == "Test_All, a group":
+        lock = lock.replace("[package.optional-dependencies]", "[package.dev-dependencies]", 1)
+    if where.endswith("no package"):
+        names = ", ".join(f'{{ name = "{n}" }}' for n in asked)
+        lock = f"[manifest.dependency-groups]\ndev = [{names}]\n" + locked({**JAX, **more})
+        lock = re.sub(r'(?s)\[\[package\]\]\nname = "x"\n.*?(?=\[\[package)', "", lock, count=1)
+    got, said = of_lock(tmp_path, {"uv.lock": lock, "x.py": GUARDED, "pyproject.toml": MARKED})
+    assert "python_skip" not in got.get("toolchain", {})
+    assert "# For a GPU, in a lockfile and not left out: " in said
+
+
+@pytest.mark.parametrize("name", [
+    "cupy-cuda13x", "cuda-bindings", "cudf-cu12", "cuml-cu12", "cugraph-cu12", "pylibcudf-cu12",
+    "rmm-cu12", "dask-cudf-cu12", "tensorrt-cu12", "flash-attn", "nvmath-python", "triton", "vllm",
+    "bitsandbytes", "deepspeed", "onnxruntime-gpu", "faiss-gpu-cu12", "torch", "torchvision",
+    "torchaudio"])  # fmt: skip
+def test_every_other_library_for_a_gpu_counts(tmp_path, name):
+    got, said = of_lock(tmp_path, {"uv.lock": locked({**JAX, name: []}, ["jax", name])})
     assert "python_skip" not in got["toolchain"]
+    named = ", ".join(sorted([*BROUGHT, name]))
+    if name.startswith("torch"):  # found by its own name, the manifest's names come first
+        named = ", ".join([name, *BROUGHT])
+    assert f"# For a GPU, in a lockfile and not left out: {named}. Where the checks" in said
 
 
-def test_what_only_a_gpu_library_brings_is_skipped_too(tmp_path):
-    lock = "".join(f'[[package]]\nname = "{n}"\nversion = "1"\n' for n in
-                   ("numpy", "cupy-cuda13x", "cuda-core", "nvmath-python"))  # fmt: skip
-    got, text = proposed(tmp_path, {"uv.lock": lock, "pyproject.toml": """
-        [project]
-        name = "x"
-        [project.optional-dependencies]
-        cupy = ["cupy-cuda13x"]
-    """})  # fmt: skip
-    assert got["toolchain"]["python_skip"] == ["cuda-core", "cupy-cuda13x", "nvmath-python"]
-    assert "for want of a GPU: cupy-cuda13x.\n" in text  # the one the project names
+def test_a_package_locked_twice_counts_with_both(tmp_path):
+    """uv's own way with an extra for the processor and one for CUDA: two versions of one name."""
+    twice = locked({"torch": []}, ["torch"])
+    for one, two in (("2.7.1+cpu", "2.7.1+cu128"), ("2.7.1+cu128", "2.7.1+cpu")):
+        lock = twice.replace('"torch"\nversion = "1"', f'"torch"\nversion = "{one}"')
+        lock += f'[[package]]\nname = "torch"\nversion = "{two}"\n'
+        _, said = of_lock(tmp_path, {"uv.lock": lock, "x.py": "import torch\n"})
+        assert "not left out: torch." in said
+    # the first of the two alone wants one of jax's
+    lock = locked({**JAX, "signals": ["nvidia-cublas-cu12"]}, ["jax", "signals"])
+    lock += '[[package]]\nname = "signals"\nversion = "2"\n'
+    assert "python_skip" not in of_lock(tmp_path, {"uv.lock": lock})[0]["toolchain"]
+
+
+@pytest.mark.parametrize(
+    ("path", "text", "alone"),
+    [
+        ("requirements-dev.txt", "torch==2.9.0\n", True),  # no image installs it
+        ("requirements.txt", "jax==1\nsentence-transformers\n", False),
+        ("ml/uv.lock", locked(CUDA, ["torch"]), False),
+        ("ml/uv.lock", locked({"xgboost": []}, ["xgboost"]), False),
+        ("ml/requirements.txt", "torch==2.9.0\n", False),
+        # it brings torch, which needs what jax's list would leave out there, and nothing says so
+        ("ml/requirements.txt", "sentence-transformers\n", False),
+        ("ml/poetry.lock", "", False),
+    ],
+)
+def test_the_list_serves_every_lockfile_so_there_has_to_be_one(tmp_path, path, text, alone):
+    got, said = of_lock(tmp_path, {"uv.lock": locked(JAX, ["jax"]), path: text})
+    assert ("python_skip" in got["toolchain"]) is alone
+    assert ("not left out: " in said) is not alone
+    if not alone and path != "ml/poetry.lock":  # which of them is at the root makes no difference
+        other = {"uv.lock": "", path: "", "ml/uv.lock": locked(JAX, ["jax"])}
+        other[path.removeprefix("ml/")] = text
+        got, said = of_lock(tmp_path / "turned", {k: v for k, v in other.items() if v})
+        assert "python_skip" not in got.get("toolchain", {}) and "not left out: " in said
+
+
+def test_the_note_says_only_what_the_owner_can_do(tmp_path):
+    """The build refuses python_skip with Poetry, which has no way to leave a package out."""
+    pip = {"requirements.txt": "torch==2.9.0\n"}
+    _, said = proposed(tmp_path / "pip", pip)
+    assert "not left out: torch. Where the checks are green without one, `python_skip`" in said
+    got, said = of_lock(tmp_path / "poetry", {"poetry.lock": "", **pip})
+    assert "poetry" in got["toolchain"] and "python_skip" not in said
+    assert "not left out: torch. What only an extra or a group wants" in said
+
+
+def test_a_project_without_a_gpu_library_is_not_read_for_one(tmp_path, monkeypatch):
+    asked = []
+    monkeypatch.setattr(profile_gpu, "named", asked.append)
+    of_lock(tmp_path, {"uv.lock": locked({"numpy": []}, ["numpy"])})
+    assert not asked
+
+
+@pytest.mark.parametrize(
+    ("path", "text", "names"),
+    [
+        ("vendor/x.py", "import nvidia.cublas\n", True),
+        ("x.py", "from nvidia import cublas\n", True),
+        ("x.py", "HAS = version('nvidia-cublas-cu12')\n", True),
+        ("x.py", "HAS = version('nvidia_cublas_cu12')\n", True),
+        ("tests/test_x.py", "assert find_spec('jax_cuda12_plugin')\n", True),
+        ("x.pyi", "import jax_plugins.xla_cuda12\n", True),
+        ("x.py", "print 'no Python 3'\nimport jaxlib_cuda12\n", True),
+        ("pytest.ini", "[pytest]\nfilterwarnings = ignore::nvidia.cublas.Slow\n", True),
+        ("setup.cfg", "[tool:pytest]\nfilterwarnings = ignore::nvidia.cublas.Slow\n", True),
+        ("deptry.toml", "ignore = ['nvidia-cublas-cu12']\n", True),
+        ("run.sh", "python -c 'import nvidia.cublas'\n", True),
+        ("x.py", "import jax\n# an NVIDIA card: https://developer.nvidia.com\n", False),
+        ("x.py", "import pynvml  # nvidia-ml-py\nrun(['nvidia-smi', '-L'])\n", False),
+        (".venv/x.py", "import nvidia.cublas\n", False),
+    ],
+)
+def test_what_a_file_of_the_project_names_is_installed_as_before(tmp_path, path, text, names):
+    (tmp_path / "gone.py").symlink_to("nowhere")
+    got, said = of_lock(tmp_path, {"uv.lock": locked(JAX, ["jax"]), path: text})
+    assert ("python_skip" not in got["toolchain"]) is names
+    assert ("not left out: " in said) is names
+
+
+def test_what_asks_the_driver_is_no_gpu_library(tmp_path):
+    lock = locked({**JAX, "nvidia-ml-py": []}, ["nvidia-ml-py", "jax"])
+    got, text = of_lock(tmp_path, {"uv.lock": lock, "x.py": "import pynvml\n"})
+    assert got["toolchain"]["python_skip"] == BROUGHT
+    assert "nvidia-ml-py" not in text
+
+
+def test_a_requirements_file_is_installed_whole(tmp_path):
+    """It does not say who wants what."""
+    text = "torch==2.9.0\nsentence-transformers\ncupy-cuda12x\n"
+    got, said = proposed(tmp_path, {"requirements.txt": text, "x.py": GUARDED})
+    assert "python_skip" not in got.get("toolchain", {})
+    assert "not left out: cupy-cuda12x, torch." in said  # PyPI's torch is a CUDA one
+    index = "--index-url https://download.pytorch.org/whl/cpu\n"
+    _, said = proposed(tmp_path, {"requirements.txt": index + "torch==2.9.0\n"})
+    assert "GPU" not in said
 
 
 @pytest.mark.parametrize(
@@ -1050,23 +1432,22 @@ def test_the_project_itself_is_found_without_being_installed(tmp_path, code, mor
 
 
 def test_a_torch_that_brings_its_own_cuda_and_what_goes_with_it(tmp_path):
-    lock = '[[package]]\nname = "torch"\nversion = "2.7.1{}"\n'
-    for build, skipped in (("+cu118", True), ("+rocm6.3", True), ("+cpu", False), ("", False)):
-        got, text = proposed(tmp_path, {"uv.lock": lock.format(build), "pyproject.toml": """
+    torch = 'name = "torch"\nversion = "'
+    lock = locked({"torch": []}, ["torch"])
+    for build, large in (("+cu118", True), ("+rocm6.3", True), ("+cpu", False), ("", False)):
+        own = lock.replace(f"{torch}1", f"{torch}2.7.1{build}")
+        got, text = proposed(tmp_path, {"x.py": GUARDED, "uv.lock": own,
+                                        "pyproject.toml": """
             [tool.mypy]
             [tool.pytest]
             markers = ["gpu: needs one"]
         """})  # fmt: skip
-        assert (got["toolchain"].get("python_skip") == ["torch"]) is skipped
-        assert ("needs `ignore_missing_imports`" in text) is skipped
+        assert ("not left out: torch." in text) is large
         assert runs(got)[-1].endswith("-m not gpu")
     for name, section in (("pytest.ini", "pytest"), ("setup.cfg", "tool:pytest")):
         got, _ = proposed(tmp_path / section[:4], {name: f"[{section}]\nmarkers =\n    gpu: x\n",
                                                    "requirements.txt": "pytest\n"})  # fmt: skip
         assert runs(got)[-1] == "pytest -q -m not gpu", name
-    (tmp_path / "mypy.ini").write_text("[mypy-torch.*]\nignore_missing_imports = True\n")
-    _, text = proposed(tmp_path, {"uv.lock": lock.format("+cu118")})
-    assert "Not installed" in text and "`ignore_missing_imports`" not in text
 
 
 def test_a_choice_of_tests_the_repository_made_stays(tmp_path):
@@ -1260,8 +1641,10 @@ def test_tests_another_check_runs_are_protected_too(tmp_path):
     subprocess.run([*git, "commit", "-qm", "y", ".swarm"], cwd=repo, check=True)
     env = dict(os.environ)
     files = asyncio.run(sandbox.changed_test_files(str(repo), env, "HEAD"))
-    also = asyncio.run(sandbox._tests_also(str(repo), env, "HEAD"))
-    said = asyncio.run(sandbox.tests_collected(files, ["pytest"], str(repo), env, also))
+    also = asyncio.run(stack_gate.tests_also(sandbox._run, str(repo), env, "HEAD"))
+    said = asyncio.run(
+        stack_gate.tests_collected(sandbox.tests_collected, files, ["pytest"], str(repo), env, also)
+    )
     assert said == (
         None,
         ["rules/y.py", "rules/y_test.rego"],
@@ -1300,6 +1683,52 @@ def test_the_runners_and_linters_of_node(tmp_path, package, full, fast):
     got, _ = proposed(tmp_path, {"package.json": text})
     assert runs(got) == [f"node {full}"] == [" ".join(got["tests"]["run"])]
     assert runs(got, "fast") == ([f"node {fast}"] if fast else [])
+
+
+def test_a_script_of_nodes_own_tests_keeps_its_runner(tmp_path):
+    """Another runner beside it is another suite's, and that one is named."""
+    text = json.dumps({"scripts": {"test": "node --test", "test:old": "mocha"},
+                       "devDependencies": {"mocha": "11"}})  # fmt: skip
+    got, said = proposed(tmp_path, {"package.json": text})
+    assert runs(got)[0] == "node --test" and got["tests"]["run"] == ["node", "--test"]
+    assert "node node_modules/mocha/bin/mocha.js" in runs(got) or "`test:old`" in said
+
+
+def test_the_proposal_of_before_can_be_had(tmp_path, monkeypatch):
+    files = {"package.json": json.dumps({
+        "scripts": {"test": "mocha"}, "dependencies": {"express": "5", "pg": "8"},
+        "devDependencies": {"mocha": "11"}}), "package-lock.json": "{}"}  # fmt: skip
+    got, _ = proposed(tmp_path, files)
+    assert {"services", "canon"} <= set(got)
+    monkeypatch.setenv("PROFILE_STACK", "0")
+    got, text = proposed(tmp_path, files)
+    assert got == {
+        "full": [{"run": ["node", "--test"]}],
+        "tests": {"paths": profile_init.JS_TESTS, "run": ["node", "--test"]},
+        "protected": {"paths": [".forgejo/**", ".github/**"]},
+        "toolchain": {"node": "22"},
+    }
+    assert text.count("#") == 2  # and no word more at its head
+    assert "PROFILE_STACK=$(chosen PROFILE_STACK)" in read("scripts/add_repo.sh")
+    assert re.search(
+        r"(?m)^PROFILE_STACK \?= .*dotenv_value.sh PROFILE_STACK", read("mk/lane-d.mk")
+    )
+
+
+@pytest.mark.parametrize("told", [None, "0"])
+def test_the_switch_reaches_the_proposal_and_no_other_target(tmp_path, told):
+    """With it in deploy/.env, `make test` would test another program."""
+    for name in ("mk", "scripts", "deploy"):
+        (tmp_path / name).mkdir()
+    shutil.copy(os.path.join(ROOT, "mk/lane-d.mk"), tmp_path / "mk")
+    shutil.copy(os.path.join(ROOT, "scripts/dotenv_value.sh"), tmp_path / "scripts")
+    (tmp_path / "deploy/.env").write_text(f"PROFILE_STACK={told}\n" if told else "")
+    say = "\t@echo $@ $${PROFILE_STACK-unset}\n"
+    (tmp_path / "Makefile").write_text(f"test:\n{say}profile-init:\n{say}-include mk/*.mk\n")
+    env = {k: v for k, v in os.environ.items() if k != "PROFILE_STACK" and "MAKE" not in k}
+    done = subprocess.run(["make", "test", "profile-init"], cwd=tmp_path, env=env,
+                          capture_output=True, text=True, timeout=60)  # fmt: skip
+    assert done.stdout.splitlines() == ["test unset", f"profile-init {told or 'unset'}"], done
 
 
 @pytest.mark.parametrize(
@@ -1545,5 +1974,61 @@ def test_a_repository_with_none_of_it_gets_the_proposal_it_got(tmp_path):
 
 def test_the_tools_of_the_fixture_are_what_the_profile_commands_run():
     profile = checks_profile.parse(read("tests/fixtures/toolchains/tools/.swarm/checks.toml"))
-    commands = {c.run[0] for stage in (profile.fast, profile.full) for c in stage}
+    commands = set()
+    for c in (*profile.fast, *profile.full):  # in `sh -ec`: what each of its commands begins with
+        inside = c.run[2].split(";") if c.run[:2] == ["sh", "-ec"] else []
+        commands |= {c.run[0], *(x.split()[0] for x in inside)}
     assert {t for t in toolchain.recorded()} <= commands
+
+
+@pytest.mark.parametrize("paths", ["", 'paths = ["checks/**"]\n'])
+def test_also_is_of_one_repository_not_of_the_worker(tmp_path, monkeypatch, scripted, paths):  # noqa: F811
+    """A task that may change tests names those of `also` in its pull request, and leaves
+    the paths every later task of this worker is judged by as they were."""
+    checks = f'[[full]]\nrun = ["true"]\n[tests]\n{paths}also = ["policy/**"]\n'
+    files = {**BASE_FILES, ".swarm/checks.toml": checks, "policy/x.txt": "1\n"}
+    bare = make_remote(tmp_path / "p", files=files)
+    monkeypatch.setattr(sandbox, "_remote", lambda secret: f"file://{bare}")
+    before = list(sandbox.DEFAULT_TEST_PATHS)
+
+    async def spend(tokens):
+        pass
+
+    def run(title, wrote):
+        scripted.play([{"write": wrote}])
+        task = lane_task(title=title)
+        budget = types.SimpleNamespace(spend=spend)
+        return asyncio.run(sandbox.run_sandboxed_aider(task, "tok", budget=budget))
+
+    result = run("[swarm-tests-change] one", {"policy/x.txt": "2\n"})
+    assert result.extra["pr_sections"]["Existing tests changed"] == ["policy/x.txt"]
+    assert list(sandbox.DEFAULT_TEST_PATHS) == before
+    # a new one that pytest would find no test in is named, not red: another check runs it
+    result = run("two", {"policy/test_none.py": "", "a.txt": "a\n"})
+    assert result.extra["pr_sections"][sandbox.UNCOUNTED] == ["policy/test_none.py"]
+
+
+def test_the_lane_leaves_the_tests_of_another_check_uncounted(tmp_path, monkeypatch):
+    """The escalation lane's checks after its gate; and with nothing left to collect, no
+    services are asked for."""
+    files = {".swarm/checks.toml": '[tests]\nrun = ["pytest", "-q"]\nalso = ["policy/**"]\n'}
+    bare = make_remote(tmp_path / "p", files=files)
+    where = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", str(bare), str(where)], check=True)
+    (where / "policy").mkdir()
+    (where / "policy/test_none.py").write_text("")
+    work = str(tmp_path / "work")
+    os.mkdir(work)
+
+    def beside(env):
+        raise AssertionError("services for nothing")
+
+    monkeypatch.setattr(stack_gate.services, "beside", beside)
+
+    async def after():
+        plan = await sandbox.prepare_after_gate(
+            str(where), dict(os.environ), "HEAD", work, False, "off", collect=True
+        )
+        return await sandbox.run_after_gate(plan, work), plan.uncounted
+
+    assert asyncio.run(after()) == ((None, None), ["policy/test_none.py"])

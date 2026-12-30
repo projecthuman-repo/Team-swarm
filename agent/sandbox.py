@@ -43,6 +43,7 @@ from agent import (
     model_turns,
     sealed_gate,
     services,
+    stack_gate,
     strays,
     toolchain,
 )
@@ -820,15 +821,6 @@ async def _tests_paths(repo: str, env: dict, base: str) -> list[str]:
     return profile.tests_paths if profile and profile.tests_paths else DEFAULT_TEST_PATHS
 
 
-async def _tests_also(repo: str, env: dict, base: str) -> list[str]:
-    """lane D: `[tests] also` at `base`, the tests another check than `run` runs."""
-    try:
-        profile = await checks_profile.load(_run, repo, env, base)
-    except checks_profile.ProfileError:
-        profile = None
-    return profile.tests_also if profile else []
-
-
 def restored_note(paths: list[str]) -> str:
     return (
         "Restored to the base commit before the checks ran: "
@@ -882,7 +874,8 @@ async def new_test_files(repo: str, env: dict, base: str) -> list[str]:
     added = await _git_paths(["diff", "--name-only", "--diff-filter=A", base], repo, env)
     untracked = await _git_paths(["ls-files", "--others", "--exclude-standard"], repo, env)
     found = dict.fromkeys(added + untracked)  # Q16 (C09): unquoted
-    also = await _tests_also(repo, env, base)  # lane D: the runner would not find them
+    # lane D: the runner would not find them
+    also = await stack_gate.tests_also(_run, repo, env, base)
     return [p for p in found if checks_profile.matches(p, paths)
             and not checks_profile.matches(p, also)]  # fmt: skip
 
@@ -1025,38 +1018,34 @@ async def changed_test_files(repo: str, env: dict, base: str) -> list[str]:
     """The test files the change added or edited: by path (tests.paths), without what
     is surely none — package files, conftest.py, data. Which of them a verdict can be
     given on, tests_collected decides by name."""
-    paths = [*await _tests_paths(repo, env, base), *await _tests_also(repo, env, base)]  # lane D
+    paths = await _tests_paths(repo, env, base)
+    paths = [*paths, *await stack_gate.tests_also(_run, repo, env, base)]  # lane D
     files = [p for p in await changed_files(repo, env, base) if checks_profile.matches(p, paths)]
     return [p for p in files if not _NO_TEST_FILE.search(os.path.basename(p))]
 
 
-async def tests_collected(files: list[str], run: list[str], cwd: str, env: dict,
-                          also: list[str] | None = None,
-                          ) -> tuple[str | None, list[str]]:  # fmt: skip
+async def tests_collected(files: list[str], run: list[str], cwd: str,
+                          env: dict) -> tuple[str | None, list[str]]:  # fmt: skip
     """-> (why the change is red, or None; the files without a verdict). pytest and
     unittest (Python 3.12) exit 5 when a file holds no test; one whose tests are all
-    skipped or deselected holds some. Another runner cannot say: no verdict; nor can `run`
-    for the files of `also` (lane D: `[tests] also`), which another check runs."""
+    skipped or deselected holds some. Another runner cannot say: no verdict."""
     collect = _collecting(run)
-    empty, uncounted, shown = [], [p for p in files if checks_profile.matches(p, also or [])], ""
-    files = [p for p in files if p not in uncounted]
-    counted = [p for p in files if collect and _TEST_FILE.search(os.path.basename(p))]
-    # lane D: collecting imports them; one run for all, and none when there is nothing to run
-    async with services.beside(env) if counted else contextlib.nullcontext(env) as env:
-        for path in files:
-            code, out = None, ""
-            if collect is not None and path.endswith(".py") and path not in counted:
-                continue  # by its name no test file to pytest and unittest: a helper
-            if collect and path in counted:
-                cmd = [*collect, path]
-                with contextlib.suppress(FileNotFoundError, TimeoutError):
-                    code, out = await _run(cmd, cwd, env, QUALITY_CHECK_TIMEOUT_S, check=False)
-            # 0 with "no tests collected": a conftest.py that makes a success of it
-            if (code == 5 or (code == 0 and _NO_TESTS.search(out))) and not _NOT_EMPTY.search(out):
-                empty.append(path)
-                shown += f"\n\n$ {' '.join(cmd)}\n{out[-1000:]}"
-            elif code not in (0, 5):
-                uncounted.append(path)
+    empty, uncounted, shown = [], [], ""
+    for path in files:
+        code, out = None, ""
+        named = _TEST_FILE.search(os.path.basename(path))
+        if collect is not None and path.endswith(".py") and not named:
+            continue  # by its name no test file to pytest and unittest: a helper
+        if collect is not None and named:
+            cmd = [*collect, path]
+            with contextlib.suppress(FileNotFoundError, TimeoutError):
+                code, out = await _run(cmd, cwd, env, QUALITY_CHECK_TIMEOUT_S, check=False)
+        # 0 with "no tests collected": a conftest.py that makes a success of it
+        if (code == 5 or (code == 0 and _NO_TESTS.search(out))) and not _NOT_EMPTY.search(out):
+            empty.append(path)
+            shown += f"\n\n$ {' '.join(cmd)}\n{out[-1000:]}"
+        elif code not in (0, 5):
+            uncounted.append(path)
     if not empty:
         return None, uncounted
     return (
@@ -1086,7 +1075,7 @@ async def _suite(repo: str, env: dict, base: str) -> tuple[list[str], int]:
         profile = await checks_profile.load(_run, repo, env, base)
     except checks_profile.ProfileError:
         profile = None
-    _with_services(profile)  # lane D: each run of the tests has them beside it
+    stack_gate.with_services(profile)  # lane D: each run of the tests has them beside it
     run = profile.tests_run if profile and profile.tests_run else DEFAULT_TESTS_RUN
     return run, (profile.timeouts.get("full", QUALITY_CHECK_TIMEOUT_S) if profile
                  else QUALITY_CHECK_TIMEOUT_S)  # fmt: skip
@@ -1216,18 +1205,9 @@ def lockfile_kind(path: str) -> str | None:
 
 async def lockfiles_at(repo: str, env: dict, base: str) -> list[str]:
     listing = await _git_paths(["ls-tree", "-r", "--name-only", base], repo, env)  # Q16 (C09)
-    ignored = await _ignored(repo, env, base)
+    ignored = await stack_gate.ignored(_run, repo, env, base)  # lane D
     return [p for p in listing if lockfile_kind(p) and "node_modules/" not in p
             and not checks_profile.matches(p, ignored)]  # fmt: skip
-
-
-async def _ignored(repo: str, env: dict, base: str) -> list[str]:
-    """Lane D: the paths whose lockfiles are not the project's ([toolchain] ignore)."""
-    try:
-        profile = await checks_profile.load(_run, repo, env, base)
-    except checks_profile.ProfileError:  # the gate reports it red
-        return []
-    return list(profile.toolchain.get("ignore", [])) if profile else []
 
 
 def lockfile_key(repo: str, path: str) -> str:
@@ -1375,7 +1355,7 @@ async def dependency_changes(repo: str, env: dict, base: str) -> list[str]:
     changed where a lockfile follows them (a target image cannot follow).
     Q16 (C16): any other manifest edit — a [tool.ruff] table, a package.json
     script, a fixture's package.json — is left to the gate."""
-    ignored = await _ignored(repo, env, base)  # lane D: lockfiles, and no manifest
+    ignored = await stack_gate.ignored(_run, repo, env, base)  # lane D: lockfiles, and no manifest
     touched = [p for p in await touched_paths(repo, env, base)
                if not (lockfile_kind(p) and checks_profile.matches(p, ignored))]  # fmt: skip
     if not deps_q16_on():  # SWARM_DEPS_Q16=0: as Q8
@@ -1778,23 +1758,13 @@ async def _stage(checks: list, repo: str, env: dict, timeout: int,
     return green, outputs
 
 
-def _with_services(profile) -> None:
-    """Lane D: the runs that follow have the profile's services beside them. Then a program a
-    command left running ends with that command, in every gate alike (own_process_groups is
-    the agents' only): it could hold a service of the next run."""
-    services.want(profile)
-    if profile and profile.services:
-        strays.adopt(services.DIRECTORY)
-        _OWN_GROUPS.set(True)
-
-
 async def profile_gate(profile, repo: str, env: dict, verify_cmd: str, timings: dict,
                        base: str, git_env: dict | None = None) -> tuple[bool, str]:  # fmt: skip
     """Q5: canon (lane D) -> fast -> types -> full -> verify_cmd. A red stage returns at once
     with only its own output. Timings: stage1_ms (fast), types_ms, stage2_ms
     (full + verify_cmd); None = not run."""
     timings["types_ms"] = None
-    _with_services(profile)  # lane D
+    stack_gate.with_services(profile)  # lane D
     timeout = profile.timeouts
     green, stack = await canon.stage(profile, repo, git_env or env, base, _run, timings)  # lane D
     if not green:
@@ -2017,8 +1987,9 @@ async def run_sandboxed_aider(
                         failed_checks = ["pass-to-pass: the existing tests with the change"]
                 if green and tests:  # P3
                     run = await _tests_run(repo, env, base)
-                    others = await _tests_also(repo, env, base)  # lane D
-                    reason, uncounted[:] = await tests_collected(tests, run, repo, env, others)
+                    others = await stack_gate.tests_also(_run, repo, env, base)  # lane D
+                    reason, uncounted[:] = await stack_gate.tests_collected(
+                        tests_collected, tests, run, repo, env, others)  # fmt: skip
                     if reason:
                         green, check_out = False, reason
                         failed_checks = ["collection: the change's test files"]
@@ -2096,7 +2067,8 @@ async def run_sandboxed_aider(
             changed = await touched_paths(repo, env, base)
             at_base = set(await _git_paths(["ls-tree", "-r", "--name-only", base], repo, env))
             profile_paths = await _tests_paths(repo, env, base)
-            profile_paths = [*profile_paths, *await _tests_also(repo, env, base)]  # lane D
+            also = await stack_gate.tests_also(_run, repo, env, base)  # lane D
+            profile_paths = [*profile_paths, *also]
             sections["Existing tests changed"] = [
                 p for p in changed if p in at_base and checks_profile.matches(p, profile_paths)
             ]
@@ -2196,6 +2168,7 @@ _LANE_GATE_ENV = {
     "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
     "GIT_TERMINAL_PROMPT",
     "GIT_NO_REPLACE_OBJECTS",  # Q16 (C08): build_env's, kept for the lane's git and gate
+    "SWARM_CANON",  # lane D: 0 leaves the canon's stage out of this gate too
 }  # fmt: skip
 
 
@@ -2324,7 +2297,7 @@ async def prepare_after_gate(repo: str, env: dict, base: str, workdir: str,
                 and can_change_collection(await touched_paths(repo, env, base)))  # fmt: skip
     if collect:  # P3
         plan.tests, plan.repo = await changed_test_files(repo, env, base), (repo, env)
-        plan.also = await _tests_also(repo, env, base)  # lane D
+        plan.also = await stack_gate.tests_also(_run, repo, env, base)  # lane D
     files = await new_test_files(repo, env, base) if mode != "off" else []
     if not plan.pytest_run or any(f.endswith(".py") for f in files):
         plan.files = files  # a data file under tests/ alone is no test (C10)
@@ -2377,8 +2350,8 @@ async def run_after_gate(plan: AfterGate, workdir: str) -> tuple[str | None, boo
             if reason:
                 return reason, None
         if plan.tests:  # P3
-            reason, plan.uncounted = await tests_collected(plan.tests, plan.run, *plan.repo,
-                                                           plan.also)  # fmt: skip
+            reason, plan.uncounted = await stack_gate.tests_collected(  # lane D
+                tests_collected, plan.tests, plan.run, *plan.repo, plan.also)  # fmt: skip
             if reason:
                 return reason, None
         if plan.mode == "off":
