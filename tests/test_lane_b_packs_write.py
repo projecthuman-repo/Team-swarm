@@ -6,9 +6,11 @@ import copy
 import http.server
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from types import SimpleNamespace
 
@@ -168,6 +170,31 @@ def test_the_local_model_is_asked_for_the_form(monkeypatch, model):
     assert model.asked[0]["response_format"]["json_schema"]["schema"] == write.OUTLINE
 
 
+def test_what_sends_no_json_is_named(model):
+    """What stands in its address may be a password or a key: only the machine is said."""
+    model.answers = [b"<html>"]
+    at = model.url.replace("//", "//me:hidden@") + "/key/hidden/v1"
+    with pytest.raises(write.NoDraft) as why:
+        write._chat(at, "m")("q", {})
+    assert str(why.value) == (
+        f"m did not answer: 127.0.0.1:{model.server_port} sent no JSON (200): '<html>'"
+    )
+
+
+def test_ollamas_model_answers_without_thinking_aloud_first(monkeypatch, model):
+    """Ollama holds an answer to its form only behind the thoughts, and those had no end.
+    Another server is not told: what it makes of the word is its own."""
+    monkeypatch.setenv("OLLAMA_API_BASE", model.url)
+    monkeypatch.setenv("OPENAI_API_BASE", f"{model.url}/v1")
+    monkeypatch.delenv("HEADROOM_ENABLED", raising=False)
+    model.answers = [{"x": 1}, {"x": 1}, {"x": 1}]
+    for name in ("ollama/m", "openai/m"):
+        monkeypatch.setenv("AIDER_MODEL", name)
+        assert write.local()[1]("q", {}) == {"x": 1}
+    write._chat(f"{model.url}/v1", "m", "key", hosted=True)("q", {})
+    assert [asked.get("reasoning_effort") for asked in model.asked] == ["none", None, None]
+
+
 # --- who writes ------------------------------------------------------------------------
 
 
@@ -243,9 +270,11 @@ def model():
             if server.meanwhile:
                 server.meanwhile()
             answer = server.answers.pop(0)
-            if not isinstance(answer, dict) or "choices" not in answer:
+            if not isinstance(answer, bytes) and not (
+                isinstance(answer, dict) and "choices" in answer
+            ):
                 answer = {"choices": [{"message": {"content": json.dumps(answer)}}]}
-            body = json.dumps(answer).encode()
+            body = answer if isinstance(answer, bytes) else json.dumps(answer).encode()
             self.send_response(server.code)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -386,6 +415,39 @@ def test_make_pack_write_without_a_draft_leaves_no_file(pack_write, model):
         assert rc != 0 and why in err
 
 
+@pytest.mark.parametrize(
+    "sig, made",
+    [(signal.SIGTERM, 0), (signal.SIGINT, 0), (signal.SIGTERM, 5), (signal.SIGTERM, "6; exit 1")],
+)
+def test_a_writer_that_is_stopped_leaves_no_container(tmp_path, sig, made):
+    """The signal reaches the script alone, as when make is stopped and not its group. `made`:
+    how long the container takes to be there; one never comes, and is not waited for."""
+    runtime = tmp_path / "docker"
+    runtime.write_text(f"""#!/bin/bash
+case "$1" in
+  ps) echo id ;;
+  run) while [ $# -gt 1 ] && [ "$1" != --cidfile ]; do shift; done
+    echo $$ > {tmp_path}/runs; sleep {made}; echo 0123 > "$2"; exec sleep 60 ;;
+  rm) echo "$3" > {tmp_path}/killed; kill "$(cat {tmp_path}/runs)" ;;
+esac
+""")
+    runtime.chmod(0o755)
+    (tmp_path / "plan.md").write_text(SPEC)
+    script = subprocess.Popen(
+        [os.path.join(ROOT, "scripts", "pack.sh"), "write"], stderr=subprocess.DEVNULL,
+        env={**os.environ, "RUNTIME": str(runtime), "SPEC": str(tmp_path / "plan.md"), "ENGINE": "local"},
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.default_int_handler))  # fmt: skip
+    for _ in range(300):
+        if (tmp_path / "runs").exists() and (tmp_path / "runs").read_text():
+            break
+        time.sleep(0.1)
+    script.send_signal(sig)
+    assert script.wait(20) == 143
+    killed = [] if made == "6; exit 1" else ["killed"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["docker", *killed, "plan.md", "runs"]
+    assert not killed or (tmp_path / "killed").read_text() == "0123\n"
+
+
 # --- what a fresh reader found -----------------------------------------------------------
 
 
@@ -451,6 +513,30 @@ def test_any_title_is_a_title(title):
 def test_a_directory_that_is_no_repository_name_is_left_out(name, line):
     text, found, *_ = drafted(GOOD, repo=Repository(name, FILES, FILES.__getitem__))
     assert found == [] and (f"repository: {name}" in text) is line
+
+
+@pytest.mark.parametrize("title, taken", [
+    ("ADR-0002: The report", "The report"), ("ADR 7 — The report", "The report"),
+    ("ADR7: The report", "The report"), ("ADR0002 - The report", "The report"),
+    ("SHA-256 digests", "SHA-256 digests"), ("UTF-8: names", "UTF-8: names"),
+    ("ADR-0002-style names", "ADR-0002-style names"), ("ADR-0005: The report", "The report"),
+    # a rule of the repository stays named
+    ("INV-001: The report", "INV-001: The report"), ("ADR-0004: Cents", "ADR-0004: Cents"),
+    ("The report of ADR-0009", "The report of ADR-0009"), ("ADR-0002", "It prints."),
+])  # fmt: skip
+def test_a_prompt_that_the_writer_numbers_as_a_decision_loses_the_number(title, taken):
+    plan = {**PLAN, "prompts": [{"title": title, "objective": "It prints."}]}
+    around = write.setting("ledger.md", SPEC, repository(), [], ())
+    assert [p["title"] for p in write.outline(SPEC, around, Writer(plan))["prompts"]] == [taken]
+
+
+@pytest.mark.parametrize("stop, said", [
+    ("none", "A person reads what was merged."), ("N/A.", "A person reads what was merged."),
+    ("No decision is TBD.", "No decision is TBD."), ("Read the report.", "Read the report."),
+])  # fmt: skip
+def test_a_stop_gate_always_says_what_to_look_at(stop, said):
+    text, *_ = drafted({**GOOD, "stop": stop})
+    assert text.split("## STOP gate")[1].strip() == said
 
 
 def test_the_outline_is_taken_whole_or_not_at_all():
