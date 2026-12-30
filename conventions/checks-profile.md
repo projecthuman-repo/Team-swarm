@@ -46,6 +46,11 @@ fast = 120
 types = 600
 full = 1800
 
+[canon]                          # optional: conventions/canon.toml, answered by this repository
+allow = ["Express"]              #   it may add this, which the canon avoids
+#[[canon.entry]]                 #   or an entry of its own, in the same form; one with the
+#name = "cache"                  #   name of one there replaces it
+
 [toolchain]                      # what the target image needs (Q8): node, python
 node = "22"
 uv_groups = ["agent"]            # optional, for the uv.lock nearest the root: groups and
@@ -58,7 +63,11 @@ one path segment, `?` one character; a path is relative to the root.
 
 ## How the gate runs it
 
-fast → types → full → `verify_cmd`. Within a stage every check runs; a red
+canon → fast → types → full → `verify_cmd`. The first asks what the change adds: red when a
+manifest, a container file or a CI file names something `conventions/canon.toml` avoids and
+`[canon]` does not allow, or when such a file cannot be read any more; what was there before is
+no matter. `SWARM_CANON=0` leaves it out
+(PHC-fit round, D4; docs/STACKS.md). Within a stage every check runs; a red
 stage returns at once with only its own output, so the repair prompt
 carries only what failed. A tool that is not installed is red ("gate tool
 <name> is not installed"), never skipped. A profile that does not parse is

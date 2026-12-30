@@ -235,6 +235,12 @@ group = "gate"
 help = "1 = a test file the change added or edited from which pytest (or unittest) collects no test is red (P3; the escalation lane too); 0 = as before"
 
 [[setting]]
+name = "SWARM_CANON"
+default = "1"
+group = "gate"
+help = "1 = conventions/canon.toml is given to the engine and what a change adds against it is red, in a repository with a checks profile (lane D, D4); 0 = as before"
+
+[[setting]]
 name = "BLOCKED_EXIT"
 default = "1"
 group = "gate"

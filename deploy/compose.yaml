@@ -118,6 +118,7 @@ x-agent-base: &agent-base
     PROTECT_TESTS: "${PROTECT_TESTS:-1}"
     REPRO_ENFORCE: "${REPRO_ENFORCE:-1}"
     TESTS_MUST_COLLECT: "${TESTS_MUST_COLLECT:-1}"
+    SWARM_CANON: "${SWARM_CANON:-1}"
     BLOCKED_EXIT: "${BLOCKED_EXIT:-1}"
     SWARM_DEPS_Q16: "${SWARM_DEPS_Q16:-1}"
     QUALITY_FAST_CHECK: "${QUALITY_FAST_CHECK-ruff check --force-exclude}"
@@ -373,6 +374,7 @@ services:
       GIT_CONFIG_NOSYSTEM: "1"
       QUALITY_CHECK_TIMEOUT_S: "${QUALITY_CHECK_TIMEOUT_S:-300}"
       GATE_TIMEOUT_S: "${GATE_TIMEOUT_S:-7200}"
+      SWARM_CANON: "${SWARM_CANON:-1}" # lane D: as the agents
     volumes: ["gates-socket:/run/gates"]
     read_only: true
     tmpfs: ["/tmp:size=${SANDBOX_TMPFS_SIZE:-4g}"] # as the agents

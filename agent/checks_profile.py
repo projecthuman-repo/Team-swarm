@@ -34,6 +34,9 @@ conventions/checks-profile.md:
     uv_groups = ["agent"]     # optional, for uv.lock: groups and extras beside its defaults
     uv_extras = ["postgres"]
     apt = ["make", "jq"]      # optional: Debian packages the checks need
+
+    [canon]                   # optional: what of conventions/canon.toml does not hold here
+    allow = ["Express"]       #   (agent/canon.py)
 """
 
 from __future__ import annotations
@@ -43,10 +46,13 @@ import re
 import tomllib
 from dataclasses import dataclass, field
 
+from agent import canon
+
 PATH = ".swarm/checks.toml"
 STAGES = ("fast", "types", "full")
 TOOLCHAIN_LISTS = ("uv_groups", "uv_extras", "apt")
-_KEYS = {"fast", "types", "full", "tests", "protected", "timeouts", "toolchain"}
+_KEYS = {"fast", "types", "full", "tests", "protected", "timeouts", "toolchain",
+         "canon"}  # fmt: skip
 
 
 class ProfileError(Exception):
@@ -70,6 +76,7 @@ class Profile:
     protected_paths: list[str] = field(default_factory=list)
     timeouts: dict[str, int] = field(default_factory=dict)
     toolchain: dict[str, str | list[str]] = field(default_factory=dict)
+    canon: dict = field(default_factory=dict)  # agent/canon.py
 
 
 def _argv(value, where: str) -> list[str]:
@@ -128,6 +135,10 @@ def parse(text: str) -> Profile:
         raise ProfileError("[toolchain] values are version strings")
     for name in TOOLCHAIN_LISTS:
         _strings(toolchain.get(name, []), f"[toolchain] {name}")
+    try:
+        profile.canon = canon.parse(data.get("canon", {}))  # lane D
+    except canon.CanonError as err:
+        raise ProfileError(f"{err}") from err
     profile.toolchain = dict(toolchain)
     return profile
 

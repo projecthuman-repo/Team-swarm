@@ -36,7 +36,7 @@ import time
 import tomllib
 from dataclasses import dataclass, field
 
-from agent import checks_profile, engines, model_turns, sealed_gate
+from agent import canon, checks_profile, engines, model_turns, sealed_gate
 from agent.budget import ValkeyBudget
 
 log = logging.getLogger("sandbox")
@@ -460,6 +460,7 @@ async def engine_setup(repo: str, workdir: str, env: dict, base: str, task=None)
     files = rendered_guidance(guidance_files(), workdir)  # Q16 (C50)
     target_doc = None
     if files:  # SWARM_GUIDANCE_FILES empty: no guidance at all, as before
+        files += await canon.guidance(repo, env, base, workdir, _run)  # lane D: the stack canon
         code, _ = await _run(["git", "cat-file", "-e", f"{base}:AGENTS.md"], repo, env, 60,
                              check=False)  # fmt: skip
         target_doc = os.path.join(repo, "AGENTS.md") if code == 0 else None
@@ -1713,11 +1714,15 @@ async def _stage(checks: list, repo: str, env: dict, timeout: int,
 
 async def profile_gate(profile, repo: str, env: dict, verify_cmd: str, timings: dict,
                        base: str, git_env: dict | None = None) -> tuple[bool, str]:  # fmt: skip
-    """Q5: fast -> types -> full -> verify_cmd. A red stage returns at once
+    """Q5: canon (lane D) -> fast -> types -> full -> verify_cmd. A red stage returns at once
     with only its own output. Timings: stage1_ms (fast), types_ms, stage2_ms
     (full + verify_cmd); None = not run."""
     timings["types_ms"] = None
     timeout = profile.timeouts
+    green, stack = await canon.stage(profile, repo, git_env or env, base, _run, timings)  # lane D
+    if not green:
+        _failed(canon.NAME)
+        return False, "\n\n".join(stack)
     files = await changed_files(repo, git_env or env, base)
     start = time.monotonic()
     green, out = await _stage(profile.fast, repo, env, timeout.get("fast", QUALITY_CHECK_TIMEOUT_S),
@@ -1747,7 +1752,7 @@ async def profile_gate(profile, repo: str, env: dict, verify_cmd: str, timings: 
             _failed(verify_cmd)
         outputs.append(f"$ {verify_cmd}\n{vout}")
     timings["stage2_ms"] = _ms_since(start)
-    return green, "\n\n".join(outputs)
+    return green, "\n\n".join([*stack, *outputs])
 
 
 def _remote(secret: str) -> str:

@@ -228,8 +228,8 @@ judged in `.swarm/checks.toml` (`conventions/checks-profile.md`): the fast
 stage (lint the changed files), types, the full stage (tests), its test
 paths and test command, protected paths, timeouts and `[toolchain]`. The
 gate reads it **from the task's base commit**, never from the working tree,
-so a task cannot weaken its own gate; stages run fast → types → full →
-`verify_cmd`, a red stage returns at once with its own output, and an
+so a task cannot weaken its own gate; stages run canon → fast → types → full →
+`verify_cmd` (canon: `conventions/canon.toml`, `SWARM_CANON=0` leaves it out), a red stage returns at once with its own output, and an
 invalid profile is red. Without a profile the gate is exactly the one
 before (`QUALITY_FAST_CHECK`, `QUALITY_CHECKS`); `SWARM_CHECKS_PROFILE=0`
 ignores a profile, so the gate is that one everywhere. Reads from the base

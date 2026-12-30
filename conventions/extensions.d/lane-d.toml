@@ -7,3 +7,15 @@ kind = "round-check"
 name = "lane-d"
 entry = "scripts/lane_d_check.sh"
 check = "tests/test_lane_d_check.py"
+
+[[extension]]
+kind = "canon-entry"
+name = "web-framework"
+entry = "conventions/canon.toml#[[entry]]"
+check = "tests/test_lane_d_canon.py"
+
+[[extension]]
+kind = "manifest-reader"
+name = "npm"
+entry = "agent/manifests.py#_read"
+check = "tests/test_lane_d_canon.py"

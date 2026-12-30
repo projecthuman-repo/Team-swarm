@@ -83,6 +83,8 @@ def stage_of(green: bool, timings: dict) -> str:
         return "types"
     if timings.get("stage1_ms") is not None:
         return "fast"
+    if timings.get("canon_red"):  # lane D: the stage before them (agent/canon.py)
+        return "canon"
     return "setup"
 
 
