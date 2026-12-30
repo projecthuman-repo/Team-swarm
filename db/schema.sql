@@ -128,9 +128,11 @@ CREATE TABLE IF NOT EXISTS hosted_runs (
   tokens_in    bigint,
   tokens_out   bigint,
   turns        int,
-  outcome      text,                               -- ok|failed|stopped: <limit>
+  outcome      text,                               -- ok|failed|stopped: <limit>|stopped with its lane
   started_at   timestamptz NOT NULL DEFAULT now(),
-  finished_at  timestamptz
+  seen_at      timestamptz,                        -- when tokens and turns were noted while it ran
+  finished_at  timestamptz,
+  counts       boolean NOT NULL DEFAULT true       -- false: a person queued its task again after it
 );
 CREATE INDEX IF NOT EXISTS hosted_runs_task_idx ON hosted_runs (task_id);
 -- The hosted routes of the model gateway (mirrors 019_hosted_routes.sql).
@@ -155,6 +157,16 @@ CREATE TABLE IF NOT EXISTS hosted_route_calls (
 );
 CREATE INDEX IF NOT EXISTS hosted_route_calls_held_idx ON hosted_route_calls (route)
   WHERE state = 'held';
+-- The engine lanes that run (`make engine-lane`), for `make status`: a lane writes its row
+-- every few seconds and removes it when it is stopped.
+CREATE TABLE IF NOT EXISTS hosted_lanes (
+  lane_id    text PRIMARY KEY,                    -- the claimed_by of its tasks
+  engine     text NOT NULL,                       -- claude|codex
+  mode       text NOT NULL,                       -- login|key
+  waiting    text,                                -- why it takes no task now; NULL: it does
+  started_at timestamptz NOT NULL DEFAULT now(),
+  beat_at    timestamptz NOT NULL DEFAULT now()
+);
 
 CREATE TABLE IF NOT EXISTS outbox (
   id           bigserial PRIMARY KEY,

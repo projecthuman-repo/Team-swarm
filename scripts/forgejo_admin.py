@@ -33,6 +33,7 @@ import requests
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 from agent.checks_profile import PATH as PROFILE  # noqa: E402
+from ingest.engine_route import HOSTED  # noqa: E402
 from scripts.render_gates import CONTEXT, PATH, own_gates, render  # noqa: E402
 
 URL = os.environ.get("FORGEJO_URL", "http://forgejo:3000").rstrip("/") + "/api/v1"
@@ -45,6 +46,9 @@ RULE = f"{REPO}/branch_protections/integration"
 # a pull request that changes one of these waits for a human
 LABELS = {"bug": "the change's new test must fail before it", "swarm-tests-change":
           "existing tests may be changed"}  # fmt: skip
+# lane B: a task with one of these goes to an engine lane; for the engines turned on here
+_LANES = os.environ.get("HOSTED_ENGINES", "").replace(" ", "").lower().split(",")
+LABELS |= {f"engine:{n}": f"written by {n}, in an engine lane" for n in HOSTED if n in _LANES}
 DEFINES = ".forgejo/**;.github/**;.gitea/**;.swarm/**"
 
 

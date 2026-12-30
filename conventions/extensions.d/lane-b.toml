@@ -80,3 +80,15 @@ kind = "hosted-route"
 name = "openai"
 entry = "deploy/litellm/routes.toml:name = \"openai\""
 check = "tests/test_lane_b_gateway.py:test_one_more_provider_is_one_more_table"
+
+[[extension]]
+kind = "hosted-engine"
+name = "claude"
+entry = "agent/hosted/claude.py"
+check = "tests/test_lane_b_engine_tools.py:CLAUDE_SAYS"
+
+[[extension]]
+kind = "hosted-engine"
+name = "codex"
+entry = "agent/hosted/codex.py"
+check = "tests/test_lane_b_engine_tools.py:CODEX_SAYS"

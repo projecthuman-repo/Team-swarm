@@ -312,6 +312,7 @@ services:
       CHAT_SOURCES: telegram # add: slack,discord (+ channel ids below)
       SLACK_CHANNEL_ID: ""
       DISCORD_CHANNEL_ID: ""
+      SWARM_HARD_ENGINE: ${SWARM_HARD_ENGINE:-} # lane B: make ingest-container, the engine of a swarm-hard issue
     depends_on:
       postgres:
         condition: service_healthy

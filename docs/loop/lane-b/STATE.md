@@ -10,6 +10,6 @@ reading: `make lane-b-check` decides every row from artifacts.
 | B2 | Packs are run | COMMITTED, live proofs to do | `tests/test_lane_b_packs_run.py`, `test_lane_b_contract.py`, `docs/loop/lane-b/proofs/` |
 | B3 | Acceptance is checked | COMMITTED | `tests/test_lane_b_acceptance.py`, `_acceptance_graph.py`, `_runners.py` |
 | B4 | Packs are written | OPEN | |
-| B5 | Engine lanes | OPEN | |
+| B5 | Engine lanes | COMMITTED, real runs are lane G's | `tests/test_lane_b_engine*.py`, `docs/HOSTED_ENGINES.md` |
 | B6 | The model gateway | COMMITTED, live proof to do | `tests/test_lane_b_gateway.py`, `test_lane_b_gateway_real.py` |
 | B7 | Close | OPEN | |
