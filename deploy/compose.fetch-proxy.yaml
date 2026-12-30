@@ -1,0 +1,20 @@
+# FETCH_PROXY for the images compose builds (scripts/runtime_inputs.sh); added
+# only when it is set. The names are Docker's predefined build arguments: they
+# stay in no layer.
+x-fetch: &fetch
+  args:
+    HTTP_PROXY: ${FETCH_PROXY}
+    HTTPS_PROXY: ${FETCH_PROXY}
+    http_proxy: ${FETCH_PROXY}
+    https_proxy: ${FETCH_PROXY}
+
+services:
+  relay: { build: *fetch }
+  agent-backend: { build: *fetch }
+  agent-frontend: { build: *fetch }
+  agent-review: { build: *fetch }
+  agent-triage: { build: *fetch }
+  chat-ingress: { build: *fetch }
+  headroom: { build: *fetch }
+  mini-engine: { build: *fetch }
+  codex-engine: { build: *fetch }

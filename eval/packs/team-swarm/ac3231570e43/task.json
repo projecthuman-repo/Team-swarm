@@ -1,0 +1,23 @@
+{
+  "id": "ac3231570e43",
+  "repository": ".",
+  "base": "b945c873e8ff89a0a1f30920f25646917273434f",
+  "fix": "ac3231570e4347323b7297635d2d9dbc46096fa7",
+  "title": "lean(L0.2): isolate headroom-ai in the ingest image and a uv tool env",
+  "body": "headroom-ai==0.31.0 needs litellm>=1.86.2 and aider-chat pins\nlitellm==1.81.10, so the library never installed into the agent env.\nMove it where it is actually used.\n\nFiles:\n- requirements-ingest.txt (new): asyncpg, requests, protobuf, valkey,\n  headroom-ai==0.31.0.\n- deploy/Containerfile.ingest (new): python:3.12-slim, ingest/ +\n  agent/{__init__,openbao,router}.py + agent/gen/ (what ingest imports;\n  agent.lessons is not imported), no git, no aider, uid 10001.\n- requirements-elevation.txt: headroom-ai line moved out; header records\n  where it went.\n- deploy/compose.yaml: chat-ingress builds Containerfile.ingest.\n- Makefile: `tools` (uv tool install headroom-ai==0.31.0) and\n  `ingest-container` (build + one issue sync inside the image).\n- scripts/morning_headroom_learn.py: CLI resolved via HEADROOM_BIN\n  (default `headroom`, the uv-tool path); missing binary names `make tools`.\n- .env.example: HEADROOM_BIN.\n- tests/test_elevation.py: test_learn_uses_isolated_headroom_bin.\n\nAcceptance evidence: agent set (requirements.txt + elevation) resolves\nwith aider-chat 0.86.2 / litellm 1.81.10 and no headroom-ai; ingest set\nresolves with headroom-ai 0.31.0 / litellm 1.106.6; the old co-install is\nunsatisfiable. `make tools` -> `headroom, version 0.31.0`; the agent venv\ncannot import headroom. test_learn_* 3/3; ruff clean; pytest 68 passed.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_elevation.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 10,
+    "hunks": 13,
+    "lines": 95
+  }
+}

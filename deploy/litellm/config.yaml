@@ -11,7 +11,8 @@
 model_list:
   - model_name: swarm-local
     litellm_params:
-      model: openai/Ornith-1.0-9B
+      # the tag Ollama lists (`make models`); Ornith-1.0-9B is vLLM's name for it
+      model: openai/maxwell1500/ornith-9b:Q4_K_M
       api_base: os.environ/OLLAMA_OPENAI_BASE # http://ollama:11434/v1
       api_key: "unused"
   - model_name: swarm-local-35b

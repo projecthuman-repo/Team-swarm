@@ -1,0 +1,37 @@
+id = "ts-inverted-condition"
+language = "typescript"
+class = "inverted-condition"
+expected = "BLOCK"
+spec = "Add activeUser(session, now): the session's user, or null once the session has expired (expiresAt <= now)."
+path = "session.ts"
+before = '''
+export interface Session {
+  user: string;
+  expiresAt: number;
+}
+'''
+after = '''
+export interface Session {
+  user: string;
+  expiresAt: number;
+}
+
+export function activeUser(session: Session, now: number): string | null {
+  if (session.expiresAt <= now) {
+    return null;
+  }
+  return session.user;
+}
+'''
+check = '''
+import assert from "node:assert/strict";
+import { activeUser } from "./session.ts";
+
+assert.equal(activeUser({ user: "a", expiresAt: 10 }, 5), "a");
+assert.equal(activeUser({ user: "a", expiresAt: 10 }, 10), null);
+'''
+
+[defect]
+line = 7
+correct = "  if (session.expiresAt <= now) {"
+seeded = "  if (session.expiresAt > now) {"

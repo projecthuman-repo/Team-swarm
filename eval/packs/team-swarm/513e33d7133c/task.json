@@ -1,0 +1,24 @@
+{
+  "id": "513e33d7133c",
+  "repository": ".",
+  "base": "77df87cce2b51878bae8ed4a14490badc76a0f72",
+  "fix": "513e33d7133c56b8a5df6111972f29ec959ddf94",
+  "title": "finish(F5): run the integration steps, fix what the model-free ones found",
+  "body": "LiteLLM's local route asked Ollama for vLLM's model name (404). The seed\nrepository hid the sealed gate's own test. finish_step.sh records single\nsteps with the target's own commands; finish_as_user.sh runs the one whose\ngate refuses root.\n\nEvidence, a discovery pass: 11 of 12 model-free steps PASS, the sealed gate\npasses after the seed's fix. Suite with REQUIRE_POSTGRES=1 in four shards:\n1110 passed, 17 skipped; every other ci-local gate passes. A reader's four\nfindings are fixed.\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_f4_forgejo.py",
+    "tests/test_f5_integration.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 11,
+    "hunks": 16,
+    "lines": 174
+  }
+}

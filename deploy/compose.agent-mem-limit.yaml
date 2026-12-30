@@ -1,0 +1,18 @@
+# Review R19 — a memory limit on the compose agents, only when one is set:
+#
+#   AGENT_MEM_LIMIT=8g make up / make swarm
+#
+# The Makefile adds this file when AGENT_MEM_LIMIT is set. Task workdirs live
+# in the agents' /tmp tmpfs (SANDBOX_TMPFS_SIZE, 4g by default), and tmpfs
+# pages count against the memory limit: a limit below SANDBOX_TMPFS_SIZE plus
+# the processes' own memory ends tasks early (the kernel's OOM killer, not the
+# tmpfs cap). The escalation lane's sealed gate follows the same variable,
+# with its own default of 2g (agent/sealed_gate.py).
+x-agent-mem: &agent-mem
+  mem_limit: ${AGENT_MEM_LIMIT}
+
+services:
+  agent-backend: *agent-mem
+  agent-frontend: *agent-mem
+  agent-review: *agent-mem
+  agent-triage: *agent-mem

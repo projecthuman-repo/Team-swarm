@@ -1,0 +1,23 @@
+{
+  "id": "bf44ba0956ec",
+  "repository": ".",
+  "base": "c4b3888b130bf6d7311b2e0863905e73c782dfa9",
+  "fix": "bf44ba0956ec5a82eae0cf7bdf301f0a1fe7f85f",
+  "title": "lean(L1.x): fix phase-1 review findings",
+  "body": "Files: .forgejo/scripts/diff_size_gate.sh, scripts/lock_export.sh and the\nregenerated requirements*.txt + uv.lock, pyproject.toml (protobuf>=7.35.1),\nagent/gen/ (regenerated), scripts/check_gen.sh (+ CI and ci-local steps),\nscripts/bootstrap.sh, scripts/lite_smoke.sh,\ntests/test_requirements_consistency.py, docs/loop/{DECISIONS,LEDGER}.md (D-028).\n\nEvidence: diff gate exits 0 on a full clone with a 100-commit-old branch\npoint and keeps it unshallow, works on a single-branch shallow clone, exits\n2 with no merge base; every add-on resolves with requirements.txt (uv pip\ncompile) and the consistency test fails on the old files; agent/gen matches\na fresh protoc; bootstrap keeps a stored token against a stand-in KV.\n128 tests pass.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_requirements_consistency.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 19,
+    "hunks": 113,
+    "lines": 417
+  }
+}

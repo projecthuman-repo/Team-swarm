@@ -1,0 +1,23 @@
+{
+  "id": "d1f86a1dc77a",
+  "repository": ".",
+  "base": "59ef6cf064fd73939fb27dfa4c6f8e1300996113",
+  "fix": "d1f86a1dc77a0efecff894dc563900ee4ebad67f",
+  "title": "quality(Q15): write lessons from red-then-green tasks and human triage",
+  "body": "LESSONS_FROM_OUTCOMES (default 0). On: a task that went red and then\ngreen writes one lesson, tagged with its role, from a fixed template \u2014\nthe check that failed first, its first error lines (this run's paths and\ndurations removed) and the files the repair changed; the morning routine\n(scripts/triage_lessons.py) writes the closing comment of each closed\nneeds-human issue as a lesson tagged human-triage:<role>. A lesson whose\ntext exists for its tag is not written again; these lessons are capped\nper tag (LESSONS_MAX_PER_TAG, oldest dropped). They reach an engine only\nthrough the context pack, which also searches the human-triage tag. Off:\nno extra command runs and nothing is written.\n\nFiles: agent/outcome_lessons.py (new), agent/sandbox.py,\nagent/agent_worker.py, agent/context_pack.py, scripts/triage_lessons.py\n(new), scripts/morning_routine.sh, tests/swarm_fixtures.py (the fake's\nissue comments), deploy/agent-settings.toml (+ generated compose,\n.env.example), tests/test_q15_outcome_lessons.py,\ndocs/loop/{STATE,LEDGER,DECISIONS}.md (D-075).\n\nEvidence: 7 tests (scripted engine, real Postgres, fake Forgejo): a\nred-then-green task leaves exactly one lesson with the template's text and\na repeat leaves none more; green at once or the flag off, none; the cap\nkeeps the newest; a closed issue gives one human-triage lesson from its\nclosing comment, once. make ci-local: 821 passed, 13 skipped.\nREQUIRE_POSTGRES=1: 817 passed, 17 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q15_outcome_lessons.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 13,
+    "hunks": 28,
+    "lines": 372
+  }
+}

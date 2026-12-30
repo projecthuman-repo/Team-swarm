@@ -1,0 +1,6 @@
+# The models as they ran here (the first tasks, 2026-12-22), one per line: name <tab>
+# digest, as the model server's /api/tags gives them. Ollama pulls by name only, so
+# scripts/images.sh compares after `make models` and says so when one differs;
+# `make images-verify` fails on it, `make images-update` records what is there now.
+maxwell1500/ornith-9b:Q4_K_M	64c82358c3df36e849dcc8fdfaaedc74d372cad653e4ada8a8db2acdfc951188
+all-minilm:latest	1b226e2802dbb772b5fc32a58f103ca1804ef7501331012de126ab22f67475ef

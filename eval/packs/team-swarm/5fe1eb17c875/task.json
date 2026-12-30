@@ -1,0 +1,24 @@
+{
+  "id": "5fe1eb17c875",
+  "repository": ".",
+  "base": "2451ddc245f2423d360bd5ac425addda7689a182",
+  "fix": "5fe1eb17c8759bba35bdcb4e09ce95bf40a7ac53",
+  "title": "quality(Q16): run every held-out file and drop only failing non-test names, shadow only import paths into the checkout, count a manifest only where a lockfile follows it, and give the target image, miner and node value their restoring switches",
+  "body": "C13 \u2014 only files named like test modules were run, so a real test under another name (Jest's __tests__/sub.js, test/sub.js, a profile's check_*.py) was never mined. Every held-out file is run again and only a file without a test module's name that fails at the fixing commit is dropped as a helper; a test module that fails there still rejects.\n\nC15 \u2014 the worktree's src/ and root were put first on PYTHONPATH for every run, which the grader never does, so instances it can never resolve were mined. Only sys.path entries that lie in the checkout (an editable install) are shadowed by the worktree's copies; nothing else is added.\n\nC16 \u2014 a manifest no lockfile follows (a fixture's package.json, pyproject dependencies in a requirements-only repository) still failed the task in a target image, and pnpm overrides were not counted. A manifest counts only with a lockfile of its kind beside it or at a workspace root above it, and pnpm.overrides / pnpm.patchedDependencies count.\n\nSwitches \u2014 the fixes of D-080 had no switch restoring the behaviour before them. SWARM_DEPS_Q16=0 (agent setting, passed to the sealed gate) restores Q8's manifest rule and venv order, MINE_PACK_Q16=0 mines as Q9, TARGET_NODE_Q16=0 restores profile-init's node value and passes it unchecked; all in .env.example and the README options table.\n\nFiles: agent/sandbox.py, agent/sealed_gate.py, scripts/mine_pack.py, scripts/profile_init.py, scripts/target_image.py, deploy/agent-settings.toml, deploy/compose.yaml, deploy/k8s/agent-settings.yaml, .env.example, README.md, docs/RUNBOOK.md, eval/packs/README.md, docs/loop/DECISIONS.md (D-080 (j)), docs/loop/LEDGER.md, tests/test_q16_target_and_packs.py (one assertion, recorded in D-080 (j)), tests/test_q16_target_and_packs_2.py\n\nEvidence: tests/test_q16_target_and_packs_2.py (14 tests; 13 fail on the previous commit's code): __tests__/sub.js and test/sub.js under node --test and a profile's check_*.py are mined while a failing conftest is not a test; a flat or uninstalled src-layout test that imports only with an extra path is rejected at the fixing commit as the grader would fail it; only checkout import paths are shadowed; a fixture's or requirements-only manifest is no dependency change while a workspace member's is and pnpm overrides are; each switch restores the old behaviour and is documented; make ci-local: 940 passed, 13 skipped; REQUIRE_POSTGRES=1: 936 passed, 17 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q16_target_and_packs.py",
+    "tests/test_q16_target_and_packs_2.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 14,
+    "hunks": 39,
+    "lines": 270
+  }
+}

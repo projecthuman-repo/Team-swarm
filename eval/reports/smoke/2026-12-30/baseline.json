@@ -1,0 +1,101 @@
+{
+  "label": "baseline",
+  "tasks": 10,
+  "green_rate": 0.4,
+  "avg_tokens": 13849.8,
+  "avg_latency_s": 1599.9683324205,
+  "by_role": {
+    "backend": {
+      "tasks": 4,
+      "green_rate": 0.0
+    },
+    "frontend": {
+      "tasks": 2,
+      "green_rate": 1.0
+    },
+    "review": {
+      "tasks": 2,
+      "green_rate": 0.5
+    },
+    "triage": {
+      "tasks": 2,
+      "green_rate": 0.5
+    }
+  },
+  "results": [
+    {
+      "name": "001_healthz_endpoint.json",
+      "role": "backend",
+      "green": false,
+      "tokens": 0,
+      "latency_s": 1263.2484221039995,
+      "error": "red after 2 repair cycle(s); not pushing. Last check output:\n$ ruff check --force-exclude app.py tests/test_app.py\nI001 [*] Import block is un-sorted or un-formatted\n --> tests/test_app.py:1:1\n  |\n1 |"
+    },
+    {
+      "name": "002_fix_off_by_one.json",
+      "role": "backend",
+      "green": false,
+      "tokens": 40423,
+      "latency_s": 2950.8874402839992
+    },
+    {
+      "name": "003_lint_cleanup.json",
+      "role": "backend",
+      "green": false,
+      "tokens": 0,
+      "latency_s": 1800.0700978940004,
+      "error": "aider exceeded 1800s",
+      "timed_out": true
+    },
+    {
+      "name": "004_frontend_status_page.json",
+      "role": "frontend",
+      "green": true,
+      "tokens": 6765,
+      "latency_s": 307.9867514200014
+    },
+    {
+      "name": "005_frontend_no_inline_styles.json",
+      "role": "frontend",
+      "green": true,
+      "tokens": 6756,
+      "latency_s": 389.40899260900005
+    },
+    {
+      "name": "006_review_sql_injection.json",
+      "role": "review",
+      "green": true,
+      "tokens": 6462,
+      "latency_s": 345.24238500699903
+    },
+    {
+      "name": "007_review_swallowed_error.json",
+      "role": "review",
+      "green": false,
+      "tokens": 34922,
+      "latency_s": 2324.002153165
+    },
+    {
+      "name": "008_triage_vague_slowness.json",
+      "role": "triage",
+      "green": false,
+      "tokens": 0,
+      "latency_s": 3486.1859667080007,
+      "error": "red after 2 repair cycle(s); not pushing. Last check output:\nthe loop scope for asynchronous fixtures to \"function\" scope. Set the default fixture loop scope explicitly in order to avoid unexpected be"
+    },
+    {
+      "name": "009_triage_split_epic.json",
+      "role": "triage",
+      "green": true,
+      "tokens": 16423,
+      "latency_s": 1426.0518596669972
+    },
+    {
+      "name": "010_backend_rate_limiter.json",
+      "role": "backend",
+      "green": false,
+      "tokens": 26747,
+      "latency_s": 1706.5992553470023
+    }
+  ]
+}

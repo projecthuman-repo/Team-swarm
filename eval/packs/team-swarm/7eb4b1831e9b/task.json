@@ -1,0 +1,26 @@
+{
+  "id": "7eb4b1831e9b",
+  "repository": ".",
+  "base": "e629bcbdaf1cc578329b569a162f745e06db8be5",
+  "fix": "7eb4b1831e9b826fd3249e88543c3895d9fcb46e",
+  "title": "lean(R20): a worker that lost its claim touches nothing",
+  "body": "A worker whose claim was taken over while it was alive logged it and\ncarried on: it could push, write an outcome over the new holder's row and\nack, nak or terminate the message the new holder worked under.\n\n- every outcome (row, event, hand-off, escalations.outcome) is one\n  statement guarded by status='claimed' AND claimed_by=<holder>, in the\n  event's transaction; a miss raises ClaimLost and nothing is written\n- a beat that finds another worker on the row stops beating and cancels\n  the step; the step's commands run in their own process groups and are\n  killed with it; a cancelled sealed gate removes its container\n- then a claim-lost trace naming the new holder; no ack, nak or term\n- the same in agent_worker, escalation_worker and the LangGraph consumer\n- one R12 assertion replaced (D-057 (f))\n\nEvidence: tests/test_r20_claim_lost.py 13 passed (11 fail on the pre-R20\nmodules). Sixth real-server scenario on nats-server 2.12.15: holder\nSIGSTOPped past the stale limit, the other worker takes over and\nfinishes, SIGCONT -> done once by the second, the first leaves no\noutcome; 3 runs green, fails on the old code. make ci-local: 582 passed,\n8 skipped. REQUIRE_POSTGRES=1: 578 passed, 12 skipped. D-057.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_r20_claim_lost.py"
+  ],
+  "pass_to_pass": [
+    "tests/test_r12_delivery.py",
+    "tests/test_r12_nats.py"
+  ],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 11,
+    "hunks": 62,
+    "lines": 410
+  }
+}

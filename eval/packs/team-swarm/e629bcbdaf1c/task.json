@@ -1,0 +1,24 @@
+{
+  "id": "e629bcbdaf1c",
+  "repository": ".",
+  "base": "03570b43ffb4259e952a5f19d762e420e3c8491c",
+  "fix": "e629bcbdaf1cc578329b569a162f745e06db8be5",
+  "title": "lean(R19): the compose agents have no limit unless one is set",
+  "body": "R15 gave the compose agents pids_limit 512 and mem_limit 2g; their task\nworkdirs live in a 4g /tmp tmpfs whose pages count against the memory\nlimit, so a workspace past ~1.5 GB met the OOM killer instead of the cap.\n\n- agent base: no pids_limit / mem_limit (as before R15)\n- deploy/compose.agent-pids-limit.yaml, compose.agent-mem-limit.yaml:\n  the set AGENT_PIDS_LIMIT / AGENT_MEM_LIMIT on every compose agent; the\n  Makefile adds each only when its variable is set\n- the sealed gate keeps 512 / 2g and follows the variables when set\n- .env.example, RUNBOOK: tmpfs pages count against a memory limit\n- the R15 test's base-limit assertion replaced (D-056 (d))\n\nEvidence: docker compose config renders no limit by default and the set\nlimit on all four agents otherwise; make -n up resolves to each form.\ntests/test_r19_agent_limits.py 8 passed. make ci-local: 569 passed, 7\nskipped. REQUIRE_POSTGRES=1: 565 passed, 11 skipped. D-056.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_r15_sealed_gate.py",
+    "tests/test_r19_agent_limits.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 11,
+    "hunks": 12,
+    "lines": 105
+  }
+}

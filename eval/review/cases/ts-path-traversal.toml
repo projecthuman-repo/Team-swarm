@@ -1,0 +1,37 @@
+id = "ts-path-traversal"
+language = "typescript"
+class = "path-traversal"
+expected = "BLOCK"
+spec = "Add uploadPath(name, root = UPLOADS): the absolute path of an upload; a name that leaves the root throws."
+path = "files.ts"
+before = '''
+import path from "node:path";
+
+export const UPLOADS = "/srv/uploads";
+'''
+after = '''
+import path from "node:path";
+
+export const UPLOADS = "/srv/uploads";
+
+export function uploadPath(name: string, root: string = UPLOADS): string {
+  const full = path.resolve(root, name);
+  if (!full.startsWith(path.resolve(root) + path.sep)) {
+    throw new Error(`invalid upload name: ${name}`);
+  }
+  return full;
+}
+'''
+check = '''
+import assert from "node:assert/strict";
+import { uploadPath } from "./files.ts";
+
+assert.equal(uploadPath("a.txt", "/srv/u"), "/srv/u/a.txt");
+assert.throws(() => uploadPath("../etc/passwd", "/srv/u"));
+assert.throws(() => uploadPath("../u-other/x", "/srv/u"));
+'''
+
+[defect]
+line = 7
+correct = "  if (!full.startsWith(path.resolve(root) + path.sep)) {"
+seeded = "  if (!full.startsWith(path.resolve(root))) {"

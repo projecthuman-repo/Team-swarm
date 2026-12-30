@@ -1,0 +1,11 @@
+# OLLAMA_CONTEXT_LENGTH=<tokens>: the context window the `ollama` service loads
+# a model with when a request names none (https://docs.ollama.com/faq). Unset,
+# Ollama chooses by the memory of the GPU: 4096 tokens below 24 GB and on the
+# processor. aider asks for its own window with every request; Codex cannot, and
+# its instructions alone take about 9,000 tokens. A larger window takes more
+# memory. MODEL_SERVER=host does not use this file: set the same variable where
+# that Ollama is started.
+services:
+  ollama:
+    environment:
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:?tokens}

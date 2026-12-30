@@ -1,0 +1,23 @@
+{
+  "id": "f6d6c093adb4",
+  "repository": ".",
+  "base": "2ace08cc223ddef6a74b190848e2aa81d6c9e486",
+  "fix": "f6d6c093adb426437942a6948f551fef302392a6",
+  "title": "quality(Q4): turn the pushed branch into a pull request",
+  "body": "agent/pull_requests.py, used by the worker and the escalation lane after\nthe push: an open pull request for the same head is reused, else one is\ncreated into FORGEJO_BASE_BRANCH (default integration) with the task id,\nthe source issue, the gate summary, repair cycles and the change size;\nmerge-when-checks-succeed is armed only for integration with a required\nstatus check, otherwise the body says why. The token travels in the\nheader; three tries, then the task fails with pr-not-opened and the branch.\nAgentEvent.pr_number (field 6) and tasks.pr_number. Fields read from\nForgejo's swagger client (pyforgejo 2.0.7). Found on the way: the clone\nused the default branch (now the base) and a redelivered task's push was\nrejected (it now replaces its own feature branch). SWARM_OPEN_PR=0 and\nSWARM_AUTO_MERGE=0 restore push-only / opening without arming. D-064.\n\nAcceptance (tests/test_q4_pull_requests.py, fake Forgejo 11 API, scripted\nengine, real Postgres): one armed pull request into integration; reused on\nredelivery; not armed without a required check or for another base, said in\nthe body; API down -> failed, one triage issue; switches -> today's flow;\nthe lane opens its own. lite_smoke.sh asserts the pull request (deferred,\nmake verify-integration). make ci-local 658 passed, 8 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q4_pull_requests.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 18,
+    "hunks": 41,
+    "lines": 421
+  }
+}

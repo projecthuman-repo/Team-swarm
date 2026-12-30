@@ -1,0 +1,24 @@
+{
+  "id": "bbd6be59dad4",
+  "repository": ".",
+  "base": "003e9cba7a14ef775fb11a5546ed8e20d1be108e",
+  "fix": "bbd6be59dad45a8a377897d99d18df4a5777d8ad",
+  "title": "lean(L3.x): fix the second review round",
+  "body": "The fix commit 003e9cb was reviewed adversarially as well. The usage\nlimit stopped that run after two of four reviewers, so their eight\nfindings (five distinct) were verified by hand against the syft source\nand by reproduction. All five are real. DECISIONS D-034.\n\n- .forgejo/scripts/license_gate.py: a package whose only licenses are\n  free text syft could not map (LicenseRef-...) is treated like one with\n  no license and needs a reviewed override row; before, such a row was\n  ignored, so the documented remedy could not work. A real SPDX id is\n  still never overridden, a mixed expression is judged, and free text\n  naming a denied family blocks whatever the row says. The empty-scan\n  check now ignores syft's own root entries (it could never fire), and\n  a lockfile that yields no package is exit 2.\n- conventions/licensing.md: 80 more reviewed override rows (87), derived\n  from each publisher's PyPI license field and classifier; the expected\n  result restated with syft's real lookup rule (it never reads\n  classifiers): 121 lock entries would block without the rows, 23 with\n  them, all owner decisions; in the images only pillow and regex.\n- deploy/compose.yaml: HEADROOM_STATS_URL fixed instead of interpolated\n  (a root .env from .env.example put localhost back under\n  podman-compose).\n- .env.example: bge-m3 note points at db/migrations/optional/.\n- docs: RUNBOOK section 10, STATE (second-round section), LEDGER,\n  DECISIONS D-034, OWNER_STOP sections 3 and 5.\n\nAcceptance evidence:\n- tests/test_license_gate.py: free-text override, no laundering of\n  denied or real licenses, root-only and empty-lockfile scans (25 pass);\n  tests/test_phase3_review.py: compose value, stale migration path.\n- pytest: 190 passed, 2 skipped (real-fastembed tests; the venv is synced\n  agent+dev). ruff clean.\n- Simulation of the Zone C run with real PyPI metadata for all 352\n  locked packages through the gate's own check(): 23 blocked.\n- Not run: syft itself. No third review round (usage limit).\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_license_gate.py",
+    "tests/test_phase3_review.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 9,
+    "hunks": 31,
+    "lines": 357
+  }
+}

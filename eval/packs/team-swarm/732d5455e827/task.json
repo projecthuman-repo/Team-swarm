@@ -1,0 +1,23 @@
+{
+  "id": "732d5455e827",
+  "repository": ".",
+  "base": "ac3231570e4347323b7297635d2d9dbc46096fa7",
+  "fix": "732d5455e827b743cabe95d0b0d38600a0318a39",
+  "title": "lean(L0.3): hand off review bundles across processes via Valkey",
+  "body": "Before: put_handoff/get_handoff used headroom.SharedContext, which never\ninstalled in the agent env, so the store silently degraded to a\nper-process dict and a verifier in another process received nothing.\n\nFiles:\n- agent/shared_context.py: bundle stored in Valkey at handoff:<task_id>\n  with TTL MAX_TASK_WALL_S; in-memory dict only when VALKEY_URL is unset\n  or unreachable at import (warning logged). headroom.SharedContext path\n  removed \u2014 compression now happens in flight at the proxy.\n- agent/budget.py: sync_client() on the same VALKEY_URL (the hand-off\n  store and the verifier CLI are synchronous; see DECISIONS D-008).\n- agent/verifier.py: VERIFIER_API_BASE defaults to HEADROOM_URL when\n  HEADROOM_ENABLED=1, else OPENAI_API_BASE / local Ollama.\n- .env.example: VERIFIER_API_BASE.\n- conventions/context.md, README.md, agent/crew_roles.py: hand-off wording.\n- tests/test_handoff.py (new): 5 tests.\n\nAcceptance evidence: a bundle written by one interpreter (real valkey-py\nclient -> in-test RESP server) is read by a fresh `python -m\nagent.verifier task-42`, which returns PASS from all three lenses; the\nfake model returns PASS only when the bundle reached the request. Missing\nbundle, unreachable-Valkey fallback and endpoint defaults covered. ruff\nclean; pytest 73 passed.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_handoff.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 10,
+    "hunks": 23,
+    "lines": 148
+  }
+}

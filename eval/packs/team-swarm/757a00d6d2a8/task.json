@@ -1,0 +1,25 @@
+{
+  "id": "757a00d6d2a8",
+  "repository": ".",
+  "base": "f02b4782f90da81446920f7a0e14a9402561ba33",
+  "fix": "757a00d6d2a807a4153b5e6ad60908304959fa49",
+  "title": "quality(Q16): keep a pack side's lessons in its own pass and give a side in an image each task's base alone and the database",
+  "body": "C22 \u2014 with LESSONS_FROM_OUTCOMES=1 a pack run wrote `eval` rows the SLA completion query counts, outcome lessons that pushed real ones past LESSONS_MAX_PER_TAG, a LESSON row into the live outbox, and lessons that outlived the side and reached the same task's next run; now each pass (run index) of a side reads and writes its own copy of the lessons table and an empty outbox in schema pack_eval_<digest>_r<run> (first on the search path, the hybrid search included), no tasks row is written, and every pass's schema is dropped when the side completes.\n\nC25/C29 \u2014 an image side mounted the pack's whole repository at /mirror, where the engine's own shell commands could read the reference fix; now run_side writes each task's base alone to eval/runs/<pack>/<label>.bases, the container mounts that at /bases (shadow_eval.py --bases, run_pack(bases=)), the mirror is never mounted, and the bases are removed after the side.\n\nC29/C22 \u2014 CONTEXT_PACK and LESSONS_FROM_OUTCOMES were forwarded into an image side but DATABASE_URL was not, so its localhost default stopped every such side; now the side gets -e DATABASE_URL (value in podman's environment) with a local host rewritten to the postgres service on the internal network, and a row's own DATABASE_URL wins.\n\nFiles: scripts/pack_eval.py, scripts/evaluate.py, scripts/shadow_eval.py, tests/test_q16_evaluation_followup.py, tests/test_q16_evaluation.py, tests/test_q13_evaluate.py, docs/loop/DECISIONS.md, docs/loop/LEDGER.md, docs/RUNBOOK.md, conventions/evaluation.md, README.md, .env.example\n\nEvidence: tests/test_q16_evaluation_followup.py (8 tests, all fail on f02b478) shows a side leaves the live lessons, tasks the SLA counts and outbox unchanged and no schema behind, a pass reads its earlier tasks' lessons but never its own task's earlier run, a resumed pass keeps its lessons and a fresh one starts clean, the hybrid search reads the pass, an image side's mounts hold no reference fix and are removed, a run from the bases cannot resolve by reading the fix, and an image side reaches the database on the internal network; two existing assertions changed as recorded in D-081 (k) and (l); make ci-local: 969 passed, 13 skipped; REQUIRE_POSTGRES=1: 965 passed, 17 skipped (exit 0 in 664 s, run without the 590 s wrapper, which stopped it at 66% on this host).\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q13_evaluate.py",
+    "tests/test_q16_evaluation.py",
+    "tests/test_q16_evaluation_followup.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 9,
+    "hunks": 33,
+    "lines": 298
+  }
+}

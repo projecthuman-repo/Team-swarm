@@ -1,0 +1,105 @@
+{
+  "label": "baseline",
+  "tasks": 10,
+  "green_rate": 0.4,
+  "avg_tokens": 6988.9,
+  "avg_latency_s": 1477.6882481748987,
+  "by_role": {
+    "backend": {
+      "tasks": 4,
+      "green_rate": 0.0
+    },
+    "frontend": {
+      "tasks": 2,
+      "green_rate": 1.0
+    },
+    "review": {
+      "tasks": 2,
+      "green_rate": 1.0
+    },
+    "triage": {
+      "tasks": 2,
+      "green_rate": 0.0
+    }
+  },
+  "results": [
+    {
+      "name": "001_healthz_endpoint.json",
+      "role": "backend",
+      "green": false,
+      "tokens": 0,
+      "latency_s": 1235.2954943100049,
+      "error": "no change produced: the engine left the repository at its base commit after 2 repair cycle(s); not pushing."
+    },
+    {
+      "name": "002_fix_off_by_one.json",
+      "role": "backend",
+      "green": false,
+      "tokens": 0,
+      "latency_s": 2999.057765630998,
+      "error": "aider exceeded 1800s",
+      "timed_out": true
+    },
+    {
+      "name": "003_lint_cleanup.json",
+      "role": "backend",
+      "green": false,
+      "tokens": 0,
+      "latency_s": 1800.272355027002,
+      "error": "aider exceeded 1800s",
+      "timed_out": true
+    },
+    {
+      "name": "004_frontend_status_page.json",
+      "role": "frontend",
+      "green": true,
+      "tokens": 6773,
+      "latency_s": 366.623681527999
+    },
+    {
+      "name": "005_frontend_no_inline_styles.json",
+      "role": "frontend",
+      "green": true,
+      "tokens": 7904,
+      "latency_s": 673.9270003530037
+    },
+    {
+      "name": "006_review_sql_injection.json",
+      "role": "review",
+      "green": true,
+      "tokens": 6508,
+      "latency_s": 339.0610151669971
+    },
+    {
+      "name": "007_review_swallowed_error.json",
+      "role": "review",
+      "green": true,
+      "tokens": 6854,
+      "latency_s": 411.79170661999524
+    },
+    {
+      "name": "008_triage_vague_slowness.json",
+      "role": "triage",
+      "green": false,
+      "tokens": 0,
+      "latency_s": 1526.7315893259947,
+      "error": "blocked: # SWARM_BLOCKED.md\n\n## Reason\nInbound request is underspecified. \"The app is slow sometimes, pls fix\" provides\nno reproducible symptom, no scope, and no measurable criterion. Cannot triage\nin"
+    },
+    {
+      "name": "009_triage_split_epic.json",
+      "role": "triage",
+      "green": false,
+      "tokens": 0,
+      "latency_s": 1800.0862771219981,
+      "error": "aider exceeded 1800s",
+      "timed_out": true
+    },
+    {
+      "name": "010_backend_rate_limiter.json",
+      "role": "backend",
+      "green": false,
+      "tokens": 41850,
+      "latency_s": 3624.035596664995
+    }
+  ]
+}

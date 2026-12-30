@@ -1,0 +1,23 @@
+{
+  "id": "e63ed846076e",
+  "repository": ".",
+  "base": "39e50c510361a658e592c63753c555ae439bcc83",
+  "fix": "e63ed846076e0c09458e6b2d9de33c48e42bca24",
+  "title": "lean(L1.4): split the images into uv/npm builders and slim runtimes",
+  "body": "Files:\n- .dockerignore (new): .git, node_modules, venvs, caches, eval/, docs/,\n  tests/, deploy/headroom-assets/, relay/dist/.\n- deploy/Containerfile.agent: builder python:3.12-slim + uv from\n  ghcr.io/astral-sh/uv:0.11, `uv sync --frozen --no-dev\n  --no-install-project --group agent` into /opt/venv, tests/test dirs and\n  *.pyc stripped; runtime python:3.12-slim + git + /opt/venv; same app\n  COPY list, uid 10001, same CMD.\n- deploy/Containerfile.ingest: same pattern with `--only-group ingest`,\n  skipping boto3/botocore/s3transfer/ast-grep-cli (compress() output\n  byte-identical without them; D-017).\n- deploy/Containerfile.relay: node:22-slim builder (`npm ci`, typecheck,\n  esbuild bundle) -> gcr.io/distroless/nodejs22-debian12:nonroot,\n  `CMD [\"dist/relay.js\"]`; compose CDC command -> dist/relay_cdc.js.\n- relay/package.json + lock: esbuild 0.25.12, `build` script.\n- scripts/image_sizes.sh: builds the three images, targets agent 700 /\n  ingest 300 / relay 160 MB. scripts/vi_step.sh + vi_summary.sh:\n  verify-integration records every step and fails at the end (D-019).\n- tests/test_containerfiles.py: static Containerfile checks.\n\nAcceptance evidence: `npm run build` emitted dist/relay.js and\ndist/relay_cdc.js; both ran from a directory with no node_modules (fail\nonly at the NATS connect). Builder stages simulated with the exact uv\nflags: agent venv 507 MB imports the worker modules and runs aider 0.86.2;\ningest venv 236 MB imports ingest from only the copied files. Containerfile\ntests 6/6 (a missing COPY source is caught). Image builds and sizes are\ndeferred to verify-integration; the ingest 300 MB target is forecast to be\nmissed (D-017).\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_containerfiles.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 14,
+    "hunks": 60,
+    "lines": 956
+  }
+}

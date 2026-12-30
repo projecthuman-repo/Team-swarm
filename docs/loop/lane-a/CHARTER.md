@@ -1,0 +1,54 @@
+## Part 2 — after P8: you lead release 4.5.0, the PHC-fit round
+
+When `make product-check` ends with `PRODUCT-CHECK: READY` and P8 is done, do not stop and do not wait for the owner's merges. Release 4.4.0 runs single small tasks on one repository with a 9B model. PHC needs more: its developers build from prompt packs, on many GitHub repositories, in several stacks, on computers of very different power. Four lanes work on that at the same time; you build one part and you integrate all of it.
+
+| lane | branch | builds |
+|---|---|---|
+| A (you) | `feature/phc-fit` | models that fit each computer; a model server on another machine; cloud machines for bigger models; then integration, recording and the close |
+| B | `feature/packs` | prompt packs read, run and written; Claude Code and Codex as opt-in engines; the model gateway |
+| C | `feature/repos` | several repositories at once; GitHub in and out; a self-test and report; the way to extend the product |
+| D | `feature/stack` | toolchains, services beside the checks, PHC's stack shapes, the stack canon as data, a supported Forgejo, the Kubernetes path |
+| M | `feature/mac` | on the owner's Mac: the GPU, real runs with the owner's logins, a real cloud machine, the measurement |
+
+### Standing rules
+
+- **Hard rules of the swarm stay intact:** agents have no egress; the outbox is the only JetStream publisher; claims are compare-and-set; the bot pushes only `feature/*`; auto-merge targets `integration` only and a human promotes to `main`; secrets come from OpenBao or the machine's own login and never travel on a command line; the license gate is fail-closed for what ships; a red gate never pushes. Three-zone licensing. INV-027: self-hosted inference is the default — a model server on a machine the developer controls, at home or in their own cloud project, is self-hosted; every hosted model service is opt-in and off until the machine's owner turns it on.
+- **Never weaken a check to pass it.** No existing test, gate or verify step is edited, skipped, deleted or loosened. **Nothing is dropped:** every command, variable, service and behaviour of 4.4 works afterwards; new default behaviour sits behind a named switch with a LEDGER row.
+- **Report only what you can show:** a commit, a table row, a log line. What is not verified is called not verified. A result that arrives in seconds where minutes were expected is read before it is believed.
+- **Git:** create `feature/phc-fit` from the commit that closes 4.4.0; one commit per unit, `lane-a(A<n>): <summary>`; push after every commit. `feature/code-quality` is frozen from then on. Never push `main`; never merge on GitHub; the remote refuses tags, do not retry.
+- **Keep the lanes apart until you integrate.** Your make targets live in `mk/lane-a.mk`, with the one line `-include mk/*.mk` at the end of the `Makefile` (every lane adds the same line). Database migrations: you have 028 to 031. New fields of the `Task` message: numbers 23 to 25. Test files: `tests/test_lane_a_*.py`. Loop files: `docs/loop/lane-a/` — `CHARTER.md` (part 2 of this post, unchanged), `STATE.md`, `JOURNAL.md`, `HANDOFF.md`. Register every piece others could add more of in `conventions/extensions.d/lane-a.toml`, one table per piece: `[[extension]]` with `kind`, `name`, `entry`, `check`.
+- **Look things up** — every flag, field, price and version from the tool's own documentation or source. Where this post is wrong about the code or a tool, they win; record the correction. **Maker and checker:** every code change is read before its commit by a subagent with fresh context that is asked to refute it. Three different attempts on one failing check, then the row is blocked with its evidence and you take the next.
+
+### Rows
+
+**A0 · Start the round.** The branch, the loop files, `scripts/lane_a_check.sh` and `make lane-a-check` (one line per row from artifacts; last line `LANE-A: READY`, `OWNER <n>` or `OPEN <n>`), and `make release-check`, which runs every lane's check with `make product-check` and `make finish-check` and ends with `RELEASE-CHECK: READY` only when all of them allow it.
+
+**A1 · Models that fit the computer.** Developers' computers differ, and a stronger computer must be able to run a stronger model.
+
+- `deploy/models.catalog.toml` lists models as data: name and tag, the memory it needs on a GPU and on the processor, context length, the maker's sampling settings, the edit format, the reasoning tag, which roles it suits. It ships with the Ornith family's tiers and the reviewer models the tree already documents.
+- `make doctor` measures the machine — every GPU with its memory, unified memory on Apple silicon, processors and RAM — and prints which catalogue models fit, which one it would choose, and what the next stronger one would need.
+- `make models` lists the catalogue against this machine. `make model-add TAG=<a tag of the model server, or a GGUF file>` adds any model: it reads the model's size from the model server, refuses with the numbers when it cannot fit, records its digest, and writes the entry to the developer's own git-ignored catalogue. `make model-use NAME= [ROLE=architect|editor|review]` makes it this machine's choice for a role.
+- `make model-qualify NAME=` runs the ten-task smoke pack once on the model and sets its report beside the current choice's on this machine.
+- `make start` chooses the strongest catalogue model that fits unless the developer chose; it never changes the product's shipped default, which still changes only by `conventions/evaluation.md`.
+
+*Accept:* tests that give `doctor` and `start` machines of 8, 16, 24, 48 and 80 GB of GPU memory, a Mac with unified memory, and no GPU, and check each choice; a model too large is refused with the numbers; live here, a second small model added, used for the review role, and one task merged.
+
+**A2 · A model server on another machine.** `MODEL_SERVER=remote`: the model runs on any machine the developer can reach by SSH — a desk-side GPU box, a rack, a cloud machine — with Ollama or vLLM on it. The connection is an SSH tunnel held by the forwarder that already stands in for `ollama` on `swarm-internal`; the remote's model port is never opened to a network; the key lives in `deploy/.secrets/`. Agents still reach one name and port and nothing else. For vLLM the swarm sends what the model's maker documents. `make doctor` checks the remote's GPU and what it serves. *Accept:* live against a second container that stands in for the remote machine; a broken tunnel is reported by `status` and tasks wait, they do not fail.
+
+**A3 · Machines in the cloud for bigger models.** `make cloud-model up MODEL=<catalogue name>`, `status`, `down`. A provider is an adapter, and three ship:
+
+- *any machine* — an address and a key for a machine the developer already has, at any cloud or on a desk; nothing is created.
+- *GitHub codespace* — through the developer's own `gh` login: a larger processor machine, up to 32 cores and 128 GB of memory, without a GPU. `up` creates a codespace of the size the model needs, starts the model server in it and connects it as A2 does, through `gh`'s own tunnel.
+- *command template* — a small file that tells the swarm how one cloud's own command line creates, reaches and deletes a GPU machine, so that a developer with an account at any cloud can add theirs. It ships with a worked example against a stand-in, and no cloud's name is built in.
+
+`up` chooses the smallest machine that fits the model from the catalogue's numbers and shows what it will use: the hourly price, or for a codespace the core hours. It refuses outright unless a limit is set and the estimate fits it — `CLOUD_BUDGET_USD` for priced machines and `CLOUD_CORE_HOURS` for codespaces, both 0 by default, which means off — within `CLOUD_MAX_HOURS` (default 2). The machine stops by itself after `CLOUD_MAX_HOURS`, and after `CLOUD_IDLE_MINUTES` (default 30) without a request, by a timer on the machine or the provider's own idle stop, so that a lost laptop cannot leave it running. `status` lists everything this command created, with the hours and the cost or core hours so far. `down` deletes it and proves it is gone. The swarm never adds a payment method and never raises a spending limit.
+
+*Accept:* tests against stand-ins for `gh` and for a templated command line: the limits refuse, the timers are set, `down` leaves nothing; `docs/CLOUD.md` and `docs/MODELS.md` written; the real codespace is lane M's and you list it as not verified here; a GPU machine at a cloud is not proven by anyone in this round, and the release notes say so.
+
+**A4 · While the lanes work.** Fetch every nine minutes at most; a lane is ready when the first line of `docs/loop/lane-<x>/HANDOFF.md` on its branch is `LANE-<X>: READY` or `LANE-<X>: OWNER <n>`. Do not wait idle: prepare the joined documents of A5.
+
+**A5 · Integrate.** Merge `origin/feature/packs`, `origin/feature/repos`, `origin/feature/stack` and what `origin/feature/mac` (or `origin/feature/codespace`, its stand-in when the Mac cannot run the product) holds, each with a merge commit, as each becomes ready. Resolve by keeping both sides' behaviour; a defect you find in a lane's code is yours to fix. Then: one conformance run over every piece in `conventions/extensions.d/`; fold the lanes' ledgers, decisions and states into `docs/loop/`; `README.md` and `docs/USER_GUIDE.md` lead to every new guide; a pack's prompt may name any registered repository, an engine and a model; the version becomes **4.5.0** wherever it is stated, with `CHANGELOG.md` and `docs/RELEASE_NOTES-4.5.0.md` and their table of what is proven and what is not.
+
+**A6 · Record on the final code.** As P6 and P7 did, with the code final: `make ci-local`, the suite with Postgres, every step of `make verify-integration` that can run here, and the walkthrough from a `git archive` on an emptied Docker — extended by a second repository of another stack, a pack of three prompts that merges in order, and a model added and used. Write `docs/loop/phc-fit/READY` with the commit and the last line of every check, and push: lane M waits for it.
+
+**A7 · Close.** Merge lane M's evidence when it arrives. Rewrite `docs/loop/OWNER_STOP.md`, worded for GitHub's site on a tablet: merge the pull request for 4.5.0 with "Create a merge commit"; publish the release with the text of the release notes; and one decision that is only the owner's — the repository is public and carries no licence: if it is to be private, Settings, General, Change visibility. Add no licence text yourself. Then what is still not proven and what each item needs. Leave the pull request's text in `docs/loop/PR_BODY.md` and open the pull request from `feature/phc-fit` to `main` if `gh` can; lane M opens it otherwise. Your last message: the last line of `make release-check`, what works with its evidence, what is not verified, the owner's taps.

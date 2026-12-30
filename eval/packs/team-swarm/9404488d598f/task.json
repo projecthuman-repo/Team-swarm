@@ -1,0 +1,23 @@
+{
+  "id": "9404488d598f",
+  "repository": ".",
+  "base": "ec9aa1b02d1b509c1cb8e4d0cf08cc7b57678ee5",
+  "fix": "9404488d598fea2628edc965906e4bd66901537f",
+  "title": "lean(L2.3): make fastembed the default embedder and keep torch out of it",
+  "body": "Files: agent/lessons.py (EMBEDDING_BACKEND, fastembed path, bge-m3 via\nfastembed), scripts/check_torch_free.sh (+ CI and ci-local steps),\nscripts/shadow_eval.py (--single, --require-not-worse, context pack),\nscripts/embeddings_shadow.sh, Makefile (verify-integration steps),\nREADME.md, docs/RUNBOOK.md, .env.example, tests/test_embeddings.py,\ndocs/loop/{STATE,LEDGER,DECISIONS}.md (D-024).\n\nEvidence: 7 embedding tests incl. bge-m3 registration on the real fastembed\nAPI; text-only without fastembed; torch-free check 0 (control 16); 108 tests\npass, ruff clean. Deferred: real model embed + embedder shadow-eval (HF 403).\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_embeddings.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 13,
+    "hunks": 27,
+    "lines": 218
+  }
+}

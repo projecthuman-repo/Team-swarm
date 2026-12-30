@@ -1,0 +1,26 @@
+{
+  "id": "003e9cba7a14",
+  "repository": ".",
+  "base": "81607b4729715e30b77f82f075fcda16bfbade16",
+  "fix": "003e9cba7a14ef775fb11a5546ed8e20d1be108e",
+  "title": "lean(L3.x): fix phase-3 review findings",
+  "body": "The Phase-3 adversarial review (27 agents, range 9327ba1..5d0de86)\nconfirmed 23 findings, 14 distinct defects. All are fixed here; none was\nrefuted. DECISIONS D-033 has the full record.\n\nLicense gate (high):\n- .forgejo/scripts/license_gate.py: judge both SPDX fields (syft leaves\n  licenseConcluded as NOASSERTION and writes the license to\n  licenseDeclared, so every package was skipped); in Zone C a package\n  with no license blocks unless it is a scan root, the swarm's own\n  package or has a reviewed override; every uv.lock package must appear\n  in the scan; a scan with no packages is exit 2; syft looks Python\n  licenses up on pypi.org (SYFT_PYTHON_SEARCH_REMOTE_LICENSES=true).\n- conventions/licensing.md: \"License overrides\" table (7 rows, with\n  evidence) and the audit of all 352 locked packages. The first real\n  Zone C run is expected to be red (pillow MIT-CMU, regex CNRI-Python,\n  16 proprietary NVIDIA wheels from the torch extras). The allowlist is\n  not widened; that is an owner decision (OWNER_STOP section 5).\n\nQuality gate in containers (medium):\n- pyproject.toml, uv.lock, requirements*.txt, deploy/Containerfile.agent,\n  scripts/lock_export.sh: new group `gate` (ruff, pytest) installed in\n  the agent image, which had neither, so every check was skipped.\n- agent/sandbox.py, agent/agent_worker.py: missing_gate_tools(), logged\n  as an error at worker start.\n\nAlso:\n- deploy/compose.yaml: Perses config mounted at /etc/perses/config.yaml\n  (where the image reads it); HEADROOM_STATS_URL for the agents.\n- deploy/k8s/agent-*.yaml, agent/sla_metrics.py: Headroom stats URL.\n- scripts/seed_knowledge.py: --reembed refuses when the embedder is\n  unavailable instead of nulling every embedding.\n- db/migrations/optional/001_bge_m3_embeddings.sql (moved), Makefile:\n  `make migrate` no longer applies the optional bge-m3 switch and stops\n  at the first error.\n- .forgejo/scripts/diff_size_gate.sh: generated files excluded by exact\n  name, so hand-written files beside them are counted.\n- scripts/shadow_eval.py: --report writes eval/last_report.md.\n- relay/relay.ts: error handler on the /metrics listener.\n- scripts/torch_cpu_lock.sh: restores requirements*.txt on failure too.\n- scripts/lite_smoke.sh: bot token read by jq from the environment.\n- docs: README, RUNBOOK, STATE (L1.4 forecast, Phase-3 review section),\n  LEDGER, DECISIONS D-033, OWNER_STOP (new owner decisions, upgrade\n  caveat for databases that ran the old `make migrate`).\n\nAcceptance evidence:\n- tests/test_phase3_review.py (18) and the syft-shaped cases in\n  tests/test_license_gate.py: 28 tests fail on 5d0de86, all pass now.\n- make ci-local passes end to end: 187 passed, 2 skipped (the\n  real-fastembed tests; ci-local syncs agent+dev only); with the\n  embeddings extra 189 pass. Real-Postgres tests ran on Postgres 16 +\n  pgvector. relay: tsc --noEmit and the esbuild bundle pass.\n- Not run here: syft (license zones), container builds, Perses.\n  All remain in make verify-integration.\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_license_gate.py",
+    "tests/test_phase3_review.py"
+  ],
+  "pass_to_pass": [
+    "tests/test_docs_consistency.py"
+  ],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 30,
+    "hunks": 76,
+    "lines": 574
+  }
+}

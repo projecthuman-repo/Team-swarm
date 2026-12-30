@@ -1,0 +1,23 @@
+{
+  "id": "010d1806eedb",
+  "repository": ".",
+  "base": "780bf26b5b4f5ccfbaf31de61416116a15457e18",
+  "fix": "010d1806eedb042cc8f064be6c1d2ea55cdcf81b",
+  "title": "lean(L3.3): grow the golden pack to ten tasks with per-role reporting",
+  "body": "Files: eval/golden/004-010 (frontend x2, review x2, triage x2, backend\nswarm-hard), eval/golden/README.md, scripts/shadow_eval.py (--dry-run,\nper-role green rates and deltas), Makefile (verify-integration label),\n.gitignore, tests/test_golden_pack.py, docs/loop/{STATE,LEDGER,DECISIONS}.md\n(D-031).\n\nEvidence: every new verify command exits 0 on a correct workspace and\nnon-zero on a wrong and an empty one; --dry-run lists ten tasks with roles\nand verify commands; 157 tests pass, ruff clean. Deferred: the full run\n(verify-integration).\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_golden_pack.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 14,
+    "hunks": 23,
+    "lines": 165
+  }
+}

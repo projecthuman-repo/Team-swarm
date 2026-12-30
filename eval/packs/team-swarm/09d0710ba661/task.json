@@ -1,0 +1,26 @@
+{
+  "id": "09d0710ba661",
+  "repository": ".",
+  "base": "8d7cc33d0a159670959ef5eb7d743969564197a4",
+  "fix": "09d0710ba661e59e870387c2feaedc1926a97907",
+  "title": "lean(L2.x): fix phase-2 review findings",
+  "body": "Files: agent/sandbox.py (stage 1 diffs against the task's base commit;\nruff --force-exclude), agent/lessons.py (legacy model alias, text-only on\nmodel failure), scripts/seed_knowledge.py (prune only vanished sources),\nscripts/qualify_stage1.py (orphans within retention), .env.example,\ntests/test_quality_loop.py, tests/test_embeddings.py,\ntests/test_codex_index.py, docs/loop/{DECISIONS,LEDGER}.md (D-030).\n\nEvidence: a committed broken edit now reaches stage 1 without pytest (the\ntest fails on the old code); force-exclude respects ruff excludes; legacy\nmodel id maps to a real fastembed model; an unparsable file keeps its row\n(fails on the old code); qualify ignores pruned history and still flags a\nfresh orphan on the local Postgres. 140 passed with fastembed installed; make ci-local (agent+dev only): 138 passed, 2 skipped (the two real-fastembed tests).\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_embeddings.py",
+    "tests/test_quality_loop.py"
+  ],
+  "pass_to_pass": [
+    "tests/test_codex_index.py"
+  ],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 7,
+    "hunks": 21,
+    "lines": 109
+  }
+}

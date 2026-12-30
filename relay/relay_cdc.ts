@@ -44,8 +44,19 @@ async function sweepBacklog(nc: NatsConnection) {
     `SELECT id, subject, msg_id, payload FROM outbox
      WHERE published_at IS NULL ORDER BY id`,
   );
-  for (const r of rows) await publishRow(nc, r);
-  if (rows.length) console.log(`cdc-relay: swept ${rows.length} backlog row(s)`);
+  let failed = 0; // one row that cannot be published must not hold back the rest
+  for (const r of rows) {
+    try {
+      await publishRow(nc, r);
+    } catch (err) {
+      failed++;
+      console.error(`cdc-relay: row ${r.id} (${r.subject}) not published:`, err);
+    }
+  }
+  if (rows.length) {
+    console.log(`cdc-relay: swept ${rows.length - failed} of ${rows.length} backlog row(s)`);
+  }
+  return failed;
 }
 
 async function ensureSlot() {
@@ -63,9 +74,13 @@ async function ensureSlot() {
 }
 
 async function main() {
-  const nc = await connect({ servers: NATS_URL });
+  // The client's default gives up for good after 10 attempts, 20 s: the process
+  // would live on, publishing nothing, and no restart policy would see it.
+  const nc = await connect({ servers: NATS_URL, maxReconnectAttempts: -1 });
   await ensureSlot();
-  await sweepBacklog(nc);
+  // A row that could not be published is not sent again by the replication
+  // stream: sweep until nothing is left (deduplicated by message id).
+  let behind = (await sweepBacklog(nc)) > 0;
 
   const service = new LogicalReplicationService(
     { connectionString: DATABASE_URL },
@@ -75,6 +90,20 @@ async function main() {
     protoVersion: 1,
     publicationNames: [PUBLICATION],
   });
+
+  let sweeping = false;
+  setInterval(async () => {
+    if (!behind || sweeping) return;
+    sweeping = true;
+    behind = false;
+    try {
+      if ((await sweepBacklog(nc)) > 0) behind = true;
+    } catch (err) {
+      behind = true;
+      console.error("cdc-relay: sweep failed, retrying:", err);
+    }
+    sweeping = false;
+  }, 5000);
 
   service.on("data", async (_lsn: string, log: Pgoutput.Message) => {
     if (log.tag !== "insert") return;
@@ -91,6 +120,7 @@ async function main() {
     try {
       await publishRow(nc, row);
     } catch (err) {
+      behind = true;
       console.error("cdc-relay: publish failed (will re-sweep):", err);
     }
   });

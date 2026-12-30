@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: vllm
-          image: vllm/vllm-openai:latest
+          image: vllm/vllm-openai:v0.36.0@sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2
           args:
             - --model=deepreinforce-ai/Ornith-1.0-35B # 9B on <24GB nodes
             - --served-model-name=Ornith-1.0-35B

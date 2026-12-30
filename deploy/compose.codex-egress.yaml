@@ -1,0 +1,15 @@
+# Review R16 (v4.2 T7.3) — the Codex engine lane WITH controlled egress.
+#
+#   CODEX_EGRESS=1 make codex-engine
+#
+# Only for an egress audit that FAILED (`make codex-audit` saw an
+# auth/telemetry callout): by default `codex-engine` is on swarm-internal
+# alone — the condition the audit tests. This override adds the `egress`
+# network. Codex's own sandbox is off in the container (D-046 (b)), so on
+# this lane commands the model runs can reach the internet too; the worker
+# says so at start (CODEX_EGRESS=1).
+services:
+  codex-engine:
+    networks: [swarm-internal, egress]
+    environment:
+      CODEX_EGRESS: "1"

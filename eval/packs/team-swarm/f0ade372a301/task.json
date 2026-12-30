@@ -1,0 +1,23 @@
+{
+  "id": "f0ade372a301",
+  "repository": ".",
+  "base": "b117b6314c984968dd51ae865f476c63c1ca5120",
+  "fix": "f0ade372a301080b48e4017b9db9405683376b15",
+  "title": "quality(Q13): add baseline, compare and compare-all",
+  "body": "scripts/evaluate.py with `make baseline PACK=`, `make compare PACK= A= B=`\nand `make compare-all PACK= [DRY_RUN=1]`. The baseline records the\nenvironment (capacity probe, Ollama /api/show per model, the vLLM\nservice's arguments, every engine's locked and installed version, the\nsettings in force) in eval/reports/<pack>/environment.json and runs the\npack under today's defaults; those runs are side A of every comparison.\nA comparison runs each side in its own process (an engine with its own\nimage inside that image), resumable, then Q10's paired comparison; it\nwrites eval/reports/<pack>/<name>.md and appends one row to\neval/reports/DECISIONS.md. compare-all runs the eleven comparisons in\norder with a time estimate from the baseline; a row that cannot run on\nthis host says why. Comparison 5 needed a switch: SWARM_ARCHITECT\n(default 1, today's command). conventions/evaluation.md: a default\nchanges only on ADOPT. verify-integration gains the smoke-pack baseline.\n\nFiles: scripts/evaluate.py (new), Makefile, agent/sandbox.py,\ndeploy/agent-settings.toml (+ generated compose, ConfigMap, .env.example),\nscripts/pack_eval.py, scripts/shadow_eval.py, conventions/evaluation.md,\nconventions/README.md, .env.example, tests/test_q13_evaluate.py,\ndocs/loop/{STATE,LEDGER,DECISIONS}.md (D-073).\n\nEvidence: 9 tests with the scripted engine, each side a real subprocess:\nbaseline writes the environment record and the report; compare runs only\nside B, writes the report and one DECISIONS row, and a rerun runs\nnothing; compare-all --dry-run lists comparisons 1-11 with their\nsettings and runs nothing. make ci-local: 806 passed, 13 skipped.\nREQUIRE_POSTGRES=1: 802 passed, 17 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q13_evaluate.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 14,
+    "hunks": 22,
+    "lines": 829
+  }
+}

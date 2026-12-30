@@ -1,0 +1,26 @@
+{
+  "id": "48395b9afbc9",
+  "repository": ".",
+  "base": "d1f86a1dc77a0efecff894dc563900ee4ebad67f",
+  "fix": "48395b9afbc9a7f121d314cb4e18131f546a0d96",
+  "title": "quality(Q16): prove the restoring switches give lean-precise's flow; 4.3.0 and docs",
+  "body": "The first part of the close-out (the review's fixes follow, one commit\neach). tests/test_q16_equivalence.py runs feature/lean-precise's head,\nexported with git archive, and this tree through the same scripted-engine\nscenarios \u2014 an engine that commits its own work, red then repaired, red to\nthe end \u2014 with every switch of the round at its restoring value: the\noutcome, the counters, every prompt and the pushed branch are equal.\nVersion 4.3.0 (pyproject, relay package and lock, the project line of\nuv.lock \u2014 a full relock would have moved pins and was reverted \u2014 the\nREADME title, the Perses dashboard). README: the v4.3 section, its targets\nand the round's options. RUNBOOK: guidance and sampling, the checks\nprofile, the engines, candidates, lessons, and the round's operations\n(onboarding a repository, the pull-request flow, baseline and\ncomparisons).\n\nFiles: tests/test_q16_equivalence.py, tests/equivalence_driver.py (new),\npyproject.toml, uv.lock, relay/package.json, relay/package-lock.json,\ndeploy/observability/perses-sla.json, README.md, docs/RUNBOOK.md,\ntests/test_docs_consistency.py and tests/test_review_round_fixes.py (the\nrelease pins, D-076 (b)), docs/loop/{LEDGER,DECISIONS}.md (D-076).\n\nEvidence: the equivalence test passes (three scenarios, both trees).\nmake ci-local: 822 passed, 13 skipped. REQUIRE_POSTGRES=1: 818 passed,\n17 skipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_docs_consistency.py",
+    "tests/test_review_round_fixes.py"
+  ],
+  "pass_to_pass": [
+    "tests/test_q16_equivalence.py"
+  ],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 9,
+    "hunks": 13,
+    "lines": 192
+  }
+}
