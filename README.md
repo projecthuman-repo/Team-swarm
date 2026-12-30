@@ -52,13 +52,27 @@ for good.
 | An NVIDIA GPU, a Mac's GPU | not proven, see above |
 | Windows under WSL 2, macOS | not run |
 | Podman | not run |
-| A hosted model as a last resort | off, never run |
+| A hosted model as a last resort | off. Run for real once, with repairs that come in 4.5.0; as 4.4.0 ships it, it does not work |
 | How good the work is, measured on a large set of tasks | not run |
 
-The default model is small. Of the first ten small tasks (2026-12-22) 2 passed the
-checks at the first try and 1 after a repair; 3 were cut off by a time limit that `make
-start` now fits to the machine, 3 stayed red, 1 was declined as too vague. A small,
-clear task takes 10 to 25 minutes on 4 processors. Work that stays red is never merged.
+The default model is small. Of ten small tasks, run once with 4.4.0 (2026-12-30), 4 passed
+the checks at the first try and 1 after a repair; 3 were cut off by a time limit that `make
+start` sets longer on a slow machine, 1 stayed red, 1 was declined as too vague. A small,
+clear task takes 5 to 25 minutes on 4 processors. Work that stays red is never merged.
+
+## Known in 4.4.0, fixed in 4.5.0
+
+- `make start` refuses on a GitHub codespace (its port 2222 is taken there), and stops at
+  a git setting that signs every commit or runs hooks of your own.
+- A checkout made under `umask 077` does not start.
+- `make start` takes `DATABASE_URL` and other addresses from your shell: with one of your own
+  project's set there, the swarm's tables land in that database. Unset it first.
+- The hosted fallback does not work: it fails on nearly every answer, and with a blank key it uses
+  the machine's own Claude login. Leave it off.
+- The model sometimes names a file outside its copy of the repository; that edit is lost.
+- The bot's token opens more branches than its own, and every agent can read the secret store.
+
+What helps until then: [release notes](docs/RELEASE_NOTES-4.4.0.md#known-in-440-fixed-in-450).
 
 ## Where to read on
 
