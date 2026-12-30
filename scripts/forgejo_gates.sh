@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # `make forgejo-gates` (product round P2): pull requests of the active repository
+# (lane C: of each repository served, by services of its own)
 # are checked and merged on this machine. `make start` and `make add-repo` run it.
 #   SWARM_LOCAL_CI=1 (default)  Forgejo's runner, the checker and the sandbox of
 #                               deploy/compose.yaml, profile `gates`; `integration`
@@ -17,11 +18,28 @@ ME=forgejo-gates
 . scripts/product_lib.sh
 umask 077
 need_started
-repo="$(active_repo)" owner="$(active_owner)"
-hook=/data/git/repositories/"$(tr '[:upper:]' '[:lower:]' <<< "$owner/$repo")".git/hooks/pre-receive.d/swarm-protect
+# lane C: run by hand, it sees to every repository; with FORGEJO_REPO set, to that one
+[ -n "${FORGEJO_REPO:-}" ] || each_gate || die "the local check of a further repository failed: $LOGS"
+repo="$(active_repo)" owner="$(active_owner)" key="$(repo_key)"
+p="${key:+repo-$key-}" # a further repository's services and volumes begin so
+hooks=/data/git/repositories/"$(tr '[:upper:]' '[:lower:]' <<< "$owner/$repo")".git/hooks/pre-receive.d
+hook="$hooks/swarm-protect"
 forgejo="$(service forgejo)"
 [ -s "$SECRETS/swarm-admin.token" ] || die "no administrator's token in $SECRETS: make start"
-SERVICES="actions-runner gate-checker gate-sandbox"
+SERVICES="${p}actions-runner ${p}gate-checker ${p}gate-sandbox"
+
+install_hook() { # $1 = its name on the server, $2 = the file here, $3 = what it does
+  local wanted
+  wanted="$(sed "s/@BOT@/$(chosen FORGEJO_BOT_USER | grep . || echo swarm-bot)/" "$2")"
+  if [ "$("$RUNTIME" exec -u git "$forgejo" cat "$1" 2> /dev/null || true)" != "$wanted" ]; then
+    # shellcheck disable=SC2016 # expanded inside the container
+    "$RUNTIME" exec -i -u git "$forgejo" sh -c 'cat > "$1.new" && chmod 755 "$1.new" && mv "$1.new" "$1"' \
+      _ "$1" <<< "$wanted"
+    echo "changed: the server refuses the bot $3"
+  fi
+}
+# lane C: a human promotes to main, whoever checks the pull requests
+install_hook "$hooks/swarm-human" deploy/forgejo/pre-receive-swarm-human.sh "a push or a merge into main"
 
 if [ "$(chosen SWARM_LOCAL_CI)" = 0 ]; then
   admin off
@@ -36,22 +54,20 @@ fi
 admin access
 
 # --- what the bot may not push --------------------------------------------------------
-wanted="$(sed "s/@BOT@/$(chosen FORGEJO_BOT_USER | grep . || echo swarm-bot)/" deploy/forgejo/pre-receive-swarm-protect.sh)"
-if [ "$("$RUNTIME" exec -u git "$forgejo" cat "$hook" 2> /dev/null || true)" != "$wanted" ]; then
-  # shellcheck disable=SC2016 # expanded inside the container
-  "$RUNTIME" exec -i -u git "$forgejo" sh -c 'cat > "$1.new" && chmod 755 "$1.new" && mv "$1.new" "$1"' \
-    _ "$hook" <<< "$wanted"
-  echo "changed: the server refuses the bot's changes to what defines the checks"
-fi
+install_hook "$hook" deploy/forgejo/pre-receive-swarm-protect.sh "changes to what defines the checks"
 
 # --- the rule, and whose check it is -----------------------------------------------------
 said="$(admin on)" || exit 1
 grep '^changed: ' <<< "$said" || true
 if own="$(grep '^own ' <<< "$said")"; then
   compose "--profile gates rm -sf $SERVICES" > /dev/null 2>&1
+  mkdir -p "$LOCAL/own-gates"
+  echo "$own" > "$LOCAL/own-gates/$repo" # make status: nothing is missing
   say "$owner/$repo has a gates job of its own: ${own#own }. It needs a runner with that label, registered by you; the swarm's local check stays out of its way"
   exit 0
 fi
+
+rm -f "$LOCAL/own-gates/${repo:?}"
 
 # --- the runner's registration ---------------------------------------------------------------
 secret="$SECRETS/runner-$repo.secret"
@@ -89,7 +105,11 @@ cp "$secret" "$work/runner/secret"
 cp "$SECRETS/swarm-checker.token" "$work/checker/token"
 cat > "$work/runner/config.yaml" << E
 log: { level: warning, job_level: info }
-runner: { capacity: 1, timeout: 6h, shutdown_timeout: 10s }
+runner:
+  capacity: 1
+  timeout: 6h
+  shutdown_timeout: 10s
+  envs: { GATE_CHECKER: "${p}gate-checker" }
 cache: { enabled: false }
 host: { workdir_parent: /data/work }
 server:
@@ -100,13 +120,13 @@ server:
       token_url: file:/config/secret
       labels: ["swarm-gates:host"]
 E
-runner="$(fill gates-runner 1000 "$work/runner" actions-runner)"
-checker="$(fill gates-checker 10001 "$work/checker" gate-checker)"
+runner="$(fill "${p}gates-runner" 1000 "$work/runner" "${p}actions-runner")"
+checker="$(fill "${p}gates-checker" 10001 "$work/checker" "${p}gate-checker")"
 compose "--profile gates up -d --no-deps $SERVICES" > "$work/up" 2>&1 || {
   cat "$work/up" >&2
   die "the local check does not start"
 }
-[ -z "$runner" ] || "$RUNTIME" restart "$(service actions-runner)" > /dev/null
-[ -z "$checker" ] || "$RUNTIME" restart "$(service gate-checker)" > /dev/null
+[ -z "$runner" ] || "$RUNTIME" restart "$(service "${p}actions-runner")" > /dev/null
+[ -z "$checker" ] || "$RUNTIME" restart "$(service "${p}gate-checker")" > /dev/null
 [ -z "$runner$checker" ] || echo "changed: the runner and the checker have their secrets"
 say "pull requests of $owner/$repo into integration are checked and merged here"

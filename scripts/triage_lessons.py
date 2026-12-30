@@ -12,8 +12,10 @@ Off (the default): it does nothing.
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import os
+import re
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -26,18 +28,43 @@ DATABASE_URL = os.environ.get("DATABASE_URL", "postgres://postgres:dev@localhost
 RECENT = 200  # the most recently triaged tasks looked at per pass
 
 
-def fetch(token: str, path: str):
-    """GET a Forgejo 11 API path of the swarm's repository."""
+def fetch(token: str, path: str, of: str | None = None):
+    """GET a Forgejo 11 API path of the repository `of`, "owner/name", or of the swarm's."""
     import requests
 
     from agent.forgejo_issues import _headers, _repo
 
-    base, owner, repo = _repo()
+    base, owner, repo = _repo(of)
     resp = requests.get(
         f"{base}/api/v1/repos/{owner}/{repo}{path}", headers=_headers(token), timeout=30
     )
     resp.raise_for_status()
     return resp.json()
+
+
+async def issue_of(get, token: str, row) -> tuple[dict, object]:
+    """Lane C: (the triage issue of a task, what reads the rest of it). The triage opens it
+    in the task's own repository, or, where Forgejo has that no more, in the swarm's
+    (scripts/dlq_triage.py), as 4.4 always did. Its title and its text name the task; the
+    number alone is another issue, or a pull request, everywhere else."""
+    path, task = f"/issues/{row['triage_issue']}", str(row["task_id"])
+    if get is not fetch or not row["repo"]:
+        places = [get]
+    else:
+        places = [functools.partial(get, of=row["repo"]), get]
+    for read in places:
+        try:
+            issue = await asyncio.to_thread(read, token, path)
+        except Exception as err:  # noqa: BLE001 - told apart by its status
+            status = getattr(getattr(err, "response", None), "status_code", None)
+            if read is places[-1] or status not in (403, 404):
+                raise
+            continue
+        named = re.match(r"\[failed\] task ([0-9a-f-]{36}):", issue.get("title") or "")
+        told = f"Task `{task}`" in (issue.get("body") or "")
+        if named[1] == task if named else told or len(places) == 1:
+            return issue, read
+    raise LookupError(f"none of {row['repo']} is about task {task}")
 
 
 async def learn(pool, token: str, get=fetch) -> int:
@@ -49,7 +76,7 @@ async def learn(pool, token: str, get=fetch) -> int:
     if not outcome_lessons.enabled():
         return 0
     rows = await pool.fetch(
-        "SELECT task_id, role, title, triage_issue FROM tasks WHERE triage_issue IS NOT NULL "
+        "SELECT task_id, role, title, triage_issue, repo FROM tasks WHERE triage_issue IS NOT NULL "
         "ORDER BY triaged_at DESC NULLS LAST LIMIT $1",
         RECENT,
     )
@@ -61,10 +88,10 @@ async def learn(pool, token: str, get=fetch) -> int:
             continue
         number = row["triage_issue"]
         try:
-            issue = await asyncio.to_thread(get, token, f"/issues/{number}")
+            issue, read = await issue_of(get, token, row)
             if issue.get("state") != "closed":
                 continue
-            comments = await asyncio.to_thread(get, token, f"/issues/{number}/comments")
+            comments = await asyncio.to_thread(read, token, f"/issues/{number}/comments")
         except Exception as err:  # noqa: BLE001 - a deleted issue, a 5xx: this row only
             log.warning("triage issue #%s not read: %s", number, err)
             continue

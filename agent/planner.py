@@ -107,6 +107,8 @@ async def emit_subtasks(pool: asyncpg.Pool, parent_task_id: str, subtasks: list[
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), "gen"))
     from swarm.v1 import task_pb2
 
+    from agent import repos
+
     ids = []
     for sub in subtasks:
         tid = str(uuid.uuid4())
@@ -120,11 +122,8 @@ async def emit_subtasks(pool: asyncpg.Pool, parent_task_id: str, subtasks: list[
             verify_cmd=sub.get("verify_cmd", ""),
             tier=sub.get("tier", ""),
         )
-        subject = (
-            f"swarm.tasks.{sub['role']}.{sub['tier']}"
-            if sub.get("tier")
-            else f"swarm.tasks.{sub['role']}"
-        )
+        repos.stamp(task)  # lane C: the parent's repository and its queue
+        subject = repos.subject_of(task)
         async with pool.acquire() as conn:
             async with conn.transaction():
                 if (
@@ -151,6 +150,7 @@ async def emit_subtasks(pool: asyncpg.Pool, parent_task_id: str, subtasks: list[
                     DEFAULT_BUDGET,
                     task.SerializeToString(),
                 )
+                await repos.note(conn, task)  # lane C
                 await conn.execute(
                     "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
                     subject,

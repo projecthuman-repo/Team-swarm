@@ -17,4 +17,8 @@ message Task {
   string parent_task_id = 9;  // set on planner-emitted subtasks (T3.1)
   string verify_cmd     = 10; // per-subtask verification command (T3.1)
   string tier           = 11; // model tier for capacity routing (T4.2); "" = default
+  // 12-15 and 20 up are other lanes'. Several repositories at once (lane C, C1):
+  string repo           = 16; // "owner/name" in the local Forgejo; "" = the first one's
+  string queue          = 17; // the repository's key: swarm.tasks.repo.<queue>.<role>;
+                              // "" = the first repository's swarm.tasks.<role>
 }

@@ -6,6 +6,8 @@ row in ONE transaction — nothing reaches JetStream except via the relay
 (Hard Rule 2). Role comes from a `role:<name>` label (default `triage`);
 dedupe is on ext_id (the repository and the issue number: P1), so re-runs are
 idempotent. `make task` (ingest/new_task.py) opens the issue and runs one pass.
+With several repositories (lane C: SWARM_REPOS) one pass reads each of them, and a
+task goes to the queue of its own.
 
 Usage:  python -m ingest.forgejo_issue_sync
 """
@@ -24,6 +26,8 @@ import requests
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "agent", "gen"))
 
 from swarm.v1 import task_pb2  # noqa: E402
+
+from agent import repos  # noqa: E402
 
 log = logging.getLogger("issue-sync")
 
@@ -139,6 +143,7 @@ async def ingest(issues: list[dict]) -> int:
                     budget_tokens=DEFAULT_BUDGET,
                     tier=tier,
                 )
+                repos.stamp(task, f"{OWNER}/{REPO}")  # lane C
                 # R13: the message as published, for `make dlq-replay TASK=`
                 inserted = await conn.execute(
                     "INSERT INTO tasks(task_id, role, status, ext_id, title, "
@@ -161,7 +166,7 @@ async def ingest(issues: list[dict]) -> int:
                                    uuid.UUID(tid), f"{OWNER}/{REPO}")  # fmt: skip
                 await conn.execute(
                     "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
-                    subject_for(role, tier),
+                    repos.subject(role, tier, task.queue),  # lane C: its repository's own
                     tid,
                     task.SerializeToString(),
                 )
@@ -177,10 +182,23 @@ def main() -> None:
     logging.basicConfig(level="INFO", format="%(name)s %(levelname)s %(message)s")
     from agent.openbao import lease_secret
 
+    global OWNER, REPO
     token = lease_secret("forgejo")
-    issues = fetch_swarm_ready_issues(token)
-    created = asyncio.run(ingest(issues))
-    log.info("sync complete: %d issue(s) seen, %d task(s) created", len(issues), created)
+    seen = created = 0
+    failed = []
+    for repo in repos.served() or [f"{OWNER}/{REPO}"]:  # lane C: each one served
+        OWNER, _, REPO = repo.partition("/")
+        try:
+            issues = fetch_swarm_ready_issues(token)
+        except requests.RequestException as err:  # the others are read all the same
+            log.error("the issues of %s could not be read: %s", repo, err)
+            failed.append(repo)
+            continue
+        seen += len(issues)
+        created += asyncio.run(ingest(issues))
+    log.info("sync complete: %d issue(s) seen, %d task(s) created", seen, created)
+    if failed:
+        raise SystemExit(f"issue-sync: not read: {', '.join(failed)}")
 
 
 if __name__ == "__main__":

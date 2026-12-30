@@ -48,7 +48,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "gen"))
 
 from swarm.v1 import event_pb2, task_pb2  # noqa: E402
 
-from agent import agent_worker, delivery, sandbox  # noqa: E402
+from agent import agent_worker, delivery, repos, sandbox  # noqa: E402
 
 log = logging.getLogger("langgraph-orchestrator")
 
@@ -146,6 +146,8 @@ def build_graph(pool: asyncpg.Pool, checkpointer=None):
             "SELECT labels FROM tasks WHERE task_id=$1", uuid.UUID(task.task_id)
         )
         if not planner.should_decompose(task.title, list(labels or [])):  # R14: the labels too
+            return {"decomposed": False}
+        if repos.foreign(task):  # lane C: `work` refuses it; no subtask of it here
             return {"decomposed": False}
         # a blocking HTTP call to the model (up to 300 s): off the event loop,
         # where the heartbeat runs (R12)
@@ -309,7 +311,14 @@ async def main() -> None:
 
     nc = await nats.connect(NATS_URL)
     js = nc.jetstream()
-    sub = await js.pull_subscribe(f"swarm.tasks.{agent_worker.ROLE}", durable=agent_worker.ROLE)
+    subs = await repos.subscriptions(js, ["default"])  # lane C: a further one's; else none
+    sub = (
+        subs[0]
+        if subs
+        else (
+            await js.pull_subscribe(f"swarm.tasks.{agent_worker.ROLE}", durable=agent_worker.ROLE)
+        )
+    )
     log.info("langgraph orchestrator up (role=%s, HIL=%s)", agent_worker.ROLE, HIL)
 
     while True:
@@ -318,6 +327,7 @@ async def main() -> None:
         except NatsTimeoutError:
             continue
         for m in msgs:
+            agent_worker.ROLE = repos.role_of(m.subject, agent_worker.ROLE)  # lane C
             try:
                 await consume(pool, graph, m)
             except Exception as err:  # noqa: BLE001 - R12: no exception ends the loop

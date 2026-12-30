@@ -5,9 +5,9 @@ never by this table. Branch `feature/repos`, from `origin/feature/code-quality` 
 
 | row | what | state | where |
 |---|---|---|---|
-| C0 | the check, the loop's files | code and tests done, not recorded | `scripts/lane_c_check.sh`, `mk/lane-c.mk` |
-| C1 | several repositories at once | being built | design in DECISIONS LC-2 to LC-4 |
-| C2 | GitHub, in | open | |
+| C0 | the check, the loop's files | code and tests committed, not recorded | `scripts/lane_c_check.sh`, `mk/lane-c.mk` |
+| C1 | several repositories at once | code and tests committed; the two live proofs wait for the network | `agent/repos.py`, `scripts/repos_lib.sh`; DECISIONS LC-2 to LC-4, LC-6 to LC-8 |
+| C2 | GitHub, in | being written | DECISIONS LC-5 |
 | C3 | GitHub, out | open | |
 | C4 | issues and results on GitHub | open | |
 | C5 | proof from any machine | open | |

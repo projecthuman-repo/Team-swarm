@@ -20,7 +20,10 @@ import uuid
 import asyncpg
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "agent", "gen"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from swarm.v1 import task_pb2  # noqa: E402
+
+from agent import repos  # noqa: E402
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgres://postgres:dev@localhost:5432/swarm")
 DEFAULT_BUDGET = int(os.environ.get("DEFAULT_BUDGET_TOKENS", "200000"))
@@ -40,6 +43,7 @@ async def inject(role: str, title: str, count: int, verify_cmd: str = "") -> lis
             budget_tokens=DEFAULT_BUDGET,
             verify_cmd=verify_cmd,
         )
+        repos.stamp(task)  # lane C: FORGEJO_REPO's, when it says so; else the first one's
         async with pool.acquire() as conn:
             async with conn.transaction():
                 # R13: the message as published, for `make dlq-replay TASK=`
@@ -53,9 +57,10 @@ async def inject(role: str, title: str, count: int, verify_cmd: str = "") -> lis
                     DEFAULT_BUDGET,
                     task.SerializeToString(),
                 )
+                await repos.note(conn, task)
                 await conn.execute(
                     "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
-                    f"swarm.tasks.{role}",
+                    repos.subject_of(task),
                     tid,
                     task.SerializeToString(),
                 )

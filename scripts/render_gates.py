@@ -49,7 +49,8 @@ jobs:
         env:
           NUMBER: ${{{{ github.event.pull_request.number }}}}
         run: |
-          wget -q -T 300 -O - "http://gate-checker:8300/check/$NUMBER" | tee "$HOME/verdict"
+          url="http://${{GATE_CHECKER:-gate-checker}}:8300/check/$NUMBER"
+          wget -q -T 300 -O - "$url" | tee "$HOME/verdict"
           [ "$(tail -n 1 "$HOME/verdict")" = "verdict: green" ]
 """
 

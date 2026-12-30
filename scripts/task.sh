@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `make task TITLE="…" [BODY=<file>] [ROLE=backend] [LABELS="a b"]` (product round
+# `make task TITLE="…" [BODY=<file>] [ROLE=backend] [LABELS="a b"] [REPO=]` (product round
 # P1): an issue on the active repository and the ingest pass that makes it a task
 # (ingest/new_task.py, in the ingest image).
 set -uo pipefail
@@ -14,11 +14,12 @@ if [ -n "${BODY:-}" ]; then
   { [ -f "$BODY" ] && [ -r "$BODY" ]; } || die "BODY=$BODY: no such file"
   body="$BODY"
 fi
+use_repo # lane C: REPO=, else the one used last
 need_started
 mkdir -p "$LOGS"
 "$RUNTIME" image inspect "$INGEST_TAG" > /dev/null 2>&1 || die "$INGEST_TAG is not built: make start"
-for name in relay "agent-${ROLE:-backend}"; do
-  case "$name" in agent-backend | agent-frontend | agent-review | agent-triage | relay) ;; *) continue ;; esac
+for name in relay "$(worker_of "$(active_repo)" "${ROLE:-backend}")"; do
+  case "$name" in agent-backend | agent-frontend | agent-review | agent-triage | relay | repo-*) ;; *) continue ;; esac
   running "$name" || die "$name is not running, the task would wait: make start"
 done
 # the text goes in by name and on standard input: a shell never reads it
@@ -33,4 +34,5 @@ id="$(sed -n 's/^task //p' <<< "$said")"
 case "${ROLE:-backend}" in
   review | triage) echo "note: an agent of this role gets the same work as any other: a task that changes no file ends red" ;;
 esac
+[ -z "$(repo_key)" ] || echo "repo  $(active_owner)/$(active_repo)"
 echo "watch: make status TASK=${id:0:8}"

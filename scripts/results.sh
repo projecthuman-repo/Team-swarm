@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `make results` (product round P1): what was merged into `integration`, and that
+# `make results [REPO=]` (product round P1): what was merged into `integration`, and that
 # branch brought home: for a repository given as a path, fetched into that checkout
 # as `swarm-integration` — the one thing the product ever writes there. No other
 # branch is made or moved, nothing is checked out, nothing is pushed.
@@ -9,6 +9,7 @@ cd "$(dirname "$0")/.." || exit 1
 ME=results
 # shellcheck source=scripts/product_lib.sh
 . scripts/product_lib.sh
+use_repo # lane C: REPO=, else the one used last
 need_started
 in_image "$AGENT_TAG" python scripts/swarm_status.py results < /dev/null || exit 1
 repo="$(active_owner)/$(active_repo)" url="http://localhost:3000"

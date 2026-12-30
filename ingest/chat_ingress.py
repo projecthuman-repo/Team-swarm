@@ -31,6 +31,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "agent", "gen")
 
 from swarm.v1 import task_pb2  # noqa: E402
 
+from agent import repos  # noqa: E402
+
 log = logging.getLogger("chat-ingress")
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgres://postgres:dev@localhost:5432/swarm")
@@ -68,6 +70,7 @@ async def create_task(pool: asyncpg.Pool, ext_id: str, title: str) -> str | None
                 branch=f"feature/{tid}",
                 budget_tokens=DEFAULT_BUDGET,
             )
+            repos.stamp(task)  # lane C: the repository compose names, the first one
             # R13: the message as published, for `make dlq-replay TASK=`
             await conn.execute(
                 "INSERT INTO tasks(task_id, role, status, ext_id, title, spec_ref, "
@@ -82,9 +85,10 @@ async def create_task(pool: asyncpg.Pool, ext_id: str, title: str) -> str | None
                 DEFAULT_BUDGET,
                 task.SerializeToString(),
             )
+            await repos.note(conn, task)
             await conn.execute(
                 "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
-                f"swarm.tasks.{role}",
+                repos.subject_of(task),
                 tid,
                 task.SerializeToString(),
             )

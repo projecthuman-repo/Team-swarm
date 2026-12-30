@@ -41,6 +41,8 @@ done
 # Codex cannot work in the 4096 tokens Ollama gives a model on the processor
 [ "$mode" != container ] || [ -n "$(chosen OLLAMA_CONTEXT_LENGTH)" ] || add_setting OLLAMA_CONTEXT_LENGTH 16384
 
+repos_prepare # lane C: the containers of further repositories, before anything reads them
+
 # --- the images ----------------------------------------------------------------------
 fetch_flags
 say "building the images (the first time takes some minutes; $LOGS/build-*.log)"
@@ -127,10 +129,12 @@ fi
 
 # --- the local check, the relay and the agents ------------------------------------------------------
 logged gates ./scripts/forgejo_gates.sh
+repos_start # lane C: the further repositories' images and local checks
 logged swarm make --no-print-directory swarm
 for name in relay agent-backend agent-frontend agent-review agent-triage; do
   running "$name" || die "$name does not run — $LOGS/swarm.log, $RUNTIME logs deploy-$name-1"
 done
 say "the relay and the four agents are up"
+repos_wait # lane C
 echo
 ./scripts/status.sh

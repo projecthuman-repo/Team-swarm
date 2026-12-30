@@ -56,7 +56,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "gen"))
 
 from swarm.v1 import event_pb2, task_pb2  # noqa: E402
 
-from agent import delivery, escalation, pull_requests, sealed_gate  # noqa: E402
+from agent import delivery, escalation, pull_requests, repos, sealed_gate  # noqa: E402
 from agent.agent_worker import (  # noqa: E402
     DATABASE_URL,
     NATS_URL,
@@ -173,6 +173,8 @@ async def handle(pool, task, escalate_fn=escalate, lease=lease_secret, holder=No
         )
         if row is None:
             raise PoisonError("no escalation record for this task")
+        if why := repos.foreign(task):  # lane C
+            raise PoisonError(why)
         labels = await pool.fetchval("SELECT labels FROM tasks WHERE task_id=$1",
                                      uuid.UUID(task.task_id))  # fmt: skip
         TASK_LABELS.set(tuple(labels or ()))  # Q16 (C11): Q6/Q7 read them, as in the worker
@@ -384,7 +386,13 @@ async def main(once: bool = False) -> int:
 
     pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=2)
     nc = await nats.connect(NATS_URL)
-    sub = await nc.jetstream().pull_subscribe(escalation.SUBJECT, durable=escalation.DURABLE)
+    js = nc.jetstream()
+    subs = await repos.subscriptions(js, ["default"], ["escalation"])  # lane C; else none
+    sub = (
+        subs[0]
+        if subs
+        else (await js.pull_subscribe(escalation.SUBJECT, durable=escalation.DURABLE))
+    )
 
     while True:
         try:

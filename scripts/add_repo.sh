@@ -10,8 +10,10 @@
 #   5. the repository's own checks, once, on the untouched integration
 #   6. FORGEJO_OWNER, FORGEJO_REPO and AGENT_IMAGE in deploy/.env, and what reads
 #      them restarted
-# One repository is active at a time. For a repository added before, 2 is what it
-# was and the rest is made sure of: running this again switches.
+# The first repository added takes the sample's place; each further one is served beside
+# those that are there, by containers of its own on its own image (scripts/repos_lib.sh),
+# and deploy/.env stays as it is. For a repository added before, 2 is what it was and the
+# rest is made sure of. SWARM_REPOS_AT_ONCE=0: one is active at a time, and adding switches.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 # shellcheck disable=SC2034 # read by the library
@@ -63,12 +65,24 @@ commit="$(git -C "$work/repo" rev-parse HEAD)" || die "$SRC has no commit"
 ! git -C "$work/repo" grep -q 'filter=lfs' HEAD -- '*.gitattributes' .gitattributes 2> /dev/null \
   || say "warning: it uses git-lfs; the swarm sees those files as small pointers"
 
-# a task runs on the repository that is active when an agent takes it
+# a task runs on the repository that is active when an agent takes it. Lane C: only the
+# tasks of whose worker is replaced have to have ended
+active="$(env_value FORGEJO_REPO)" place=first
+if several; then
+  served="$(spelled "$name")" name="${served:-$name}"
+  place="$(place_of "$name")"
+  if [ "$place" = more ]; then
+    images_know
+    active="$name"
+  fi
+elif [ -n "${REGISTRY:-}" ] && [ -e "$REGISTRY/$name" ]; then
+  # it was one of several: its tasks wait where only a worker of its own looks
+  inflight="$(tasks_under_way "$name")"
+  [ "${inflight:-0}" = 0 ] || die "$inflight task(s) on $name were given while it was served beside others: let them end first, with SWARM_REPOS_AT_ONCE=1 in deploy/.env and make start"
+fi
+inflight="$(tasks_under_way "${active:-sandbox-repo}")"
 export FORGEJO_REPO="$name" FORGEJO_OWNER
 FORGEJO_OWNER="$(active_owner)"
-active="$(env_value FORGEJO_REPO)"
-inflight="$("$RUNTIME" exec "$(service postgres)" psql -U postgres -d swarm -tAc \
-  "SELECT count(*) FROM tasks WHERE status IN ('pending', 'claimed', 'escalated')")"
 [ "${inflight:-0}" = 0 ] || die "$inflight task(s) on ${active:-sandbox-repo} have not ended: make status, and run this again when they have"
 
 # --- 2. the copy -------------------------------------------------------------------------
@@ -118,7 +132,8 @@ else
     || die "$FORGEJO_OWNER/$name in Forgejo is a copy of something else: give this one another NAME="
   [ "${there#exists }" = "$commit" ] \
     || say "note: the copy stays as it is, main at ${there:7:9}; a new NAME= takes today's commit of $from (${commit:0:9})"
-  say "$FORGEJO_OWNER/$name is there: made the active repository again"
+  if [ "$place" = more ]; then say "$FORGEJO_OWNER/$name is there: served beside the others"
+  else say "$FORGEJO_OWNER/$name is there: made the active repository again"; fi
 fi
 
 # --- 3. labels, rules, access, the local check -------------------------------------------------
@@ -131,60 +146,51 @@ AGENT_IMAGE="$(target_tag "$name")"
 export AGENT_IMAGE
 
 # --- 4. the target image --------------------------------------------------------------------------
-./scripts/target_build.sh || die "the target image was not built; ${active:-sandbox-repo} stays the active repository"
+./scripts/target_build.sh || {
+  [ "$place" != more ] || die "the target image was not built: $name is not served"
+  die "the target image was not built; ${active:-sandbox-repo} stays the active repository"
+}
 
 # --- 5. where the swarm starts from ----------------------------------------------------------------
 say "running the repository's own checks once, on integration, in that image"
-rm -rf "${work:?}/base"
-GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: token $(cat "$root")" \
-  no_proxy=localhost NO_PROXY=localhost \
-  git clone -q --branch integration "http://localhost:3000/$FORGEJO_OWNER/$name.git" "$work/base" \
-  || die "the copy could not be read back"
-base="$(git -C "$work/base" rev-parse HEAD)"
-git -C "$work/base" bundle create -q "$work/bundle" HEAD refs/heads/integration
-nonce="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
-size="$(chosen SANDBOX_TMPFS_SIZE)" limit="$(chosen QUALITY_CHECK_TIMEOUT_S)"
-# shellcheck disable=SC2016 # expanded inside the container
-{ echo "$nonce"; cat "$work/bundle"; } | "$RUNTIME" run --rm -i --init --network none --read-only \
-  --cap-drop ALL --security-opt no-new-privileges --tmpfs "/tmp:size=${size:-4g}" --tmpfs /home/swarm:size=1g \
-  -e "QUALITY_CHECK_TIMEOUT_S=${limit:-300}" "$AGENT_IMAGE" bash -c '
-    IFS= read -r nonce
-    cat > /tmp/bundle && git clone -q --branch integration /tmp/bundle /tmp/repo && rm /tmp/bundle || exit 1
-    exec python -m agent.gate_entry --repo /tmp/repo --base "$1" <<< "$nonce"' _ "$base" \
-  > "$LOGS/base-gate.log" 2>&1
-line="$(sed -n "s/^SWARM-GATE-RESULT $nonce //p" "$LOGS/base-gate.log" | tail -1)"
-gate="the checks did not end (a time limit?); $LOGS/base-gate.log" green=no
-if [ -n "$line" ]; then
-  gate="$(profile python -c '
-import json, sys
-r = json.load(sys.stdin)
-if r["green"]:
-    print("green")
-else:
-    stage = "full" if r["stage2_ms"] is not None else "types" if r["types_ms"] is not None else "setup"
-    print("red in the stage", stage)
-    print("\n".join("  | " + x[:160] for x in r["output"].strip().splitlines()[-15:]))' <<< "$line")"
-  [ "$gate" != green ] || green=yes
+check_base || die "$gate"
+
+# --- 6. make it the active one, or one more --------------------------------------------------------------
+if [ "$place" = more ]; then
+  enter "$name"
+  printf '%s\n' "$from" > "$LOCAL/repos/$name"
+  rm -f "${HELD:?}/$name"
+  repos_compose
+  (logged gates ./scripts/forgejo_gates.sh) || {
+    hold "$name" "its local check does not start"
+    repos_compose
+    die "make add-repo again when that is repaired, or make remove-repo NAME=$name"
+  }
+  logged swarm compose "--profile swarm up -d --no-deps $(worker_of "$name" backend)"
+else
+  put_setting FORGEJO_OWNER "$FORGEJO_OWNER"
+  put_setting FORGEJO_REPO "$name"
+  put_setting AGENT_IMAGE "$AGENT_IMAGE"
+  printf '%s\n' "$from" > "$LOCAL/repos/$name"
+  become_first "$name"
+  logged gates ./scripts/forgejo_gates.sh
+  # what reads the settings, and nothing it stands on
+  logged swarm compose "--profile swarm up -d --no-deps --build relay agent-backend agent-frontend agent-review agent-triage"
+  readers # the opt-in engines and the chats
+fi
+if several; then
+  note_base "$name" "$green" "$base"
+  echo "$name" > "$USED"
 fi
 
-# --- 6. make it the active one --------------------------------------------------------------------------
-put_setting FORGEJO_OWNER "$FORGEJO_OWNER"
-put_setting FORGEJO_REPO "$name"
-put_setting AGENT_IMAGE "$AGENT_IMAGE"
-printf '%s\n' "$from" > "$LOCAL/repos/$name"
-logged gates ./scripts/forgejo_gates.sh
-# what reads the settings, and nothing it stands on
-logged swarm compose "--profile swarm up -d --no-deps --build relay agent-backend agent-frontend agent-review agent-triage"
-# the opt-in engines read the same settings
-if running mini-engine; then logged engines make --no-print-directory engines; fi
-if running codex-engine; then logged codex make --no-print-directory codex-engine; fi
-
 echo
-echo "the active repository is $FORGEJO_OWNER/$name: http://localhost:3000/$FORGEJO_OWNER/$name"
+what="the active repository is"
+[ "$place" != more ] || what="served beside the others:"
+echo "$what $FORGEJO_OWNER/$name: http://localhost:3000/$FORGEJO_OWNER/$name"
 echo "its checks (.swarm/checks.toml on integration${proposed:+, proposed by the swarm: read it}):"
-git -C "$work/base" show HEAD:.swarm/checks.toml | sed 's/^/  | /'
+sed 's/^/  | /' <<< "$profile_text"
 grep -h ' has a gates job of its own' "$LOGS/gates.log" || true
-if [ "$green" = yes ]; then
+if [ "$green" = green ]; then
   echo "the swarm starts from GREEN: these checks pass on integration as it is"
 else
   echo "the swarm starts from RED: every task will be red until this is repaired — $gate"
