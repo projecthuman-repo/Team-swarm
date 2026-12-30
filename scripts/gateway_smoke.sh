@@ -9,6 +9,7 @@ cd "$(dirname "$0")/.." || exit 1
 ME=litellm-smoke
 # shellcheck source=scripts/product_lib.sh
 . scripts/product_lib.sh
+asked="${GATEWAY:-}" # another gateway than this machine's own
 # shellcheck source=scripts/gateway_lib.sh
 . scripts/gateway_lib.sh
 
@@ -18,6 +19,11 @@ check() { # $1 = 0 or not, $2 = what holds, $3 = what is seen when it does not
 }
 gateway_answers 5
 up=$?
+if [ "$up" != 0 ] && [ -z "$asked" ] && running litellm; then
+  say "the gateway is starting; that takes half a minute"
+  gateway_answers 175
+  up=$?
+fi
 check "$up" "the gateway answers at $GATEWAY" "nothing there: make litellm"
 [ "$up" = 0 ] || { echo FAIL; exit 1; }
 
