@@ -12,3 +12,8 @@ switch that restores the old one.
 | `conventions/extensions.d/lane-b.toml` | generated (new) | B0 |
 | `tests/test_lane_b_check.py` | generated (new) | B0 |
 | `scripts/finish_record.sh` calls the same things code for this lane's table as for the product round's | extended | B0 — LB-1 |
+| `agent/packs/`: the four forms, the registries, the checks across packs | generated (new) | B1 — LB-4, LB-5 |
+| `ingest/engine_route.py`: the names of the engines | generated (new) | B1 |
+| `make pack-check`, `scripts/pack.sh` | generated (new) | B1 |
+| `conventions/packs.md` | generated (new) | B1 |
+| `tests/test_lane_b_packs_read.py`, `_exact.py`, `_registry.py`, `_good.py`, `tests/fixtures/packs/` | generated (new) | B1 |
