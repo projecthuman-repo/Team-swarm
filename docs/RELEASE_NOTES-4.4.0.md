@@ -35,7 +35,7 @@ The whole path, step by step: `docs/USER_GUIDE.md`. What is new since 4.3, item 
 | macOS | not run. The command scripts' tests also ran under bash 3.2, the version a Mac has, and GNU Make 3.81 parsed the Makefile |
 | Windows under WSL 2 | not run |
 | Podman | not run |
-| The hosted fallback | off by default, never run |
+| The hosted fallback | off by default. Run for real once it had two repairs that 4.4.0 does not have, on a second Linux machine on 2026-12-30: a task that had failed here was repaired by Claude, passed the sealed gate and became a pull request, for about 0.02 US dollars. As 4.4.0 ships it, it fails on nearly every answer: see below |
 | The measurement on 84 real tasks and the eleven comparisons (F8, F9) | not run: about 210 hours on this processor for the first part alone |
 | Kubernetes (`deploy/k8s/`) | not run here |
 | The model gateway (`make litellm`) at its fixed version v1.115.1 | not run; an earlier image was |
@@ -116,13 +116,40 @@ are fixed instead of floating (except Node versions other than 22 in a target im
 three Helm charts: Istio, NATS, OpenSearch), the schema registry has its own database, the gateway has a
 key.
 
-## Known limits
+## Known in 4.4.0, fixed in 4.5.0
 
-- **The model is small.** It does small, clear tasks; many others end red. Red work is not
-  merged, but green means that the checks passed, not that the change is good. Read it.
-- **Code under test can fake its own result** inside its own process, for example by ending
-  it with success before the tests ran. The agents' gate and the check of the pull request
-  both have this limit.
+Found when 4.4.0 was already being recorded, most of them on a second machine. What helps until
+then stands with each.
+
+**Starting**
+
+- **On a GitHub codespace `make start` refuses.** The codespace itself uses port 2222, and in
+  4.4.0 the port cannot be chosen. Nothing helps but 4.5.0.
+- **Your git's settings can stop the first `make start`.** If you sign every commit
+  (`commit.gpgsign`) or have hooks of your own for all repositories (`core.hooksPath`), it ends
+  where it makes the sample repository. Switch the setting off for that one start
+  (`git config --global commit.gpgsign false`; `git config --global --unset core.hooksPath`,
+  after noting its value), and on again afterwards.
+- **A checkout only you can read does not start.** That is what `git clone` makes when the
+  shell's `umask` is 077. Run `umask 022`, then clone again.
+- **`make start` takes addresses from your shell.** If `DATABASE_URL` is set there for a
+  project of your own and `psql` is installed, the swarm's tables are written into **that
+  database**. `NATS_URL`, `OPENBAO_ADDR`, `APICURIO_URL` and `FORGEJO_URL` are taken the same
+  way. Before `make start`:
+  `unset DATABASE_URL NATS_URL OPENBAO_ADDR APICURIO_URL FORGEJO_URL`.
+
+**The hosted fallback** (off unless you turn it on)
+
+- **It fails on nearly every answer.** The hosted model miscounts the lines of its patch, and
+  the patch is refused; the answer is paid for all the same.
+- **A blank key does not stop it.** It then uses the Claude login of the machine, if there is
+  one, without a word. Leave the fallback off in 4.4.0.
+
+**Secrets**
+
+- **In a folder that hands its own permissions down** (a default ACL, as on a codespace), the
+  passwords and tokens in `deploy/.secrets/` can be read by other users of the machine.
+  `chmod -R go= deploy/.secrets deploy/.env` closes them.
 - **The git server does not hold the swarm's bot to its own branches.** The swarm's program
   pushes only `feature/…`. The server itself refuses the bot at `main`, at `integration` and
   at the files that define the checks, and nowhere else: whoever has the bot's token can
@@ -134,10 +161,17 @@ key.
   bot's token, and the keys of chat bots or of a hosted model if you stored any. They have no
   way to the internet, but could write what they read into a change. Store no key there whose
   loss would harm you.
-- Both are to be closed in 4.5.0.
 - **The model sometimes names a file outside its copy of the repository.** That edit is lost.
   With agents run outside containers (`make agent`) an empty file may be left beside the
   swarm's own files.
+
+## Known limits
+
+- **The model is small.** It does small, clear tasks; many others end red. Red work is not
+  merged, but green means that the checks passed, not that the change is good. Read it.
+- **Code under test can fake its own result** inside its own process, for example by ending
+  it with success before the tests ran. The agents' gate and the check of the pull request
+  both have this limit.
 - **An agent can keep the checker busy** or fill its queue. That delays other pull
   requests; it merges nothing.
 - One repository is active at a time, and on a processor one task is at the model at a time.

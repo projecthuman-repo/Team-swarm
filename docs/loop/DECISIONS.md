@@ -4088,3 +4088,20 @@ write content outside the clone, as far as the trial goes.
 *Not changed in 4.4.0.* The commands of the user guide run the agents in containers, and any
 change of the agent makes every recording stale again. It is row A5c for 4.5.0: a path outside
 the clone is refused, and the model is told so or is shown names that cannot mislead it.
+
+## D-115 — What lane G found on a second machine (2026-12-30, from the owner)
+
+Lane G ran 4.4 on a GitHub codespace and with the real Claude key. By the owner's word 4.4.0
+only says what it found (release notes, README, OWNER_STOP 4a); the repairs F-1 to F-9 come
+with `origin/feature/codespace`, the first branch merged at A5, and A-1 is a row of its own
+(A5d). F-2, the generated secrets open under a default ACL, was not in the owner's list and is
+named as well: a user can close them by hand. Each statement was read against the code of
+4.4.0 here; the way around F-4 was tried.
+
+*The README and the recordings.* `README.md` lies outside `docs/`, so the checks count it as
+code: with one changed line every recording reads as stale. The owner wants it changed and
+nothing recorded again, and a check is not loosened for it. So the checks are run and their
+last lines kept on the commit before; the README's change is the last commit of the round, and
+nothing but the README differs between the two. After it `make product-check` and
+`make finish-check` say "stale", which is true by their rule and says nothing about the
+product. In 4.5.0 everything is recorded anew.

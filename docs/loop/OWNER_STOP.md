@@ -135,8 +135,9 @@ file into a session of this repository and it does that.
   Commit the table afterwards. `make verify-integration` runs all steps.
 - **Everything the release notes call not proven**: macOS, Windows under WSL 2, Podman,
   Kubernetes, the model gateway at its new fixed version.
-- **The hosted fallback** stays off (INV-027): the real escalation run is the
-  one step that reports SKIP.
+- **The hosted fallback** stays off (INV-027): the real escalation run is the one step that
+  reports SKIP here. Lane G ran it with the real key on 2026-12-30, on 4.4 with its repairs
+  F-6 and F-9: done, 0.11 US dollars in all (`docs/loop/lane-g/` on `feature/codespace`).
 
 ## 4. A Forgejo other people use
 
@@ -156,19 +157,25 @@ Forgejo needs its own:
   root token, and code it runs could disturb the database or the queue. It cannot merge anything
   (D-107); on a machine others use, give each service its own.
 
-## 4a. Two things 4.4.0 leaves open (D-113)
+## 4a. Known in 4.4.0, fixed in 4.5.0
 
-Nothing to do for the release. Know them before you store a key or let others use the machine.
-Both were tried on the running swarm on 2026-12-30, and both are rows of release 4.5.0.
+Nothing to do for the release. The [release notes](../RELEASE_NOTES-4.4.0.md) say what helps
+until then. Found by lane G on a GitHub codespace (F-, A-) or here (D-).
 
-- **The server does not bound the bot's token to `feature/*`.** With that token, Forgejo
-  refused a push to `main` and to `integration`. It accepted a branch outside `feature/`, a
-  tag, and the deletion of a branch, by git and by its API. The swarm's own code pushes only
-  `feature/*`; what is missing is the server's refusal, should the token get into other hands.
-- **On Tier A, the setup on one machine, every agent container holds the root token of the
-  secret store.** From inside one, the entries for the bot and for the chat bots could be read.
-  The engine and the code it writes run there. So until 4.5.0 put no key into the store that
-  matters elsewhere: no hosted model's key, no GitHub token.
+- `make start` refuses on a GitHub codespace: port 2222 is taken there (F-1).
+- `make start` stops at a user's signed-commit or hooks setting (F-4).
+- A checkout made under umask 077 does not start (F-3, F-8, A-13).
+- The hosted fallback fails on nearly every answer (F-9).
+- A blank key makes the hosted fallback use the machine's own Claude login (F-6).
+- `make start` takes `DATABASE_URL` and the other addresses from the user's shell, and can write
+  its tables into a database of the user's own (A-1).
+- In a folder with a default ACL the generated secrets are open to the machine's other users (F-2).
+- The server does not bound the bot's token to `feature/*`: other branches and tags are open to
+  it, by git and by the API (D-113).
+- On Tier A every agent container holds the secret store's root token: until 4.5.0 put no hosted
+  model's key and no GitHub token there (D-113).
+- The engine may name a file outside its clone: the edit is lost, on a host an empty file is
+  left (D-114).
 
 ## 5. For each further repository
 

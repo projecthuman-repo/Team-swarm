@@ -236,11 +236,11 @@ Asked for from outside: Docker Hub, `ghcr.io`, `gcr.io`, `data.forgejo.org` (ima
 
 ## A hosted model as a last resort
 
-Off, and never run by the project so far. For tasks with `[swarm-hard]` in the title that
+Off, and to be left off in 4.4.0: it fails on nearly every answer, and 4.5.0 repairs it. For tasks with `[swarm-hard]` in the title that
 stay red, a separate worker on the host can ask a hosted model. It needs a key of yours
 in the secret store and `ROUTE_API_FALLBACK=1`; your code then leaves the machine. In 4.4.0
-every agent's container could read that key (known limits in the
-[release notes](RELEASE_NOTES-4.4.0.md)): better wait for 4.5.0. See "Claude escalation" in the
+every agent's container could read that key, too
+([release notes](RELEASE_NOTES-4.4.0.md#known-in-440-fixed-in-450)). See "Claude escalation" in the
 [runbook](RUNBOOK.md).
 
 ## Removing everything
