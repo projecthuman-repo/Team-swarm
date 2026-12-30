@@ -98,13 +98,11 @@ CREATE TABLE IF NOT EXISTS pack_prompts (
   position    int  NOT NULL,                      -- 1, 2, …: the order of release
   number      text NOT NULL,                      -- as the pack numbers it
   title       text NOT NULL,
-  digest      text NOT NULL,                      -- of its title and text: a prompt is known by it
+  digest      text NOT NULL,                      -- of its number, title and text
   role        text NOT NULL,
   engine      text NOT NULL DEFAULT '',           -- claude|codex; '' = the agents' own
   model       text NOT NULL DEFAULT '',
   status      text NOT NULL DEFAULT 'waiting',    -- waiting|released|merged|red|skipped
-  tries       int NOT NULL DEFAULT 0,             -- how often it was released; each time a new issue and task
-  sent        text NOT NULL DEFAULT '',           -- the digest of what the task carries
   issue       int,
   task_id     uuid REFERENCES tasks(task_id),
   pr_number   int,
@@ -135,28 +133,6 @@ CREATE TABLE IF NOT EXISTS hosted_runs (
   counts       boolean NOT NULL DEFAULT true       -- false: a person queued its task again after it
 );
 CREATE INDEX IF NOT EXISTS hosted_runs_task_idx ON hosted_runs (task_id);
--- The hosted routes of the model gateway (mirrors 019_hosted_routes.sql).
-CREATE TABLE IF NOT EXISTS hosted_routes (
-  name        text PRIMARY KEY,                   -- as deploy/litellm/routes.toml names it
-  live        boolean NOT NULL DEFAULT false,     -- on at the gateway's last start with routes
-  reason      text NOT NULL DEFAULT '',           -- why it is off
-  cap_usd     numeric(12,6) NOT NULL DEFAULT 0,   -- as the gateway started; what holds is its own copy
-  used_usd    numeric(12,6) NOT NULL DEFAULT 0,   -- settled and held together, never set back
-  started_at  timestamptz NOT NULL DEFAULT now()
-);
-CREATE TABLE IF NOT EXISTS hosted_route_calls (
-  id           bigserial PRIMARY KEY,
-  route        text NOT NULL REFERENCES hosted_routes(name),
-  state        text NOT NULL DEFAULT 'held',      -- held|settled|released; a lost call stays held
-  reserved_usd numeric(12,6) NOT NULL,            -- the most it could cost
-  cost_usd     numeric(12,6),                     -- what it cost at most, from the provider's usage
-  tokens_in    bigint,
-  tokens_out   bigint,
-  created_at   timestamptz NOT NULL DEFAULT now(),
-  ended_at     timestamptz
-);
-CREATE INDEX IF NOT EXISTS hosted_route_calls_held_idx ON hosted_route_calls (route)
-  WHERE state = 'held';
 -- The engine lanes that run (`make engine-lane`), for `make status`: a lane writes its row
 -- every few seconds and removes it when it is stopped.
 CREATE TABLE IF NOT EXISTS hosted_lanes (
