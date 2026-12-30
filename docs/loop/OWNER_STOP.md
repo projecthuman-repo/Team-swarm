@@ -2,7 +2,10 @@
 
 The product round (P0–P8) stops here: version 4.4.0 is on `feature/code-quality`. What is
 proven, and how, is in [product-evidence.tsv](product-evidence.tsv) and in the table of the
-[release notes](../RELEASE_NOTES-4.4.0.md); `make product-check` decides it again at any time.
+[release notes](../RELEASE_NOTES-4.4.0.md). `make product-check` ended `READY` and `make
+finish-check` `OWNER 3` when the round was closed: [close-4.4.0.txt](close-4.4.0.txt). The commit
+after that changes only `README.md`, which the checks count as code, so on it they call the
+recordings stale (D-115). That is expected.
 
 ## 1. Three taps on GitHub, in this order
 

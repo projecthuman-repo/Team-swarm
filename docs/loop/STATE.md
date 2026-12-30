@@ -498,6 +498,9 @@ product-check` decides each row from artifacts and never reads it.
 | P3 | What the real tasks showed | DONE | D-108, D-110; a whole task without a connection of the model server to the outside; `scripts/noop_repair_proof.py`, `tests/test_p3_engine.py`, `tests/test_p3_hosting.py` |
 | P4 | What is pulled is what was proven | DONE | D-109; `make images-check`, 53 references; `tests/test_p4_images.py`; the start from an empty Docker pulled the recorded digests |
 | P5 | Documents and the release | DONE | README, guide, troubleshooting, changelog, release notes; version 4.4.0; `tests/test_p5_documents.py` |
-| P6 | The recording pass | AGAIN (D-113) | both suites and every step that can run here recorded; the ten tasks run again; the first baseline's per-task results are kept in `eval/reports/smoke/2026-12-22/` |
+| P6 | The recording pass | DONE | on the code of `b59679f` (D-113): `make ci-local` 1,217 passed, with Postgres 1,493 passed, 19 further steps of verify-integration, the ten tasks again in 14,779 s (4 green at the first try, 1 after a repair); [three runs side by side](../../eval/reports/smoke/side-by-side.md) |
 | P7 | The walkthrough | DONE | [walkthrough.log](walkthrough.log): PASS from an empty Docker in 842 s, one task, green at the first try, merged; ten images and both models as recorded |
-| P8 | Close | OPEN | |
+| P8 | Close | DONE | pull request #4's description, [OWNER_STOP.md](OWNER_STOP.md), [close-4.4.0.txt](close-4.4.0.txt); what 4.4.0 is known to lack is in the release notes (D-113 to D-115) |
+
+**The product round is closed** on 2026-12-30. What only the owner can do is in
+[OWNER_STOP.md](OWNER_STOP.md). Release 4.5.0 begins on `feature/phc-fit`: [lane-a/](lane-a/CHARTER.md).

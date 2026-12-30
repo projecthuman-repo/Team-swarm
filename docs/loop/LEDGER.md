@@ -715,3 +715,6 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `scripts/forgejo_automerge.sh`, `scripts/bootstrap.sh`, `scripts/lite_smoke.sh`, `scripts/forgejo_setup.sh` (what it prints), `docs/RUNBOOK.md` sections 7 and 8 | extended | D-113 — curl reads the header with the token from a file descriptor |
 | `ingest/chat_ingress.py` (the log of a failed poll), `deploy/ios-build/workflow.yaml` (the login) | extended | D-113 |
 | `tests/test_d113_token_in_no_command_line.py` | generated (new) | D-113 |
+| `scripts/forgejo_setup.sh` (at most 40 pages of labels) | extended | D-113 |
+| `eval/reports/smoke/2026-12-30/`, `eval/reports/smoke/2026-12-30b/`, `eval/reports/smoke/side-by-side.md`, `docs/loop/lane-q13.tsv` | generated (new) | P6, D-112, D-114 |
+| `docs/loop/close-4.4.0.txt`, `docs/loop/lane-a/{CHARTER,STATE,HANDOFF}.md` | generated (new) | P8 |
