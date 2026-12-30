@@ -48,16 +48,22 @@ FORGEJO=("D5:provision Forgejo is provisioned again without a change"
 # what a row's live proofs prove, the code they run through included: a change there
 # makes them stale. A path that is not there would never change: `scope` asks for each
 GATE=(agent/sandbox.py agent/checks_profile.py agent/gate_entry.py agent/ci_sandbox.py
-  agent/sealed_gate.py)
+  agent/sealed_gate.py agent/canon.py agent/manifests.py agent/services.py agent/strays.py
+  conventions/canon.toml)
 BUILD=(deploy/Containerfile.target deploy/Containerfile.agent deploy/target deploy/tools.lock
   deploy/tools scripts/target_image.py scripts/target_build.sh scripts/target_base.sh
-  agent/toolchain.py)
+  scripts/target_conformance.py agent/toolchain.py)
 BESIDE=(deploy/Containerfile.services deploy/compose.services.yaml deploy/services deploy/images.lock
-  scripts/services.sh agent/services.py)
-SERVER=(deploy/compose.yaml deploy/images.lock deploy/forgejo agent/ci_checker.py agent/ci_sandbox.py
+  scripts/services.sh scripts/services_lib.sh agent/services.py agent/strays.py)
+SERVER=(deploy/compose.yaml mk/lane-d.mk deploy/images.lock deploy/forgejo agent/ci_checker.py agent/ci_sandbox.py
   scripts/forgejo_admin.py scripts/forgejo_gates.sh scripts/forgejo_provision.sh
   scripts/forgejo_setup.sh scripts/product_lib.sh scripts/product_proofs.sh scripts/finish_proofs.sh)
-SHAPED=(scripts/profile_init.py scripts/profile_stack.py scripts/add_repo.sh)
+CANON=(conventions/canon.toml agent/canon.py agent/manifests.py)
+SHAPED=(scripts/profile_init.py scripts/profile_stack.py scripts/add_repo.sh scripts/lane_d_shapes.sh
+  scripts/status.sh)
+# how D1 to D5 are shown: the scripts, what a build is given, and the settings it reads
+PROOFS=(scripts/lane_d_proofs.sh scripts/product_lib.sh scripts/runtime_inputs.sh deploy/agent-settings.toml)
+STACKS=tests/fixtures/stacks
 SCOPE=()
 
 there() { local f; for f in "$@"; do tracked "$f" || todo "$f is not committed"; done; }
@@ -106,7 +112,8 @@ tests_of D0
 close_row
 
 row D1
-scope "${BUILD[@]}" "${GATE[@]}"
+scope "${BUILD[@]}" "${GATE[@]}" "${PROOFS[@]}" deploy/images.lock \
+  tests/fixtures/{toolchains,ts-target}
 for t in "${TOOLS[@]}"; do
   says deploy/tools.lock "^name = \"$t\"$" || todo "deploy/tools.lock has no entry for $t"
 done
@@ -121,7 +128,9 @@ shown "D1 an image built with none of this is what it was"
 close_row
 
 row D2
-scope "${BESIDE[@]}" "${GATE[@]}"
+# the check of a pull request comes from the server's own runner
+scope "${BUILD[@]}" "${BESIDE[@]}" "${GATE[@]}" "${SERVER[@]}" "${PROOFS[@]}" \
+  scripts/add_repo.sh tests/fixtures/{services,ts-target}
 for s in "${SERVICES[@]}"; do
   says deploy/compose.services.yaml "^  check-$s:" || todo "no service beside the checks for $s"
 done
@@ -136,22 +145,23 @@ close_row
 
 row D3
 tests_of D3
-there "${SHAPED[@]}"
+there "${SHAPED[@]}" "${PROOFS[@]}"
 for s in "${SHAPES[@]}"; do
-  SCOPE=("${BUILD[@]}" "${BESIDE[@]}" "${GATE[@]}" "${SERVER[@]}" "${SHAPED[@]}" "tests/fixtures/stacks/$s")
-  there "tests/fixtures/stacks/$s"
+  SCOPE=("${BUILD[@]}" "${BESIDE[@]}" "${GATE[@]}" "${SERVER[@]}" "${CANON[@]}" \
+    "${SHAPED[@]}" "${PROOFS[@]}" "$STACKS/$s" "$STACKS/_with/$s")
+  there "$STACKS/$s" "$STACKS/_with/$s"
   shown "D3 $s" "D3:$s"
 done
 close_row
 
 row D4
-scope conventions/canon.toml agent/canon.py "${GATE[@]}"
+scope "${CANON[@]}" "${GATE[@]}" "${PROOFS[@]}"
 tests_of D4
 shown "D4 the canon turns a real gate red and an override turns it green"
 close_row
 
 row D5
-scope "${SERVER[@]}"
+scope "${SERVER[@]}" "${GATE[@]}" "${PROOFS[@]}" scripts/status.sh tests/fixtures/forgejo
 servers="$(sed 's/#.*//' deploy/images.lock | grep -oE '(^|/)forgejo/forgejo:[0-9]+' | grep -oE '[0-9]+$' | sort -u)"
 grep -qx 11 <<< "$servers" || todo "deploy/images.lock does not keep a Forgejo 11"
 [ -n "$(grep -vx 11 <<< "$servers")" ] || todo "deploy/images.lock has no newer Forgejo"

@@ -1,2 +1,4 @@
 # name	result	commit	seconds	utc
 D0 tests	PASS	7811de3d56dbdae07f8ebf530a94f0d302376cc4	77	2026-12-29T23:10:35Z
+D4 tests	PASS	03d075ea8e7cc1876856573614f06143eb6546cf	21	2026-12-30T00:57:07Z
+D4 the canon turns a real gate red and an override turns it green	PASS	03d075ea8e7cc1876856573614f06143eb6546cf	11	2026-12-30T00:57:18Z

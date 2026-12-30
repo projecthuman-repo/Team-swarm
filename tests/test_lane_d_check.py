@@ -74,26 +74,37 @@ COMPOSE = """services:
 """
 # the files each row's live proofs stand on (a folder: one file in it)
 GATE = ("agent/sandbox.py", "agent/checks_profile.py", "agent/gate_entry.py",
-        "agent/ci_sandbox.py", "agent/sealed_gate.py")  # fmt: skip
+        "agent/ci_sandbox.py", "agent/sealed_gate.py", "agent/canon.py", "agent/manifests.py",
+        "agent/services.py", "agent/strays.py", "conventions/canon.toml")  # fmt: skip
 BUILD = ("deploy/Containerfile.target", "deploy/Containerfile.agent", "deploy/target/x",
          "deploy/tools.lock", "deploy/tools/x", "scripts/target_image.py",
-         "scripts/target_build.sh", "scripts/target_base.sh", "agent/toolchain.py")  # fmt: skip
+         "scripts/target_build.sh", "scripts/target_base.sh", "scripts/target_conformance.py",
+         "agent/toolchain.py")  # fmt: skip
 BESIDE = ("deploy/Containerfile.services", "deploy/compose.services.yaml", "deploy/services/x",
-          "deploy/images.lock", "scripts/services.sh", "agent/services.py")  # fmt: skip
-SERVER = ("deploy/compose.yaml", "deploy/images.lock", "deploy/forgejo/x", "agent/ci_checker.py",
+          "deploy/images.lock", "scripts/services.sh", "scripts/services_lib.sh",
+          "agent/services.py", "agent/strays.py")  # fmt: skip
+SERVER = ("mk/lane-d.mk", "deploy/compose.yaml",
+          "deploy/images.lock", "deploy/forgejo/x", "agent/ci_checker.py",
           "agent/ci_sandbox.py", "scripts/forgejo_admin.py", "scripts/forgejo_gates.sh",
           "scripts/forgejo_provision.sh", "scripts/forgejo_setup.sh", "scripts/product_lib.sh",
           "scripts/product_proofs.sh", "scripts/finish_proofs.sh")  # fmt: skip
+CANON = ("conventions/canon.toml", "agent/canon.py", "agent/manifests.py")
+PROOFS = ("scripts/lane_d_proofs.sh", "scripts/product_lib.sh", "scripts/runtime_inputs.sh",
+          "deploy/agent-settings.toml")  # fmt: skip
 SHAPED = ("scripts/profile_init.py", "scripts/profile_stack.py", "scripts/add_repo.sh",
-          *(f"tests/fixtures/stacks/{s}/README.md" for s in SHAPES))  # fmt: skip
+          "scripts/lane_d_shapes.sh", "scripts/status.sh",
+          *(f"tests/fixtures/stacks/{s}/README.md" for s in SHAPES),
+          *(f"tests/fixtures/stacks/_with/{s}/checks.toml" for s in SHAPES))  # fmt: skip
 SCOPES = {
-    "D1": {*BUILD, *GATE},
-    "D2": {*BESIDE, *GATE},
-    "D3": {*BUILD, *BESIDE, *GATE, *SERVER, *SHAPED},
-    "D4": {"conventions/canon.toml", "agent/canon.py", *GATE},
-    "D5": {*SERVER},
+    "D1": {*BUILD, *GATE, *PROOFS, "deploy/images.lock", "tests/fixtures/toolchains/x",
+           "tests/fixtures/ts-target/x"},
+    "D2": {*BUILD, *BESIDE, *GATE, *SERVER, *PROOFS, "scripts/add_repo.sh",
+           "tests/fixtures/services/x", "tests/fixtures/ts-target/x"},
+    "D3": {*BUILD, *BESIDE, *GATE, *SERVER, *CANON, *SHAPED, *PROOFS},
+    "D4": {*CANON, *GATE, *PROOFS},
+    "D5": {*SERVER, *GATE, *PROOFS, "scripts/status.sh", "tests/fixtures/forgejo/x"},
     "D6": {"deploy/k8s/install.sh"},
-}
+}  # fmt: skip
 # the proofs a block can cover, each with its key; every other cannot be blocked
 KEYS = {
     "D1:tools": LIVE["D1"][0], "D1:containerfile": LIVE["D1"][2],
@@ -127,10 +138,10 @@ class Tree:
         self.write(f"{LOOP}/JOURNAL.md", "- 2026-01-01T00:00Z · D0 · x\n")
         self.write(f"{LOOP}/HANDOFF.md", "LANE-D: READY\n")
         self.write("Makefile", "all:\n\t@true\n\n-include mk/*.mk\n")
-        self.write("mk/lane-d.mk", "lane-d-check: ## x\n\t@true\n")
         for name in ("conventions/extensions.d/lane-d.toml", "tests/test_lane_d_check.py",
                      "README.md", *sorted(set().union(*SCOPES.values()))):  # fmt: skip
             self.write(name, "x\n")
+        self.write("mk/lane-d.mk", "lane-d-check: ## x\n\t@true\n")
         self.write("deploy/compose.yaml", COMPOSE)
         self.write("deploy/tools.lock", "".join(f'[[tool]]\nname = "{t}"\n' for t in TOOLS))
         self.write(
@@ -337,7 +348,7 @@ def test_a_change_makes_stale_what_it_touches(tree):
 # --- the rows' own conditions -------------------------------------------------------------------
 
 REMOVED = {
-    f"{LOOP}/CHARTER.md": {"D0"}, f"{LOOP}/LEDGER.md": {"D0"}, "mk/lane-d.mk": {"D0"},
+    f"{LOOP}/CHARTER.md": {"D0"}, f"{LOOP}/LEDGER.md": {"D0"}, "mk/lane-d.mk": {"D0", "D2", "D5"},
     "conventions/extensions.d/lane-d.toml": {"D0"}, "docs/STACKS.md": {"D7"},
     # a scope's path that is not there would never be stale
     # (D3 leaves the others' to the others)
