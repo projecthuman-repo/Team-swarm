@@ -821,7 +821,8 @@ def test_a_title_calls_nobody_and_closes_nothing(title):
     ("Add is_even to my_module.py", "Add is_even to my_module.py"), ("a__b", "a__b"),
     ("Mend __init__.py", r"Mend \_\_init\_\_.py"), ("_so_ (_x_)", r"\_so\_ (\_x\_)"),
     ("*a_b* [c_d](e_)", r"a_b c_d (e\_)"), (r"\_a", r"\_a"), ("HIGH-5", "HIGH-5"),
-    ("a@-a_b.co", "a@\u200b-a_b.co"), ("~~_x~~ ~/y", r"\_x ~/y"), ("x" * 98 + "__y", "x" * 98 + r"\_…"),
+    ("a@-a_b.co", "a@\u200b-a_b.co"), ("~~_x~~ ~/y", r"\_x ~/y"),
+    ("x" * 98 + "__y", "x" * 98 + r"\_…"),
 ])  # fmt: skip
 def test_a_name_keeps_its_underscores_and_no_mark_stays(title, said):
     from scripts.plain_text import plain
