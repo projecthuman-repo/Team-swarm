@@ -1,6 +1,4 @@
 # name	result	commit	seconds	utc
-P7 walkthrough	PASS	4977c9eaca1678861a0f06239dabc53470df90a0	1285	2026-12-29T20:30:25Z
-P4 start from empty pulls the recorded digests	PASS	4977c9eaca1678861a0f06239dabc53470df90a0	1	2026-12-29T20:30:26Z
 P1 doctor and start with only the named tools	PASS	ab1b4a1b70e14d4d162f59e2552124abd4f2b82c	86	2026-12-30T03:27:22Z
 P3 a whole task without a cloud call	PASS	ab1b4a1b70e14d4d162f59e2552124abd4f2b82c	801	2026-12-30T03:41:15Z
 P2 a green pull request is merged by Forgejo	PASS	c07cfad84cb69ad9b18cbca80a80f96a38697e22	8	2026-12-30T03:41:54Z
@@ -16,3 +14,5 @@ P2 tests	PASS	c07cfad84cb69ad9b18cbca80a80f96a38697e22	20	2026-12-30T03:46:16Z
 P3 tests	PASS	c07cfad84cb69ad9b18cbca80a80f96a38697e22	72	2026-12-30T03:47:28Z
 P4 tests	PASS	c07cfad84cb69ad9b18cbca80a80f96a38697e22	10	2026-12-30T03:47:38Z
 P5 tests	PASS	c07cfad84cb69ad9b18cbca80a80f96a38697e22	1	2026-12-30T03:47:39Z
+P7 walkthrough	PASS	681079b89852c1be22c85e558560a8ca8a422ae6	842	2026-12-30T06:13:08Z
+P4 start from empty pulls the recorded digests	PASS	681079b89852c1be22c85e558560a8ca8a422ae6	1	2026-12-30T06:13:09Z

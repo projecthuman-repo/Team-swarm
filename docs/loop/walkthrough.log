@@ -1,4 +1,4 @@
-== commit 4977c9eaca1678861a0f06239dabc53470df90a0
+== commit 681079b89852c1be22c85e558560a8ca8a422ae6
 == Linux 6.18.44-fc-v5796 x86_64, 4 processors, Docker version 29.9.3, build 5457199
 == Docker is empty: no container, no image, no volume
 == the product is unpacked from git archive; the PATH holds no python3, node, jq, psql or uv
@@ -12,7 +12,7 @@ ok       Docker version 29.9.3, build 5457199
 ok       compose 5.7.1
 ok       buildx
 ok       memory: 16 GB for containers, 12 needed
-ok       disk: 55 GB free, about 38 needed
+ok       disk: 50 GB free, about 38 needed
 ok       ports: none that is needed is taken
 ok       outside sources: 9 of 9 answer through http://127.0.0.1:46480
 
@@ -33,16 +33,16 @@ start: the spine is up
 start: Forgejo is up: http://localhost:3000 (user swarm-admin, password in deploy/.secrets/swarm-admin.password)
 start: pulling the models (about 6 GB, once; deploy/.local/logs/models.log)
 start: measuring the model (a minute or two on a processor)
-start: the model reads 45.3 and writes 4.0 tokens a second
+start: the model reads 52.6 and writes 4.7 tokens a second
 start: the relay and the four agents are up
 
 swarm    all runs: the spine, Forgejo, the relay, four agents, the local check of pull requests
-model    maxwell1500/ornith-9b:Q4_K_M, MODEL_SERVER=container, 45.3 prompt and 4.0 output tokens a second when measured
+model    maxwell1500/ornith-9b:Q4_K_M, MODEL_SERVER=container, 52.6 prompt and 4.7 output tokens a second when measured
 repo     swarm/sandbox-repo  (http://localhost:3000/swarm/sandbox-repo)
 tasks    none yet: make task TITLE="…"
 pull requests open: none
 waits for a human: nothing
-   (251 s, exit 0)
+   (231 s, exit 0)
 == all sixteen services run
 images: 10 as recorded, 17 not on this machine
 models: maxwell1500/ornith-9b:Q4_K_M as recorded
@@ -53,21 +53,21 @@ start: the model runs in mode container — you chose it
 start: building the images (the first time takes some minutes; deploy/.local/logs/build-*.log)
 start: the spine is up
 start: Forgejo is up: http://localhost:3000 (user swarm-admin, password in deploy/.secrets/swarm-admin.password)
-start: the model reads 45.3 and writes 4.0 tokens a second
+start: the model reads 52.6 and writes 4.7 tokens a second
 start: the relay and the four agents are up
 
 swarm    all runs: the spine, Forgejo, the relay, four agents, the local check of pull requests
-model    maxwell1500/ornith-9b:Q4_K_M, MODEL_SERVER=container, 45.3 prompt and 4.0 output tokens a second when measured
+model    maxwell1500/ornith-9b:Q4_K_M, MODEL_SERVER=container, 52.6 prompt and 4.7 output tokens a second when measured
 repo     swarm/sandbox-repo  (http://localhost:3000/swarm/sandbox-repo)
 tasks    none yet: make task TITLE="…"
 pull requests open: none
 waits for a human: nothing
-   (22 s, exit 0)
+   (21 s, exit 0)
 == the second start restarted nothing and left deploy/.env as it was
 
 $ make add-repo SRC=../numbers
-add-repo: note: 1 uncommitted file(s) in /tmp/tmp.awXYPD1RWd/numbers stay there; the swarm gets the last commit
-add-repo: copied /tmp/tmp.awXYPD1RWd/numbers at 36288a6ae to swarm/numbers
+add-repo: note: 1 uncommitted file(s) in /tmp/tmp.iDZIn003TZ/numbers stay there; the swarm gets the last commit
+add-repo: copied /tmp/tmp.iDZIn003TZ/numbers at e75c212fa to swarm/numbers
 target-image: building swarm-target-numbers:dev (the first time takes some minutes; deploy/.local/logs/build-target.log)
 target-image: built swarm-target-numbers:dev
 add-repo: running the repository's own checks once, on integration, in that image
@@ -98,31 +98,31 @@ its checks (.swarm/checks.toml on integration, proposed by the swarm: read it):
   | python = "3.12"
 the swarm starts from GREEN: these checks pass on integration as it is
 next: make task TITLE="…" [BODY=<file>]
-   (29 s, exit 0)
+   (31 s, exit 0)
 
 $ make task TITLE="Add evenness.py with a function is_even and its tests" BODY=../task.md
-task b198ab70-00d6-4890-a70c-2033457afd7b
+task ed4c4f29-0efa-4df7-b3bd-a25337088598
 issue http://localhost:3000/swarm/numbers/issues/1
-watch: make status TASK=b198ab70
+watch: make status TASK=ed4c4f29
    (3 s, exit 0)
 
 $ make status
 swarm    all runs: the spine, Forgejo, the relay, four agents, the local check of pull requests
-model    maxwell1500/ornith-9b:Q4_K_M, MODEL_SERVER=container, 45.3 prompt and 4.0 output tokens a second when measured
-repo     swarm/numbers from /tmp/tmp.awXYPD1RWd/numbers  (http://localhost:3000/swarm/numbers)
+model    maxwell1500/ornith-9b:Q4_K_M, MODEL_SERVER=container, 52.6 prompt and 4.7 output tokens a second when measured
+repo     swarm/numbers from /tmp/tmp.iDZIn003TZ/numbers  (http://localhost:3000/swarm/numbers)
 tasks
-  b198ab70  backend  at work       try 1      2 s        Add evenness.py with a function is_even and its t…
+  ed4c4f29  backend  at work       try 1      2 s        Add evenness.py with a function is_even and its t…
 pull requests open: none
 waits for a human: nothing
    (2 s, exit 0)
 
-$ make status TASK=b198ab70
-task      b198ab70-00d6-4890-a70c-2033457afd7b  (backend, swarm/numbers)
+$ make status TASK=ed4c4f29
+task      ed4c4f29-0efa-4df7-b3bd-a25337088598  (backend, swarm/numbers)
 title     Add evenness.py with a function is_even and its tests
-state     merged, 6 s ago; given 14 min ago
-pull      #2
+state     in review, 5 s ago; given 7 min ago
+pull      #2 green; a human merges it: it changes what defines the checks, or is not armed
           http://localhost:3000/swarm/numbers/pulls/2
-change    2 file(s), 11 line(s)
+change    2 file(s), 19 line(s)
 gate      first try green (fast 0 s, full 1 s), 0 repair(s)
 the gate's last words
   | $ ruff check .
@@ -130,26 +130,26 @@ the gate's last words
   |
   |
   | $ pytest -q
-  | ..                                                                       [100%]
-  | 2 passed in 0.01s
-   (3 s, exit 0)
-== try 1: the task is 'done' after 841 s
-== pull request 2: the check went green at 2026-12-29T20:29:26Z, Forgejo merged it into integration at 2026-12-29T20:29:28Z
+  | .....                                                                    [100%]
+  | 5 passed in 0.01s
+   (2 s, exit 0)
+== try 1: the task is 'done' after 460 s
+== pull request 2: the check went green at 2026-12-30T06:12:12Z, Forgejo merged it into integration at 2026-12-30T06:12:15Z
 
 $ make results
 merged into integration of swarm/numbers
-  #2    2026-12-29 20:29  b198ab70  Add evenness.py with a function is_even and its tests
-swarm-integration in /tmp/tmp.awXYPD1RWd/numbers is now 3307c5d84
-look:  git -C '/tmp/tmp.awXYPD1RWd/numbers' diff HEAD...swarm-integration
-take:  git -C '/tmp/tmp.awXYPD1RWd/numbers' merge swarm-integration
+  #2    2026-12-30 06:12  ed4c4f29  Add evenness.py with a function is_even and its tests
+swarm-integration in /tmp/tmp.iDZIn003TZ/numbers is now 043b424c2
+look:  git -C '/tmp/tmp.iDZIn003TZ/numbers' diff HEAD...swarm-integration
+take:  git -C '/tmp/tmp.iDZIn003TZ/numbers' merge swarm-integration
    (2 s, exit 0)
  .forgejo/workflows/swarm-gates.yaml | 25 +++++++++++++++++++++++++
  .swarm/checks.toml                  | 22 ++++++++++++++++++++++
- evenness.py                         |  5 +++++
- tests/test_evenness.py              |  6 ++++++
- 4 files changed, 58 insertions(+)
+ evenness.py                         |  2 ++
+ tests/test_evenness.py              | 17 +++++++++++++++++
+ 4 files changed, 66 insertions(+)
 == the sample's checkout: one new branch, swarm-integration; everything else as it was
-2 passed in 0.01s
+5 passed in 0.01s
 
 $ make stop
 stopped. The tasks, the repositories and the models are kept: make start
@@ -160,14 +160,14 @@ start: the model runs in mode container — you chose it
 start: building the images (the first time takes some minutes; deploy/.local/logs/build-*.log)
 start: the spine is up
 start: Forgejo is up: http://localhost:3000 (user swarm-admin, password in deploy/.secrets/swarm-admin.password)
-start: the model reads 45.3 and writes 4.0 tokens a second
+start: the model reads 52.6 and writes 4.7 tokens a second
 start: the relay and the four agents are up
 
 swarm    all runs: the spine, Forgejo, the relay, four agents, the local check of pull requests
-model    maxwell1500/ornith-9b:Q4_K_M, MODEL_SERVER=container, 45.3 prompt and 4.0 output tokens a second when measured
-repo     swarm/numbers from /tmp/tmp.awXYPD1RWd/numbers  (http://localhost:3000/swarm/numbers)
+model    maxwell1500/ornith-9b:Q4_K_M, MODEL_SERVER=container, 52.6 prompt and 4.7 output tokens a second when measured
+repo     swarm/numbers from /tmp/tmp.iDZIn003TZ/numbers  (http://localhost:3000/swarm/numbers)
 tasks
-  b198ab70  backend  merged        try 1     57 s  #2    Add evenness.py with a function is_even and its t…
+  ed4c4f29  backend  merged        try 1     54 s  #2    Add evenness.py with a function is_even and its t…
 pull requests open: none
 waits for a human
   integration is 4 commit(s) ahead of main: make results brings it home
@@ -175,10 +175,10 @@ waits for a human
 
 $ make status
 swarm    all runs: the spine, Forgejo, the relay, four agents, the local check of pull requests
-model    maxwell1500/ornith-9b:Q4_K_M, MODEL_SERVER=container, 45.3 prompt and 4.0 output tokens a second when measured
-repo     swarm/numbers from /tmp/tmp.awXYPD1RWd/numbers  (http://localhost:3000/swarm/numbers)
+model    maxwell1500/ornith-9b:Q4_K_M, MODEL_SERVER=container, 52.6 prompt and 4.7 output tokens a second when measured
+repo     swarm/numbers from /tmp/tmp.iDZIn003TZ/numbers  (http://localhost:3000/swarm/numbers)
 tasks
-  b198ab70  backend  merged        try 1    1 min  #2    Add evenness.py with a function is_even and its t…
+  ed4c4f29  backend  merged        try 1     57 s  #2    Add evenness.py with a function is_even and its t…
 pull requests open: none
 waits for a human
   integration is 4 commit(s) ahead of main: make results brings it home
