@@ -8,7 +8,7 @@ import sys
 # command -> module here : function(argv) -> exit code
 COMMANDS = {
     "check": "check:main", "start": "start:main", "continue": "start:continue_main",
-    "status": "status:main", "run": "runner:main",
+    "status": "status:main", "run": "runner:main", "write": "write:main",
 }  # fmt: skip
 
 

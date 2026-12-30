@@ -17,7 +17,6 @@ if [ -z "$("$RUNTIME" ps -q --filter label=com.docker.compose.project=deploy)" ]
 fi
 ./scripts/pack.sh runner-down # lane B: no prompt is released meanwhile
 # the workers first, while what they give their tasks back to still answers
-./scripts/api_tier.sh stop # lane B: the agents of the api tier, from a compose file of their own
 logged stop compose "--profile '*' stop relay agent-backend agent-frontend agent-review agent-triage"
 logged stop compose "--profile '*' stop"
 echo "stopped. The tasks, the repositories and the models are kept: make start"
