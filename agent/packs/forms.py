@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from ingest.engine_route import ENGINES, engine_named, model_fits
 
 from . import header as yaml_header
-from .acceptance import acceptance, constraints, ids_in, listed, reads_label
+from .acceptance import acceptance, constraints, ids_in, reads_label
 from .markdown import (
     ITEM,
     PLAIN_LABEL,
@@ -210,22 +210,14 @@ def _header(pack: Pack, head: dict) -> None:
     for key in ("adrs", "invariants"):
         if key in head:
             setattr(pack, key, yaml_header.assigned(pack, head[key], key))
-    pack.gates = _gate_list(pack, head, "gates")
-    pack.allow_missing_gates = [n.name for n in _gate_list(pack, head, "allow_missing_gates")]
+    if "gates" in head:
+        pack.gates = head["gates"].names(pack)
     if "depends_on" in head:
         pack.depends_on = [n.name for n in head["depends_on"].names(pack)]
-        pack.depends_at = head["depends_on"].line
+    if "allow_missing_gates" in head:
+        pack.allow_missing_gates = [n.name for n in head["allow_missing_gates"].names(pack)]
     if "migrations" in head:
         pack.migrations = head["migrations"].names(pack)
-
-
-def _gate_list(pack: Pack, head: dict, key: str) -> list[Named]:
-    found = head[key].names(pack) if key in head else []
-    for gate in found if key in head and head[key].text() else ():
-        if re.search(r"[\s;|&+]", gate.name):  # lint and unit
-            pack.problem(gate.line, f"is `{gate.name}` one gate? Write the names in a list: "
-                                    "[lint, unit]")  # fmt: skip
-    return found
 
 
 def _engine(pack: Pack, text: str, line: int) -> str:
@@ -249,9 +241,8 @@ def _repository(pack: Pack, text: str, line: int) -> str:
 def _check_prompts(pack: Pack, head: dict) -> None:
     if not pack.prompts and not pack.problems:
         pack.problem(0, "no prompt found")
-    count = head["prompts"].value if "prompts" in head else ""
-    if not isinstance(count, str) or count.strip().isdigit():
-        said = int(count) if isinstance(count, str) else len(count)
+    if "prompts" in head and head["prompts"].text().strip().isdigit():
+        said = int(head["prompts"].text())
         if said != len(pack.prompts):
             pack.problem(head["prompts"].line, f"the header says {said} prompts, "
                                                f"{len(pack.prompts)} are here")  # fmt: skip
@@ -275,7 +266,6 @@ def _settings(pack: Pack, prompt: Prompt, span: range) -> range:
     the prompt. -> the lines below the last of them. A sentence that begins with such a
     word is text; a short value that is none is a problem."""
     seen = span.start
-    first: dict[str, str] = {}
     for i in span:
         line = " ".join(pack.lines[i].split())
         if not line:
@@ -284,20 +274,15 @@ def _settings(pack: Pack, prompt: Prompt, span: range) -> range:
         settings = [m for m in map(_SETTING.match, parts) if m]
         if len(settings) < len(parts):
             label = PLAIN_LABEL.match(line)
-            if label and label[2] and not (
+            if label and label[2] and len(label[2].split()) < 4 and not (
                     named(label[1], {**CHAINED, **SIX_PART}) or reads_label(line)):  # fmt: skip
                 continue  # Size: S between two settings
             break
         if any(len(_value_of(m).split()) > 4 for m in settings):
             break
         for m in settings:
-            key, value = SETTINGS[m[1].lower()], _value_of(m)
-            if first.setdefault(key, value) != value:
-                pack.problem(i + 1, f"prompt {prompt.number}: `{m[1]}` is here a second time, and "
-                                    "otherwise")  # fmt: skip
-            _setting(pack, prompt, key, value, i + 1)
+            _setting(pack, prompt, SETTINGS[m[1].lower()], _value_of(m), i + 1)
         seen = i + 1
-        pack.settings.add(i)
     return range(seen, span.stop)
 
 
@@ -333,8 +318,7 @@ def _sections_of(pack: Pack, prompt: Prompt, span: range, names: dict[str, str],
                      for a, b in fences(pack.lines[span.start : span.stop])]  # fmt: skip
         inner = [b for b in fenced_in if sections(pack.lines, b, names)]
         if len(inner) == 1:
-            span = _settings(pack, prompt, inner[0])
-            found = sections(pack.lines, span, names)
+            found = sections(pack.lines, _settings(pack, prompt, inner[0]), names)
     by_name: dict[str, Section] = {}
     for section in found:
         if section.name in by_name:
@@ -349,26 +333,7 @@ def _sections_of(pack: Pack, prompt: Prompt, span: range, names: dict[str, str],
         for name in dict.fromkeys(names.values()):
             if name not in by_name:
                 pack.problem(prompt.line, f"prompt {prompt.number} has no section “{name}”")
-    prompt.span = span
     return by_name
-
-
-def _bind(prompts: list[Prompt], names: list[Named]) -> None:
-    for prompt in prompts:
-        there = {c.name for c in prompt.constraints}
-        prompt.constraints += [name for name in names if name.name not in there]
-
-
-def _listed(pack: Pack, prompt: Prompt, but: Section | None = None) -> None:
-    """The lists of constraints a prompt has beside its section of that name."""
-    skip = {i for i, _ in but.lines} if but else set()
-    _bind([prompt], listed([(i, pack.lines[i]) for i in prompt.span if i not in skip], pack))
-
-
-def _shared(pack: Pack, spans: list[range], prompts: list[Prompt]) -> None:
-    """Text that goes to several prompts: a list of constraints in it binds them all."""
-    pack.shared += spans
-    _bind(prompts, listed([(i, pack.lines[i]) for span in spans for i in span], pack))
 
 
 def _text(pack: Pack, span: range) -> str:
@@ -478,6 +443,7 @@ def _read_chained(pack: Pack, head: dict) -> None:
             "(a pack of another form says so in its header: `form: plain`)",
         )
         return
+    pack.context = _above(pack, marks[0][0])
     ends = [mark[0] for mark in marks[1:]] + [len(pack.lines)]
     done = ""  # the checklist or the STOP gate, once passed
     for (at, kind, h), end in zip(marks, ends, strict=True):
@@ -508,8 +474,6 @@ def _read_chained(pack: Pack, head: dict) -> None:
             say = pack.note if done else pack.problem
             say(at + 1, f"“{h.title}” is no prompt, no checklist and no STOP gate"
                         + (": not read" if done else ""))  # fmt: skip
-    pack.context = _above(pack, marks[0][0])
-    _shared(pack, [range(marks[0][0])], pack.prompts)
     _in_order(pack, gaps=True)
     if not any(kind == "checklist" for _, kind, _ in marks):
         pack.problem(len(pack.lines), "no completion checklist (`## Pack Completion Checklist`)")
@@ -526,11 +490,10 @@ def _chained_prompt(pack: Pack, number: str, title: str, at: int, span: range) -
         pack.problem(at + 1, f"prompt {number} has no title")
     if "Constraints" in found:
         prompt.constraints = constraints(found["Constraints"].lines, pack)
-    _listed(pack, prompt, found.get("Constraints"))
     accept = found.get("Acceptance Criteria")
     if accept and accept.text():
         read_well = len(pack.problems)
-        _accept(pack, prompt, accept.lines)
+        prompt.tests, prompt.gates = acceptance(accept.lines, pack)
         if len(pack.problems) == read_well:
             said = words(accept.text())
             if not prompt.tests and not re.search(r"\btests? (?:names? )?(none|n a)\b", said):
@@ -540,11 +503,6 @@ def _chained_prompt(pack: Pack, number: str, title: str, at: int, span: range) -
                 pack.problem(accept.at + 1, f"prompt {number} lists no CI gate (`CI gates: none` "
                                             "where there is none)")  # fmt: skip
     return prompt
-
-
-def _accept(pack: Pack, prompt: Prompt, lines: list[tuple[int, str]]) -> None:
-    prompt.accept = lines
-    prompt.tests, prompt.gates = acceptance(lines, pack)
 
 
 def _checklist(pack: Pack, span: range) -> list[Named]:
@@ -591,14 +549,12 @@ def _read_six_part(pack: Pack, head: dict) -> None:
             starts.append((titles[-1].at, titles[-1].title) if titles else (section.at, ""))
     pack.context = _above(pack, starts[0][0])
     pack.title = pack.title or starts[0][1]
-    parts: list[tuple[range, list[Prompt]]] = [(range(starts[0][0]), pack.prompts)]
     ends = [parts_at[n].at if n in parts_at else at for n, (at, _) in enumerate(starts) if n]
     part = ""  # what such a heading says to the tasks below it
     for n, ((at, title), end) in enumerate(zip(starts, [*ends, len(lines)], strict=True), 1):
         if above := parts_at.get(n - 1):
             text = _text(pack, range(above.at + 1, at))
             part = f"# {above.title}\n\n{text}" if text else ""
-            parts.append((range(above.at + 1, at), []))
         m = _PROMPT.match(title) or re.match(
             r"^(?:task|step)\s*(\d+)\s*[—–:.)-]*\s*(.*)$", title, re.I
         )
@@ -606,18 +562,13 @@ def _read_six_part(pack: Pack, head: dict) -> None:
         prompt = Prompt(number=str(n), title=(m[2] if m else title) or "", line=at + 1)
         span = range(at + 1 if titled else at, end)
         prompt.text = "\n\n".join(t for t in (part, _text(pack, span)) if t)
-        six = _sections_of(pack, prompt, span, SIX_PART)
-        if not prompt.title and "Goal" in six:
-            prompt.title = _first(six["Goal"])
-        if "Acceptance" in six:
-            _accept(pack, prompt, six["Acceptance"].lines)
+        parts = _sections_of(pack, prompt, span, SIX_PART)
+        if not prompt.title and "Goal" in parts:
+            prompt.title = _first(parts["Goal"])
+        if "Acceptance" in parts:
+            prompt.tests, prompt.gates = acceptance(parts["Acceptance"].lines, pack)
         prompt.constraints = _bound(pack, [(i, lines[i]) for i in span])
-        _listed(pack, prompt)
         pack.prompts.append(prompt)
-        if len(parts) > 1:
-            parts[-1][1].append(prompt)
-    for shared, prompts in parts:
-        _shared(pack, [shared], prompts)
 
 
 def _bound(pack: Pack, lines: list[tuple[int, str]]) -> list[Named]:
@@ -681,7 +632,7 @@ def _read_charter(pack: Pack, head: dict) -> None:
     stops = sorted(
         known | broken | {h.at for h in headings(lines) if h.at > rows[0][0]} | {len(lines)}
     )
-    common, shared = [_above(pack, rows[0][0])], [range(rows[0][0])]
+    common = [_above(pack, rows[0][0])]
     ends = []
     for i, m in rows:
         end = next(stop for stop in stops if stop > i)
@@ -704,10 +655,8 @@ def _read_charter(pack: Pack, head: dict) -> None:
                              "judge it")  # fmt: skip
         elif not any(line.strip() for _, line in accept):
             pack.problem(accept[0][0] + 1, f"row {number}: *Accept:* is empty")
-        _accept(pack, prompt, accept)
-        prompt.span = range(i, end)
+        prompt.tests, prompt.gates = acceptance(accept, pack)
         prompt.constraints = _bound(pack, body_lines)
-        _bind([prompt], listed(body_lines, pack))
         pack.prompts.append(prompt)
     # what stands between and after the rows, under a heading, is for all of them too
     for end, after in zip(ends, [i for i, _ in rows[1:]] + [len(lines)], strict=True):
@@ -719,21 +668,12 @@ def _read_charter(pack: Pack, head: dict) -> None:
                 )
         if any(line.strip() and not heading(line) for line in between):
             common.append("\n".join(between).strip())
-            shared.append(range(end, after))
     pack.context = "\n\n".join(part for part in common if part)
-    _shared(pack, shared, pack.prompts)
     for letter in sorted(letters):
         _in_order(pack, False, [p for p in pack.prompts if re.match(rf"{letter}\d", p.number)])
 
 
 # --- plain Markdown -----------------------------------------------------------------------
-
-
-def _no_work(title: str) -> bool:
-    """A part of a prompt, the checklist or the STOP gate, by its heading."""
-    return bool(named(title, {**CHAINED, **SIX_PART}) or _STOP.match(f"## {title}")
-                or re.search(r"\bcompletion checklist$|^checklist$|^(?:ci )?gates$",
-                             words(title)))  # fmt: skip
 
 
 def _read_plain(pack: Pack, head: dict) -> None:
@@ -743,7 +683,6 @@ def _read_plain(pack: Pack, head: dict) -> None:
         pack.problem(0, "no prompt found: in a plain pack each second-level heading (##) is one")
         return
     pack.context = _above(pack, starts[0].at)
-    parts: list[tuple[range, list[Prompt]]] = [(range(starts[0].at), pack.prompts)]
     part = ""  # what a later first-level heading says to the prompts below it
     n = 0
     for h, after in zip(heads, [*heads[1:], None], strict=True):
@@ -754,12 +693,6 @@ def _read_plain(pack: Pack, head: dict) -> None:
         if h.level == 1:
             text = _text(pack, span)
             part = f"# {h.title}\n\n{text}" if text else ""
-            parts.append((span, []))
-            continue
-        if _no_work(h.title):
-            pack.problem(h.at + 1, f"“{h.title}” is no task, and in a plain pack each ## heading "
-                         "is one: write it with ### in the task it belongs to, or as text above "
-                         "the first task")  # fmt: skip
             continue
         n += 1
         prompt = Prompt(number=str(n), title=h.title, line=h.at + 1)
@@ -772,20 +705,15 @@ def _read_plain(pack: Pack, head: dict) -> None:
             prompt.text = f"{part}\n\n{prompt.text}"
         names = {key: value for key, value in CHAINED.items()
                  if value in ("Constraints", "Acceptance Criteria")}  # fmt: skip
-        found = _sections_of(pack, prompt, span, names, required=False)
-        if "Acceptance Criteria" in found:
-            _accept(pack, prompt, found["Acceptance Criteria"].lines)
-        own = found.get("Constraints")
+        parts = _sections_of(pack, prompt, span, names, required=False)
+        if "Acceptance Criteria" in parts:
+            prompt.tests, prompt.gates = acceptance(parts["Acceptance Criteria"].lines, pack)
+        own = parts["Constraints"] if "Constraints" in parts else None
         within = {i for i, _ in own.lines} if own else set()
         rest = _bound(pack, [(i, pack.lines[i]) for i in span if i not in within])
         bound = constraints(own.lines, pack) if own else []
         prompt.constraints = list({n.name: n for n in [*rest, *bound]}.values())
-        _listed(pack, prompt, own)
         pack.prompts.append(prompt)
-        if len(parts) > 1:
-            parts[-1][1].append(prompt)
-    for shared, prompts in parts:
-        _shared(pack, [shared], prompts)
 
 
 FORMS = (
