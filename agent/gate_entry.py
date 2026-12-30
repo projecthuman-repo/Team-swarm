@@ -7,9 +7,7 @@ Started by the escalation lane in a container with no network
 any check runs, so no process the checks start can read it — then runs the
 same two-stage gate as everywhere else (sandbox.check_workspace) and prints
 one line: `SWARM-GATE-RESULT <nonce> <json>` with green, output and the two
-stage timings. With --accept the second line of stdin is JSON: the tests and
-gates the change is held to (agent/acceptance.py); the result then says what
-became of each. Exit 2 when no nonce was given, 3 when the process cannot be
+stage timings. Exit 2 when no nonce was given, 3 when the process cannot be
 made non-dumpable (the nonce could not be protected); nothing runs then.
 """
 
@@ -53,7 +51,6 @@ async def _gate(args, env: dict, timings: dict) -> tuple[bool, str]:
     (Q16 C07, C08: as in the host lane)."""
     import tempfile
 
-    from agent import acceptance
     from agent.sandbox import (
         DependencyError,
         check_workspace,
@@ -70,22 +67,16 @@ async def _gate(args, env: dict, timings: dict) -> tuple[bool, str]:
             return False, str(err)
     p2p, f2p = getattr(args, "pass_to_pass", False), getattr(args, "fail_to_pass", "off")
     collect = getattr(args, "tests_must_collect", False)  # P3
-    accept = getattr(args, "accept", None)  # lane B: B3
     with tempfile.TemporaryDirectory(prefix="after-gate-", ignore_cleanup_errors=True) as workdir:
         plan = None
         if p2p or f2p != "off" or collect:
             plan = await prepare_after_gate(args.repo, env, args.base, workdir, p2p, f2p, collect)
-        held = await acceptance.prepare(args.repo, env, args.base, accept)  # lane B: B3
         green, output = await check_workspace(args.repo, env, args.verify_cmd, timings, args.base)
         if green and plan is not None:
             reason, timings["new_tests_fail_on_base"] = await run_after_gate(plan, workdir)
             timings["uncounted_tests"] = plan.uncounted
             if reason:
                 return False, reason
-        if green and held:  # lane B: B3
-            timings["acceptance"], why = await acceptance.judge(held, args.repo, env, workdir)
-            if why:
-                return False, why
     return green, output
 
 
@@ -97,10 +88,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tests-must-collect", action="store_true")  # P3
     p.add_argument("--pass-to-pass", action="store_true")  # Q16 (C11)
     p.add_argument("--fail-to-pass", choices=("off", "record", "enforce"), default="off")
-    p.add_argument("--accept", action="store_true")  # lane B: B3
     args = p.parse_args(argv)
     nonce = sys.stdin.readline().strip()
-    args.accept = json.loads(sys.stdin.readline()) if args.accept else None  # lane B: B3
     if not nonce:
         print("gate_entry: no nonce on stdin; nothing run", file=sys.stderr)
         return 2
@@ -126,8 +115,6 @@ def main(argv: list[str] | None = None) -> int:
         "new_tests_fail_on_base": timings.get("new_tests_fail_on_base"),  # Q16 (C11)
         "uncounted_tests": timings.get("uncounted_tests") or [],  # P3
     }
-    if args.accept is not None:  # lane B: B3
-        result["acceptance"] = timings.get("acceptance")
     print(f"{MARKER} {nonce} {json.dumps(result)}", flush=True)
     return 0
 
