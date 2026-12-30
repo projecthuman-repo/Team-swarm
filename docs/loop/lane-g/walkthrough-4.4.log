@@ -1,4 +1,4 @@
-== commit 8a4581d57582514a732f1ad19bee70e3fa24687d
+== commit 7949cff41fb6621560e10df10825fdae0a5678a9
 == Linux 6.8.0-1073-azure x86_64, 4 processors, Docker version 29.9.2-2, build a82e528901260c8df6073311379eac65f92db204
 == Docker is empty: no container, no image, no volume
 == the product is unpacked from git archive; the PATH holds no python3, node, jq, psql or uv
@@ -25,7 +25,7 @@ settings:
   (make start writes these and its time limits to deploy/.env; what you set there stays)
 
 doctor: nothing missing — make start
-   (2 s, exit 0)
+   (1 s, exit 0)
 
 $ make start
 start: the model runs in mode container — neither a usable GPU nor an Ollama here: the processor
@@ -45,7 +45,7 @@ repo     swarm/sandbox-repo  (http://localhost:3000/swarm/sandbox-repo)
 tasks    none yet: make task TITLE="…"
 pull requests open: none
 waits for a human: nothing
-   (336 s, exit 0)
+   (341 s, exit 0)
 == all sixteen services run
 images: 10 as recorded, 17 not on this machine
 models: maxwell1500/ornith-9b:Q4_K_M as recorded
@@ -65,12 +65,12 @@ repo     swarm/sandbox-repo  (http://localhost:3000/swarm/sandbox-repo)
 tasks    none yet: make task TITLE="…"
 pull requests open: none
 waits for a human: nothing
-   (25 s, exit 0)
+   (26 s, exit 0)
 == the second start restarted nothing and left deploy/.env as it was
 
 $ make add-repo SRC=../numbers
-add-repo: note: 1 uncommitted file(s) in /tmp/tmp.RQSjRapJbN/numbers stay there; the swarm gets the last commit
-add-repo: copied /tmp/tmp.RQSjRapJbN/numbers at aad88f9d0 to swarm/numbers
+add-repo: note: 1 uncommitted file(s) in /tmp/tmp.h7w7uVPz2Y/numbers stay there; the swarm gets the last commit
+add-repo: copied /tmp/tmp.h7w7uVPz2Y/numbers at d1390096a to swarm/numbers
 target-image: building swarm-target-numbers:dev (the first time takes some minutes; deploy/.local/logs/build-target.log)
 target-image: built swarm-target-numbers:dev
 add-repo: running the repository's own checks once, on integration, in that image
@@ -101,29 +101,29 @@ its checks (.swarm/checks.toml on integration, proposed by the swarm: read it):
   | python = "3.12"
 the swarm starts from GREEN: these checks pass on integration as it is
 next: make task TITLE="…" [BODY=<file>]
-   (33 s, exit 0)
+   (35 s, exit 0)
 
 $ make task TITLE="Add evenness.py with a function is_even and its tests" BODY=../task.md
-task 9907b594-8611-45af-85d5-561e121292bc
+task f4c96e81-9246-4a15-82cc-26bdb4e32aa5
 issue http://localhost:3000/swarm/numbers/issues/1
-watch: make status TASK=9907b594
-   (4 s, exit 0)
+watch: make status TASK=f4c96e81
+   (5 s, exit 0)
 
 $ make status
 swarm    all runs: the spine, Forgejo, the relay, four agents, the local check of pull requests
 model    maxwell1500/ornith-9b:Q4_K_M, MODEL_SERVER=container, 11.4 prompt and 4.6 output tokens a second when measured
-repo     swarm/numbers from /tmp/tmp.RQSjRapJbN/numbers  (http://localhost:3000/swarm/numbers)
+repo     swarm/numbers from /tmp/tmp.h7w7uVPz2Y/numbers  (http://localhost:3000/swarm/numbers)
 tasks
-  9907b594  backend  at work       try 1      2 s        Add evenness.py with a function is_even and its t…
+  f4c96e81  backend  at work       try 1      2 s        Add evenness.py with a function is_even and its t…
 pull requests open: none
 waits for a human: nothing
    (2 s, exit 0)
 
-$ make status TASK=9907b594
-task      9907b594-8611-45af-85d5-561e121292bc  (backend, swarm/numbers)
+$ make status TASK=f4c96e81
+task      f4c96e81-9246-4a15-82cc-26bdb4e32aa5  (backend, swarm/numbers)
 title     Add evenness.py with a function is_even and its tests
-state     merged, 8 s ago; given 22 min ago
-pull      #2
+state     in review, 3 s ago; given 29 min ago
+pull      #2 green; a human merges it: it changes what defines the checks, or is not armed
           http://localhost:3000/swarm/numbers/pulls/2
 change    2 file(s), 11 line(s)
 gate      first try green (fast 0 s, full 1 s), 0 repair(s)
@@ -135,16 +135,16 @@ the gate's last words
   | $ pytest -q
   | ..                                                                       [100%]
   | 2 passed in 0.01s
-   (2 s, exit 0)
-== try 1: the task is 'done' after 1341 s
-== pull request 2: the check went green at 2026-12-30T03:32:05Z, Forgejo merged it into integration at 2026-12-30T03:32:07Z
+   (3 s, exit 0)
+== try 1: the task is 'done' after 1738 s
+== pull request 2: the check went green at 2026-12-30T04:46:01Z, Forgejo merged it into integration at 2026-12-30T04:46:04Z
 
 $ make results
 merged into integration of swarm/numbers
-  #2    2026-12-30 03:32  9907b594  Add evenness.py with a function is_even and its tests
-swarm-integration in /tmp/tmp.RQSjRapJbN/numbers is now ffa79fc5f
-look:  git -C '/tmp/tmp.RQSjRapJbN/numbers' diff HEAD...swarm-integration
-take:  git -C '/tmp/tmp.RQSjRapJbN/numbers' merge swarm-integration
+  #2    2026-12-30 04:46  f4c96e81  Add evenness.py with a function is_even and its tests
+swarm-integration in /tmp/tmp.h7w7uVPz2Y/numbers is now 968178a5e
+look:  git -C '/tmp/tmp.h7w7uVPz2Y/numbers' diff HEAD...swarm-integration
+take:  git -C '/tmp/tmp.h7w7uVPz2Y/numbers' merge swarm-integration
    (2 s, exit 0)
  .forgejo/workflows/swarm-gates.yaml | 25 +++++++++++++++++++++++++
  .swarm/checks.toml                  | 22 ++++++++++++++++++++++
@@ -168,9 +168,9 @@ start: the relay and the four agents are up
 
 swarm    all runs: the spine, Forgejo, the relay, four agents, the local check of pull requests
 model    maxwell1500/ornith-9b:Q4_K_M, MODEL_SERVER=container, 11.4 prompt and 4.6 output tokens a second when measured
-repo     swarm/numbers from /tmp/tmp.RQSjRapJbN/numbers  (http://localhost:3000/swarm/numbers)
+repo     swarm/numbers from /tmp/tmp.h7w7uVPz2Y/numbers  (http://localhost:3000/swarm/numbers)
 tasks
-  9907b594  backend  merged        try 1    1 min  #2    Add evenness.py with a function is_even and its t…
+  f4c96e81  backend  merged        try 1    1 min  #2    Add evenness.py with a function is_even and its t…
 pull requests open: none
 waits for a human
   integration is 4 commit(s) ahead of main: make results brings it home
@@ -179,9 +179,9 @@ waits for a human
 $ make status
 swarm    all runs: the spine, Forgejo, the relay, four agents, the local check of pull requests
 model    maxwell1500/ornith-9b:Q4_K_M, MODEL_SERVER=container, 11.4 prompt and 4.6 output tokens a second when measured
-repo     swarm/numbers from /tmp/tmp.RQSjRapJbN/numbers  (http://localhost:3000/swarm/numbers)
+repo     swarm/numbers from /tmp/tmp.h7w7uVPz2Y/numbers  (http://localhost:3000/swarm/numbers)
 tasks
-  9907b594  backend  merged        try 1    1 min  #2    Add evenness.py with a function is_even and its t…
+  f4c96e81  backend  merged        try 1    1 min  #2    Add evenness.py with a function is_even and its t…
 pull requests open: none
 waits for a human
   integration is 4 commit(s) ahead of main: make results brings it home
