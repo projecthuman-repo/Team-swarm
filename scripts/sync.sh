@@ -113,12 +113,25 @@ copy_push() { # $1 = commit, $2 = branch of the copy that only this command make
   as_admin -C "$work/repo" push -q "$(copy_url)" "+$1:refs/heads/$2" < /dev/null 2> "$work/err" || die "the copy did not take $2: $(tail -3 "$work/err")"
   g update-ref "refs/remotes/origin/$2" "$1"
 }
-on_its_own() { # $1 = main | integration, $2 = commit: a human's, which gets a branch where it has none
-  [ -n "$(g for-each-ref --contains "$2" refs/remotes/origin/settle)" ] || copy_push "$2" "settle/$1-${2:0:9}"
+on_its_own() { # $1 = main | integration, $2 = commit: a human's. `to` is the branch it has, or gets:
+  # a new one, since on that name may be what the human made of it meanwhile
+  local n
+  to="$(g for-each-ref --count=1 --contains "$2" --format='%(refname:strip=3)' refs/remotes/origin/settle)"
+  [ -z "$to" ] || return 0
+  for n in "" -2 -3 -4 -5; do
+    to="settle/$1-${2:0:9}$n"
+    room_for "$to"
+    if as_admin -C "$work/repo" push -q --force-with-lease="refs/heads/$to:" "$(copy_url)" "$2:refs/heads/$to" < /dev/null 2> "$work/err"; then
+      g update-ref "refs/remotes/origin/$to" "$2"
+      return 0
+    fi
+    g show-ref --verify -q "refs/remotes/origin/$to" || break
+  done
+  die "the copy did not take $to: $(tail -3 "$work/err")"
 }
 keep_theirs() { # $1 = sync/main | sync/integration, $2 = what goes there now: what somebody else
   # put on it gets a branch of its own before it is written over
-  local at theirs known
+  local at theirs known to
   at="$(g rev-parse -q --verify "refs/remotes/origin/$1^{commit}")" || return 0
   # not by whose commit it is: a human can be the account that this command commits as
   known="$(g cat-file --batch-check='%(objectname) %(objecttype)' < <(cat "$OFFERED/$name" 2> /dev/null) | sed -n 's/ commit$//p')"
@@ -127,7 +140,7 @@ keep_theirs() { # $1 = sync/main | sync/integration, $2 = what goes there now: w
     || die "what is on $1 in the copy could not be read"
   [ -n "$theirs" ] || return 0
   on_its_own "${1#sync/}" "$at"
-  say "note: $1 in the copy had $(grep -c . <<< "$theirs") commit(s) that this command did not put there, of $(sort -u <<< "$theirs" | paste -sd , -). They are on its branch settle/${1#sync/}-${at:0:9} now, and not in what is checked. To have them in: make sync REPO=$name SETTLED=${1#sync/}:$at"
+  say "note: $1 in the copy had $(grep -c . <<< "$theirs") commit(s) that this command did not put there, of $(sort -u <<< "$theirs" | paste -sd , -). They are on its branch $to now, and not in what is checked. To have them in: make sync REPO=$name SETTLED=${1#sync/}:$at"
 }
 write_over() { # $1 = sync/main | sync/integration, $2 = commit: what was looked at, and nothing that
   # came there meanwhile
@@ -158,10 +171,12 @@ needs_human() { # $1 = what, $2 = title; the text on standard input
   number="$(sync_admin human "sync-$1" "$2")" || exit 1
   say "stopped: issue #$number needs you — http://localhost:3000/$owner/$name/issues/$number"
 }
-by_hand() { # $1 = branch, $2 = what it starts from, $3 = the command there, $4 = what to do then.
+by_hand() { # $1 = branch, $2 = what it starts from, $3 = the command there, $4 = what to do then,
+  # $5 = the commit that is joined there, or nothing: the source's.
   # Only commands stand in these blocks: a Mac's shell takes a `# …` after one for its words
   local place words checked="It has to pass the same check as everything else."
-  place="$1-$(g rev-parse --short=9 "$2")-${source:0:9}" # another one each time
+  place="${5:-$source}"
+  place="$1-$(g rev-parse --short=9 "$2")-${place:0:9}" # another one each time
   words="$(tr ' ' '\n' <<< "${SETTLED:-}" | grep -v -e "^$1:" -e '^$' | tr '\n' ' ')$1:<commit>"
   case "$words" in *" "*) words="\"$words\"" ;; esac
   [ "$1" != main ] || checked="No check runs there: main has what the source has, and what the swarm works on is
@@ -186,10 +201,22 @@ The last one prints the commit you made. In the swarm's checkout, with that comm
 $checked
 END
 }
-conflict() { # $1 = branch
+conflict() { # $1 = branch, $2 = what a human made of it, or nothing
   local list
   # shellcheck disable=SC2016 # these are Markdown's
   list="$(sed 's/.*/- `&`/' <<< "$files")"
+  if [ -n "$2" ] && g merge-base --is-ancestor "$source" "origin/$1"; then # it came after them
+    say "commit ${2:0:9} conflicts with $1 in: $(tr '\n' ' ' <<< "$files")"
+    needs_human "$1-conflict" "Commit ${2:0:9} conflicts with $1" << END
+$1 has every commit of $where. These files were changed in commit $2, which
+SETTLED= names, and in $1 in ways that git does not join:
+
+$list
+
+$1 is as it was. $(by_hand "$1" "origin/$1" "git merge $2" "It says that it conflicts. Mend the files, \`git add\` them, \`git commit\`." "$2")
+END
+    return
+  fi
   say "the source's new commits conflict with $1 in: $(tr '\n' ' ' <<< "$files")"
   copy_push "$source" sync/source # so that no login of the source's home is needed
   needs_human "$1-conflict" "The source's new commits conflict with $1" << END
@@ -362,7 +389,7 @@ case $? in
     fetch_copy # Forgejo has moved main, and deleted sync/main
     ;;
   1) say "main has every commit of $where" ;;
-  *) conflict main; stopped=1 ;;
+  *) conflict main "$settled_main"; stopped=1 ;;
 esac
 
 # --- integration --------------------------------------------------------------------------------
@@ -454,7 +481,7 @@ for round in $(seq "$ROUNDS"); do
       settle
       exit "$stopped"
       ;;
-    2) conflict integration; exit 1 ;;
+    2) conflict integration "$settled_integration"; exit 1 ;;
   esac
   same_again
   image_for

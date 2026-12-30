@@ -36,6 +36,11 @@ pushes what the swarm has merged to the repository it came from
 installed and signed in. Without `gh` it prints the address that opens it, and where the text is.
 For a repository you added as a folder, the home is that folder's `origin`.
 
+The branch is the swarm's `integration`, commit for commit. So it also has the two files of the
+swarm: `.swarm/checks.toml`, if you had none, and `.forgejo/workflows/swarm-gates.yaml`, which does
+nothing at GitHub. At a home that is a Forgejo itself, that is a workflow which waits for a runner that
+nobody has there.
+
 The text lists what was merged, task by task, with what its checks said. Work that a revert took
 back is said to be taken back and closes no issue. Run the command again after more was merged: the
 branch goes on, and the text with it.
@@ -90,6 +95,8 @@ make github-issues` moves the reader to another one, and asks for a token of tha
 | `role:backend`, `role:frontend`, `role:review`, `role:triage` | who takes it; without one, triage |
 | `swarm-hard` | a hard one, as on Forgejo |
 
+Any other label is yours and changes nothing.
+
 The issue's title and text are the task: see "Writing a task the model can do" in the
 [user guide](USER_GUIDE.md).
 
@@ -98,6 +105,9 @@ after so many repairs, and that nothing was merged; or a pull request that is st
 check it is red at. It names the pull request in your local Forgejo, or those of its parts where the
 task was taken apart. What a check printed, and what the model wrote, stay there, because an issue may
 be public. When you `make publish` and merge, the issue is closed by that pull request.
+
+**An issue is taken once**, with the text it had then. To edit it, or to take the label off and set
+it again, starts nothing: for another try write a new issue.
 
 **Who may give a task:** whoever may set a label, which on GitHub takes triage rights. So:
 

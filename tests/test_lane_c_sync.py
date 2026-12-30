@@ -421,7 +421,7 @@ def test_a_branch_that_somebody_pushed_is_not_what_is_checked(tree):
     evil = tree.commit(tree.swarm, evil_txt="x\n")
     tree.git(tree.swarm, "push", "-q", "origin", "HEAD:sync/integration", "HEAD:settle/integration")
     (tree.stub / "verdict").write_text("green\n")
-    tree.sync()
+    assert "did not put there" not in tree.sync()  # nothing to say: it has a branch
     assert tree.has("integration", theirs) and not tree.has("integration", evil)
     assert tree.at("settle/integration") == evil  # whose work is not in: left alone
 
@@ -491,6 +491,50 @@ def test_what_a_human_made_for_main_can_come_after_the_sources_commits(tree):
     tree.git(tree.swarm, "push", "-q", "origin", f"{mend}:refs/heads/settle/main-x")
     assert f"main has {mend[:9]} too" in tree.sync(f"SETTLED=main:{mend}")
     assert tree.has("main", mend) and tree.branches() == ["integration", "main"]
+
+
+@pytest.mark.parametrize("branch", ["main", "integration"])
+def test_a_commit_that_comes_late_and_conflicts_is_the_one_to_merge(tree, branch):
+    """The source's commits are there: merging those once more, as an issue about them says,
+    would bring nothing."""
+    tree.git(tree.swarm, "fetch", "-q")
+    tree.git(tree.swarm, "checkout", "-q", "-B", "mend", f"origin/{branch}")
+    mend = tree.commit(tree.swarm, b_txt="mended\n", c_txt="more\n")
+    tree.git(tree.swarm, "push", "-q", "origin", f"HEAD:settle/{branch}-x")
+    tree.source(b_txt="new\n")
+    tree.sync()
+    said = tree.sync(f"SETTLED={branch}:{mend}", ok=False)
+    assert f"commit {mend[:9]} conflicts with {branch} in: b.txt" in said
+    both = tree.human(branch, b_txt="both\n")
+    tree.sync(f"SETTLED={branch}:{both}")
+    assert tree.has(branch, mend, both) and tree.text(branch, "c.txt") == "more"
+    assert tree.branches() == ["integration", "main"]
+
+
+def test_a_human_may_call_their_branch_settle(tree):
+    tree.source(a_txt="new\n")
+    red(tree)
+    mend = mended(tree)
+    tree.git(tree.swarm, "push", "-q", "origin", "HEAD:settle")
+    assert "They are on its branch settle now" in tree.sync()
+    assert tree.at("settle") == mend
+
+
+def test_what_a_human_made_of_a_kept_commit_stays(tree):
+    """They go on on the branch it was given, and name the commit that was printed."""
+    tree.source(a_txt="new\n")
+    red(tree)
+    mend = mended(tree)
+    tree.sync()
+    kept = f"settle/integration-{mend[:9]}"
+    tree.git(tree.swarm, "checkout", "-q", "-B", "again", f"{mend}~1")
+    better = tree.commit(tree.swarm, b_txt="better\n")
+    tree.git(tree.swarm, "push", "-qf", "origin", f"HEAD:{kept}")
+    red(tree, f"SETTLED=integration:{mend}")
+    assert tree.at(kept) == better and tree.at(f"{kept}-2") == mend
+    tree.sync(f"SETTLED=integration:{mend}")
+    assert tree.has("integration", mend) and tree.at(kept) == better
+    assert tree.branches() == ["integration", "main", kept]
 
 
 def test_a_humans_commit_that_was_named_once_is_not_lost_after_a_red_check(tree):

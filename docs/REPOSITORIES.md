@@ -21,7 +21,7 @@ make status REPO=numbers
   sample; every further one gets a worker, a check and queues of its own.
 - **`make repos`** lists them. For each it says whether the swarm starts from green, who works
   on it, how many tasks are under way, its image and where it came from. `CHECK=1` runs each
-  one's checks again first; with `REPO=<name>` it looks at that one, and checks that one alone.
+  one's checks again first, and with `REPO=<name>` those of that one alone.
 - **`REPO=<name>`** says which one you mean, for `task`, `status`, `results`, `sync`,
   `publish`, `inject` and `escalation`. Without it a command means the one used last; `make
   repos` marks that one with `*`.
@@ -36,13 +36,15 @@ another owner in the settings, a further repository is refused.
 
 The first repository has the four agents. Each further one has one worker, which takes the
 tasks of all four roles, and three small containers for its local check. `SWARM_REPO_WORKERS=2`
-in `deploy/.env` gives each further one two workers. The model is one and the same: on the
+in `deploy/.env`, and then `make start`, gives each further one two workers. The model is one and the same: on the
 processor it works on one task at a time, so two tasks at once take about as long as one after
 the other.
 
-A worker runs only tasks of its own repository, on that repository's image. A further one whose
-image does not build, or whose local check does not start, gets no containers. `make repos` and
-`make status` say why, the others go on, and `make start` tries it again.
+A worker runs only tasks of its own repository, on that repository's image. If a further one's image
+does not build at `make start`, or its local check does not start, it gets no containers. `make
+repos` and `make status` say why, the others go on, and the next `make start` tries it again. If the
+image does not build while you add a repository, it is not served and its copy does not stay: mend it,
+commit, and run `make add-repo` again.
 
 **Whose the four agents are** is decided when they are started, and stays so until the next
 `make start` or `make swarm`. That matters only to somebody who sets `FORGEJO_REPO` in a shell.
@@ -90,6 +92,10 @@ and its image: `make add-repo` with the same `SRC` and `NAME` takes it up again.
 deletes the copy and the image too. Your own repository is touched by neither. It is refused
 while tasks of that repository are under way.
 
+**`DATA=delete` asks nothing, and what is only in the copy is gone with it:** merged work that you
+did not fetch or publish, and open pull requests, also one whose check still runs. Run `make results
+REPO=shop` or `make publish REPO=shop` first.
+
 ## One at a time, as in 4.4
 
 `SWARM_REPOS_AT_ONCE=0` in `deploy/.env`: `make add-repo` switches from one repository to the
@@ -100,8 +106,10 @@ other, and only one is active.
 - **They are not sealed off from each other.** All agents use one account in the local Forgejo.
   Code of one repository that runs in its agent could open a pull request in another one; that
   one's own checks would still have to pass before it is merged into `integration`, and `main`
-  stays yours. Repositories whose code must not know of each other belong on two machines, or
-  on one after the other with `SWARM_REPOS_AT_ONCE=0`.
+  stays yours. Repositories whose code must not know of each other belong on two machines. On one,
+  delete the first (`make remove-repo NAME=<first> DATA=delete`) before you add the second.
+  `SWARM_REPOS_AT_ONCE=0` does not keep them apart: the earlier copy stays in the same Forgejo, and
+  the same account can read it.
 - **The optional engines and the chat** (`make engines`, `make codex-engine`, `make chat`) work
   for the first repository.
 - **Kubernetes** (`deploy/k8s/`) serves one repository.

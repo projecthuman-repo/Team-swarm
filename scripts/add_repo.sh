@@ -117,7 +117,7 @@ else
     'mkdir /tmp/repo && tar -xf - -C /tmp/repo && python scripts/profile_init.py /tmp/repo' 2> "$work/err")" \
     || die "no checks profile could be proposed: $(tail -1 "$work/err")"
 fi
-copied="" there="$(admin repo)" || exit 1
+copied="" made="" there="$(admin repo)" || exit 1
 if [ "$there" = missing ] || [ "$there" = "exists -" ]; then
   if [ -n "$proposed" ] && ! grep -qE '^\[\[(fast|types|full)\]\]' <<< "$proposed"; then
     die "no checks were found in $name (no tests, no linter, in Python or Node). Write .swarm/checks.toml — conventions/checks-profile.md says how — commit it, and run this again"
@@ -134,7 +134,7 @@ if [ "$there" = missing ] || [ "$there" = "exists -" ]; then
       -c commit.gpgsign=false -c core.hooksPath=/dev/null \
       commit -qm "The swarm's checks profile" || die "the profile could not be committed"
   fi
-  [ "$there" != missing ] || admin create || exit 1
+  [ "$there" != missing ] || { admin create && made=1; } || exit 1
   # main first and alone: the first branch pushed is the default one
   push "$commit:refs/heads/main"
   push "refs/heads/integration:refs/heads/integration"
@@ -172,6 +172,9 @@ if several && [ -e "$OUT/$(lower "$name")" ]; then
   rm -f "${again:?}"
 fi
 ./scripts/target_build.sh || {
+  # a copy of just now is of no use without an image, and the mended commit would not come into it
+  [ -z "$made" ] || ! admin delete > /dev/null \
+    || say "the copy that was made is taken away again: mend what failed, commit it, and run this again"
   [ "$place" != more ] || die "the target image was not built: $name is not served"
   die "the target image was not built; ${active:-sandbox-repo} stays the active repository"
 }

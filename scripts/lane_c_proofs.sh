@@ -88,13 +88,16 @@ say_what() { # $1 = a module, $2 = its function, $3 = what it does: a task the m
 left_over() { # a copy of $1 in Forgejo that an add-repo left which broke off, and noted nowhere
   (export FORGEJO_REPO="$1" && admin delete > /dev/null) || fail "the copy of $1 is still there"
 }
+MINE="lane-c-one lane-c-alpha lane-c-beta lane-c-app" # what these proofs add, and nothing else goes
 clear() {
   local name last=""
-  for name in $(all_repos); do
-    case "$name" in "$(first_repo)") last="$name" ;; lane-c-*) mk remove-repo NAME="$name" DATA=delete || fail "$name is still there" ;; esac
+  for name in $MINE; do
+    [ -n "$(spelled "$name")" ] || continue
+    if [ "$name" = "$(first_repo)" ]; then last="$name"; continue; fi
+    mk remove-repo NAME="$name" DATA=delete || fail "$name is still there"
   done
-  case "$last" in lane-c-*) mk remove-repo NAME="$last" DATA=delete || fail "$last is still there" ;; esac
-  for name in lane-c-one lane-c-alpha lane-c-beta lane-c-app; do left_over "$name"; done
+  [ -z "$last" ] || mk remove-repo NAME="$last" DATA=delete || fail "$last is still there"
+  for name in $MINE; do left_over "$name"; done
 }
 one_of_mine() { # takes $1 out where an earlier try left it
   [ -z "$(spelled "$1")" ] && [ ! -e "$LOCAL/repos/$1" ] || mk remove-repo NAME="$1" DATA=delete || fail "$1 is still there"
@@ -146,6 +149,7 @@ without_deleted() { # $1 = what `make status` of 4.4 said, without the tasks who
 one_repository() {
   local old="$PLACE/v4.4" task name added
   git cat-file -e "$OF_4_4^{commit}" || fail "the tree of 4.4 is not in this checkout"
+  [ ! -e "$LOCAL/github.env" ] || fail "make github-issues OFF=1 first: this compares the defaults with 4.4"
   clear
   [ -z "$(more_repos)" ] || fail "other repositories are served here: $(more_repos | tr '\n' ' ')"
   [ "$(place_of lane-c-one)" = first ] || fail "$(first_repo) has the first place: this is about a swarm that serves one repository"
@@ -296,20 +300,26 @@ login=""
 host_up() { # tests/git_host.py with a login that is made for this proof
   [ -n "$login" ] || login="dev:$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
   mkdir -p "$PLACE/there/team"
+  ! reach "$PORT" || fail "port $PORT is taken"
   LOGIN="$login" python3 -I tests/git_host.py "$PLACE/there" "$PORT" > "$PLACE/host.log" 2>&1 &
   host=$!
   trap 'kill "$host" 2> /dev/null; rm -f "${PLACE:?}/login"' EXIT
-  for _ in $(seq 50); do reach "$PORT" && return; sleep 0.1; done
+  for _ in $(seq 50); do
+    if reach "$PORT"; then kill -0 "$host" && return; fi
+    sleep 0.1
+  done
   fail "the second git server did not start: $(tail -1 "$PLACE/host.log")"
 }
-with_login() { # this machine's own login: a credential helper of git's, as gh sets one up
+with_login() { # this machine's own login: a credential helper of git's, as gh sets one up, and
+  # no other beside it, which would keep this login for the developer
   printf 'http://%s@127.0.0.1:%s\n' "$login" "$PORT" > "$PLACE/login"
   chmod 600 "$PLACE/login"
-  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0="store --file=$PLACE/login"
+  export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0="" \
+    GIT_CONFIG_KEY_1=credential.helper GIT_CONFIG_VALUE_1="store --file=$PLACE/login"
 }
 push_home() { # $1 = message; what stands in $PLACE/dev goes to the home's main
   { as_user -C "$PLACE/dev" add -A && as_user -C "$PLACE/dev" commit -qm "$1" \
-    && git -C "$PLACE/dev" push -q "$PLACE/there/team/lane-c-app.git" HEAD:main; } || fail "no commit at the home"
+    && as_user -C "$PLACE/dev" push -q "$PLACE/there/team/lane-c-app.git" HEAD:main; } || fail "no commit at the home"
   git -C "$PLACE/dev" rev-parse HEAD
 }
 need_app() {
@@ -325,7 +335,7 @@ private_address() {
   mkdir -p "$PLACE/there/team"
   kit "$PLACE/dev" roman==5.3.post0
   python3 -I -c 'import sys; sys.path.insert(0, "."); from tests.git_host import make; make(sys.argv[1], "lane-c-app")' "$PLACE/there/team" || fail "no home"
-  git -C "$PLACE/dev" push -q "$PLACE/there/team/lane-c-app.git" main || fail "no home"
+  as_user -C "$PLACE/dev" push -q "$PLACE/there/team/lane-c-app.git" main || fail "no home"
   host_up
   echo "== without a login"
   mk add-repo SRC="$src" > "$PLACE/said" 2>&1 && fail "a private repository was read without a login"
@@ -426,7 +436,8 @@ sync() {
     rm -rf "${PLACE:?}/hand"
     mkdir -p "$PLACE/hand"
     cd "$PLACE/hand" || exit 1
-    export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader no_proxy=localhost \
+    export GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=http.extraHeader no_proxy=localhost \
+      GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=commit.gpgsign GIT_CONFIG_VALUE_2=false \
       GIT_AUTHOR_NAME=user GIT_AUTHOR_EMAIL=user@example.invalid GIT_COMMITTER_NAME=user GIT_COMMITTER_EMAIL=user@example.invalid
     GIT_CONFIG_VALUE_0="Authorization: token $(cat "$OLDPWD/$SECRETS/swarm-admin.token")"
     export GIT_CONFIG_VALUE_0
@@ -452,6 +463,8 @@ publish() {
   need_app
   host_up
   with_login
+  there update-ref -d refs/heads/swarm/integration # of an earlier try that broke off
+  rm -rf "${PLACE:?}/other"
   say_what evenness is_even 'is_even(n: int) -> bool' > "$PLACE/app.md"
   copy
   if [ -z "$(git -C "$PLACE/copy" ls-tree origin/integration evenness.py)" ]; then
@@ -484,7 +497,7 @@ publish() {
   echo
   echo "== somebody at the home has added to that branch"
   as_user clone -q -b swarm/integration "$PLACE/there/team/lane-c-app.git" "$PLACE/other" 2> /dev/null \
-    && as_user -C "$PLACE/other" commit -q --allow-empty -m "Mine" && git -C "$PLACE/other" push -q origin HEAD || fail "no commit there"
+    && as_user -C "$PLACE/other" commit -q --allow-empty -m "Mine" && as_user -C "$PLACE/other" push -q origin HEAD || fail "no commit there"
   refs="$(git -C "$PLACE/other" rev-parse HEAD)"
   rm -rf "${PLACE:?}/other"
   merged_by_bot
@@ -528,10 +541,13 @@ run() { # $1 = name; ends with PROOF: PASS | FAIL
   echo "== commit $(git rev-parse HEAD), $(date -u +%FT%TZ)"
   if ("${1//-/_}"); then echo "PROOF: PASS"; else echo "PROOF: FAIL"; return 1; fi
 }
-logged_run() { # what it printed, without this machine's folder
-  local rc
+logged_run() { # what it printed, without this machine's folders, its name and its proxy
+  local rc host
   mkdir -p "$LOOP/proofs"
-  run "$1" 2>&1 | sed -u "s#$(pwd -P)#<swarm>#g" | tee "$LOOP/proofs/$1.log"
+  host="$(uname -n)"
+  [ "${#host}" -gt 3 ] || host="<machine>"
+  run "$1" 2>&1 | sed -u -e "s#$(pwd -P)#<swarm>#g" -e "s#$HOME/#<home>/#g" -e "s#$host#<machine>#g" \
+    -e 's#\( through \)[a-z0-9]*://[^ ]*#\1<a proxy>#g' | tee "$LOOP/proofs/$1.log"
   rc="${PIPESTATUS[0]}"
   if grep -qFf <(cat "$SECRETS"/* 2> /dev/null | grep -E '.{8,}') "$LOOP/proofs/$1.log"; then
     rm -f "${LOOP:?}/proofs/$1.log"
@@ -545,7 +561,7 @@ case "${1:-}" in
     worst=0
     for name in "$@"; do
       title="$(evidence "$name")" || exit 2
-      ./scripts/finish_record.sh "$LOOP/product-evidence.tsv" "$title" -- "$0" logged "$name" || worst=1
+      ./scripts/finish_record.sh "$LOOP/product-evidence.tsv" "$title" -- ./scripts/lane_c_proofs.sh logged "$name" || worst=1
     done
     exit "$worst" ;;
   # exit: this file may have been changed meanwhile, and bash would go on reading in it

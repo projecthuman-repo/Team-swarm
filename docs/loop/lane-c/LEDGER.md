@@ -31,6 +31,7 @@ of 4.4 is removed. Lane A folds it into `docs/loop/LEDGER.md`.
 | `make dlq-replay` gives a task back to the repository its row names, and refuses one that is not served | extended | C1 — `SWARM_REPOS` unset: as 4.4 |
 | `make add-repo` starts a running chat container anew when the first repository changes, as it does the engines | extended | C1 |
 | `make start`: a further repository whose image or local check fails has no containers and is named by `status` and `repos`; the first one's failure ends the command as in 4.4 | generated (new) | C1 |
+| `make add-repo` takes a copy that it made in this very run away again when no image can be made for it, so that the next run takes the mended commit | repaired | C1 — a copy that was there before stays: as 4.4 |
 | `make add-repo`: when the target image does not start at all, it says so instead of calling the base red | repaired | C1 |
 | `SWARM_REPOS_AT_ONCE`, `SWARM_REPO_WORKERS` (a user's), `SWARM_REPO_KEY`, `SWARM_REPOS` (set by the scripts) | generated (new) | C1 — `.env.example` |
 | `make add-repo SRC=<address>` reads a private repository, by http(s) or SSH, with this machine's own git or `gh` login | extended | C2 — a public one is read without a login, as in 4.4 |
@@ -60,3 +61,48 @@ of 4.4 is removed. Lane A folds it into `docs/loop/LEDGER.md`.
 | `make clean` leaves the volume `swarm-selftest-lock` alone, by which one self-test runs at a time | extended | C5 — there is none unless `make selftest` runs: as 4.4 |
 | `make report`; `scripts/report.sh`, `deploy/.local/report.txt` | generated (new) | C5 |
 | `make conformance [KIND=] [NAME=]`; `scripts/conformance.py`, `conventions/extensions.d/lane-c.toml` and `task-source.github.json`, `docs/EXTENDING.md`, `tests/test_lane_c_contracts.py`, `tests/test_lane_c_conformance.py` | generated (new) | C6 — reads and runs checks, changes nothing |
+
+## For the lanes that merge this
+
+**Lane A.**
+- `docs/REPOSITORIES.md`, `docs/GITHUB.md` and `docs/EXTENDING.md` are new. In `docs/USER_GUIDE.md`
+  the section on `make add-repo` still says "or a public URL" and that a repository takes the place
+  of the one before; `README.md` line 26 says "or a public URL" too.
+- `docs/TROUBLESHOOTING.md`, the row `cannot clone … without a credential`: that message is gone.
+  Now it reads `cannot read … with this machine's own git or gh login`, with the reason git gave.
+- `scripts/help.sh` and the last line of the `Makefile` are changes every lane may have made.
+  `scripts/clean.sh` has one line of this lane's (the volume `swarm-selftest-lock`).
+- Faults of 4.4 that are repaired here, for the release notes: `make ingest` and `make escalation`
+  always served `swarm/sandbox-repo`; the issue of a failed task was opened in the active repository
+  instead of its own; the bot could merge into `main` through Forgejo's API, by itself, through the
+  checker, or by turning a pull request's base or renaming a branch; a `tier:` label with a space
+  stopped the relay; commands on the machine itself did not read `FORGEJO_OWNER` of `deploy/.env`;
+  a task's own pull request could pass as its triage issue.
+- Seen in 4.4 and left alone: `scripts/images.sh models` says "as recorded" for a line of
+  `deploy/models.lock` that has a space where the tab belongs (a verify step, not this lane's to
+  edit); some scripts look containers up by a part of their name (`ps -qf name=postgres`:
+  `forgejo_provision.sh`, `model_server.sh`, the smokes, the Makefile's `migrate`), which finds
+  another project's as well; the copy that the self-test runs asks by compose's labels instead.
+
+**Lane B.** The opt-in engines and `deploy/k8s/` serve the first repository only. The sections of
+`docs/EXTENDING.md` on engines, routes and providers say what 4.4 has; yours to complete.
+
+**Lane D.** `scripts/target_build.sh` takes `TARGET_BRANCH` and `TARGET_COMMIT`, and a second tree beside
+the first for the caches of `integration`. The checker looks for the dependencies of the merge's own
+lockfiles (`agent/merged_lockfiles.py`). The sections of `docs/EXTENDING.md` on toolchains, services
+and check stages say what 4.4 has; yours to complete.
+
+**Lanes B and D.** `make conformance` refuses a file of `conventions/extensions.d/` with other
+top-level keys or without an `[[extension]]`, an option after `make` in a `check`, and a word there
+that is no make target.
+
+**Lane G.** Nothing here has met the real GitHub. With a private test repository of yours, after
+`make start` and `gh auth login`:
+1. `make add-repo SRC=https://github.com/<owner>/<repository>`, then the same by its SSH address with
+   another `NAME=`: both read it, and `grep -r <the token> deploy/` finds nothing.
+2. A new commit there, then `make sync REPO=<name>`: it is on `main` and, after the check, on `integration`.
+3. `make task REPO=<name> TITLE="…"` to its merge, then `make publish REPO=<name>`: a branch
+   `swarm/integration` and one pull request there; its default branch is as it was.
+4. `make github-issues` with the fine-grained token that `docs/GITHUB.md` describes, an issue there with the label `swarm-ready` and a role's
+   label: it becomes a task within a minute or so, and one comment tells how it went, with the pull
+   request's address. `make github-issues OFF=1` ends it, and the token is gone from OpenBao.

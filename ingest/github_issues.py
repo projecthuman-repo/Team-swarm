@@ -175,8 +175,11 @@ def as_issue(home: str, it: dict) -> dict:
     return {
         "number": it["number"], "title": as_shown.shown(it["title"]),
         "body": as_shown.markdown(it.get("body_html")),
+        # what others mean something else by there: `bug` wants a test that fails first,
+        # `swarm-tests-change` lets existing tests be changed, `tier:` says what it may cost
         "labels": [{"name": name.lower()} for name in names
-                   if not name.lower().startswith("tier:")],
+                   if name.lower() in ("swarm-ready", "swarm-hard")
+                   or name.lower().startswith("role:")],
         "ext_id": f"{PLACE}:{home.lower()}#{it['number']}",
     }  # fmt: skip
 

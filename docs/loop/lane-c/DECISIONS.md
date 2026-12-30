@@ -50,7 +50,8 @@ defines the checks, and never into `main`: 4.4's rule for that branch refuses pu
 says nothing of who may merge there, so the server now has a hook that refuses the bot both
 (`deploy/forgejo/pre-receive-swarm-human.sh`). A bot account per repository would not close
 the rest while the token of OpenBao is one for all. So: repositories whose code may not know of each
-other do not belong on one swarm; `SWARM_REPOS_AT_ONCE=0` gives 4.4's reach back.
+other do not belong on one swarm. `SWARM_REPOS_AT_ONCE=0` gives 4.4's reach back, where the copies
+of before stay readable as well: only `make remove-repo DATA=delete` takes one away.
 
 **The message says where it belongs.** `Task.repo` (16, `owner/name`) and `Task.queue`
 (17, the key; empty for the first repository). The subject is
@@ -360,8 +361,9 @@ by opening them come along, because a task may need them: the address behind a l
 stands folded in `<details>`, and the source of a diagram or a formula. Of an image it says only
 that there is one: no agent can fetch it, and its address and its words are not on the page. An
 issue that cannot be read holds up no other. A server that does not give the HTML is not read. Of the labels, `swarm-ready`, the
-role's label and `swarm-hard` count; a `tier:` label does not, because it chooses what a task
-may cost, and that is said here and not there. One home belongs to one swarm: two that read
+role's label and `swarm-hard` count and no other is passed on: a `tier:` label chooses what a task
+may cost, `swarm-tests-change` lets it change existing tests, and `bug` asks for a test that fails
+first, which is said here and not there. One home belongs to one swarm: two that read
 the same one would both do its issues.
 
 **Who may give a task**: GitHub lets only people with triage rights label an issue. An issue
