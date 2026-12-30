@@ -182,9 +182,6 @@ logged swarm compose "--profile swarm up -d --no-deps --build relay agent-backen
 # the opt-in engines read the same settings
 if running mini-engine; then logged engines make --no-print-directory engines; fi
 if running codex-engine; then logged codex make --no-print-directory codex-engine; fi
-for role in backend frontend review triage; do # lane B: the agents of the api tier
-  ! running "api-agent-$role" || { ./scripts/api_tier.sh renew || exit 1; break; }
-done
 
 echo
 echo "the active repository is $FORGEJO_OWNER/$name: http://localhost:3000/$FORGEJO_OWNER/$name"

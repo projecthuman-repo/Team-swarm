@@ -123,7 +123,4 @@ target_tag() { # the image name of a repository: lower case, single separators; 
 compose() { make --no-print-directory compose ARGS="$*"; }
 # scripts/forgejo_admin.py as Forgejo's administrator, whose token goes in on
 # standard input
-admin() ( # a subshell: what is added to IN_ENV is gone after it
-  IN_ENV+=(-e "HOSTED_ENGINES=$(chosen HOSTED_ENGINES)") # lane B: their labels (engine:claude, engine:codex)
-  in_image "$AGENT_TAG" python scripts/forgejo_admin.py "$@" < "$SECRETS/swarm-admin.token"
-)
+admin() { in_image "$AGENT_TAG" python scripts/forgejo_admin.py "$@" < "$SECRETS/swarm-admin.token"; }

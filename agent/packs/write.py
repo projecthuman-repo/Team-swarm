@@ -27,7 +27,6 @@ import tomllib
 import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from urllib.parse import urlsplit
 
 import asyncpg
 import requests
@@ -227,20 +226,15 @@ prompt is small (a file or two and their tests), says exactly which files and na
 its own. Each builds on the ones before it, which are merged by then. Take only what the plan asks
 for."""
 FIRST = """First the outline: the decisions this pack takes and its prompts in order, at most
-{most}: one prompt for each step of the plan, more only where a step is more than one pull
-request. A test belongs to the prompt whose change it tests, never to a prompt of its own. A
-decision is a choice between ways to build it that later work has to follow, as a title without a
-number; what the plan tells to build is none. When the pack takes none, the list is empty. What is
-among the rules below is decided already: it is not listed again, the prompts name its ID."""
+{most}. A decision is a title without a number. When the pack takes none, the list is empty. What
+is among the rules below is decided already: it is not listed again, the prompts name its ID."""
 THEN = """Now the prompts of this outline, in this order, every section of each:
 {prompts}
 
 {adrs}
 
 Constraints are IDs and nothing else; none when no rule binds the prompt. Tests are exact names in
-this repository's own way of naming them; every test a prompt names is written in that prompt. The
-checklist is about the repository when the pack is done, not about how the pack is written: which
-tests pass and which files are there, each in backticks."""
+this repository's own way of naming them; every test a prompt names is written in that prompt."""
 ADRS = """This pack assigns these ADR numbers; each is a constraint of the prompt that writes it
 down (docs/adr/<number>-<name>.md) and of those that follow it:
 """
@@ -270,24 +264,15 @@ def _asked(what: str, spec: str, around: Setting) -> str:
     return "\n\n".join([HOW, what, _seen(around, spec), f"# The plan\n\n{spec}"])
 
 
-_ID_FIRST = re.compile(rf"^(?:{ID.pattern}|ADR ?\d+)\s*[:.—–-]*\s*")
-_ADR_FIRST = re.compile(r"^ADR[- ]?(\d+(?:-\d+)?)\s*(?::\s*|[.—–-]+\s+|$)")
-
-
 def outline(spec: str, around: Setting, ask: Ask, wrong: str = "") -> dict:
     """`wrong`: what was wrong with the answer before this one."""
     said = ask(_asked(FIRST.format(most=MOST_PROMPTS), spec, around) + wrong, OUTLINE)
     if misfits := _misfits(said, OUTLINE, "the answer"):
         raise Unread("; ".join(misfits[:10]))
     prompts: list[dict] = []
-    ruled = {id_key(name) for name, _, _ in around.rules}
     for p in filter(None, _list(said.get("prompts"))):
         objective = _line(p.get("objective"))
-        title = _line(p.get("title"))
-        # a small writer numbers its prompts as decisions: ADR-0002 is none of the repository's
-        if (number := _ADR_FIRST.match(title)) and id_key(f"ADR-{number[1]}") not in ruled:
-            title = title[number.end() :] or ("" if objective else title)
-        prompt = {"title": title or objective[:80], "objective": objective}
+        prompt = {"title": _line(p.get("title")) or objective[:80], "objective": objective}
         if prompt["title"] and prompt not in prompts:
             prompts.append(prompt)
     if not prompts:
@@ -304,7 +289,7 @@ def outline(spec: str, around: Setting, ask: Ask, wrong: str = "") -> dict:
             decided.append(known)
             left.append(f"left out, {known} says it already: {decision}")
         else:
-            titles.append(_ID_FIRST.sub("", decision))
+            titles.append(re.sub(rf"^(?:{ID.pattern}|ADR ?\d+)\s*[:.—–-]*\s*", "", decision))
     adrs = {f"ADR-{around.adr + i:04d}": title
             for i, title in enumerate(dict.fromkeys(filter(None, titles)))}  # fmt: skip
     title = _line(said.get("title")) or around.program
@@ -515,10 +500,8 @@ def rendered(plan: dict, said: dict, around: Setting) -> str:
             "### Out-of-scope", "", _items(prompt.get("out_of_scope")), "",
             "### Idempotency Note", "", _prose(prompt.get("idempotency")), "",
         ]  # fmt: skip
-    stop = _prose(said.get("stop"))
     out += ["## Pack Completion Checklist", "", _items(said.get("checklist"), "- [ ] "), "",
-            "## STOP gate", "", stop if _bare(stop).strip(" .").lower() not in ("", "none", "n/a")
-            else "A person reads what was merged.",
+            "## STOP gate", "", _prose(said.get("stop")) or "A person reads what was merged.",
             ""]  # fmt: skip
     # half of a character, which JSON can spell, is no text
     return "\n".join(out).encode("utf-8", "replace").decode()
@@ -569,7 +552,7 @@ def misread(plan: dict, said: dict, pack: Pack) -> list[str]:
 def found_by_check(name: str, text: str, around: Setting) -> tuple[Pack, list[str]]:
     """The draft as `make pack-check` sees it with the program's earlier packs."""
     pack = forms.read(name, text)
-    program.check([*around.earlier, pack], around.repository, every=True)
+    program.check([*around.earlier, pack], around.repository)
     lines = text.splitlines()
     found = []
     for problem in sorted(pack.problems, key=lambda p: p.line):
@@ -715,9 +698,9 @@ def _plain(schema):
 
 
 def _chat(base: str, model: str, key: str = "", hosted: bool = False,
-          window: Callable[[], int] = lambda: 0, more: dict | None = None) -> Ask:  # fmt: skip
+          window: Callable[[], int] = lambda: 0) -> Ask:  # fmt: skip
     """`window`: how many tokens the model has for question and answer together, asked when
-    it has answered; 0: not known. `more`: what else its server is told."""
+    it has answered; 0: not known."""
     headers = {"Authorization": f"Bearer {key}"} if key not in ("", "none") else {}
     larger = "" if hosted else "a larger window (OLLAMA_CONTEXT_LENGTH in deploy/.env) or "
 
@@ -727,18 +710,11 @@ def _chat(base: str, model: str, key: str = "", hosted: bool = False,
             resp = requests.post(f"{base.rstrip('/')}/chat/completions", headers=headers, json={
                 "model": model, "messages": [{"role": "user", "content": prompt}],
                 "response_format": {"type": "json_schema", "json_schema": form},
-                **({} if hosted else {"temperature": 0.2}), **(more or {}),
+                **({} if hosted else {"temperature": 0.2}),
             }, timeout=TIMEOUT_S)  # fmt: skip
             if not resp.ok:
                 raise NoDraft(f"{model} did not answer ({resp.status_code}): {resp.text[:300]}")
-            try:
-                said = resp.json()
-            except ValueError:  # whatever answers there, it is no model server
-                at = urlsplit(resp.url)  # without a user, a password or a key in its path
-                raise NoDraft(
-                    f"{model} did not answer: {at.hostname}:{at.port or at.scheme} sent no JSON "
-                    f"({resp.status_code}): {resp.text[:300]!r}"
-                ) from None
+            said = resp.json()
             choice, usage = said["choices"][0], said.get("usage") or {}
             read, wrote = (usage.get(f"{k}_tokens") or 0 for k in ("prompt", "completion"))
             text = choice["message"]["content"] or ""
@@ -788,11 +764,8 @@ def local() -> tuple[str, Ask]:
 
     base, model = verifier.agent_endpoint()
     ollama = (os.environ.get("AIDER_MODEL") or verifier.AGENT_MODEL_DEFAULT).startswith("ollama")
-    # Ollama holds an answer to its form only after the model has thought aloud, and a small
-    # one thinks in circles for an hour (measured: 32 minutes without an end, 59 seconds so)
     return model, _chat(base, model, os.environ.get("OPENAI_API_KEY", ""),
-                        window=lambda: _window(model) if ollama else 0,
-                        more={"reasoning_effort": "none"} if ollama else None)  # fmt: skip
+                        window=lambda: _window(model) if ollama else 0)  # fmt: skip
 
 
 def gateway() -> tuple[str, Ask] | None:

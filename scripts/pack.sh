@@ -39,7 +39,7 @@ pack_files() {
           *) FILES+=("$name") ;;
         esac
       done \
-        < <(find -L "${name%/}/" -maxdepth 1 \( -type f -o -type l \) \( -iname '*.md' -o -iname '*.markdown' \) ! -name '.*' | LC_ALL=C sort)
+        < <(find -L "${name%/}/" -maxdepth 1 \( -type f -o -type l \) \( -name '*.md' -o -name '*.markdown' \) ! -name '.*' | LC_ALL=C sort)
     elif [ -f "$name" ] && [ -r "$name" ]; then FILES+=("$name")
     else die "FILE=$name: no such file"; fi
   done
@@ -136,19 +136,6 @@ hosted_writer() {
     fi
   done
 }
-# An hour's work of the model ends with the command. A signal to make or to this script alone
-# does not reach the container, and one that does is not heard by a Python that is the first
-# process there: hence this, and --init
-stop_writer() {
-  local i=0 # one that is being made just now has no name yet
-  while [ ! -s "$TMP/writer" ] && [ $i -lt 60 ] &&
-    { [ $i -lt 3 ] || kill -0 "${WRITER:-none}" 2> /dev/null; }; do
-    sleep 1
-    i=$((i + 1))
-  done
-  [ ! -s "$TMP/writer" ] || "$RUNTIME" rm -f "$(cat "$TMP/writer")" > /dev/null 2>&1
-  exit 143
-}
 # The writer of `make pack-write` -> $1; its status is that of `python -m agent.packs write`.
 # In the image, with what the agents ask their model with; a hosted engine runs on this
 # machine, and reads a copy of the repository's files that is made for it
@@ -178,15 +165,12 @@ writing() {
   fi
   # an Ollama of this machine's own is not started with that setting
   [ "$(chosen MODEL_SERVER)" = host ] || window="$(chosen OLLAMA_CONTEXT_LENGTH)"
-  trap stop_writer INT TERM HUP
-  IN_ENV=(--init --cidfile "$TMP/writer" -e PACK_FILES -e PACK_REPO_NAME -e "AIDER_MODEL=$(agents_model)"
+  IN_ENV=(-e PACK_FILES -e PACK_REPO_NAME -e "AIDER_MODEL=$(agents_model)"
     -e OLLAMA_API_BASE=http://ollama:11434 -e "OLLAMA_CONTEXT_LENGTH=$window"
     -e GATEWAY_URL=http://litellm:4000/v1
     -e "HEADROOM_ENABLED=$(chosen HEADROOM_ENABLED)" -e "FORGEJO_BASE_BRANCH=$(base_branch)")
   in_image "$AGENT_TAG" python -m agent.packs write ${where:+"$where"} \
-    "--engine=${ENGINE_GIVEN:-}" < "$TMP/in" > "$1" &
-  WRITER=$!
-  wait "$WRITER" # a signal is heard while it waits, not while a command runs
+    "--engine=${ENGINE_GIVEN:-}" < "$TMP/in" > "$1"
 }
 
 case "$command" in
