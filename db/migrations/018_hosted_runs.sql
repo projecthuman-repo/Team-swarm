@@ -13,8 +13,18 @@ CREATE TABLE IF NOT EXISTS hosted_runs (
   tokens_in    bigint,
   tokens_out   bigint,
   turns        int,
-  outcome      text,                               -- ok|failed|stopped: <limit>
+  outcome      text,                               -- ok|failed|stopped: <limit>|stopped with its lane
   started_at   timestamptz NOT NULL DEFAULT now(),
   finished_at  timestamptz
 );
 CREATE INDEX IF NOT EXISTS hosted_runs_task_idx ON hosted_runs (task_id);
+-- The engine lanes that run (`make engine-lane`), for `make status`: a lane writes its row
+-- every few seconds and removes it when it is stopped.
+CREATE TABLE IF NOT EXISTS hosted_lanes (
+  lane_id    text PRIMARY KEY,                    -- the claimed_by of its tasks
+  engine     text NOT NULL,                       -- claude|codex
+  mode       text NOT NULL,                       -- login|key
+  waiting    text,                                -- why it takes no task now; NULL: it does
+  started_at timestamptz NOT NULL DEFAULT now(),
+  beat_at    timestamptz NOT NULL DEFAULT now()
+);

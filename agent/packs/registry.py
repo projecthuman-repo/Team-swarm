@@ -580,7 +580,8 @@ def _front(lines: list[str]) -> tuple[dict, int]:
         for i in range(1, min(len(lines), 200)):
             if lines[i].rstrip() == "---":
                 try:
-                    front = yaml.load("\n".join(lines[1:i]), yaml.BaseLoader)
+                    text = "\n".join(lines[1:i])
+                    front = yaml.load(text, yaml.BaseLoader)  # nosec B506 - builds text only
                 except yaml.YAMLError:
                     front = None
                 return (front if isinstance(front, dict) else {}), i + 1

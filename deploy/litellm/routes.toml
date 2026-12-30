@@ -1,0 +1,45 @@
+# The hosted routes of the model gateway, in the order they are tried. Every one is off
+# until the machine's owner turns it on, with two things:
+#   - its key in OpenBao, at secret/data/swarm/hosted-<provider>, field `api_key`
+#   - a cap above zero in HOSTED_ROUTE_CAPS (deploy/.env or the shell), in US dollars
+#     for all requests together: HOSTED_ROUTE_CAPS=anthropic=5,openai=2.50
+# and then `make litellm-routes`. A cap is never written here: a change to the repository
+# must not be able to spend.
+#
+# One table per route:
+#   name               lower case; what HOSTED_ROUTE_CAPS and REVIEW_ROUTE call it
+#   provider           names the key's place in OpenBao
+#   model              LiteLLM's name: <LiteLLM's provider>/<the provider's model>
+#   api_base           only for an address LiteLLM does not know
+#   uses               "api": tasks labelled tier:api; "review": REVIEW_ROUTE
+#   input_usd_per_mtok, output_usd_per_mtok
+#                      the most a million tokens can cost, with every surcharge the
+#                      account may have. What is held for a request and what it is charged
+#                      are both counted with them: too low a price breaks the cap, and the
+#                      spending shown is never less than the provider's bill
+#   max_input_bytes    a longer request goes to the next route (a token is at least a byte)
+#   max_output_tokens  asked for when a request names no limit, and never passed
+#
+# Prices and models as of 2026-12: look them up again before a route is turned on.
+
+[[route]]
+name = "anthropic"
+provider = "anthropic"
+# Anthropic keeps what is sent to this model for 30 days; an organisation with zero data
+# retention is refused and takes anthropic/claude-opus-5-5 (same prices).
+model = "anthropic/claude-opus-5-6"
+uses = ["api", "review"]
+input_usd_per_mtok = 4.40 # 4.00, and a tenth more where inference is bound to the US
+output_usd_per_mtok = 22.00 # 20.00, and the same tenth
+max_input_bytes = 2000000
+max_output_tokens = 32000
+
+[[route]]
+name = "openai"
+provider = "openai"
+model = "openai/gpt-6.2-sol"
+uses = ["api", "review"]
+input_usd_per_mtok = 2.75 # 2.00; 2.50 when written to the cache; a tenth more by region
+output_usd_per_mtok = 11.00 # 10.00, and the same tenth
+max_input_bytes = 272000 # above 272,000 tokens every price is higher
+max_output_tokens = 32000

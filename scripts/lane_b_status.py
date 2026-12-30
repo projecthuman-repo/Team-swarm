@@ -15,7 +15,7 @@ import asyncpg
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgres://postgres:dev@postgres:5432/swarm")
-PARTS = ("agent.packs.status", "agent.hosted.status")
+PARTS = ("agent.packs.status", "agent.hosted.status", "agent.hosted.routes_status")
 
 
 async def lines(conn) -> list[str]:

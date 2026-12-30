@@ -24,6 +24,9 @@ answered line by line, the last one `verdict: green` or `verdict: red`:
   6. when the job has reported green, a pull request of the bot is merged
      (SWARM_AUTO_MERGE=0: not; anybody else's waits for them)
 One check, and its merge, at a time: the next one sees the new `integration`.
+
+What the prompt of a pack names is looked at as well, and `POST /accept` asks the same of
+the tip of `integration`: agent/ci_acceptance.py.
 """
 
 from __future__ import annotations
@@ -42,6 +45,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import requests
+
+from agent import ci_acceptance
 
 log = logging.getLogger("ci-checker")
 
@@ -133,6 +138,8 @@ def in_the_sandbox(bundle: dict, say) -> dict:
     with conn, open(bundle["path"], "rb") as f:
         request = {"base": bundle["base"], "head": bundle["head"],
                    "size": os.path.getsize(bundle["path"])}  # fmt: skip
+        if "accept" in bundle:  # lane B: B3
+            request["accept"] = bundle["accept"]
         conn.settimeout(600)
         conn.sendall(json.dumps(request).encode() + b"\n")
         conn.sendfile(f)
@@ -149,7 +156,10 @@ def in_the_sandbox(bundle: dict, say) -> dict:
                     # not ended by us: the container is another's. It stays busy, and
                     # so does this checker's next connection attempt
                     raise NotChecked(f"no result after {spent} s") from None
-                say(f"the checks run ({spent} s)")
+                try:
+                    say(f"the checks run ({spent} s)")
+                except OSError:
+                    pass  # lane B: B3, whoever asked is gone: the sandbox works on, so wait
                 continue
             if not data:
                 break
@@ -208,6 +218,7 @@ def check(number: int, say) -> str | None:
             )
         head = pull["head"]["sha"]
         say(f"pull request {number}: {head} into {BASE}")
+        names = ci_acceptance.held_to(pull, sys.modules[__name__], say)  # lane B: B3
         with tempfile.TemporaryDirectory(prefix="check-") as work:
             tip, bundle = merged_bundle(work, number, head)
             if bundle == {}:
@@ -217,7 +228,8 @@ def check(number: int, say) -> str | None:
                           "stages": {}, "output": ""}  # fmt: skip
             else:
                 say(f"on the merge with {BASE} at {tip}")
-                result = in_the_sandbox(bundle, say)
+                # lane B: B3, in_the_sandbox() with the names
+                result = ci_acceptance.judged(sys.modules[__name__], bundle, names, say)
         for line in str(result["output"]).splitlines():
             say(line)
         said = summary(result, time.monotonic() - started)
@@ -227,7 +239,7 @@ def check(number: int, say) -> str | None:
         if now["state"] != "open" or now["head"]["sha"] != head or moved != tip:
             say(f"the pull request or {BASE} moved meanwhile: again")
             continue
-        body = said
+        body = said + ci_acceptance.listed(result)  # lane B: B3
         if not result["green"]:
             body += "\n\n```\n" + str(result["output"])[-3000:].replace("```", "'''") + "\n```"
         api("POST", f"/pulls/{number}/reviews", json={
@@ -272,6 +284,9 @@ class Handler(BaseHTTPRequestHandler):
                 merge(number, head)
         finally:
             _one_at_a_time.release()
+
+    def do_POST(self) -> None:  # noqa: N802 - lane B: B3
+        ci_acceptance.answer(self, sys.modules[__name__])
 
     def log_message(self, fmt: str, *args) -> None:
         log.info(fmt, *args)
