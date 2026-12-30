@@ -42,19 +42,23 @@ The whole path, step by step: `docs/USER_GUIDE.md`. What is new since 4.3, item 
 
 ## The model's first numbers
 
-Ten small tasks, one run each, on 2026-12-22, before 4.4: Ornith 9B at 4 bits on 4
-processors, about 40 tokens read and 3 written a second, every setting at its default.
+Ten small tasks, one run each, Ornith 9B at 4 bits on 4 processors, about 40 tokens read and 3
+written a second, every setting at its default. Once before 4.4 and twice with 4.4.0's code, on
+two machines of the same kind.
 
-| Result | Tasks |
-|---|---|
-| passed the checks at the first try | 2 |
-| passed after a repair | 1 |
-| cut off by the limit of 30 minutes for one run of the model | 3 |
-| red after two repairs | 3 |
-| declined by the swarm as too vague | 1 |
+| Result | 2026-12-22, before | 2026-12-30, 4.4.0 | 2026-12-30, 4.4.0, second machine |
+|---|---|---|---|
+| passed the checks at the first try | 2 | 4 | 4 |
+| passed after a repair | 1 | 1 | 3 |
+| cut off by the limit of 30 minutes for one run of the model | 3 | 3 | 1 |
+| red after two repairs | 3 | 1 | 2 |
+| declined by the swarm as too vague | 1 | 1 | 0 |
+| hours in all | 4.9 | 4.1 | 4.4 |
 
-The ten took 4 hours and 55 minutes. Ten single runs say how it went that day, not how good the
-model is. The numbers behind the table: `eval/reports/smoke/2026-12-22/`, `docs/loop/HOST.md`.
+The two runs of 4.4.0 have the same code and still differ in five of the ten tasks. So the
+table says how it went on those days, not how good the model is, nor that 4.4.0 is better than
+what came before. `make start` sets a longer limit than 30 minutes on a machine like this; these runs
+did not use it. The numbers behind the table: `eval/reports/smoke/side-by-side.md`.
 
 ## Upgrading from 4.1 or 4.3
 

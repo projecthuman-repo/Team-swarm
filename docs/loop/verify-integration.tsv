@@ -1,5 +1,4 @@
 # name	result	commit	seconds	utc
-Q13 the baseline on the smoke pack, one run: the environment record (capacity, ollama show, engine versions) and the smoke runner under today's defaults	PASS	6f06a253ab2680730878c9e86e869825809e78f3	17730	2026-12-22T17:43:05Z
 L0.1 footprint (wheels + images + disk + SLA latency)	PASS	f9aa69a6c671ac380285f1d8c8698047ac4f49fa	121	2026-12-30T04:10:26Z
 L0.2/L0.4/L1.4/R1 images build within size targets	PASS	f9aa69a6c671ac380285f1d8c8698047ac4f49fa	23	2026-12-30T04:10:49Z
 R1 Headroom proxy image starts: /health 200	PASS	f9aa69a6c671ac380285f1d8c8698047ac4f49fa	7	2026-12-30T04:10:56Z
@@ -20,3 +19,4 @@ R15 the escalation lane's sealed gate: a patch whose test opens a socket and loo
 R11/R15 v4.2 real escalation run, the gate sealed in a container: staged hand-off -> lane -> gate -> feature/* branch (SKIP unless ROUTE_API_FALLBACK=1 and the Claude key lease succeeds; needs the spine with the relay and Forgejo)	SKIP	f9aa69a6c671ac380285f1d8c8698047ac4f49fa	0	2026-12-30T05:57:30Z
 Q8 target image for the TypeScript fixture builds; a scripted task passes fast, types (tsc --noEmit) and full (node --test) inside it with --network none	PASS	f9aa69a6c671ac380285f1d8c8698047ac4f49fa	12	2026-12-30T05:57:42Z
 Q12 engine image for mini-swe-agent builds; inside it (--network none, read-only) the swarm's invocation completes a task against a scripted model on loopback; ENGINE=openhands refuses to build	PASS	f9aa69a6c671ac380285f1d8c8698047ac4f49fa	35	2026-12-30T05:58:17Z
+Q13 the baseline on the smoke pack, one run: the environment record (capacity, ollama show, engine versions) and the smoke runner under today's defaults	PASS	51939f92cafebcd90847e9770518a45202328731	14779	2026-12-30T10:25:02Z
