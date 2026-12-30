@@ -153,8 +153,9 @@ case "$what" in
     given="${AGENT_IMAGE:-}"
     use_repo
     key="$(repo_key)"
-    if [ -n "$key" ]; then given="$(repo_image "$(active_repo)")"; fi
-    echo "FORGEJO_REPO=$(active_repo) FORGEJO_OWNER=$(active_owner) SWARM_REPO_KEY=$key AGENT_IMAGE=${given:-$(env_value AGENT_IMAGE)}" ;;
+    # its own, the first one's too: deploy/.env may have another one's
+    if [ -n "$key" ] || { [ -z "$given" ] && [ -n "$(env_value AGENT_IMAGE)" ]; }; then given="$(repo_image "$(active_repo)")"; fi
+    echo "FORGEJO_REPO=$(active_repo) FORGEJO_OWNER=$(active_owner) SWARM_REPO_KEY=$key AGENT_IMAGE=$given" ;;
   first)
     # compose takes the shell's name as it is, for containers that read the first one's queues
     if several && [ -n "$given" ] && [ "$(lower "$given")" != "$(lower "$(first_named)")" ]; then

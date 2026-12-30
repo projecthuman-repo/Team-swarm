@@ -15,7 +15,7 @@ from tests.test_p1_commands import DOCKER, SPINE, Tree
 from tests.test_r19_agent_limits import compose_cli
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-MINE = ("repos_lib", "repos", "forgejo_gates")
+MINE = ("repos_lib", "source_lib", "repos", "forgejo_gates")
 PARTS = ("agent", "actions-runner", "gate-checker", "gate-sandbox")
 # what the stub of 4.4's tests answers, and: the words `busy <name>` (tasks of that
 # repository are under way) and `has <container service>`
@@ -47,6 +47,9 @@ EXTRA = r"""
   "volume inspect deploy_repo-"*) exit 0 ;;
   "image inspect swarm-target-"*) all="$*"; is "no ${all##* }" && exit 1; exit 0 ;;
   run*test\ -f\ agent/repos.py) is "images of 4.4" && exit 1; exit 0 ;;
+  compose*"up -d --no-deps postgres") echo "$*" >> "$STUB/calls"
+    is "no database" || echo "up postgres" >> "$STUB/state" ;;
+  exec*pg_isready*) is "up postgres"; exit ;;
   compose*"--profile swarm up"*) echo "ENV $FORGEJO_REPO $AGENT_IMAGE" >> "$STUB/calls" ;;
 """
 
@@ -486,9 +489,49 @@ def test_the_agents_are_not_taken_from_tasks_that_wait_for_them(tree):
     assert r.returncode == 1 and "FORGEJO_REPO=old make start, or wait" in r.stderr
     assert tree.local("first-repo") == "old\n"
     assert "2 task(s) on old" in tree.refused("swarm")
-    tree.also("x")  # one of a further repository holds nobody up
+    # after `make stop` or a start of the machine nobody can be asked before it runs again
+    awake = (tree.stub / "state").read_text()
+    tree.state(awake.replace("up postgres\n", ""))
+    assert "2 task(s) on old" in tree.refused("swarm") and tree.local("first-repo") == "old\n"
+    assert "up -d --no-deps postgres" in tree.calls()
+    tree.state(awake.replace("up postgres\n", "") + "no database\n")
+    (tree.stub / "sleep").write_text("#!/bin/bash\n")
+    (tree.stub / "sleep").chmod(0o755)
+    assert "does not answer" in tree.refused("swarm") and tree.local("first-repo") == "old\n"
+    tree.state(awake)
+    # one of a further repository holds nobody up
     tree.state((tree.stub / "state").read_text().replace("busy old", "busy Lib.x"))
     assert tree.make("swarm").returncode == 0 and tree.local("first-repo") == "app\n"
+
+
+def test_a_further_one_does_not_become_the_first_while_its_tasks_wait(tree):
+    """They are in queues of its own, which the four agents do not read."""
+    tree.two()
+    tree.adds()
+    assert tree.make("swarm").returncode == 0
+    settings = (tree.dir / "deploy/.env").read_text()
+    tree.setting(settings.replace("FORGEJO_REPO=app", "FORGEJO_REPO=Lib.x"))
+    tree.also("busy Lib.x")
+    said = tree.refused("swarm")
+    assert "2 task(s) on Lib.x were given while" in said and "FORGEJO_REPO=app back" in said
+    assert tree.local("first-repo") == "app\n" and tree.local("registry/Lib.x")
+    tree.state((tree.stub / "state").read_text().replace("busy Lib.x\n", ""))
+    assert tree.make("swarm").returncode == 0 and tree.local("first-repo") == "Lib.x\n"
+
+
+def test_make_forgejo_gates_is_for_whose_the_four_agents_are(tree):
+    by_old(tree)
+    gates = tree.dir / "scripts/forgejo_gates.sh"
+    text = open(f"{ROOT}/scripts/forgejo_gates.sh").read().split('repo="$(active_repo)"')[0]
+    gates.write_text(text.replace("umask 077", "each_gate() { :; }")
+                     + 'echo "and $(active_repo) on $AGENT_IMAGE"\n')  # fmt: skip
+    assert "and old on swarm-target-old:dev" in tree.make("forgejo-gates").stdout
+
+
+def test_the_escalation_lane_works_on_the_image_of_its_repository(tree):
+    by_old(tree)
+    said = says(tree, "escalation")
+    assert (said["FORGEJO_REPO"], said["AGENT_IMAGE"]) == ("old", "swarm-target-old:dev")
 
 
 def test_started_with_a_name_in_the_shell_it_works_on_its_own_image(tree):
@@ -718,6 +761,17 @@ def test_a_removed_one_that_was_used_last_is_forgotten(tree):
 # --- adding -----------------------------------------------------------------------------
 
 
+def test_one_at_a_time_does_not_switch_while_anybodys_tasks_wait(tree):
+    """The agents were started for another one than deploy/.env has: 4.4 counted them all."""
+    by_old(tree, "busy old")
+    tree.setting((tree.dir / "deploy/.env").read_text() + "SWARM_REPOS_AT_ONCE=0\n")
+    source = tree.source("new")
+    tree.env = tree.env | {"FORGEJO_REPO": "old"}
+    assert "2 task(s) on app have not ended" in tree.refused("add-repo", f"SRC={source}")
+    tree.state((tree.stub / "state").read_text().replace("busy old", "busy Lib.x"))
+    assert "the active repository is swarm/new" in added(tree, source)
+
+
 def test_only_the_tasks_of_the_repository_itself_hold_add_repo_up(tree):
     tree.two()
     source = tree.repo("lib2")
@@ -748,6 +802,54 @@ def test_one_more_is_served_beside_the_first_which_nobody_touches(tree):
     assert up.endswith("--profile swarm up -d --no-deps repo-lib2-agent")
     assert tree.local("registry/lib2") == "lib2\n" and "repo-lib2-agent:" in tree.yaml()
     assert f"repo-{tree.key}-agent:" in tree.yaml() and tree.local("used-repo") == "lib2\n"
+
+
+def test_one_that_was_taken_out_can_be_added_again(tree):
+    """scripts/target_build.sh reads whose image it is itself: with the real one's head."""
+    tree.two()
+    tree.adds()
+    build = tree.dir / "scripts/target_build.sh"
+    head = open(f"{ROOT}/scripts/target_build.sh").read().split("layers() {")[0]
+    build.write_text(head + 'echo "builds $repo as $tag" >> "$STUB/calls"\n'
+                     'if grep -qx "no build" "$STUB/state"; then exit 1; fi\n')  # fmt: skip
+    image = tree.bash("target_tag Lib.x").strip()
+    source = tree.source("Lib.x")
+    for args in ([], ["DATA=delete"]):
+        assert tree.make("remove-repo", "NAME=Lib.x", *args).returncode == 0
+        assert tree.local("removed/lib.x") == "" and tree.local("registry/Lib.x") is None
+        tree.also("no build")
+        assert "Lib.x is not served" in tree.refused("add-repo", f"SRC={source}")
+        assert tree.local("removed/lib.x") == ""  # it is out still
+        tree.state((tree.stub / "state").read_text().replace("no build\n", ""))
+        assert "served beside the others: swarm/Lib.x" in added(tree, source)
+        assert f"builds Lib.x as {image}" in tree.calls()
+        assert tree.local("removed/lib.x") is None and tree.local("registry/Lib.x")
+
+
+def test_one_owner_holds_for_all_that_are_served(tree):
+    tree.two()
+    tree.adds()
+    source, before = tree.source("lib2"), tree.yaml()
+    mine, tree.env = tree.env, tree.env | {"FORGEJO_OWNER": "acme"}
+    said = tree.refused("add-repo", f"SRC={source}")
+    assert "the repositories served here are swarm's" in said
+    assert tree.yaml() == before and tree.local("registry/lib2") is None
+    # somebody who started everything with it goes on so, and is told without it
+    assert tree.make("swarm").returncode == 0 and tree.local("owner") == "acme\n"
+    tree.env = mine
+    assert "the repositories served here are acme's" in tree.refused("add-repo", f"SRC={source}")
+    tree.env = mine | {"FORGEJO_OWNER": "Acme"}
+    tree.git(tree.tmp, "init", "-q", "--bare", str(tree.tmp / "forgejo/Acme/lib2.git"))
+    assert "served beside the others: Acme/lib2" in added(tree, source)
+
+
+@pytest.mark.parametrize("address", ["git@github.com:me/Lib.x.git", "ssh://git@h/me/Lib.x.git",
+                                     "https://github.com/me/Lib.x"])  # fmt: skip
+def test_results_of_one_that_came_from_an_address(tree, address):
+    tree.two()
+    tree.local("repos/Lib.x", address + "\n")
+    r = tree.make("results", "REPO=Lib.x")
+    assert r.returncode == 0 and f"it came from {address}; in a checkout" in r.stdout, r.stderr
 
 
 def test_the_images_of_an_earlier_version_serve_no_further_one(tree):

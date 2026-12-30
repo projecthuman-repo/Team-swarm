@@ -3,6 +3,7 @@ run it. The commands are in tests/test_lane_c_commands.py; both on a running swa
 docs/loop/lane-c/product-evidence.tsv."""
 
 import asyncio
+import io
 import os
 import re
 import types
@@ -68,6 +69,21 @@ def test_a_repository_nobody_serves_is_refused(monkeypatch):
     monkeypatch.setenv("FORGEJO_REPO", "other")  # nor when this process is told of it
     with pytest.raises(repos.UnknownRepository, match="make add-repo"):
         repos.key_of("swarm/other")
+
+
+def test_make_task_opens_no_issue_where_nobody_works(monkeypatch):
+    """After the add-repo that it advises, the next pass would make a second task of it."""
+    from ingest import new_task as command
+
+    monkeypatch.setattr(command, "_call", lambda *a, **kw: pytest.fail("it asked Forgejo"))
+    monkeypatch.setenv("TASK_TITLE", "Do it")
+    monkeypatch.setenv("SWARM_REPOS", "swarm/app= swarm/Lib.x=lib-x")
+    monkeypatch.setattr(command.sync, "OWNER", "swarm")
+    monkeypatch.setattr(command.sync, "REPO", "old")
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    monkeypatch.setattr("agent.openbao.lease_secret", lambda _: "tok")
+    with pytest.raises(command.Refused, match="no worker serves swarm/old: make add-repo"):
+        command.main()
 
 
 def test_the_list_says_the_key_not_the_process(monkeypatch):

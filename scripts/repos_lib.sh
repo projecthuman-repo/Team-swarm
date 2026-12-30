@@ -23,6 +23,7 @@ registered() { # the names in the registry, whether they are served or not
 }
 OUT="$LOCAL/removed" # <name in lower case>: make remove-repo took it out
 FIRST="$LOCAL/first-repo" # whose the four agents are: written when they are started
+OWNER="$LOCAL/owner"      # and the account in Forgejo that all of them are under
 first_repo() { # the one they work on, whatever this shell names
   if several && [ -s "$FIRST" ]; then cat "$FIRST"; else first_named; fi
 }
@@ -38,17 +39,40 @@ first_named() { # whose they would be, started from here: deploy/.env's. The she
 give_first() { # before the four agents are started from here
   local new was left
   new="$(first_named)" was="$(cat "$FIRST" 2> /dev/null)"
-  if several && [ -n "$was" ] && [ "$(lower "$was")" != "$(lower "$new")" ] && running postgres; then
+  if several && [ -n "$was" ] && [ "$(lower "$was")" != "$(lower "$new")" ]; then
+    awake # after `make stop` or a start of the machine their tasks wait all the same
     left="$(first_under_way)" # they would end as failed: no worker does another one's
     case "$left" in "" | 0 | *[!0-9]*) ;;
       *) die "$left task(s) on $was have not ended, and its agents would go to $new: FORGEJO_REPO=$was make ${1:-$ME}, or wait for them (make status)" ;;
     esac
+    if [ -e "$REGISTRY/$new" ]; then # the four agents do not read the queues of its own worker
+      left="$(tasks_under_way "$new")"
+      case "$left" in "" | 0 | *[!0-9]*) ;;
+        *) die "$left task(s) on $new were given while it was served beside others, and would wait for ever: put FORGEJO_REPO=$was back into deploy/.env, make start, and change it when they have ended" ;;
+      esac
+    fi
   fi
   note_first "$new"
+  active_owner > "$OWNER"
+}
+awake() { # the database alone, where it does not run
+  running postgres && return 0
+  logged postgres compose "up -d --no-deps postgres"
+  for _ in $(seq 60); do
+    ! "$RUNTIME" exec "$(service postgres)" pg_isready -q -h 127.0.0.1 -U postgres < /dev/null > /dev/null 2>&1 || return 0
+    sleep 1
+  done
+  die "the database does not answer, so nobody knows whose tasks wait: $RUNTIME logs deploy-postgres-1"
 }
 note_first() { mkdir -p "$LOCAL" && echo "$1" > "$FIRST"; }
-more_repos() { # the further repositories, one a line
-  ! several || grep -vxF -e "$(first_repo)" -e "" <<< "$(registered)" || true
+its_owner() { # whose the repositories are that are served, whatever this shell names
+  local v
+  v="$(cat "$OWNER" 2> /dev/null)" v="${v:-$(env_value FORGEJO_OWNER)}"
+  echo "${v:-swarm}"
+}
+more_repos() { # the further repositories, one a line. No empty pattern: some versions of a
+  # Mac's grep take one for every line, whatever stands beside it
+  ! several || { registered | grep -vxF -e "$(first_repo)" | grep .; } || true
 }
 all_repos() { first_repo; more_repos; }
 spelled() { # $1 = a name, or owner/name: as the swarm has it, or nothing. Forgejo's names
@@ -193,6 +217,7 @@ image_has() { # $1 = a script that a command runs in the agents' image
 }
 become_first() { # $1 = name, which deploy/.env has now
   note_first "$1"
+  active_owner > "$OWNER"
   rm -f "${OUT:?}/$(lower "$1")"
   [ ! -e "$REGISTRY/$1" ] || rm -f "${REGISTRY:?}/${1:?}"
   drop_unserved || die "the containers of a repository that is not served any more could not be taken away"

@@ -19,7 +19,11 @@ ME=forgejo-gates
 umask 077
 need_started
 # lane C: run by hand, it sees to every repository; with FORGEJO_REPO set, to that one
-[ -n "${FORGEJO_REPO:-}" ] || each_gate || die "the local check of a further repository failed: $LOGS"
+if [ -z "${FORGEJO_REPO:-}" ]; then
+  each_gate || die "the local check of a further repository failed: $LOGS"
+  # and then to whose the four agents are, which a shell may have named when they were started
+  if several; then on_repo "$(first_repo)"; fi
+fi
 repo="$(active_repo)" owner="$(active_owner)" key="$(repo_key)"
 p="${key:+repo-$key-}" # a further repository's services and volumes begin so
 hooks=/data/git/repositories/"$(tr '[:upper:]' '[:lower:]' <<< "$owner/$repo")".git/hooks/pre-receive.d

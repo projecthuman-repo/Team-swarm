@@ -77,6 +77,9 @@ if several; then
   place="$(place_of "$name")" active="$(first_repo)"
   if [ "$place" = more ]; then
     images_know
+    # one owner holds for all that are served, in every container
+    [ "$(lower "$(active_owner)")" = "$(lower "$(its_owner)")" ] \
+      || die "FORGEJO_OWNER=$(active_owner): the repositories served here are $(its_owner)'s, and all have the same owner. Without FORGEJO_OWNER this one is too"
     active="$name"
   fi
 elif [ -n "${REGISTRY:-}" ] && [ -e "$REGISTRY/$name" ]; then
@@ -84,7 +87,7 @@ elif [ -n "${REGISTRY:-}" ] && [ -e "$REGISTRY/$name" ]; then
   inflight="$(tasks_under_way "$name")"
   [ "${inflight:-0}" = 0 ] || die "$inflight task(s) on $name were given while it was served beside others: let them end first, with SWARM_REPOS_AT_ONCE=1 in deploy/.env and make start"
 fi
-if several && [ "$place" = first ]; then inflight="$(first_under_way)" # whoever's they are
+if [ "$place" = first ] && [ -n "${REGISTRY:-}" ]; then inflight="$(first_under_way)" # whoever's they are
 else inflight="$(tasks_under_way "${active:-sandbox-repo}")"; fi
 export FORGEJO_REPO="$name" FORGEJO_OWNER
 FORGEJO_OWNER="$(active_owner)"
@@ -156,7 +159,14 @@ AGENT_IMAGE="$(target_tag "$name")"
 export AGENT_IMAGE
 
 # --- 4. the target image --------------------------------------------------------------------------
+# a note that it was taken out would make every command from here on look at another one
+again=""
+if several && [ -e "$OUT/$(lower "$name")" ]; then
+  again="$OUT/$(lower "$name")"
+  rm -f "${again:?}"
+fi
 ./scripts/target_build.sh || {
+  [ -z "$again" ] || : > "$again"
   [ "$place" != more ] || die "the target image was not built: $name is not served"
   die "the target image was not built; ${active:-sandbox-repo} stays the active repository"
 }

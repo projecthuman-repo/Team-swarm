@@ -17,6 +17,7 @@ from tests.test_p1_commands import DOCKER, SPINE
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 TEXT = f"""
+  run*test\\ -f\\ scripts/swarm_publish.py) ! grep -qx "images of 4.4" "$STUB/state"; exit ;;
   run*swarm_publish.py*) echo "$*" >> "$STUB/calls"; cat > "$STUB/new"
     [ ! -e "$STUB/meanwhile" ] || "$STUB/meanwhile"
     '{sys.executable}' "$STUB/inside.py" "${{!#}}" < "$STUB/new" ;;
@@ -43,7 +44,10 @@ GH = r"""#!/bin/bash
 [ "$GH_PROMPT_DISABLED" ] || [ "$1" = auth ] || echo "it may ask" >> "$STUB/gh.calls"
 echo "gh $*" >> "$STUB/gh.calls"
 echo "${GH_ENTERPRISE_TOKEN:-none}" >> "$STUB/gh.enterprise"
-for word in "$@"; do [ "$before" != --body-file ] || cp "$word" "$STUB/gh.body"; before="$word"; done
+for word in "$@"; do
+  [ "$before" != --body-file ] || cp "$word" "$STUB/gh.body"
+  before="$word"
+done
 has() { grep -qx "$1" "$STUB/state"; }
 case "$1 $2" in
   "auth token") has "gh in" && echo gho_x ;;
@@ -569,6 +573,7 @@ def test_gh_opens_the_pull_request_or_changes_its_text(tree):
     # one from a fork has a branch of that name too, and the newest is the first
     tree.gh("gh in", "gh fork")
     assert "opened https://h/pull/13" in tree.publish()
+    body.unlink()
     tree.gh("gh in", "gh fork", "gh pr")
     (tree.stub / "gh.calls").write_text("")
     assert "pull request #12 says what is new" in tree.publish()
