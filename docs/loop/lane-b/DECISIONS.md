@@ -121,6 +121,22 @@ of it.
 - **An issue is asked for once.** The helper of 4.4 repeats a call three times, which makes two issues of
   one when only the answer was lost; the next look finds the first by its mark.
 
+## LB-8 — the writer gives parts, the pack is put together here
+
+A small model asked for a whole pack gets its form wrong before its content. So the writer answers in
+JSON of a given form, first the decisions and the list of prompts, then every prompt's sections, and
+`agent/packs/write.py` makes the chained pack of it: the ADR numbers are assigned between the two, and
+nothing the writer says can open or close a section. What was given is compared with what the reader
+reads back; a difference goes to the writer like any other finding of the check.
+
+- **Three rounds,** then the last draft is written with what is wrong with it in a comment. A draft with
+  that comment counts for no pack: else each failed try would take a number and be told to the next
+  writer as work that exists.
+- **`ENGINE=` that names no engine is refused.** "The strongest" may be a hosted one, and a typing error
+  must not send a plan off the machine.
+- **A draft names a test for every prompt.** The reader accepts `none` from a person; from a model it is
+  the easy way out, and a prompt without a test is accepted unseen.
+
 ## LB-9 — a pack's prompt is held to its names, after the repository's own checks
 
 The stage of row B3 (`agent/acceptance.py`) runs after a green gate, wherever the gate runs: the

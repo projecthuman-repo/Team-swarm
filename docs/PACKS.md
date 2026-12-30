@@ -2,7 +2,7 @@
 
 A prompt pack is one Markdown file with numbered prompts. Every prompt becomes one task and one pull
 request into `integration`, and the next one starts when the one before it is merged. The swarm can
-read packs you have and run them.
+read packs you have, run them, and write one from a plan.
 
 How a pack is written — the four forms, exact test names, constraints by ID — is in
 [`conventions/packs.md`](../conventions/packs.md). An example of each form is in
@@ -12,6 +12,7 @@ no code work.
 ## The whole path
 
 ```bash
+make pack-write SPEC=../ledger.md       # drafts ledger-1.md from a plan, if you have no pack yet
 make pack-check FILE=../ledger-1.md     # reads it, starts nothing
 make pack FILE=../ledger-1.md           # runs it, one pull request after the other
 make pack-status                        # where it stands
@@ -119,6 +120,33 @@ Every pack with its prompts: what is merged, out, waiting or red, with issue, ta
 what it waits for now. `make status` ends with one line for each pack that is not done. A pack belongs to the
 repository it was started on: after `make add-repo` has switched to another it stands still, and goes on
 when you switch back.
+
+## `make pack-write SPEC= [REPO=] [OUT=] [ENGINE=]`
+
+Drafts a pack from a plan or a brief: any text that says what is wanted. The writer gets the plan, the
+repository's files, the rules it registers, its gates, and the packs of the same program that came
+before. First it names the decisions and the prompts; the ADR numbers are assigned from the first free
+one; then every prompt is written. The draft goes through the check of `make pack-check` together with
+the program's earlier packs, and what the check finds goes back to the writer, at most three rounds.
+
+- **Who writes:** the strongest this machine has turned on. A hosted engine (`HOSTED_ENGINES`), else the
+  first hosted route of the model gateway that is on, else the local model. `ENGINE=local` keeps it on
+  this machine; with the other two the plan and what is named above leave it
+  ([`HOSTED_ENGINES.md`](HOSTED_ENGINES.md)). A hosted engine runs here and reads a copy of the
+  repository's last commit; with both on it is Claude Code, unless `ENGINE=codex`. One that cannot
+  write now ends the command: `ENGINE=local` then writes with the local model.
+- **What it stands on:** `integration` of the active repository, or the last commit of `REPO=<checkout>`.
+- **Where it goes:** `<program>-<number>.md` beside the plan, or `OUT=`, a file that is not there yet or a
+  directory. The program is `program: <name>` in the plan's front matter, else the plan's file name.
+- **What counts as an earlier pack:** those in that directory, those in the repository and those that
+  `make pack` was given. Their numbers and ADR numbers are taken, their decisions can be named.
+- **What comes out** passes the check, or the command fails and lists what is still wrong. The draft is
+  there all the same, with that list in a comment at its end. Until you take the comment away it counts
+  for no pack, so the next draft takes its number. The check reads the form, not the sense: read the pack
+  before you run it. The writer starts nothing.
+
+A small model needs a window that holds the plan and the answer: when it was cut off, the command says so
+and names `OLLAMA_CONTEXT_LENGTH`.
 
 ## Where it is kept
 

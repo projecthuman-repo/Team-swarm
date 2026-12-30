@@ -48,3 +48,5 @@ switch that restores the old one.
 | `make litellm-smoke` | generated (new) | B6 |
 | `make status`: routes, what they spent, `tier:api` tasks that wait; nothing where there are none | extended | B6 |
 | `tests/test_lane_b_gateway.py`, `test_lane_b_gateway_real.py`, `tests/hosted_route_standins.py` | generated (new) | B6 |
+| `make pack-write`, `agent/packs/write.py` | generated (new) | B4 — LB-8 |
+| `tests/test_lane_b_packs_write.py` | generated (new) | B4 |
