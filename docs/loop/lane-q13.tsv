@@ -1,0 +1,2 @@
+# name	result	commit	seconds	utc
+Q13 the baseline on the smoke pack, one run: the environment record (capacity, ollama show, engine versions) and the smoke runner under today's defaults	PASS	b59679f1583bf26bc9769fec8e5f44a5ee5a22d2-dirty	16001	2026-12-30T07:42:53Z
