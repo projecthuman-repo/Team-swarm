@@ -14,7 +14,8 @@ holds it in the clone:
                         system's directories and the clone to read, the clone to write, no
                         network. `-s workspace-write` is not used: it can read everything
   approval_policy       `never`: what the sandbox refuses stays refused
-  shell_environment_policy   a command gets the core variables only, not the API key
+  shell_environment_policy   a command gets the core variables only: not the API key, nor
+                        the owner's token
 
 The profile keeps the clone's `.git` and `.codex` read-only.
 """
@@ -35,6 +36,8 @@ TITLE = "Codex"
 PROGRAM = "codex"
 PROVIDER = "openai"
 KEY_ENV = "CODEX_API_KEY"
+TOKEN_ENV = "CODEX_ACCESS_TOKEN"  # nosec B105 - its name; read before auth.json
+HOME_ENV = "CODEX_HOME"
 TESTED = (0, 167, 0)
 GET = "https://github.com/openai/codex"
 PRICED = True  # it counts tokens only: prices.py makes money of them, while it runs
@@ -67,29 +70,32 @@ permissions.lane.network.enabled = false
 
 
 def own_home() -> str:
-    return os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
+    return os.environ.get(HOME_ENV) or os.path.expanduser("~/.codex")
 
 
 def signed_in(program: str) -> tuple[bool, str]:
     """`codex login status` says it on stderr and exits 1 when nobody is signed in."""
-    env = adapter.passed_env() | {"CODEX_HOME": own_home()}
+    env = adapter.passed_env(TOKEN_ENV, HOME_ENV)
     done = subprocess.run([program, "login", "status"], env=env, capture_output=True, text=True,
                           stdin=subprocess.DEVNULL, timeout=60)  # fmt: skip
-    said = (done.stderr + done.stdout).strip()
+    said, token = (done.stderr + done.stdout).strip(), env.get(TOKEN_ENV)
+    if done.returncode != 0 and token:
+        return False, f"Codex cannot sign in with {TOKEN_ENV}: {said.replace(token, '***')[-300:]}"
     if done.returncode != 0:
         return False, "nobody is signed in to Codex: run `codex login`"
-    if "chatgpt" not in said.lower():
+    by = next((name for name in ("ChatGPT", "access token") if name.lower() in said.lower()), "")
+    if not by:
         return False, (
             "Codex is signed in with an API key, which is billed by use and which no budget "
             "here would limit: sign in with ChatGPT, or set HOSTED_AUTH_CODEX=key"
         )
-    if not os.path.isfile(os.path.join(own_home(), "auth.json")):
+    if not token and not os.path.isfile(os.path.join(own_home(), "auth.json")):
         return False, (
             f"Codex keeps its login in the system's keychain, not in {own_home()}/auth.json, "
             'where a lane can use it: set cli_auth_credentials_store = "file" in its '
             "config.toml and sign in again, or set HOSTED_AUTH_CODEX=key"
         )
-    return True, "signed in (ChatGPT)"
+    return True, f"signed in ({by})"
 
 
 def _toml(value: str) -> str:
@@ -132,7 +138,7 @@ def launch(plan: Plan) -> Launch:
         with open(path, "w") as f:
             json.dump(plan.schema, f)
         argv += ["--output-schema", path]
-    env = adapter.tool_env(plan) | {"CODEX_HOME": home}
+    env = adapter.tool_env(plan) | {HOME_ENV: home}
     if plan.key:
         env[KEY_ENV] = plan.key
     else:
@@ -140,6 +146,8 @@ def launch(plan: Plan) -> Launch:
             link = os.path.join(home, name)
             if not os.path.islink(link):
                 os.symlink(os.path.join(own_home(), name), link)
+    if plan.token:
+        env[TOKEN_ENV] = plan.token
     return Launch([*argv, "-"], env)  # `-`: the prompt comes on standard input
 
 

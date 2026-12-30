@@ -39,14 +39,14 @@ def model(engine: str) -> str:
     return os.environ.get(f"HOSTED_MODEL_{engine.upper()}", "")
 
 
-def _number(name: str, default: str) -> Decimal:
+def _number(name: str, default: str, least: str = "0") -> Decimal:
     raw = os.environ.get(name) or default
     try:
         value = Decimal(raw)
     except InvalidOperation:
         value = Decimal(-1)
-    if not value.is_finite() or value < 0:
-        raise SettingError(f"{name}={raw}: it is a number, 0 or more")
+    if not value.is_finite() or value < Decimal(least):
+        raise SettingError(f"{name}={raw}: it is a number, {least} or more")
     return value
 
 
@@ -68,12 +68,17 @@ class Allowance:
     seconds: float
     tokens: int
 
+    def less(self, used: Allowance) -> Allowance:
+        return Allowance(self.turns - used.turns, self.seconds - used.seconds,
+                         self.tokens - used.tokens)  # fmt: skip
+
 
 def allowance() -> Allowance:
+    """0 is no way to say `no limit`, nor to switch an engine off (HOSTED_ENGINES is)."""
     return Allowance(
-        turns=int(_number("HOSTED_MAX_TURNS", "200")),
-        seconds=float(_number("HOSTED_MAX_MINUTES", "60")) * 60,
-        tokens=int(_number("HOSTED_MAX_TOKENS", "1500000")),
+        turns=int(_number("HOSTED_MAX_TURNS", "200", "1")),
+        seconds=float(_number("HOSTED_MAX_MINUTES", "60", "0.01")) * 60,
+        tokens=int(_number("HOSTED_MAX_TOKENS", "1500000", "1")),
     )
 
 

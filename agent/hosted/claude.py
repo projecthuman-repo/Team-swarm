@@ -13,7 +13,8 @@ cli-reference, settings-reference, sandboxing). What holds it in the clone:
                         writes the clone, and has no network; `failIfUnavailable` refuses
                         to start without it, `allowUnsandboxedCommands` false leaves no
                         way round it
-  sandbox.credentials   the API key is not in the environment of a command
+  sandbox.credentials   neither the API key nor the owner's token is in the environment of
+                        a command
   permissions           what is not allowed is denied; nobody is there to be asked
 
 CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, the documented other way to keep the key from commands,
@@ -36,6 +37,8 @@ TITLE = "Claude Code"
 PROGRAM = "claude"
 PROVIDER = "anthropic"
 KEY_ENV = "ANTHROPIC_API_KEY"
+TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"  # nosec B105 - its name; `claude setup-token` makes one
+HOME_ENV = "CLAUDE_CONFIG_DIR"  # an owner with several accounts keeps each in a directory
 TESTED = (2, 1, 358)
 GET = "https://code.claude.com/docs/en/setup"
 PRICED = False  # it says itself what a run cost, and stops at --max-budget-usd
@@ -51,17 +54,25 @@ SHARED_TMP = ("/tmp/claude", "/private/tmp/claude")  # nosec B108
 version = adapter.numbers
 
 
+def own_home() -> str:
+    return os.environ.get(HOME_ENV) or os.path.expanduser("~/.claude")
+
+
 def signed_in(program: str) -> tuple[bool, str]:
     """`claude auth status` prints JSON and exits 1 when nobody is signed in."""
-    done = subprocess.run([program, "auth", "status"], env=adapter.passed_env(), text=True,
-                          capture_output=True, stdin=subprocess.DEVNULL, timeout=60)  # fmt: skip
+    done = subprocess.run([program, "auth", "status"], text=True, capture_output=True,
+                          env=adapter.passed_env(TOKEN_ENV, HOME_ENV), timeout=60,
+                          stdin=subprocess.DEVNULL)  # fmt: skip
     try:
         said = json.loads(done.stdout)
     except ValueError:
         said = {}
     method = said.get("authMethod") or "none"
     if done.returncode != 0 or not said.get("loggedIn"):
-        return False, "nobody is signed in to Claude Code: run `claude`, then /login"
+        return False, (
+            "nobody is signed in to Claude Code: run `claude`, then /login, or give the lane "
+            f"the token `claude setup-token` prints, as {TOKEN_ENV}"
+        )
     if method not in ("claude.ai", "oauth_token"):
         return False, (
             f"Claude Code is signed in with `{method}`, which is billed by use and which no "
@@ -75,8 +86,10 @@ def settings(plan: Plan, mac: bool | None = None) -> dict:
     mac = sys.platform == "darwin" if mac is None else mac
     clone = os.path.realpath(plan.cwd)
     open_paths = [clone, *adapter.readable(plan)]
+    secret = (KEY_ENV, TOKEN_ENV, *adapter.PROXY[:3])  # a proxy's address can hold a password
     if mac:
-        closed = [f"/{p}" for p in (*MAC_CLOSED, os.path.realpath(os.path.expanduser("~")))]
+        homes = (os.path.realpath(p) for p in (os.path.expanduser("~"), own_home()))
+        closed = [f"/{p}" for p in (*MAC_CLOSED, *homes)]
     else:
         closed, open_paths = ["//"], [*(p for p in SYSTEM if os.path.exists(p)), *open_paths]
     return {
@@ -87,9 +100,7 @@ def settings(plan: Plan, mac: bool | None = None) -> dict:
             "autoAllowBashIfSandboxed": True,
             "excludedCommands": [],
             "network": {"allowedDomains": [], "strictAllowlist": True},
-            "credentials": {
-                "envVars": [{"name": n, "mode": "deny"} for n in (KEY_ENV, *adapter.PROXY[:3])]
-            },
+            "credentials": {"envVars": [{"name": name, "mode": "deny"} for name in secret]},
             "filesystem": {
                 "denyRead": closed,
                 "allowRead": [f"/{p}" for p in open_paths],
@@ -123,7 +134,7 @@ def launch(plan: Plan) -> Launch:
         argv += ["--max-budget-usd", str(plan.max_usd)]
     if plan.schema:
         argv += ["--json-schema", json.dumps(plan.schema)]
-    env = adapter.tool_env(plan) | {
+    env = adapter.tool_env(plan, *(() if plan.key else (HOME_ENV,))) | {
         "DISABLE_AUTOUPDATER": "1",
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
         "CLAUDE_CODE_MAX_RETRIES": "4",  # then the task waits here, not in the tool
@@ -132,6 +143,8 @@ def launch(plan: Plan) -> Launch:
         env[KEY_ENV] = plan.key
         env["HOME"] = os.path.join(plan.scratch, "home")
         os.makedirs(env["HOME"], mode=0o700, exist_ok=True)
+    if plan.token:
+        env[TOKEN_ENV] = plan.token
     if plan.base_url:
         env["ANTHROPIC_BASE_URL"] = plan.base_url
     return Launch(argv, env)

@@ -727,7 +727,7 @@ def refuse_unsealed_engine() -> None:
         raise SystemExit(f"refusing to start: {err}") from err
 
 
-def stop_on_sigterm() -> None:
+def stop_on_sigterm(*more: signal.Signals) -> None:  # lane B: an engine lane has a terminal
     """SIGTERM (`docker stop`, `make down`, a rollout) cancels the worker as
     Ctrl-C does, so that a task it holds is given back; Python's default ends
     the process at once and leaves the claim to go stale."""
@@ -737,7 +737,8 @@ def stop_on_sigterm() -> None:
         if task is not None and not task.cancelling():
             task.cancel()
 
-    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop)
+    for sig in (signal.SIGTERM, *more):
+        asyncio.get_running_loop().add_signal_handler(sig, stop)
 
 
 async def main() -> None:

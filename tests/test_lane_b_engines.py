@@ -6,20 +6,25 @@ real Postgres, a bare repository and a stand-in Forgejo.
 """
 
 import asyncio
+import base64
 import dataclasses
 import json
 import os
 import re
+import signal
 import subprocess
+import threading
 import types
 import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from nats.errors import TimeoutError as NatsTimeoutError
 from nats.js.errors import NotFoundError
 
 from agent import agent_worker, escalation, review_gate, sandbox
-from agent.hosted import flow, lane, ledger, status
+from agent.hosted import crossreview, flow, lane, ledger, status
+from scripts import dlq_triage
 from tests.hosted_tools import bao, runs, tools  # noqa: F401
 from tests.swarm_fixtures import ROOT, forge, git, scripted  # noqa: F401
 from tests.test_lane_b_engine_tools import gone
@@ -32,6 +37,7 @@ FIX = {"write": {"slug.py": SLUGIFY["slug.py"]}, "text": "fixed"}
 CLEAN = {"findings": [], "overall_correctness": "patch is correct", "overall_explanation": "fine"}
 P1 = {"title": "loses text", "body": "…", "priority": 1, "file": "slug.py", "line": 2}
 BAD = {**CLEAN, "findings": [P1], "overall_correctness": "patch is incorrect"}
+REMOTE = sandbox._remote  # the real one: `scripted` puts a path in its place
 
 
 def new_task(title="add slugify", engine="claude", **kw):
@@ -131,32 +137,6 @@ async def test_what_the_engine_is_told_and_what_it_is_not_given(engine_lane):
     assert "[remote" not in call["git"]  # nothing to push to, nothing to push with
 
 
-async def test_the_bots_token_is_in_no_command(engine_lane, monkeypatch):
-    """Everybody on a machine can read the arguments of a command, only its owner the
-    environment. git signs in with it: the Forgejo here is one that lets nobody else in."""
-    it, seen, run = engine_lane, [], sandbox._run
-    address = "http://localhost:3000/swarm/sandbox-repo.git"
-    monkeypatch.setattr(
-        sandbox, "_remote", lambda secret: address.replace("//", f"//swarm-bot:{secret}@")
-    )
-
-    async def watched(cmd, cwd, env, timeout, **kw):
-        seen.append((list(cmd), dict(env)))
-        return await run([str(it.remote.path) if part == address else part for part in cmd],
-                         cwd, env, timeout, **kw)  # fmt: skip
-
-    monkeypatch.setattr(sandbox, "_run", watched)
-    assert (await it.run(new_task()))[0] == "done"
-    assert not [cmd for cmd, _ in seen if "leased-token" in " ".join(cmd)]
-    remote = [(cmd, env) for cmd, env in seen if address in cmd]
-    assert {"clone", "push"} == {word for cmd, _ in remote for word in cmd} & {"clone", "push"}
-    for _, env in remote:
-        assert env["GIT_CONFIG_KEY_0"] == "http.http://localhost:3000/.extraHeader"
-        assert env["GIT_CONFIG_VALUE_0"] == "Authorization: token leased-token"
-    others = [env for cmd, env in seen if address not in cmd]
-    assert others and "leased-token" not in str(others)
-
-
 async def test_the_repositorys_own_guidance_is_read_at_the_base(engine_lane):
     it = engine_lane
     seed = it.remote.tmp / "forge" / "seed"
@@ -166,6 +146,24 @@ async def test_the_repositorys_own_guidance_is_read_at_the_base(engine_lane):
     git(seed, "push", "-q", str(it.remote.path), "integration")
     assert (await it.run(new_task()))[0] == "done"
     assert "Our own rule: write no comments." in it.tools.calls("claude")[0]["stdin"]
+
+
+@pytest.mark.parametrize("target", ["{home}/private.txt", "/proc/self/environ", "app.py"])
+async def test_guidance_that_is_a_link_is_not_followed(engine_lane, monkeypatch, target):
+    """A repository's AGENTS.md goes to the engine's maker: it is never a file of this
+    machine, whoever could commit the link."""
+    it = engine_lane
+    (it.tools.home / "private.txt").write_text("the owner's own words")
+    monkeypatch.setenv("MY_CLOUD_TOKEN", "a-token-of-the-owner")
+    seed = it.remote.tmp / "forge" / "seed"
+    (seed / "AGENTS.md").symlink_to(target.format(home=it.tools.home))
+    git(seed, "add", "-A")
+    git(seed, "commit", "-qm", "rules")
+    git(seed, "push", "-q", str(it.remote.path), "integration")
+    assert (await it.run(new_task()))[0] == "done"
+    told = it.tools.calls("claude")[0]["stdin"]
+    assert "the owner's own words" not in told and "MY_CLOUD_TOKEN" not in told
+    assert "def add(" not in told  # no link at all, not even one that stays inside
 
 
 async def test_nothing_the_engine_leaves_in_its_git_directory_is_run(engine_lane, tmp_path):
@@ -201,6 +199,85 @@ async def test_files_that_are_not_text_and_names_that_are_not_plain(engine_lane)
     assert "120000" in tree and re.search(r"100755 blob \w+\tgo.sh", tree)
 
 
+@pytest.fixture
+def git_server(engine_lane, monkeypatch):
+    """The bare repository over HTTP, as Forgejo serves it: only for who signs in. `.seen`:
+    every command the lane ran, with its environment."""
+    it, seen, logins = engine_lane, [], []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            logins.append(self.headers.get("Authorization"))
+            if not logins[-1]:
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Basic realm="forge"')
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            path, _, query = self.path.partition("?")
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            env = {"PATH": os.environ["PATH"], "GIT_HTTP_EXPORT_ALL": "1", "REMOTE_USER": "bot",
+                   "GIT_PROJECT_ROOT": str(it.remote.path.parent), "REQUEST_METHOD": self.command,
+                   "PATH_INFO": path.removeprefix("/swarm"), "QUERY_STRING": query,
+                   "CONTENT_TYPE": self.headers.get("Content-Type") or "",
+                   "CONTENT_LENGTH": str(len(body)),
+                   "HTTP_CONTENT_ENCODING": self.headers.get("Content-Encoding") or "",
+                   "GIT_PROTOCOL": self.headers.get("Git-Protocol") or ""}  # fmt: skip
+            out = subprocess.run(["git", "http-backend"], env=env, input=body,
+                                 capture_output=True).stdout  # fmt: skip
+            head, _, rest = out.partition(b"\r\n\r\n")
+            fields = dict(line.split(": ", 1) for line in head.decode().splitlines())
+            self.send_response(int(fields.pop("Status", "200").split()[0]))
+            for name, value in {**fields, "Content-Length": str(len(rest))}.items():
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(rest)
+
+        do_POST = do_GET
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    real = sandbox._run
+
+    async def run(cmd, cwd, env, *args, **kw):
+        seen.append((list(cmd), env))
+        return await real(cmd, cwd, env, *args, **kw)
+
+    monkeypatch.setattr(sandbox, "_run", run)
+    monkeypatch.setattr(sandbox, "_remote", REMOTE)
+    monkeypatch.setattr(sandbox, "FORGEJO_URL", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setattr(sandbox, "FORGEJO_OWNER", "swarm")
+    monkeypatch.setattr(sandbox, "FORGEJO_REPO", "remote")
+    yield types.SimpleNamespace(seen=seen, logins=logins, lane=it)
+    server.shutdown()
+
+
+@pytest.mark.parametrize("way", ["engine lane", "escalation lane"])
+async def test_the_bots_token_is_on_no_command_line(git_server, way):
+    """`ps` shows a command line to everybody on the owner's machine."""
+    it, task = git_server.lane, new_task()
+    if way == "engine lane":
+        assert (await it.run(task))[0] == "done"
+    else:
+        patch = "".join(f"diff --git a/{name} b/{name}\nnew file mode 100644\n--- /dev/null\n"
+                        f"+++ b/{name}\n@@ -0,0 +1,{text.count(chr(10))} @@\n"
+                        + "".join(f"+{line}\n" for line in text.splitlines())
+                        for name, text in SLUGIFY.items())  # fmt: skip
+        await sandbox.run_escalated_patch(task, "leased-token", patch)
+    assert it.remote.show(task.branch, "slug.py") == SLUGIFY["slug.py"]
+    login = base64.b64encode(f"{sandbox.FORGEJO_BOT_USER}:leased-token".encode()).decode()
+    assert set(git_server.logins) == {f"Basic {login}"}  # once asked, once let in
+    hidden = ("leased-token", login)
+    assert not [cmd for cmd, _ in git_server.seen if any(h in " ".join(cmd) for h in hidden)]
+    given = [cmd for cmd, env in git_server.seen if any(h in repr(env) for h in hidden)]
+    assert {next(w for w in cmd if w in ("clone", "push")) for cmd in given} == {"clone", "push"}
+    if way == "engine lane":  # every other clone is made of the lane's own
+        assert len(given) == 2 and "leased-token" not in json.dumps(it.tools.calls("claude"))
+
+
 # --- red -------------------------------------------------------------------------------------
 
 
@@ -215,31 +292,6 @@ async def test_red_goes_back_with_what_the_gate_said(engine_lane):
     assert (row["status"], row["first_pass_green"], row["repair_cycles"]) == ("done", False, 1)
     assert "first pass red" in it.forge.pulls[0]["body"]
     assert [r["purpose"] for r in await it.runs()] == ["write", "repair"]
-
-
-async def test_a_packs_prompt_is_held_to_its_names(engine_lane):
-    """Rows B3 and B5 together: the repository's own checks pass on the first change, the
-    test the prompt names is not in it."""
-    it = engine_lane
-    pack = task_pb2.PackPrompt(pack="p", prompt="2", tests=["tests/test_slug.py::test_named"])
-    named = "from slug import slugify\n\n\ndef test_named():\n    assert slugify('A B') == 'a-b'\n"
-    it.tools.play("claude", {"write": SLUGIFY}, {"write": {"tests/test_slug.py": named}})
-    task = new_task(pack=pack)
-    assert (await it.run(task))[0] == "done"
-    first, second = (c["stdin"] for c in it.tools.calls("claude"))
-    missing = "Not there or not passing:\n- test `tests/test_slug.py::test_named`"
-    assert missing in second and missing not in first
-    (pull,) = it.forge.pulls
-    assert "### Named tests and gates" in pull["body"] and "test_named" in pull["body"]
-
-
-async def test_a_packs_prompt_without_its_test_is_never_pushed(engine_lane):
-    it = engine_lane
-    pack = task_pb2.PackPrompt(pack="p", prompt="2", tests=["tests/test_slug.py::test_named"])
-    it.tools.play("claude", {"write": SLUGIFY}, {"write": {}}, {"write": {}}, {"write": {}})
-    task = new_task(pack=pack)
-    assert (await it.run(task))[0] == "failed"
-    assert it.forge.pulls == [] and task.branch not in git(it.remote.path, "branch", "--list")
 
 
 async def test_red_to_the_end_is_never_pushed(engine_lane):
@@ -291,6 +343,37 @@ async def test_an_engine_that_is_blocked_says_why(engine_lane):
     assert len(it.tools.calls("claude")) == 1 and it.forge.pulls == []
 
 
+@pytest.mark.parametrize("target", ["{home}/private.txt", "/proc/self/environ"])
+async def test_a_reason_that_is_a_link_is_not_followed(engine_lane, monkeypatch, caplog, target):
+    """What SWARM_BLOCKED.md says goes into the row, the log and an issue."""
+    it, task = engine_lane, new_task()
+    (it.tools.home / "private.txt").write_text("the owner's own words")
+    monkeypatch.setenv("MY_CLOUD_TOKEN", "a-token-of-the-owner")
+    link = f"ln -s {target.format(home=it.tools.home)} SWARM_BLOCKED.md"
+    it.tools.play("claude", {"write": SLUGIFY, "sh": link})
+    outcome, _ = await it.run(task)
+    row = await it.row(task)
+    assert (outcome, row["status"], row["blocked"]) == ("done", "done", False)
+    said = repr(dict(row)) + caplog.text + json.dumps(it.forge.pulls)
+    assert "the owner's own words" not in said and "MY_CLOUD_TOKEN" not in said
+
+
+async def test_a_text_the_database_cannot_hold_still_ends_the_task(engine_lane):
+    """A NUL in a reason made the UPDATE fail: the row stayed `claimed`."""
+    it, blocked, red = engine_lane, new_task(), new_task()
+    it.tools.play("claude", {"write": {"SWARM_BLOCKED.md": "no\0 text"}})
+    assert (await it.run(blocked))[0] == "failed"
+    assert (await it.row(blocked))["failure_reason"] == "blocked: no text"
+    (it.remote.tmp / "SWARM_BLOCKED.md").write_bytes(b"no\0 text")  # the escalation lane's way
+    said = await sandbox.blocked_reason(str(it.remote.tmp), dict(os.environ), "HEAD")
+    assert said == "no text"
+    prints = "def test_x():\n    print('a\\0b')\n    assert False\n"
+    it.tools.play("claude", {"write": {**SLUGIFY, "tests/test_nul.py": prints}})
+    assert (await it.run(red))[0] == "failed"
+    row = await it.row(red)
+    assert row["status"] == "failed" and "\0" not in row["failure_reason"] + row["gate_output"]
+
+
 # --- the limits, and an engine that cannot work now ------------------------------------------
 
 
@@ -303,6 +386,99 @@ async def test_a_task_that_reaches_a_limit_fails_with_its_name(engine_lane, monk
     assert (outcome, message.verbs()) == ("failed", ["term"])
     assert "stopped: HOSTED_MAX_TURNS" in row["failure_reason"] and it.forge.pulls == []
     assert [r["outcome"] for r in await it.runs()] == ["ok", "stopped: HOSTED_MAX_TURNS"]
+
+
+async def test_the_limits_go_on_where_the_task_was_given_back(engine_lane, monkeypatch):
+    """Turns, minutes and tokens are the task's, however often it comes back; a person who
+    queues it again gives it all of them again."""
+    it, task = engine_lane, new_task()
+    monkeypatch.setenv("HOSTED_MAX_TURNS", "5")
+    away = {"answers": 3, "then_refused": [529, "overloaded"]}
+    it.tools.play("claude", away, {"answers": 50}, {"write": SLUGIFY, "answers": 4})
+    assert (await it.run(task))[0] == "given-back"
+    assert await agent_worker.consume(it.pool, Message(task)) == "failed"
+    left = [c["argv"][c["argv"].index("--max-turns") + 1] for c in it.tools.calls("claude")]
+    assert left == ["5", "2"]
+    row = await it.row(task)
+    assert "stopped: HOSTED_MAX_TURNS" in row["failure_reason"]
+    assert "after 6250 tokens in all" in row["failure_reason"] and row["tokens_spent"] == 6250
+    await dlq_triage.replay_task_by_id(it.pool, task.task_id)
+    assert await agent_worker.consume(it.pool, Message(task)) == "done"
+    assert it.tools.calls("claude")[2]["argv"].count("5") == 1
+    assert "- Tokens: 5000" in it.forge.pulls[0]["body"]
+
+
+@pytest.mark.parametrize("used, limit", [
+    ({"turns": 200}, "HOSTED_MAX_TURNS"), ({"tokens_in": 1_400_000, "tokens_out": 100_000},
+                                           "HOSTED_MAX_TOKENS"),
+    ({"finished_at": 3600}, "HOSTED_MAX_MINUTES"), ({"seen_at": 3600}, "HOSTED_MAX_MINUTES"),
+])  # fmt: skip
+async def test_a_task_with_nothing_left_starts_no_engine(engine_lane, used, limit):
+    """`seen_at`: of a run whose lane was killed."""
+    it, task, other = engine_lane, new_task(), new_task()
+
+    async def ran(task):
+        run = await it.pool.fetchval(
+            "INSERT INTO hosted_runs(engine, mode, purpose, task_id, started_at) "
+            "VALUES('claude', 'login', 'write', $1, now() - interval '1 day') RETURNING run_id",
+            uuid.UUID(task.task_id))  # fmt: skip
+        for column, value in used.items():
+            what = f"started_at + interval '{value} s'" if column.endswith("_at") else value
+            await it.pool.execute(f"UPDATE hosted_runs SET {column}={what} WHERE run_id=$1", run)
+
+    await ran(task)
+    assert (await it.run(task))[0] == "failed"
+    assert f"stopped: {limit}" in (await it.row(task))["failure_reason"]
+    assert it.tools.calls("claude") == []
+    assert (await it.run(other))[0] == "done"  # another's runs are not its own
+
+
+async def test_a_replay_from_the_queue_counts_anew_too(engine_lane, monkeypatch):
+    """scripts/dlq_triage.py has two ways to queue a task again: by its id, and by the
+    number of its message."""
+    it, task = engine_lane, new_task()
+    await insert(it.pool, task, status="failed")
+    await it.pool.execute("INSERT INTO hosted_runs(engine, mode, purpose, task_id, turns) "
+                          "VALUES('claude', 'login', 'write', $1, 200)",
+                          uuid.UUID(task.task_id))  # fmt: skip
+
+    class Js:
+        async def get_msg(self, stream, seq):
+            return types.SimpleNamespace(data=task.SerializeToString(),
+                                         subject="swarm.tasks.engine.claude")  # fmt: skip
+
+    class Nats:
+        jetstream = staticmethod(Js)
+
+        async def drain(self):
+            pass
+
+    class Same:  # the test's pool, which the drill would close
+        acquire = staticmethod(it.pool.acquire)
+
+        async def close(self):
+            pass
+
+    async def given(thing):
+        return thing
+
+    monkeypatch.setattr(dlq_triage.asyncpg, "create_pool", lambda *a, **k: given(Same()))
+    monkeypatch.setattr(dlq_triage.nats, "connect", lambda *a, **k: given(Nats()))
+    await dlq_triage.replay(7)
+    assert (await ledger.used(it.pool, task.task_id)).turns == 0
+    assert (await it.row(task))["status"] == "pending"
+
+
+async def test_the_cost_in_the_pull_request_is_of_all_runs(engine_lane, monkeypatch):
+    it, task = engine_lane, new_task()
+    for name, value in {"HOSTED_AUTH_CLAUDE": "key", "HOSTED_BUDGET_USD": "50",
+                        "HOSTED_TASK_USD": "20"}.items():  # fmt: skip
+        monkeypatch.setenv(name, value)
+    it.tools.put("claude", usd=0.5)
+    it.tools.play("claude", {"answers": 3, "then_refused": [529, "overloaded"]}, {"write": SLUGIFY})
+    assert (await it.run(task))[0] == "given-back"
+    assert await agent_worker.consume(it.pool, Message(task)) == "done"
+    assert "by API key, $2.50\n" in it.forge.pulls[0]["body"]
 
 
 async def test_a_tool_that_breaks_fails_the_task_with_its_words(engine_lane):
@@ -423,19 +599,77 @@ async def test_a_second_objection_ends_the_task(both):
     assert both.forge.pulls == [] and both.remote.branches() == {"integration"}
 
 
-@pytest.mark.parametrize("play, said", [
-    ({"refused": [429, "x"]}, "429"), ({"text": "looks fine"}, "form it was asked for"),
-    ({"data": {"findings": []}}, "does not say whether"),
+@pytest.mark.parametrize("play, said, end", [
+    ({"refused": [429, "x"]}, "429", "given-back"),
+    ({"text": "looks fine"}, "form it was asked for", "failed"),
+    ({"data": {"findings": []}}, "does not say whether", "failed"),
 ])  # fmt: skip
-async def test_a_reviewer_without_a_verdict_is_named(both, monkeypatch, play, said):
+async def test_a_reviewer_without_a_verdict_is_named(both, monkeypatch, play, said, end):
+    """With CODEX_REVIEW_REQUIRED=1 nothing is pushed without one. The task waits only when
+    waiting can bring it; otherwise the next try would be written, paid and thrown away."""
     both.tools.play("codex", play)
     assert (await both.run(new_task()))[0] == "done"
     body = both.forge.pulls[0]["body"]
     assert re.search(rf"- not Codex: it gave no verdict \(.*{said}", body)
     monkeypatch.setattr(review_gate, "CODEX_REVIEW_REQUIRED", True)
+    crossreview._away.clear()  # as a lane does that starts: it would ask the reviewer first
     second = new_task()
-    assert (await both.run(second))[0] == "given-back"
-    assert "CODEX_REVIEW_REQUIRED=1" in (await both.row(second))["last_error"]
+    assert (await both.run(second))[0] == end and len(both.forge.pulls) == 1
+    row = await both.row(second)
+    why = row["last_error" if end == "given-back" else "failure_reason"]
+    assert "CODEX_REVIEW_REQUIRED=1, and there is no review: " in why and said in why
+
+
+@pytest.mark.parametrize("why", ["characters", "stopped: HOSTED_MAX_TURNS", "HOSTED_TASK_USD"])
+async def test_a_change_nobody_can_review_fails_when_a_review_is_required(both, monkeypatch, why):
+    monkeypatch.setattr(review_gate, "CODEX_REVIEW_REQUIRED", True)
+    if why == "characters":
+        monkeypatch.setattr(flow.codex_review, "MAX_DIFF_CHARS", 100)
+    elif why == "HOSTED_TASK_USD":  # the writer has used all the task may cost
+        for name, value in {"HOSTED_AUTH_CLAUDE": "key", "HOSTED_AUTH_CODEX": "key",
+                            "HOSTED_MODEL_CODEX": "gpt-5.5", "HOSTED_BUDGET_USD": "9",
+                            "HOSTED_TASK_USD": "3"}.items():  # fmt: skip
+            monkeypatch.setenv(name, value)
+        both.tools.put("claude", usd=1.5)
+    else:
+        monkeypatch.setenv("HOSTED_MAX_TURNS", "10")
+        both.tools.play("codex", {"answers": 500, "pause": 0.05})
+    task = new_task()
+    outcome, message = await both.run(task)
+    assert (outcome, message.verbs()) == ("failed", ["term"]) and both.forge.pulls == []
+    reason = (await both.row(task))["failure_reason"]
+    assert "CODEX_REVIEW_REQUIRED=1, and there is no review: " in reason and why in reason
+    assert len(both.tools.calls("claude")) == 1
+
+
+async def test_nothing_is_written_while_the_required_reviewer_is_away(both, monkeypatch):
+    """A change that waits for its reviewer is thrown away, and written and paid again."""
+    monkeypatch.setattr(review_gate, "CODEX_REVIEW_REQUIRED", True)
+    both.tools.play("codex", {"refused": [429, "x"]}, {"refused": [429, "x"]}, {}, {"data": CLEAN})
+    task = new_task()
+    assert (await both.run(task))[0] == "given-back"
+    wrote = len(both.tools.calls("claude"))
+    assert await agent_worker.consume(both.pool, Message(task)) == "given-back"
+    assert "Codex cannot review now: Codex: " in (await both.row(task))["last_error"]
+    assert len(both.tools.calls("claude")) == wrote == 1  # the reviewer was asked first
+    assert await agent_worker.consume(both.pool, Message(task)) == "done"
+    assert len(both.tools.calls("claude")) == 2 and len(both.tools.calls("codex")) == 4
+    both.tools.play("codex", {"data": CLEAN})
+    assert (await both.run(new_task()))[0] == "done"
+    assert len(both.tools.calls("codex")) == 1  # one that is there is not asked before
+
+
+async def test_a_required_reviewer_whose_sign_in_ran_out(both, monkeypatch):
+    task = new_task()
+    assert (await both.run(new_task()))[0] == "done"
+    both.tools.put("codex", login="Not logged in", login_exit=1)
+    assert (await both.run(new_task()))[0] == "done"  # not required: it is only named
+    monkeypatch.setattr(review_gate, "CODEX_REVIEW_REQUIRED", True)
+    before = len(both.tools.calls("claude"))
+    assert (await both.run(task))[0] == "given-back"
+    assert "Codex cannot review now: nobody is signed in to Codex" in (await both.row(task))[
+        "last_error"]  # fmt: skip
+    assert len(both.tools.calls("claude")) == before
 
 
 async def test_the_swarms_own_reviewers_when_their_switch_is_on(engine_lane, monkeypatch):
@@ -457,6 +691,9 @@ async def test_the_swarms_own_reviewers_when_their_switch_is_on(engine_lane, mon
     # Codex would run here, on the machine: a .codex/config.toml in the change starts nothing
     assert f'{{"{asked[0][3]}"={{trust_level="untrusted"}}}}' in asked[0][2]
     assert "untrusted" not in flow.codex_review.CODEX_REVIEW_FLAGS
+    # nor does it read this machine's files, whatever provider the owner's config.toml names
+    for tool in ("shell_tool", "unified_exec", "view_image"):
+        assert f" -c features.{tool}=false" in asked[0][2]
     assert "the swarm's own reviewers: no objection" in it.forge.pulls[1]["body"]
 
 
@@ -548,6 +785,78 @@ async def test_a_task_whose_message_is_gone_is_queued_again(pool, engine_lane):
     assert await lane.find_lost(pool, queue, "claude") == 0  # it waits in the outbox now
 
 
+async def test_a_task_of_a_lane_that_was_killed_is_queued_again(pool, engine_lane):
+    """Its row says `claimed` until somebody takes it over; that needs a message."""
+    dead, works, started = (new_task() for _ in range(3))
+    for task, seconds in ((dead, 86400), (works, 20), (started, None)):
+        await insert(pool, task, status="claimed")
+        await pool.execute(
+            "UPDATE tasks SET claimed_by='engine-claude-x', "
+            "heartbeat_at=now() - make_interval(secs => $2) WHERE task_id=$1",
+            uuid.UUID(task.task_id), seconds)  # fmt: skip
+    assert await lane.find_lost(pool, Queue([dead]), "claude") == 0  # it comes by itself
+    assert await lane.find_lost(pool, Queue(), "claude") == 1
+    (row,) = await pool.fetch("SELECT * FROM outbox")
+    assert row["payload"] == dead.SerializeToString()
+    assert await agent_worker.consume(pool, Message(dead)) == "done"
+
+
+async def test_a_lane_that_was_taken_for_dead_shows_itself_again(engine_lane, monkeypatch):
+    """The machine slept, and another lane removed the row of this one."""
+    it = engine_lane
+    monkeypatch.setattr(lane, "STALE_S", 0.3)
+    async with it.lane.alive():
+        await it.lane.shows("a rate limit")
+        before = await it.pool.fetchrow("DELETE FROM hosted_lanes RETURNING *")
+        async with asyncio.timeout(20):
+            while not (row := await it.pool.fetchrow("SELECT * FROM hosted_lanes")):
+                await asyncio.sleep(0.05)
+        assert {k: v for k, v in row.items() if k != "beat_at"} == {
+            k: v for k, v in before.items() if k != "beat_at"}  # fmt: skip
+    assert await it.pool.fetchval("SELECT count(*) FROM hosted_lanes") == 0
+
+
+@pytest.mark.parametrize("nohup", [False, True])
+async def test_a_closed_terminal_ends_the_lane(engine_lane, monkeypatch, nohup):
+    """As Ctrl-C does: what it started ends with it, and its task goes back. A lane that was
+    started with nohup goes on."""
+    it = engine_lane
+    monkeypatch.setattr(agent_worker, "DATABASE_URL", os.environ["DATABASE_URL"])
+    for name in ("SPECULATIVE_CANDIDATES", "MODEL_TURNS"):
+        monkeypatch.setenv(name, "1")
+
+    class Nats:
+        def jetstream(self):
+            return Queue()
+
+        async def close(self):
+            pass
+
+    async def connect(url):
+        return Nats()
+
+    monkeypatch.setattr(lane.nats, "connect", connect)
+    handlers = [(sig, signal.getsignal(sig)) for sig in (signal.SIGHUP, signal.SIGTERM)]
+    signal.signal(signal.SIGHUP, signal.SIG_IGN if nohup else signal.SIG_DFL)
+    going = asyncio.create_task(lane.main("claude"))
+    try:
+        async with asyncio.timeout(30):
+            while not await it.pool.fetchval("SELECT count(*) FROM hosted_lanes"):
+                assert not going.done()
+                await asyncio.sleep(0.05)
+        assert signal.getsignal(signal.SIGHUP) != signal.SIG_DFL  # it would end these tests
+        os.kill(os.getpid(), signal.SIGHUP)
+        await asyncio.wait([going], timeout=0.5 if nohup else 30)
+        assert going.cancelled() is not nohup and going.done() is not nohup
+    finally:
+        going.cancel()
+        await asyncio.wait([going])
+        for sig, handler in handlers:
+            asyncio.get_running_loop().remove_signal_handler(sig)
+            signal.signal(sig, handler)
+    assert await it.pool.fetchval("SELECT count(*) FROM hosted_lanes") == 0
+
+
 async def test_after_trouble_the_lane_waits_longer_each_time(engine_lane, monkeypatch):
     it, slept, shown = engine_lane, [], []
     tasks = [new_task() for _ in range(4)]
@@ -602,6 +911,7 @@ async def test_two_lanes_and_one_task(engine_lane):
     ({"HOSTED_ENGINES": ""}, "HOSTED_ENGINES=claude in deploy/.env"),
     ({"HOSTED_AUTH_CLAUDE": "key"}, "HOSTED_BUDGET_USD is 0"),
     ({"HOSTED_MAX_TURNS": "x"}, "HOSTED_MAX_TURNS=x: it is a number"),
+    ({"HOSTED_MAX_TOKENS": "0"}, "HOSTED_MAX_TOKENS=0: it is a number, 1 or more"),
     ({"ESCALATION_GATE": "container", "RUNTIME": "no-such-runtime"}, "the sealed gate cannot run"),
 ])  # fmt: skip
 async def test_a_lane_that_cannot_work_says_so_and_takes_nothing(
@@ -623,8 +933,15 @@ async def test_a_lane_that_can_work_says_how(engine_lane, monkeypatch):
     engine_lane.tools.put("codex", login="Not logged in", login_exit=1)
     monkeypatch.setattr(lane.session, "_usable", {})
     assert "codex is turned on and cannot review" in (await lane.check("claude"))[2]
+    with monkeypatch.context() as required:
+        required.setattr(review_gate, "CODEX_REVIEW_REQUIRED", True)
+        with pytest.raises(lane.Refused, match="CODEX_REVIEW_REQUIRED=1, but codex is turned on"):
+            await lane.check("claude")
     monkeypatch.setenv("HOSTED_SANDBOX", "off")
     assert "NOTHING HOLDS THE ENGINE" in (await lane.check("claude"))[1]
+    engine_lane.bao.held["forgejo"] = {"token": ""}
+    with pytest.raises(lane.Refused, match="OpenBao gave no Forgejo token"):
+        await lane.check("claude")
     engine_lane.bao.sealed = True
     with pytest.raises(lane.Refused, match="OpenBao gave no Forgejo token"):
         await lane.check("claude")
@@ -654,7 +971,35 @@ async def test_status_says_what_waits_and_why(pg, monkeypatch):
     assert "no task waits; a lane runs" in (await status.brief(pg))[0]
     assert "works on a task" in (await status.brief(pg))[0]
     await pg.execute("UPDATE hosted_lanes SET beat_at = now() - interval '2 minutes'")
+    (line,) = await status.brief(pg)  # the lane died, and its tasks wait for the next
+    assert "2 tasks wait; no lane runs: make engine-lane ENGINE=claude" in line
+    await pg.execute("UPDATE tasks SET status='done' WHERE engine='claude'")
     assert await status.brief(pg) == []  # a lane that died, and nothing waits
+
+
+async def test_a_packs_prompt_is_held_to_its_names(engine_lane):
+    """Rows B3 and B5 together: the repository's own checks pass on the first change, the
+    test the prompt names is not in it."""
+    it = engine_lane
+    pack = task_pb2.PackPrompt(pack="p", prompt="2", tests=["tests/test_slug.py::test_named"])
+    named = "from slug import slugify\n\n\ndef test_named():\n    assert slugify('A B') == 'a-b'\n"
+    it.tools.play("claude", {"write": SLUGIFY}, {"write": {"tests/test_slug.py": named}})
+    task = new_task(pack=pack)
+    assert (await it.run(task))[0] == "done"
+    first, second = (c["stdin"] for c in it.tools.calls("claude"))
+    missing = "Not there or not passing:\n- test `tests/test_slug.py::test_named`"
+    assert missing in second and missing not in first
+    (pull,) = it.forge.pulls
+    assert "### Named tests and gates" in pull["body"] and "test_named" in pull["body"]
+
+
+async def test_a_packs_prompt_without_its_test_is_never_pushed(engine_lane):
+    it = engine_lane
+    pack = task_pb2.PackPrompt(pack="p", prompt="2", tests=["tests/test_slug.py::test_named"])
+    it.tools.play("claude", {"write": SLUGIFY}, {"write": {}}, {"write": {}}, {"write": {}})
+    task = new_task(pack=pack)
+    assert (await it.run(task))[0] == "failed"
+    assert it.forge.pulls == [] and task.branch not in git(it.remote.path, "branch", "--list")
 
 
 async def test_status_says_what_was_spent(pg, monkeypatch):

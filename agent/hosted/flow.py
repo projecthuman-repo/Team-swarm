@@ -28,11 +28,10 @@ import shutil
 import tempfile
 import uuid
 from dataclasses import dataclass
-from decimal import Decimal
 
 from agent import acceptance, checks_profile, codex_review, delivery, sandbox, sealed_gate
 from agent.budget import BudgetExceeded, client
-from agent.hosted import adapter, crossreview, engines, session, settings
+from agent.hosted import adapter, crossreview, engines, ledger, session, settings
 from agent.hosted.errors import NoMoney, Refused, Trouble
 from agent.sandbox import (
     MAX_REPAIR_CYCLES,
@@ -56,12 +55,18 @@ files and run the tests. Do not commit: what is in the files when you finish is 
 It is then checked elsewhere, by the repository's own checks, and becomes a pull request."""
 
 
+def storable(text: str) -> str:
+    """What a program or an engine said, as a row of the database can hold it. A text it
+    refuses would leave the task without an end."""
+    return text.encode(errors="replace").decode().replace("\0", "")
+
+
 class GivenBack(Exception):
     """The task goes back to the queue as it was: the engine cannot work now. agent_worker
     settles it with `put_back`. `lasting`: waiting alone will not help."""
 
     def __init__(self, why: str, lasting: bool = False) -> None:
-        super().__init__(why)
+        super().__init__(storable(why))
         self.lasting = lasting
 
     async def put_back(self, pool, m, task, heartbeat) -> str:
@@ -148,8 +153,9 @@ async def clones(task, secret: str, workdir: str, branch: str) -> Clones:
     git, env, _ = sandbox.lane_git_setup()
     kept, repo = os.path.join(workdir, "kept"), os.path.join(workdir, "repo")
     made = Clones(git, env, workdir, kept, repo, "")
-    remote, signed = sandbox.signed_in(sandbox._remote(secret), secret, env)
-    await sandbox._clone([*git, "clone", "--depth", "1"], remote, "kept", workdir, signed)
+    address, let_in = sandbox.lane_remote(secret)
+    await sandbox._clone([*git, "clone", "--depth", "1"], address, "kept", workdir,
+                         {**env, **let_in})  # fmt: skip
     await made.run("remote", "set-url", "origin", sandbox._remote(""))
     made.base = await made.run("rev-parse", "HEAD")
     # by way of file://: a plain local clone shares its objects with the first
@@ -161,13 +167,24 @@ async def clones(task, secret: str, workdir: str, branch: str) -> Clones:
     return made
 
 
-def prompt_of(task, place: Clones) -> str:
+async def rules_of(place: Clones) -> str | None:
+    """The repository's own AGENTS.md in a file of the lane's. It is taken out of the base
+    commit: in a checkout it may be a link, and that shows a file of this machine."""
+    entry = await place.run("ls-tree", place.base, "--", "AGENTS.md")
+    if not entry.startswith(("100644 blob", "100755 blob")):
+        return None
+    path = os.path.join(place.workdir, "AGENTS.md")
+    with open(path, "w") as f:
+        f.write(await place.run("cat-file", "blob", f"{place.base}:AGENTS.md"))
+    return path
+
+
+async def prompt_of(task, place: Clones) -> str:
     """The task as the swarm's own engines get it — its text, the swarm's rules, the
     guidance files and the repository's own AGENTS.md at the base commit — and what is
     particular here: where it runs, and the names a pack holds the pull request to."""
     files = sandbox.rendered_guidance(sandbox.guidance_files(), place.workdir)
-    own = os.path.join(place.kept, "AGENTS.md")
-    paths = sandbox._bounded_guidance(files, own if os.path.isfile(own) else None) if files else []
+    paths = sandbox._bounded_guidance(files, await rules_of(place)) if files else []
     parts = [sandbox._guidance_text(paths), WHERE, f"# The task\n\n{sandbox.build_message(task)}"]
     wanted = acceptance.wanted(task)
     if wanted and wanted["tests"]:
@@ -182,11 +199,14 @@ def prompt_of(task, place: Clones) -> str:
 def _codex_distrusts(repo: str):
     """The Codex review (CODEX_REVIEW=1) runs in `repo` on this machine, not in a sealed
     container as the agents' does: a .codex/config.toml in the change must not start
-    anything there."""
+    anything there, and the reviewer, who is given the whole change, gets no tool to read
+    files with: its sandbox would let it read all of this machine's."""
     before = codex_review.CODEX_REVIEW_FLAGS
     codex_review.CODEX_REVIEW_FLAGS = (
         f'{before} -c \'projects={{"{os.path.realpath(repo)}"={{trust_level="untrusted"}}}}\''
-    )
+        + "".join(f" -c features.{tool}=false" for tool in ("shell_tool", "unified_exec",
+                                                            "view_image"))
+    )  # fmt: skip
     try:
         yield
     finally:
@@ -215,14 +235,13 @@ class Work:
     def __init__(self, engine: str, task, secret: str, budget, review, escalate: bool) -> None:
         self.engine, self.task, self.secret, self.budget = engine, task, secret, budget
         self.review, self.escalate = review, escalate
-        self.allow = settings.allowance()
+        self.allow = settings.allowance()  # less what the task's earlier runs used: run()
         self.result = RunResult(branch=task.branch or f"feature/{task.task_id}",
                                 first_pass_green=False)  # fmt: skip
         self.place: Clones | None = None
         self.first = True  # the pass through the gate that is on is the task's first
         self.objected = False  # the other engine has had its round of repair
         self.model = ""
-        self.cost: Decimal | None = None
         self.reviewed: list[str] = []
         self.sections: dict[str, list[str]] = {}
 
@@ -249,14 +268,12 @@ class Work:
             raise PoisonError(str(err)) from err
         await self.spend(answer.tokens_in + answer.tokens_out)
         self.model = answer.model or self.model
-        if answer.cost_usd is not None:
-            self.cost = (self.cost or 0) + answer.cost_usd
         title = engines.adapter(self.engine).TITLE
         if answer.outcome.startswith(adapter.STOPPED):
             raise PoisonError(
-                f"{answer.outcome}: {title} was ended at the limit for one task after "
-                f"{self.result.tokens_spent} tokens; not pushing. Make the task smaller, or "
-                "raise the limit in deploy/.env"
+                f"{answer.outcome}: {title} is at the limit for one task, after "
+                f"{self.result.tokens_spent} tokens in all; not pushing. Make the task "
+                "smaller, or raise the limit in deploy/.env"
             )
         if answer.outcome != "ok":
             raise PoisonError(f"{title} failed; not pushing. {answer.text[-1500:]}")
@@ -335,7 +352,10 @@ class Work:
         verdict, used = await crossreview.judge(reviewer, self.task, diff, base, repo, self.allow)
         await self.spend(used)
         if verdict.missing and crossreview.required():
-            raise GivenBack(f"CODEX_REVIEW_REQUIRED=1, and there is no review: {verdict.missing}")
+            why = f"CODEX_REVIEW_REQUIRED=1, and there is no review: {verdict.missing}"
+            if verdict.trouble is None:  # the next try would end as this one did
+                raise PoisonError(f"{why}; not pushing")
+            raise GivenBack(why, getattr(verdict.trouble, "lasting", False))
         if verdict.blocks and not self.objected:
             self.objected = True
             raise Revise(verdict.blocks)
@@ -355,17 +375,33 @@ class Work:
         self.sections["Existing tests changed"] = [
             p for p in changed if p in at_base and checks_profile.matches(p, tests)]  # fmt: skip
 
-    def written_by(self) -> str:
+    async def reviewer_is_there(self) -> None:
+        """With CODEX_REVIEW_REQUIRED=1 nothing is written that nobody could review: a run
+        whose change waits for a reviewer is paid, and lost."""
+        reviewer = crossreview.other(self.engine)
+        if not reviewer or not crossreview.required():
+            return
+        assert self.place  # nosec B101 - for the type checker
+        try:
+            await crossreview.can_review(reviewer, self.task, self.place.repo, self.allow)
+        except (Refused, Trouble) as err:
+            title = engines.adapter(reviewer).TITLE
+            why = f"CODEX_REVIEW_REQUIRED=1, and {title} cannot review now: {err}"
+            raise GivenBack(why, getattr(err, "lasting", False)) from err
+
+    async def written_by(self) -> str:
         paid = "with the sign-in of this machine's owner"
         if settings.auth(self.engine) == settings.KEY:
-            cost = f"${self.cost:.2f}" if self.cost is not None else "a cost it did not report"
-            paid = f"by API key, {cost}"
+            async with session.database() as conn:
+                cost, whole = await ledger.written_for(conn, self.task.task_id, self.engine)
+            paid = f"by API key, ${cost:.2f}" + ("" if whole else " and runs of unknown cost")
         title = engines.adapter(self.engine).TITLE
         return f"{title}, model {self.model or 'of its own choice'}, {paid}"
 
     async def whole(self) -> RunResult:
         assert self.place  # nosec B101 - for the type checker
-        message = prompt_of(self.task, self.place)
+        await self.reviewer_is_there()
+        message = await prompt_of(self.task, self.place)
         prompt, purpose = message, "write"
         while True:  # at most once round for each kind of reviewer
             try:
@@ -375,7 +411,7 @@ class Work:
                 log.warning("task %s: a reviewer objects; one revision", self.task.task_id)
                 prompt, purpose = sandbox.revision_message(message, str(notes)), "repair"
         self.result.extra["pr_sections"] = {
-            "Written by": [self.written_by()],
+            "Written by": [await self.written_by()],
             "Reviewed by": self.reviewed,
             **self.sections,
         }
@@ -393,6 +429,8 @@ async def run(task, secret: str, budget, review=None, escalate: bool = False) ->
     if sealed_gate.mode() == "container":
         if why := await sealed_gate.ready(sandbox._run):  # before anything is spent on it
             raise GivenBack(f"the sealed gate is not ready: {why}")
+    used = await session.used(task.task_id)
+    work.allow, work.result.tokens_spent = work.allow.less(used), used.tokens
     os.makedirs(sandbox.SANDBOX_WORKDIR, exist_ok=True)
     name = f"task-{task.task_id[:8]}-eng-"
     workdir = os.path.realpath(tempfile.mkdtemp(prefix=name, dir=sandbox.SANDBOX_WORKDIR))
@@ -402,10 +440,13 @@ async def run(task, secret: str, budget, review=None, escalate: bool = False) ->
             return await work.whole()
     except PoisonError as err:
         work.result.blocked = work.result.blocked or isinstance(err, BlockedError)
-        err.result = work.result
+        work.result.check_output = storable(work.result.check_output)
+        err.result, err.args = work.result, (storable(str(err)),)
+        if isinstance(err, EscalationHandoff):
+            err.failing_diff, err.gate_output = map(storable, (err.failing_diff, err.gate_output))
         raise
     except (RuntimeError, FileNotFoundError) as err:  # git said no: as in the agents
-        poison = PoisonError(str(err).replace(secret, "***") if secret else str(err))
+        poison = PoisonError(storable(str(err).replace(secret, "***") if secret else str(err)))
         poison.result = work.result
         raise poison from err
     finally:

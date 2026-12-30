@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import datetime
 import logging
 import os
+import signal
 import sys
 import time
 import uuid
@@ -40,6 +42,15 @@ log = logging.getLogger("engine-lane")
 STREAM = "SWARM_TASKS"
 WAITS_S = (60, 300, 900, 1800)  # after trouble, longer each time until a task goes through
 LOOK_AGAIN_S = 3600  # for tasks whose message is gone
+# not claimed, or by a worker that beats no more: the one the next claim takes over.
+# $3: only this task
+_WAITING = """
+SELECT task_id, payload FROM tasks
+WHERE engine = $1 AND payload IS NOT NULL AND ($3::uuid IS NULL OR task_id = $3)
+  AND (status = 'pending' OR (status = 'claimed'
+       AND COALESCE(heartbeat_at, updated_at) <= now() - make_interval(secs => $2)))
+ORDER BY created_at
+"""
 
 
 async def check(engine: str) -> list[str]:
@@ -61,7 +72,8 @@ async def check(engine: str) -> list[str]:
     said.append(await _reviewer(engine))
     said.append(await _gate())
     try:
-        await asyncio.to_thread(lease_secret, "forgejo")
+        if not await asyncio.to_thread(lease_secret, "forgejo"):
+            raise KeyError("token")
     except (requests.RequestException, KeyError, TypeError) as err:
         raise Refused(
             f"OpenBao gave no Forgejo token ({type(err).__name__}): is the stack up (make "
@@ -72,14 +84,18 @@ async def check(engine: str) -> list[str]:
 
 
 async def _reviewer(engine: str) -> str:
-    """The other engine is a second look, not a condition: without it the lane works."""
+    """The other engine is a second look, not a condition: without it the lane works —
+    unless CODEX_REVIEW_REQUIRED=1 makes it one."""
     other = crossreview.other(engine)
     if not other:
         return "no other engine is turned on: none reviews what this one writes"
     try:
         await probe.held(other, await session.ready(other), write=False)
     except (Refused, Trouble) as err:
-        return f"{other} is turned on and cannot review what this one writes: {err}"
+        why = f"{other} is turned on and cannot review what this one writes: {err}"
+        if crossreview.required():
+            raise Refused(f"CODEX_REVIEW_REQUIRED=1, but {why}") from err
+        return why
     return f"{other} reviews what this one writes"
 
 
@@ -131,10 +147,11 @@ async def _on_their_way(pool, js, engine: str) -> set[str]:
 
 async def find_lost(pool, js, engine: str) -> int:
     """A new message for every task that waits for this engine without one: the queue drops
-    a message after TASKS_MAX_AGE, and nobody may have started a lane for longer."""
-    waiting = await pool.fetch(
-        "SELECT task_id, payload FROM tasks WHERE engine = $1 AND status = 'pending' "
-        "AND payload IS NOT NULL ORDER BY created_at", engine)  # fmt: skip
+    a message after TASKS_MAX_AGE, and nobody may have started a lane for longer. A task of
+    a lane that was killed waits too: its row stays as it is until the next claim takes it
+    over (agent/delivery.py)."""
+    stale = float(delivery.TASK_CLAIM_STALE_S)
+    waiting = await pool.fetch(_WAITING, engine, stale, None)
     if not waiting:
         return 0
     there, n = await _on_their_way(pool, js, engine), 0
@@ -142,9 +159,7 @@ async def find_lost(pool, js, engine: str) -> int:
         if str(row["task_id"]) in there:
             continue
         async with pool.acquire() as conn, conn.transaction():
-            still = await conn.fetchval(
-                "SELECT 1 FROM tasks WHERE task_id = $1 AND status = 'pending' FOR UPDATE",
-                row["task_id"])  # fmt: skip
+            still = await conn.fetchrow(_WAITING + " FOR UPDATE", engine, stale, row["task_id"])
             if still:
                 task = task_pb2.Task.FromString(row["payload"])
                 await flow.queue_again(conn, task, row["payload"])
@@ -158,22 +173,29 @@ class Lane:
     def __init__(self, engine: str, pool) -> None:
         self.engine, self.pool = engine, pool
         self.id = agent_worker.WORKER_ID
+        self.since = datetime.datetime.now(datetime.UTC)
+        self.waiting: str | None = None
         self.trouble: flow.GivenBack | None = None
 
     async def shows(self, waiting: str | None = None) -> None:
-        """The lane's row (migration 018), which `make status` reads."""
+        """The lane's row says why it takes no task, or nothing."""
+        self.waiting = waiting
+        await self._beat()
+
+    async def _beat(self) -> None:
+        """The lane's row (migration 018), which `make status` reads: written whole each
+        time. It may be gone — while this machine slept, another lane took it for dead."""
         await self.pool.execute(
-            "INSERT INTO hosted_lanes(lane_id, engine, mode, waiting) VALUES($1, $2, $3, $4) "
+            "INSERT INTO hosted_lanes(lane_id, engine, mode, waiting, started_at) "
+            "VALUES($1, $2, $3, $4, $5) "
             "ON CONFLICT (lane_id) DO UPDATE SET beat_at = now(), waiting = $4",
-            self.id, self.engine, settings.auth(self.engine), waiting)  # fmt: skip
+            self.id, self.engine, settings.auth(self.engine), self.waiting, self.since)  # fmt: skip
 
     async def _beats(self) -> None:
         while True:
             await asyncio.sleep(STALE_S / 3)
             try:
-                await self.pool.execute(
-                    "UPDATE hosted_lanes SET beat_at = now() WHERE lane_id = $1", self.id
-                )
+                await self._beat()
             except Exception as err:  # noqa: BLE001 - tried again; the work goes on
                 log.warning("the lane's row was not renewed: %s", err)
 
@@ -188,6 +210,7 @@ class Lane:
             yield
         finally:
             beats.cancel()
+            await asyncio.wait([beats])  # a last beat would write the row again
             gone = self.pool.execute("DELETE FROM hosted_lanes WHERE lane_id = $1", self.id)
             await asyncio.shield(gone)
 
@@ -241,7 +264,9 @@ class Lane:
 
 
 async def main(engine: str) -> int:
-    agent_worker.stop_on_sigterm()
+    # a closed terminal ends the lane as Ctrl-C does — unless it was started with nohup
+    closed = [] if signal.getsignal(signal.SIGHUP) == signal.SIG_IGN else [signal.SIGHUP]
+    agent_worker.stop_on_sigterm(*closed)
     logging.basicConfig(
         level=os.environ.get("LOG_LEVEL", "INFO"),
         format="%(asctime)s %(name)s %(levelname)s %(message)s",

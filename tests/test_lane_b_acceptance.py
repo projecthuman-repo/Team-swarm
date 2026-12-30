@@ -5,6 +5,7 @@ request lists them. Real git repositories and real pytest runs; the engine is sc
 Forgejo a double. What each test runner's report says: tests/test_lane_b_runners.py."""
 
 import asyncio
+import fcntl
 import json
 import os
 import re
@@ -13,6 +14,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import types
@@ -290,6 +292,72 @@ def test_a_conftest_that_leaves_the_test_out_is_seen(tmp_path):
     assert found[TEST] == (False, "the test runner finds no test of this name")
 
 
+def test_tests_under_other_names_are_told_to_the_model_that_repairs(tmp_path):
+    """A small model writes nine good tests and none with the name that was asked for."""
+    tests = "".join(f"def test_slugify_{i}():\n    pass\n\n\n" for i in range(9))
+    repo, base = changed_repo(tmp_path, {"tests/test_slug.py": tests.rstrip() + "\n"})
+    found, why = stage(repo, base, names([TEST, f"{TEST}_twice"]), tmp_path)
+    assert found[TEST] == (False, "the test runner finds no test of this name")
+    told = ("In `tests/test_slug.py` the test runner reports tests that the task does not name: "
+            "`test_slugify_0`, `test_slugify_1`, ")  # fmt: skip
+    assert why.startswith(told) and why.count("the test runner reports") == 1
+    assert "`test_slugify_7` and 1 more. A missing test has to be called exactly as" in why
+
+
+@pytest.mark.parametrize("wanted, there, said", [
+    ([TEST], ["test_slugify", "test_other"], "does not name: `test_other`. A missing"),
+    ([TEST], ["test_slugify"], ""),  # the one there is asked for too, also without its file
+    (["test_slugify"], ["test_slugify"], ""), (["TestA::test_b"], ["TestA"], ""),
+    (["tests/test_slug.py::TestA::test_b"], ["TestA"], ""),
+])  # fmt: skip
+def test_only_what_no_name_of_the_task_means_is_told(tmp_path, wanted, there, said):
+    texts = {"TestA": "class TestA:\n    def test_b(self):\n        pass"}
+    text = "\n\n\n".join(texts.get(n, f"def {n}():\n    pass") for n in there) + "\n"
+    repo, base = changed_repo(tmp_path, {"tests/test_slug.py": text})
+    _, why = stage(repo, base, names([*wanted, f"{TEST}_twice"]), tmp_path)
+    assert f"{TEST}_twice" in why
+    assert said in why if said else why.startswith("The repository's own checks pass.")
+
+
+def test_the_tests_of_an_existing_file_are_no_wrong_names(tmp_path):
+    """Whoever judges need not know that it is protected: the local check does not."""
+    repo, base = changed_repo(tmp_path, {"src/new.py": "X = 1\n"})
+    old = next(p for p in BASE_FILES if p.startswith("tests/test_"))
+    _, why = stage(repo, base, names([f"{old}::test_not_there"]), tmp_path)
+    assert why.startswith("The repository's own checks pass.")
+
+
+def test_a_suite_is_no_other_name_of_the_tests_in_it():
+    """go reports TestSlug beside TestSlug/empty, node slugify beside slugify > empty."""
+    file = "slug_test.go"
+    paths = [["TestSlug"], ["TestSlug", "empty"], ["TestSlug", "long"], ["TestB"]]
+    tests = [{"file": file, "path": p, "outcome": "passed", "said": ""} for p in paths]
+    asked = [f"{file}::TestSlug/empty", f"{file}::TestSlug/blank"]
+    split = {name: tuple(name.split("::")) for name in asked}
+    reports = {name: [acceptance.Report(tests)] for name in asked}
+    results = [{"name": asked[1], "said": acceptance._NO_NAME}]
+    said = acceptance._other_names(acceptance.Held(asked, []), split, reports, results)
+    assert "does not name: `TestSlug > long`, `TestB`. A missing" in said
+    del tests[1:]  # nor when it has none yet
+    assert acceptance._other_names(acceptance.Held(asked, []), split, reports, results) == ""
+
+
+@pytest.mark.parametrize("path, rest, said", [
+    (["TestA"], "TestA/a case", True), (["TestA", "a_case"], "TestA/a case", False),
+    (["slugify"], "slugify > empty", True), (["slug"], "slugify > empty", False),
+    (["slugify"], '"slugify empty"', True), (["slugify"], "slugify", False),
+])  # fmt: skip
+def test_a_suite_around_a_name(path, rest, said):
+    assert acceptance.swarm_names.begins(path, rest) is said
+
+
+def test_the_other_names_take_no_room_from_what_a_runner_said():
+    one = {"kind": "test", "name": TEST, "ok": False, "said": "fails"}
+    words = "x" * acceptance.MAX_WORDS
+    assert acceptance.red([one], [words], "In `a` …").startswith("In `a` …\n\nxxx")
+    assert acceptance.red([one], [words], "y" * 3000) == acceptance.red([one], [words])
+
+
 def test_an_existing_test_file_is_named_as_what_a_change_cannot_touch(tmp_path):
     repo, base = changed_repo(tmp_path, SLUGIFY)
     wanted = names(["tests/test_app.py::test_new"])
@@ -364,6 +432,20 @@ async def test_a_change_without_its_named_test_is_repaired_and_the_pull_request_
         "- gate `ruff`: green: `ruff check --force-exclude`, `ruff check .`",
         "- gate `e2e`: does not exist here; the pack allows that",
     ]
+
+
+async def test_a_repair_hears_what_was_put_back_and_which_tests_have_other_names(
+    pool, scripted, worker
+):
+    old, new = "tests/test_app.py", "tests/test_slug.py"
+    first = {**SLUGIFY, old: BASE_FILES[old] + "\n\nX = 1\n",
+             new: SLUGIFY[new].replace("def test_", "def test_it_")}  # fmt: skip
+    scripted.play([{"write": first, "commit": "a"}, {"write": SLUGIFY, "commit": "b"}])
+    _, outcome = await run_task(pool, pack([TEST]))
+    assert outcome == "done"
+    second = scripted.prompts()[1]
+    assert f"Restored to the base commit before the checks ran: {old}." in second
+    assert "tests that the task does not name: `test_it_slugify`" in second
 
 
 async def test_a_change_that_never_brings_its_named_test_is_never_pushed(pool, scripted, worker):
@@ -496,7 +578,11 @@ def box(tmp_path, monkeypatch):
             state.requests += 1
             ci_sandbox.REPO = str(tmp_path / f"sandboxed{state.requests}")
             with conn:
-                ci_sandbox.serve(conn)
+                # the sandbox keeps the bundle in one place of its container's /tmp: here
+                # another test process may be at it (scripts and shards run several)
+                with open(os.path.join(tempfile.gettempdir(), "swarm-bundle.lock"), "w") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                    ci_sandbox.serve(conn)
 
     monkeypatch.setattr(ci_sandbox, "REPO", "")
     monkeypatch.setenv("PATH", ENV["PATH"])

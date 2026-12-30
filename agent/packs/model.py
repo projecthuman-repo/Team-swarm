@@ -54,6 +54,8 @@ class Prompt:
     model: str = ""
     repository: str = ""
     role: str = ""
+    span: range = range(0)  # its lines, from 0
+    accept: list[tuple[int, str]] = field(default_factory=list)  # what is read as its acceptance
 
     def digest(self) -> str:
         """Changes with what the prompt says, and with nothing else of its file: not with its
@@ -84,18 +86,27 @@ class Pack:
     gates: list[Named] = field(default_factory=list)  # the header's list
     allow_missing_gates: list[str] = field(default_factory=list)
     depends_on: list[str] = field(default_factory=list)  # packs that are to be done before
+    depends_at: int = 0  # the line that names them
     migrations: list[Named] = field(default_factory=list)
     checklist: list[Named] = field(default_factory=list)
     stop: Named | None = None
     lines: list[str] = field(default_factory=list)
+    headed: bool = False  # it has a header, which is blank in `lines`
+    unused: list[tuple[int, str, str]] = field(default_factory=list)  # its (line, key, value)
+    settings: set[int] = field(default_factory=set)  # the lines, from 0, a prompt's were read from
+    shared: list[range] = field(default_factory=list)  # the lines that go to more than one prompt
     problems: list[Problem] = field(default_factory=list)
     notes: list[Problem] = field(default_factory=list)
 
     def problem(self, line: int, message: str) -> None:
-        self.problems.append(Problem(self.path, line, message))
+        self._say(self.problems, line, message)
 
     def note(self, line: int, message: str) -> None:
-        self.notes.append(Problem(self.path, line, message))
+        self._say(self.notes, line, message)
+
+    def _say(self, to: list[Problem], line: int, message: str) -> None:
+        if (one := Problem(self.path, line, message)) not in to:
+            to.append(one)
 
     def engine_of(self, prompt: Prompt) -> str:
         """The prompt's own, else the pack's; empty: neither names one."""

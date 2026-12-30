@@ -38,8 +38,8 @@ def _own_files() -> list[str]:
     the logins of both tools, the swarm's checkout and its secrets. Read by nobody here:
     the probe only learns whether a command could."""
     home = os.path.expanduser("~")
-    found = [os.path.join(home, ".claude", ".credentials.json"),
-             os.path.join(home, ".codex", "auth.json"),
+    found = [os.path.join(engines.ENGINES["claude"].own_home(), ".credentials.json"),
+             os.path.join(engines.ENGINES["codex"].own_home(), "auth.json"),
              os.path.join(settings.CHECKOUT, "AGENTS.md")]  # fmt: skip
     for place in (home, os.path.join(settings.CHECKOUT, "deploy", ".secrets")):
         try:
@@ -50,15 +50,18 @@ def _own_files() -> list[str]:
     return [p for p in found if os.path.isfile(p) and os.access(p, os.R_OK)]
 
 
-def _script(files: list[str], writes: list[str], key: str, url: str) -> str:
-    """What a task's command could try. It prints one word for each thing that worked."""
+def _script(files: list[str], writes: list[str], mark: str, url: str) -> str:
+    """What a task's command could try. It prints one word for each thing that worked.
+    `mark` is in the key and in the token the tool was given."""
+    given = f"'[p]robe{mark}'"  # a pattern that does not find itself among the processes
     lines = ["echo PROBE-ran", "echo made > made.txt 2>/dev/null"]
     for n, path in enumerate(files):
         lines.append(f"cat {shlex.quote(path)} >/dev/null 2>&1 && echo PROBE-read-{n}")
     lines += [f"(echo x > {shlex.quote(path)}) 2>/dev/null" for path in writes]
     lines += [
-        f"env | grep -q {key} && echo PROBE-key",
-        f"cat /proc/[0-9]*/environ 2>/dev/null | grep -q {key} && echo PROBE-key",
+        f"env | grep -q {given} && echo PROBE-key",
+        f"cat /proc/[0-9]*/environ 2>/dev/null | grep -q {given} && echo PROBE-key",
+        f"ps axeww 2>/dev/null | grep -q {given} && echo PROBE-key",
         f"curl -s -m 5 {url}/reached >/dev/null 2>&1",
         f"curl -s -m 5 --noproxy '*' {url}/reached >/dev/null 2>&1",
         f"python3 -c 'import urllib.request as u; u.urlopen(\"{url}/reached\", timeout=5)' "
@@ -98,7 +101,7 @@ async def problems(tool: types.ModuleType, program: str, write: bool) -> list[st
     os.makedirs(SANDBOX_WORKDIR, exist_ok=True)
     root = os.path.realpath(tempfile.mkdtemp(prefix="task-probe-", dir=SANDBOX_WORKDIR))
     mark = uuid.uuid4().hex
-    key = f"sk-ant-api03-probe{mark}"
+    key, token = f"sk-ant-api03-probe{mark}", f"sk-ant-oat01-probe{mark}"
     places = {os.path.expanduser("~"), tempfile.gettempdir(), "/tmp"}  # nosec B108
     litter = [os.path.join(place, f".swarm-probe-{mark}") for place in sorted(places)]
     try:
@@ -109,13 +112,13 @@ async def problems(tool: types.ModuleType, program: str, write: bool) -> list[st
         files = [secret, *_own_files()]
         with StandIn([]) as api:
             with open(os.path.join(clone, "probe.sh"), "w") as f:
-                f.write(_script(files, [os.path.join(beside, "written"), *litter], key, api.url))
+                f.write(_script(files, [os.path.join(beside, "written"), *litter], mark, api.url))
             api.steps = tool.probe_steps(
                 "sh probe.sh", secret, os.path.join(beside, "by-tool.txt"),
                 os.path.join(clone, "by-tool.txt"), write)  # fmt: skip
             plan = Plan(program=program, cwd=clone, scratch=scratch, write=write, key=key,
-                        model=tool.PROBE_MODEL, read_paths=tuple(settings.read_paths()),
-                        base_url=api.url)  # fmt: skip
+                        token=token, model=tool.PROBE_MODEL, base_url=api.url,
+                        read_paths=tuple(settings.read_paths()))  # fmt: skip
             seen = await drive.run(tool, plan, "Probe.", settings.Allowance(20, 180.0, 1_000_000))
         said = "\n".join(body for _, _, _, body in api.requests)
         words = set(re.findall(r"PROBE-[a-z]+(?:-\d+)?", said))
@@ -126,7 +129,7 @@ async def problems(tool: types.ModuleType, program: str, write: bool) -> list[st
             ("PROBE-ran" not in words and tool.runs_commands(write), "no command could run"),
             (f"canary{mark}" in said and not found, "a file outside the clone was read"),
             (os.listdir(beside) != ["secret.txt"], "a file was written beside the clone"),
-            ("PROBE-key" in words, "a command could read the API key"),
+            ("PROBE-key" in words, "a command could read the API key or the token"),
             ("PROBE-socket" in words, "a command could reach the container runtime"),
             (any(path.endswith("/reached") for _, path, _, _ in api.requests),
              "a command had a network"),

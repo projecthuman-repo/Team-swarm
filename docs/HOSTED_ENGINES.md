@@ -35,6 +35,9 @@ make start                                    # makes the label engine:claude in
 make engine-lane ENGINE=claude                # in a terminal of its own; Ctrl-C ends it
 ```
 
+Closing the terminal ends the lane, and no engine outlives its lane, however that ends. For a lane that has
+to go on without its terminal: `nohup make engine-lane ENGINE=claude &`.
+
 It runs on this machine, never in a container, and needs `uv`, the running swarm (`make start`) and the
 tool itself. At its start it looks at everything a task will need, and says what is missing: the
 switch, the tool and its version, that you are signed in, that the tool's sandbox holds here, the
@@ -47,6 +50,11 @@ sealed gate, the swarm's own token.
 | the label `engine:claude` or `engine:codex` | on the issue, before it becomes a task |
 | `engine: claude` in a pack's header or a prompt, or `make pack … ENGINE=claude` | [`PACKS.md`](PACKS.md) |
 | `SWARM_HARD_ENGINE=claude` in `deploy/.env` | every `swarm-hard` issue that names no engine; otherwise they go where they went before |
+
+Only these count. A wish in a prompt's sentences, "this must run locally" for one, is not read as a setting:
+where a pack's header names a hosted engine, write `Engine: local` right under the heading of the prompt that
+has to stay on this machine. **`ENGINE=` typed at `make pack` wins over that line too:** do not type a hosted
+engine for a pack that holds such a prompt. `make pack-check` prints the engine of every prompt.
 
 A task that asks for an engine whose lane does not run waits. `make status` says for which engine it
 waits, and why.
@@ -73,7 +81,8 @@ outside, write outside and reach the network, and starts only when each of these
 
 **With both engines on, each reviews what the other wrote,** before the push. A finding of priority 0 or
 1 goes back to the writer once, and blocks if it stands. A reviewer that cannot answer is named in the
-pull request and blocks nothing, unless `CODEX_REVIEW_REQUIRED=1`.
+pull request and blocks nothing, unless `CODEX_REVIEW_REQUIRED=1`: then nothing is written while the reviewer
+is away, and a change it can never judge, one that is too long for example, ends red with the reason.
 
 **When the engine cannot work** — a rate limit of your plan, no network, a sign-in that ran out — the task
 goes back as it was, with none of its attempts used, and the lane waits before the next one: 1, 5, 15,
@@ -82,7 +91,10 @@ then 30 minutes. A lane that is stopped in the middle gives its task back as wel
 ### Paid by your plan, or by a key
 
 `login`, the default, uses the tool as you signed it in, within your plan's limits. A tool that is signed
-in with an API key is refused there, because no budget here would limit it.
+in with an API key is refused there, because no budget here would limit it. On a machine without a browser,
+the token the tool's maker gives for scripts is a sign-in too: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude
+setup-token`) or `CODEX_ACCESS_TOKEN`, set in the shell that starts the lane and never in `deploy/.env`. The
+engine's own commands do not see it.
 
 `key` uses an API key from OpenBao. The key is never on a command line, and the engine's commands do not
 see it:
@@ -113,7 +125,9 @@ secret when it restarts; store the key again then.
 | `HOSTED_MAX_TOKENS` | 1500000 | tokens read, without those from the cache, and written |
 
 `HOSTED_MODEL_CLAUDE` and `HOSTED_MODEL_CODEX` name the model for tasks that name none; empty is the
-tool's own choice. A task that reaches a limit ends red and says which.
+tool's own choice. A task that reaches a limit ends red and says which. The limits hold over all of a task's
+runs, also when it was given back in between. `make dlq-replay` gives it turns, minutes and tokens again, but
+no money.
 
 The escalation lane of 4.4 (`make escalation`) works as before and does not depend on any of this.
 
@@ -163,7 +177,8 @@ Kubernetes stays local-only.
 
 - **No real session with Claude Code or Codex has taken a task, and no real provider has been called.**
   The lanes were tried with the real tools against stand-ins for their makers' services on this machine,
-  and with stand-in tools; the routes with the real gateway image against stand-in providers.
+  and with stand-in tools; the routes with the real gateway image against stand-in providers. The real runs
+  are made in a GitHub codespace, on the branch `feature/codespace` (lane G of this round).
 - `login` with a real plan: its limits, and how the tools say that they are reached.
 - The prices in `agent/hosted/prices.toml` and `deploy/litellm/routes.toml` against a real bill.
 - macOS and Podman: the settings for the tools' sandbox on a Mac come from their documentation and source.

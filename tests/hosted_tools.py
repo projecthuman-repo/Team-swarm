@@ -5,7 +5,8 @@
 real ones and refuse any other, write down how they were started, change the files they
 are told to, and print the event streams of Claude Code 2.1.358 and Codex CLI 0.167.0.
 The events are recorded from those two (runs in a container without a network, against
-agent/hosted/standin.py), with the fields agent/hosted/{claude,codex}.py reads.
+agent/hosted/standin.py), with the fields agent/hosted/{claude,codex}.py reads. As the real
+ones they go on when nobody reads what they say.
 
     tools.play("claude", {"write": {"a.py": "x = 1\\n"}, "text": "done"}, …one for each run)
     tools.calls("claude")     how each run was started: argv, env, stdin, files
@@ -23,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from agent import openbao
-from agent.hosted import probe, session
+from agent.hosted import crossreview, probe, session
 from tests.conftest import DATABASE_URL
 
 KEY = "sk-ant-api03-this-is-the-key"  # what the stand-in OpenBao holds
@@ -39,6 +40,8 @@ if ARGS == ["--version"]:
     print(STATE["version"])
     sys.exit(0)
 if ARGS in (["auth", "status"], ["login", "status"]):
+    if os.environ.get({"claude": "CLAUDE_CODE_OAUTH_TOKEN", "codex": "CODEX_ACCESS_TOKEN"}[NAME]):
+        STATE["login"], STATE["login_exit"] = STATE["by_token"], 0
     print(STATE["login"], file=sys.stdout if NAME == "claude" else sys.stderr)
     sys.exit(STATE["login_exit"])
 
@@ -77,7 +80,17 @@ run = STATE["runs"][min(n, len(STATE["runs"]) - 1)]
 
 
 def say(**event):
-    print(json.dumps(event), flush=True)
+    try:
+        print(json.dumps(event), flush=True)
+    except BrokenPipeError:
+        pass
+
+
+def answered():
+    if "beats" in run:  # a line for each answer that would have been paid
+        with open(run["beats"], "a") as f:
+            f.write("x\n")
+    time.sleep(run.get("pause", 0))
 
 
 def claude():
@@ -95,11 +108,14 @@ def claude():
     signal.signal(signal.SIGINT, signal.SIG_IGN if run.get("deaf") else asked_to_end)
     say(type="system", subtype="init", model=model, mcp_servers=run.get("mcp", []),
         permissionMode="dontAsk", apiKeySource="ANTHROPIC_API_KEY")
-    if "refused" in run:  # as recorded for 429, 401, 404, 400
-        status, kind = run["refused"]
+
+    def refused(status, kind):  # as recorded for 429, 401, 404, 400
         text = f"API Error: Request rejected ({status})"
         say(type="assistant", error=kind, message={"model": "<synthetic>", "content": []})
         result("success", True, text, terminal_reason="api_error", api_error_status=status)
+
+    if "refused" in run:
+        refused(*run["refused"])
     act()
     for _ in range(run.get("answers", 2)):
         if answers >= int(given.get("--max-turns", 10**9)):
@@ -113,7 +129,9 @@ def claude():
         say(type="stream_event", event={"type": "message_delta", "usage": {"output_tokens": 50}})
         say(type="stream_event", event={"type": "message_stop"})
         answers += 1
-        time.sleep(run.get("pause", 0))
+        answered()
+    if "then_refused" in run:
+        refused(*run["then_refused"])
     data = {"structured_output": run["data"]} if "data" in run and "--json-schema" in given else {}
     result("success", False, run.get("text", "done"), terminal_reason="completed", **data)
 
@@ -146,7 +164,7 @@ def codex():
             note("token_usage_record", response_id=f"resp_{i}", usage={
                 "input_tokens": 1000, "cached_input_tokens": 100, "cache_write_input_tokens": 0,
                 "output_tokens": 50, "reasoning_output_tokens": 10, "total_tokens": 1050})
-            time.sleep(run.get("pause", 0))
+            answered()
     text = run.get("text", "done")
     if "data" in run and "--output-schema" in given:
         text = json.dumps(run["data"])
@@ -177,9 +195,13 @@ claude() if NAME == "claude" else codex()
 
 SIGNED_IN = {
     "claude": {"version": "2.1.358 (Claude Code)", "login_exit": 0,
-               "login": '{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "max"}'},
-    "codex": {"version": "codex-cli 0.167.0", "login_exit": 0, "login": "Logged in using ChatGPT"},
+               "login": '{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "max"}',
+               "by_token": '{"loggedIn": true, "authMethod": "oauth_token"}'},
+    "codex": {"version": "codex-cli 0.167.0", "login_exit": 0, "login": "Logged in using ChatGPT",
+              "by_token": "Logged in using personal access token"},
 }  # fmt: skip
+# what a person's shell may say of the tools
+THEIRS = ("CODEX_HOME", "CODEX_ACCESS_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR")
 
 
 @pytest.fixture
@@ -214,10 +236,11 @@ def tools(tmp_path, monkeypatch):
     monkeypatch.setenv("SANDBOX_WORKDIR", str(tmp_path / "work"))
     monkeypatch.setattr(session, "SANDBOX_WORKDIR", str(tmp_path / "work"))
     for name in list(os.environ):
-        if name.startswith("HOSTED_") or name in ("CODEX_HOME", "SWARM_HARD_ENGINE"):
+        if name.startswith("HOSTED_") or name in (*THEIRS, "SWARM_HARD_ENGINE"):
             monkeypatch.delenv(name)
     monkeypatch.setenv("HOSTED_ENGINES", "claude")
     monkeypatch.setattr(session, "_usable", {})
+    monkeypatch.setattr(crossreview, "_away", set())
     # what the stand-ins cannot show is taken as shown; tests of the probe empty this
     held = {(name, write) for name in states for write in (True, False)}
     monkeypatch.setattr(probe, "_held", held)

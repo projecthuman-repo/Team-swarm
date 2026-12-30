@@ -9,6 +9,7 @@ cd "$(dirname "$0")/.." || exit 1
 ME=litellm-smoke
 # shellcheck source=scripts/product_lib.sh
 . scripts/product_lib.sh
+asked="${GATEWAY:-}" # another gateway than this machine's own
 # shellcheck source=scripts/gateway_lib.sh
 . scripts/gateway_lib.sh
 
@@ -18,7 +19,16 @@ check() { # $1 = 0 or not, $2 = what holds, $3 = what is seen when it does not
 }
 gateway_answers 5
 up=$?
-check "$up" "the gateway answers at $GATEWAY" "nothing there: make litellm"
+if [ "$up" != 0 ] && [ -z "$asked" ] && running litellm; then
+  say "the gateway is starting; that takes half a minute"
+  end=$(($(date +%s) + 180))
+  while [ "$up" != 0 ] && [ "$(date +%s)" -lt "$end" ] && running litellm; do
+    gateway_answers 5
+    up=$?
+  done
+  [ "$up" = 0 ] || ! running litellm || silent="its container is there and does not answer: $(basename "$RUNTIME") logs $(service litellm)"
+fi
+check "$up" "the gateway answers at $GATEWAY" "${silent:-nothing there: make litellm}"
 [ "$up" = 0 ] || { echo FAIL; exit 1; }
 
 code="$(curl -s -m 10 --noproxy '*' -o /dev/null -w '%{http_code}' "$GATEWAY/v1/models")"

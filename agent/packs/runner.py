@@ -156,9 +156,8 @@ async def step(conn, forge: Forge, pack_id: int, ask=None) -> str:
     lines = await prompts_of(conn, pack_id)
     for line in lines:
         if line["status"] == "skipped" and line["issue"]:  # a person went past it
-            await let_go(conn, forge, line, "The pack goes on without this prompt.")
-            await conn.execute("UPDATE pack_prompts SET issue=NULL WHERE pack_id=$1 AND issue=$2 "
-                               "AND status='skipped'", pack_id, line["issue"])  # fmt: skip
+            if said := await _left(conn, forge, row, line):
+                return said
     out = next((p for p in lines if p["status"] in ("released", "red")), None)
     if out:
         state, why, pull = await look(conn, forge, out)
@@ -177,6 +176,7 @@ async def step(conn, forge: Forge, pack_id: int, ask=None) -> str:
     if after is None:
         return await finish(conn, forge, row, ask)
     if row["until"] is not None and after["position"] > row["until"]:
+        forge.sweep(row["name"], [], "Nothing of the pack is out: it is held.")
         await conn.execute(
             "UPDATE packs SET status='held', reason=$2, updated_at=now() "
             "WHERE pack_id=$1 AND status='running' AND until=$3",
@@ -208,6 +208,25 @@ async def step(conn, forge: Forge, pack_id: int, ask=None) -> str:
     return f"prompt {after['number']} is out: issue #{issue}, task {task[:8]}{lane}"
 
 
+async def _left(conn, forge: Forge, row, line) -> str:
+    """What a prompt that was left out has open still is closed. Merged all the same, it
+    counts as merged; with another text than the file's it stays left out, and that is said."""
+    state, why, pull = await look(conn, forge, line)
+    if state != "merged":
+        pull = await let_go(conn, forge, line, "The pack goes on without this prompt.")
+    if pull and line["sent"] == line["digest"]:
+        await merged(conn, forge, row, line, pull)
+        return f"prompt {line['number']} was left out, and is merged: #{pull['number']}"
+    if pull:
+        why = f"pull request #{pull['number']} is merged, with the text the prompt had before"
+        await let_go(conn, forge, line, f"Merged with #{pull['number']}.")
+    await conn.execute(
+        "UPDATE pack_prompts SET issue=NULL, reason=COALESCE($3, reason), merged_sha=$4 "
+        "WHERE pack_id=$1 AND issue=$2 AND status='skipped'", row["pack_id"], line["issue"],
+        why if pull else None, pull["merge_commit_sha"] if pull else None)  # fmt: skip
+    return ""
+
+
 async def _taken_back(conn, row, line, why: str) -> str:
     """The earlier try of a prompt that was to start again goes on: somebody replayed its
     task, or put its pull request right. No second one beside it."""
@@ -225,9 +244,9 @@ async def merged(conn, forge: Forge, row, line, pull: dict) -> None:
     forge.sweep(row["name"], [], said)
     await conn.execute(
         "UPDATE pack_prompts SET status='merged', pr_number=$3, merged_sha=$4, merged_at=now(), "
-        "reason=NULL WHERE pack_id=$1 AND position=$2",
-        line["pack_id"], line["position"], pull.get("number"),
-        pull.get("merge_commit_sha"))  # fmt: skip
+        "reason=NULL WHERE pack_id=$1 AND task_id=$2 AND digest=$5",
+        line["pack_id"], line["task_id"], pull.get("number"), pull.get("merge_commit_sha"),
+        line["digest"])  # fmt: skip
 
 
 async def stop_red(conn, forge: Forge, row, line, why: str, pull: int | None) -> str:
@@ -308,7 +327,8 @@ async def finish(conn, forge: Forge, row, ask=None) -> str:
         await _waits(conn, row["pack_id"], "no prompt is left; the checklist is looked at")
     lines = await prompts_of(conn, row["pack_id"])
     done = [p["number"] for p in lines if p["status"] == "merged"]
-    left_out = [p["number"] for p in lines if p["status"] == "skipped"]
+    left_out = [p["number"] + (f" ({p['reason']})" if p["merged_sha"] else "")
+                for p in lines if p["status"] == "skipped"]  # fmt: skip
     since = await conn.fetchval("SELECT base_sha FROM packs WHERE pack_id=$1", row["pack_id"])
     items = await asyncio.to_thread(checklist.evaluate, pack, since, forge, ask)
     signs = {"met": "[x]", "unmet": "[ ] **not met:**", "unknown": "[ ] **not looked at:**",

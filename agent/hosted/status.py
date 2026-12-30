@@ -17,13 +17,18 @@ SELECT engine, mode, waiting, to_char(started_at, 'Mon DD HH24:MI') AS since,
        EXISTS (SELECT 1 FROM tasks WHERE claimed_by = lane_id AND status = 'claimed') AS busy
 FROM hosted_lanes WHERE beat_at > now() - make_interval(secs => $1) ORDER BY started_at
 """
+# with the tasks of a lane that was killed: they are claimed until the next one takes them
+_WAITS = """
+SELECT engine, count(*) FROM tasks WHERE engine <> '' AND (status = 'pending' OR (
+  status = 'claimed' AND NOT EXISTS (SELECT 1 FROM hosted_lanes WHERE lane_id = claimed_by
+                                     AND beat_at > now() - make_interval(secs => $1))))
+GROUP BY engine
+"""
 
 
 async def brief(conn) -> list[str]:
     """The engine lanes' lines of `make status`; none while nothing concerns them."""
-    waits = dict(await conn.fetch(
-        "SELECT engine, count(*) FROM tasks WHERE status = 'pending' AND engine <> '' "
-        "GROUP BY engine"))  # fmt: skip
+    waits = dict(await conn.fetch(_WAITS, float(STALE_S)))
     lanes = await conn.fetch(_LANES, float(STALE_S))
     lines = []
     for engine in HOSTED:

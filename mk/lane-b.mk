@@ -2,7 +2,6 @@
 # (docs/PACKS.md, docs/HOSTED_ENGINES.md). Included by the last line of the Makefile.
 .PHONY: lane-b-check pack-check pack pack-continue pack-status pack-write
 .PHONY: litellm-routes litellm-smoke api-tier api-tier-stop
-.PHONY: engine-lane hosted-key
 
 # What is typed reaches the script as it is: make expands nothing in it. Not as variables of
 # the target: `override export` there stops GNU Make 3.81, the one a Mac has, in every target.
@@ -11,6 +10,9 @@ ifneq ($(filter pack-check pack pack-continue pack-status pack-write engine-lane
 # PACK and ENGINE have defaults of other targets in the Makefile: only what is typed counts
 PACK_GIVEN := $(if $(filter command environment,$(origin PACK)),$(value PACK))
 ENGINE_GIVEN := $(if $(filter command environment,$(origin ENGINE)),$(value ENGINE))
+override PACK := $(PACK_GIVEN)
+override ENGINE := $(ENGINE_GIVEN)
+override ANYWAY := $(value ANYWAY)
 override FILE := $(value FILE)
 override REPO := $(value REPO)
 override FROM := $(value FROM)
@@ -70,6 +72,7 @@ api-tier-stop: ## end them; their tasks wait
 	@./scripts/api_tier.sh stop
 
 # --- hosted engines (row B5; docs/HOSTED_ENGINES.md) --------------------------------------
+.PHONY: engine-lane hosted-key
 # a pass on the host sees deploy/.env's engine for swarm-hard issues, as the containers do
 ingest: export SWARM_HARD_ENGINE ?= $(shell ./scripts/dotenv_value.sh SWARM_HARD_ENGINE)
 

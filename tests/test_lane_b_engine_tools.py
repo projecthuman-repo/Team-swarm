@@ -6,7 +6,9 @@ kept from it, its limits, the money, and what its last words mean. With stand-in
 import asyncio
 import json
 import os
+import signal
 import subprocess
+import sys
 import tomllib
 import uuid
 from decimal import Decimal
@@ -111,6 +113,9 @@ async def test_codex_in_the_keychain_is_no_login_a_lane_can_use(tools, repo, mon
 @pytest.mark.parametrize("name, value, said", [
     ("HOSTED_AUTH_CLAUDE", "keys", "it is `login` or `key`"),
     ("HOSTED_MAX_TOKENS", "many", "it is a number"), ("HOSTED_MAX_TURNS", "-1", "it is a number"),
+    ("HOSTED_MAX_TURNS", "0", "=0: it is a number, 1 or more"),
+    ("HOSTED_MAX_TOKENS", "0", "=0: it is a number, 1 or more"),
+    ("HOSTED_MAX_MINUTES", "0", "=0: it is a number, 0.01 or more"),
     ("HOSTED_SANDBOX", "no", "it is `required` or `off`"),
     ("HOSTED_READ_PATHS", "/", "stays closed to the engines"),
     ("HOSTED_READ_PATHS", "~", "stays closed to the engines"),
@@ -169,6 +174,57 @@ async def test_key_mode_gives_the_key_to_the_tool_alone(
     left = [f for f in left if not f.startswith(str(tools.bin))]  # the stand-in's own notes
     assert left and not [f for f in left if KEY in open(f, errors="replace").read()]
     assert os.listdir(session.SANDBOX_WORKDIR) == []  # nothing of the run stays
+
+
+TOKENS = {"claude": "CLAUDE_CODE_OAUTH_TOKEN", "codex": "CODEX_ACCESS_TOKEN"}
+
+
+@pytest.mark.parametrize("name", NAMES)
+async def test_a_login_made_for_scripts(tools, runs, repo, monkeypatch, name):  # noqa: F811
+    """The token of a machine without a browser: the tool's own login is not there."""
+    monkeypatch.setenv("HOSTED_ENGINES", name)
+    (tools.home / ".codex" / "auth.json").unlink()
+    tools.put(name, login="nobody", login_exit=1)
+    monkeypatch.setenv(TOKENS[name], "sk-ant-oat01-the-owners-token")
+    tools.play(name, {"text": "I found sk-ant-oat01-the-owners-token"})
+    answer = await ask(name, repo)
+    assert (answer.outcome, answer.text, answer.cost_usd) == ("ok", "I found ***", None)
+    (call,) = tools.calls(name)
+    assert [k for k, v in call["env"].items() if "owners-token" in v] == [TOKENS[name]]
+    assert "owners-token" not in json.dumps([call["argv"], call["stdin"], call["settings"]])
+    if name == "claude":  # Codex gives its commands the core variables only
+        denied = [e["name"] for e in call["settings"]["sandbox"]["credentials"]["envVars"]]
+        assert TOKENS[name] in denied
+
+
+@pytest.mark.parametrize("name", NAMES)
+async def test_no_login_is_near_a_run_that_is_paid_by_key(
+    tools, runs, repo, by_key, monkeypatch, name):  # noqa: F811  # fmt: skip
+    monkeypatch.setenv(TOKENS[name], "sk-ant-oat01-the-owners-token")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tools.home / "second"))
+    assert (await ask(name, repo)).outcome == "ok"
+    (call,) = tools.calls(name)
+    assert "owners-token" not in json.dumps(call) and "CLAUDE_CONFIG_DIR" not in call["env"]
+
+
+async def test_the_owners_second_account(tools, runs, repo, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tools.home / "second"))
+    assert (await ask("claude", repo)).outcome == "ok"
+    (call,) = tools.calls("claude")
+    assert call["env"]["CLAUDE_CONFIG_DIR"] == str(tools.home / "second")
+    (tools.home / "second").mkdir()
+    login = tools.home / "second" / ".credentials.json"
+    login.write_text("{}")
+    assert str(login) in probe._own_files()  # and the probe sees that no command reads it
+
+
+@pytest.mark.parametrize("held", ["", " \n", None])
+async def test_a_key_that_is_empty_is_no_key(tools, runs, repo, by_key, held):  # noqa: F811
+    """Without one the tool would work with its owner's own login."""
+    by_key.held["hosted-anthropic"] = {"api_key": held}
+    with pytest.raises(errors.Trouble, match="empty.*make hosted-key PROVIDER=anthropic"):
+        await ask("claude", repo)
+    assert await runs() == [] and tools.calls("claude") == []
 
 
 async def test_a_key_that_openbao_does_not_have(tools, runs, repo, by_key):  # noqa: F811
@@ -275,6 +331,102 @@ async def test_the_limits_are_the_tasks_not_the_runs(tools, runs, repo):  # noqa
     assert (await ask("claude", repo, allow=allow)).outcome == "ok"
     assert (allow.turns, allow.tokens) == (2, 10_000 - 3 * 1250) and allow.seconds < 60
     assert (await ask("claude", repo, allow=allow)).outcome == "stopped: HOSTED_MAX_TURNS"
+
+
+@pytest.mark.parametrize("left", [
+    settings.Allowance(0, 60.0, 9), settings.Allowance(1, -1.0, 9), settings.Allowance(1, 9.0, 0),
+])  # fmt: skip
+async def test_nothing_is_started_when_nothing_is_left(tools, runs, repo, left):  # noqa: F811
+    limit = {0: "TURNS", 1: "MINUTES" if left.tokens else "TOKENS"}[left.turns]
+    assert (await ask("claude", repo, allow=left)).outcome == f"stopped: HOSTED_MAX_{limit}"
+    assert tools.calls("claude") == [] and await runs() == []
+
+
+async def test_a_run_notes_what_it_uses_while_it_goes_on(tools, runs, repo, pg, monkeypatch):  # noqa: F811
+    """A lane that is killed writes no end: what was noted counts against the task."""
+    monkeypatch.setattr(session, "NOTE_S", 0.1)
+    task = str(uuid.uuid4())
+    tools.play("claude", {"answers": 500, "pause": 0.05})
+    going = asyncio.create_task(ask("claude", repo, task_id=task))
+    async with asyncio.timeout(30):
+        while not [r for r in await runs() if (r["turns"] or 0) >= 3]:
+            await asyncio.sleep(0.05)
+    (row,) = await runs()
+    assert row["finished_at"] is None and row["seen_at"] > row["started_at"]
+    used = await ledger.used(pg, task)
+    assert used.turns >= 3 and used.tokens >= 3 * 1250 and used.seconds > 0
+    going.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await going
+    assert (await runs())[0]["outcome"] == "stopped with its lane"
+
+
+# --- a lane that is gone ----------------------------------------------------------------------
+
+LANE = """
+import asyncio, sys
+from agent.hosted import drive, engines, settings
+from agent.hosted.adapter import Plan
+name, program, cwd, scratch = sys.argv[1:]
+drive.GRACE_S = 1.0
+asyncio.run(drive.run(engines.ENGINES[name], Plan(program=program, cwd=cwd, scratch=scratch),
+                      "Do it.", settings.Allowance(10**6, 10**6, 10**9)))
+"""
+
+
+@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("deaf", [False, True])
+async def test_a_tool_does_not_outlive_a_lane_that_is_killed(tools, repo, tmp_path, name, deaf):  # noqa: F811
+    """kill -9, or no memory left: nothing in the lane can end what it started."""
+    beats, pids = tmp_path / "beats", tmp_path / "pids"
+    tools.play(name, {"answers": 10**6, "pause": 0.05, "beats": str(beats), "deaf": deaf,
+                      "sh": f"sleep 300 & echo $PPID $! > {pids}"})  # fmt: skip
+    (tmp_path / "run").mkdir()
+    lane = subprocess.Popen([sys.executable, "-c", LANE, name, str(tools.bin / name), repo,
+                             str(tmp_path / "run")], cwd=settings.CHECKOUT)  # fmt: skip
+    try:
+        async with asyncio.timeout(60):
+            while not beats.exists() or len(beats.read_text()) < 20:
+                await asyncio.sleep(0.05)
+    finally:
+        lane.send_signal(signal.SIGKILL)
+        lane.wait()
+    tool, child = pids.read_text().split()
+    try:
+        async with asyncio.timeout(20):
+            while not (gone(tool) and gone(child)):
+                await asyncio.sleep(0.1)
+        paid = len(beats.read_text())
+        await asyncio.sleep(0.5)
+        assert len(beats.read_text()) == paid
+    finally:
+        for pid in (tool, child):
+            if not gone(pid):
+                os.kill(int(pid), signal.SIGKILL)
+
+
+async def test_the_guard_knows_nothing_and_goes_with_the_tool(tools, runs, repo, by_key):  # noqa: F811
+    def guards():
+        said = subprocess.run(["ps", "-axww", "-o", "ppid=,pid=,args="], capture_output=True,
+                              text=True).stdout  # fmt: skip
+        mine = [line.split(None, 1)[1] for line in said.splitlines()
+                if line.split()[0] == str(os.getpid())]  # fmt: skip
+        return [line for line in mine if "guard.py" in line]
+
+    tools.play("claude", {"answers": 500, "pause": 0.05, "beats": os.path.join(repo, "beats")})
+    going = asyncio.create_task(ask("claude", repo))
+    async with asyncio.timeout(30):
+        while not os.path.exists(os.path.join(repo, "beats")):
+            await asyncio.sleep(0.05)
+    (guard,) = guards()
+    assert guard.endswith("guard.py 10.0")
+    if os.path.isdir("/proc"):
+        with open(f"/proc/{guard.split()[0]}/environ") as f:
+            assert f.read() == ""
+    going.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await going
+    assert guards() == []
 
 
 # --- the money -------------------------------------------------------------------------------

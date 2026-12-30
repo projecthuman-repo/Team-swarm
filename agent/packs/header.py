@@ -32,6 +32,8 @@ KEYS = {
     "previous": "depends_on",
     "prompts": "prompts", "prompt_count": "prompts",
 }  # fmt: skip
+SETS = ("engine", "model", "repository")  # what decides where a prompt runs
+ONE = (*SETS, "form", "name", "program", "number", "title", "role")  # one value, no list
 # a fenced yaml block is a pack's header when it has one of these, else somebody's example
 PACK_KEYS = re.compile(
     r"^(?:form|pack|pack_id|program|programme|adrs?|adr_numbers|adr_assignments|"
@@ -112,21 +114,29 @@ def find(lines: list[str]) -> tuple[range, range] | None:
     for first, last in fences(lines):
         if any((h := heading(line)) and h[0] > 1 for line in lines[start:first]):
             return None
-        mark = FENCE.match(lines[first])
-        if (
-            mark
-            and mark[2].strip().lower() in ("yaml", "yml")
-            and PACK_KEYS.search("\n".join(lines[first + 1 : last]).lower())
-        ):
+        if is_yaml(lines[first]) and PACK_KEYS.search("\n".join(lines[first + 1 : last]).lower()):
             return range(first + 1, last), range(first, last + 1)
         start = last + 1
     return None
+
+
+def is_yaml(line: str) -> bool:
+    """```yaml, and ```yaml title="the header"."""
+    mark = FENCE.match(line)
+    return bool(mark and re.match(r"\s*ya?ml\b", mark[2], re.I))
+
+
+def key_of(line: str) -> str:
+    """What the key of a line `key: value` is here, by KEYS, or ""."""
+    m = re.match(r"([A-Za-z][\w -]{0,30}?)\s*:(?:\s|$)", line)
+    return KEYS.get(re.sub(r"[\s-]+", "_", m[1].lower()), "") if m else ""
 
 
 def read(pack: Pack) -> dict[str, Value]:
     """The header by the names of KEYS. Its lines are blank in `pack.lines` afterwards:
     what stands above and below it is the pack's text."""
     found, span = _read(pack)
+    pack.headed = bool(span)
     for i in span:
         pack.lines[i] = ""
     return found
@@ -159,15 +169,24 @@ def _read(pack: Pack) -> tuple[dict[str, Value], range]:
         known = KEYS.get(name)
         if known is None:
             near = difflib.get_close_matches(name, KEYS, n=1, cutoff=0.8)
+            inside = [k.value for k, _ in value.value if KEYS.get(str(k.value).lower()) in SETS
+                      ] if isinstance(value, yaml.MappingNode) else []  # fmt: skip
             if near:
                 pack.problem(line, f"unknown header key `{key.value}`: did you mean `{near[0]}`?")
+            elif inside:
+                pack.problem(line, f"`{inside[0]}` stands inside `{key.value}`, where it is not "
+                                   "read: write it at the left margin")  # fmt: skip
             else:
-                pack.note(line, f"header key `{key.value}` is not used here")
-        elif known in found:
+                pack.unused.append((line, str(key.value), str(value.value)))
+            continue
+        read = Value(_value(value, inner.start + 1, pack).value, line)
+        if known in ONE and not isinstance(read.value, str):
+            pack.problem(line, f"`{key.value}` is one value, no list and no keys of its own")
+        elif known not in found:
+            found[known] = read
+        elif found[known].value != read.value:
             pack.problem(line, f"`{key.value}` says a second time what line {found[known].line} "
                                "says")  # fmt: skip
-        else:
-            found[known] = Value(_value(value, inner.start + 1, pack).value, line)
     return found, whole
 
 

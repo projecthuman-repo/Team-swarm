@@ -21,6 +21,7 @@ Executable *skills* remain a separate, stricter boundary
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import contextvars
 import errno
@@ -855,10 +856,10 @@ def is_bug_task(task) -> bool:
 async def blocked_reason(repo: str, env: dict, base: str) -> str | None:
     """The text of SWARM_BLOCKED.md when the run wrote (or changed) it."""
     path = os.path.join(repo, BLOCKED_FILE)
-    if not os.path.isfile(path):
+    if os.path.islink(path) or not os.path.isfile(path):  # lane B: a link shows another file
         return None
     with open(path, errors="replace") as f:
-        text = f.read().strip()
+        text = f.read().replace("\0", "").strip()  # lane B: a row cannot hold a NUL
     code, at_base = await _run(["git", "show", f"{base}:{BLOCKED_FILE}"], repo, env, 60,
                                check=False)  # fmt: skip
     if code == 0 and at_base.strip() == text:
@@ -1768,19 +1769,17 @@ def _remote(secret: str) -> str:
     )
 
 
-def signed_in(remote: str, secret: str, env: dict) -> tuple[str, dict]:
-    """(`remote` without its sign-in, `env` with it), as git takes both. Lane B: an engine
-    lane runs on a person's machine, where everybody can read a command line (`ps`)."""
-    scheme, _, rest = remote.partition("://")
-    user, at, address = rest.partition("@")
-    if not (secret and at and secret in user):
-        return remote, env
-    count = int(env.get("GIT_CONFIG_COUNT", "0"))
-    host = address.split("/", 1)[0]
-    return f"{scheme}://{address}", {
-        **env, "GIT_CONFIG_COUNT": str(count + 1),
-        f"GIT_CONFIG_KEY_{count}": f"http.{scheme}://{host}/.extraHeader",
-        f"GIT_CONFIG_VALUE_{count}": f"Authorization: token {secret}"}  # fmt: skip
+def lane_remote(secret: str) -> tuple[str, dict]:
+    """lane B: (the repository's address without the token, what git's environment needs to
+    be let in). For a lane that runs on its owner's machine: a command line there can be read
+    by every process, the environment only by the owner's own."""
+    remote = _remote(secret)
+    parts = re.match(r"(https?://)([^/@]*)@(.*)", remote)
+    if not secret or not parts:  # a repository on this machine asks nobody
+        return remote, {}
+    address, login = parts[1] + parts[3], base64.b64encode(parts[2].encode()).decode()
+    return address, {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"http.{address}.extraHeader",
+                     "GIT_CONFIG_VALUE_0": f"Authorization: Basic {login}"}  # fmt: skip
 
 
 async def workspace_diff(repo: str, env: dict, base: str) -> str:
@@ -1975,6 +1974,8 @@ async def run_sandboxed_aider(
                 if green and held:  # lane B: B3
                     if why := await acceptance.after_gate(held, repo, env, workdir, result):
                         green, check_out = False, why
+                        if restored:
+                            check_out = f"{restored_note(restored)}\n\n{why}"
                         failed_checks = ["the tests and gates the task's prompt names"]
                 if not green and cycle == 0 and first and outcome_lessons_on():  # Q15
                     check = "no change" if empty["last"] else (failed_checks or ["the gate"])[0]
@@ -2171,15 +2172,17 @@ def _lane_git() -> str:
 
 
 async def _patched_clone(
-    workdir: str, name: str, remote: str, branch: str, patch: str, git: list[str], env: dict
-) -> tuple[str, str, str]:
+    workdir: str, name: str, remote: str, branch: str, patch: str, git: list[str], env: dict,
+    let_in: dict | None = None,
+) -> tuple[str, str, str]:  # fmt: skip
     """A fresh clone on `branch` with the patch applied to its index.
 
     Returns (repo, base commit, tree of the patched index). The stored
     remote carries no token. The patch is written to a new file each time:
-    nothing the gate could have touched is read back.
+    nothing the gate could have touched is read back. `let_in` (lane_remote) is in the
+    environment of the clone alone.
     """
-    await _clone([*git, "clone", "--depth", "1"], remote, name, workdir, env)
+    await _clone([*git, "clone", "--depth", "1"], remote, name, workdir, {**env, **(let_in or {})})
     repo = os.path.join(workdir, name)
     await _run([*git, "remote", "set-url", "origin", _remote("")], repo, env, 60)
     await _run([*git, "checkout", "-b", branch], repo, env, 60)
@@ -2389,7 +2392,7 @@ async def run_escalated_patch(
       every git call run with lane_gate_env(), git with user and system
       config and hooks switched off;
     - git is an absolute system path (_lane_git), not a PATH lookup;
-    - the token is only ever an argument of that git's clone and push;
+    - the token is only ever in the environment of that git's clone and push (lane_remote);
     - two clones: code the gate ran can write a hook or `.git/config` in its
       clone, so the commit and the push happen in a second, untouched one,
       and only when its base commit and patched tree are the ones that were
@@ -2410,10 +2413,8 @@ async def run_escalated_patch(
     os.makedirs(SANDBOX_WORKDIR, exist_ok=True)
     workdir = tempfile.mkdtemp(prefix=f"task-{task.task_id[:8]}-esc-", dir=SANDBOX_WORKDIR)
     git, git_env, gate_env = lane_git_setup()
-    pushed_to = _remote(secret)
-    remote, push_env = source or pushed_to, git_env
-    if source:  # lane B: the escalation lane's way is as it was
-        pushed_to, push_env = signed_in(pushed_to, secret, git_env)
+    pushed_to, push_env = lane_remote(secret)
+    remote, let_in = (source, {}) if source else (pushed_to, push_env)
     result = RunResult(branch=branch, first_pass_green=False)
     try:
         sealed = sealed_gate.mode() == "container"
@@ -2422,7 +2423,7 @@ async def run_escalated_patch(
             if why:
                 raise sealed_gate.GateUnavailable(why)
         repo, base, tree = await _patched_clone(
-            workdir, "gate", remote, branch, patch, git, git_env
+            workdir, "gate", remote, branch, patch, git, git_env, let_in
         )
         if blocked_exit_on():  # Q16 (C11): Q7's blocked exit — no gate, no push
             with lane_git_calls(git):
@@ -2502,14 +2503,14 @@ async def run_escalated_patch(
         # From here on, never the gate's clone (see the docstring).
         if before_push is not None:  # lane B: the reviewers, in a clone of their own
             seen, its_base, its_tree = await _patched_clone(
-                workdir, "review", remote, branch, patch, git, git_env
+                workdir, "review", remote, branch, patch, git, git_env, let_in
             )
             if restored:
                 its_tree = await _lane_restore(seen, its_base, restored, git, git_env)
             if (its_base, its_tree) == (base, tree):  # else the check below says so
                 await before_push(seen, base, result)
         push_repo, push_base, push_tree = await _patched_clone(
-            workdir, "push", remote, branch, patch, git, git_env
+            workdir, "push", remote, branch, patch, git, git_env, let_in
         )
         if restored:  # Q16 (C11): the same restore, with the lane's git only
             push_tree = await _lane_restore(push_repo, push_base, restored, git, git_env)
@@ -2523,7 +2524,7 @@ async def run_escalated_patch(
         # Q4: a redelivered escalation replaces its own branch (see the worker's push)
         force = ["--force"] if push_force_on() else []
         await _run([*git, "push", *force, pushed_to, f"HEAD:refs/heads/{branch}"], push_repo,
-                   push_env, 300)  # fmt: skip
+                   {**git_env, **push_env}, 300)  # fmt: skip
         return result
     except sealed_gate.GateUnavailable as err:
         raise PoisonError(

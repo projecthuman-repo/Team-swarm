@@ -3,10 +3,11 @@
 
   1. the consumer the lane makes is the one scripts/bootstrap_jetstream.sh makes: neither
      finds anything to change after the other;
-  2. a task whose message aged out while no lane ran is done all the same;
+  2. a task whose message aged out while no lane ran is done all the same, also one that a
+     killed lane had claimed;
   3. a task given back in a rate limit waits in the queue, and is done after it;
-  4. a lane that is stopped gives its task back, and the next lane does it (after the ack
-     wait, as with every worker).
+  4. a lane that is stopped, or whose terminal is closed, gives its task back, and the next
+     lane does it (after the ack wait, as with every worker).
 
 As tests/test_r12_nats.py this deletes the SWARM_* streams of the server it is given: only a
 throwaway one, named by NATS_TEST_URL. Without it these are skipped.
@@ -77,7 +78,8 @@ async def queue(js_server, engine_lane, monkeypatch):
             for task in both:
                 task.cancel()
             await asyncio.gather(*both, return_exceptions=True)
-            asyncio.get_running_loop().remove_signal_handler(signal.SIGTERM)
+            for sig in (signal.SIGTERM, signal.SIGHUP):
+                asyncio.get_running_loop().remove_signal_handler(sig)
 
     async def until(task, status):
         async with asyncio.timeout(60):
@@ -123,6 +125,17 @@ async def test_a_task_whose_message_aged_out_is_done(queue):
     assert len(queue.forge.pulls) == 1 and len(queue.tools.calls("claude")) == 1
 
 
+async def test_a_killed_lanes_task_is_done(queue):
+    """Nobody gave it back: its row says `claimed`, and its message aged out."""
+    task = new_task()
+    await insert(queue.pool, task, status="claimed")
+    await queue.pool.execute("UPDATE tasks SET claimed_by='engine-claude-dead', "
+                             "heartbeat_at=now() - interval '1 day'")  # fmt: skip
+    async with queue.running():
+        assert (await queue.until(task, "done"))["claimed_by"].startswith("engine-claude-")
+    assert len(queue.forge.pulls) == 1
+
+
 async def test_a_task_waits_out_a_rate_limit_in_the_queue(queue):
     task = new_task()
     await insert(queue.pool, task)
@@ -134,14 +147,16 @@ async def test_a_task_waits_out_a_rate_limit_in_the_queue(queue):
     assert len({row["msg_id"] for row in again}) == 2  # the server drops a repeated id
 
 
-async def test_a_lane_that_gets_sigterm_gives_its_task_back(queue):
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGHUP])
+async def test_a_lane_that_is_told_to_end_gives_its_task_back(queue, sig):
     task = new_task()
     await insert(queue.pool, task)
     queue.tools.play("claude", {"answers": 500, "pause": 0.2}, {"write": SLUGIFY})
     async with queue.running() as going:
         while not queue.tools.calls("claude"):
             await asyncio.sleep(0.1)
-        os.kill(os.getpid(), signal.SIGTERM)
+        assert signal.getsignal(sig) != signal.SIG_DFL  # it would end these tests
+        os.kill(os.getpid(), sig)
         with pytest.raises(asyncio.CancelledError):
             await going
     row = await queue.row(task)

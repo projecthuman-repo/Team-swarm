@@ -237,7 +237,10 @@ async def replay(stream_seq: int) -> None:
     task.attempt += 1
     async with pool.acquire() as conn:
         async with conn.transaction():
-            if why := await gone_on(conn, task):  # lane B: a prompt of a pack
+            # lane B: a prompt of a pack; `make pack-continue` waits for this row, or this for it
+            await conn.execute("SELECT 1 FROM tasks WHERE task_id=$1 FOR UPDATE",
+                               uuid.UUID(task.task_id))  # fmt: skip
+            if why := await gone_on(conn, task):
                 raise ReplayRefused(why)
             # R17: as a replay by id — the reason and the triage mark are
             # cleared, so a replayed task that fails again is triaged again
@@ -247,6 +250,7 @@ async def replay(stream_seq: int) -> None:
                 "WHERE task_id=$1",
                 uuid.UUID(task.task_id),
             )
+            await engine_route.counts_anew(conn, task.task_id)  # lane B: a hosted engine's task
             await conn.execute(
                 "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
                 replay_subject(raw.subject, task.role),
@@ -295,6 +299,7 @@ async def replay_task_by_id(pool, task_id: str) -> str:
                 "WHERE task_id=$1",
                 uuid.UUID(task_id),
             )
+            await engine_route.counts_anew(conn, task_id)  # lane B: a hosted engine's task
             await conn.execute(
                 "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
                 subject,
@@ -336,7 +341,11 @@ def main() -> None:
     if args.replay_task:
         sys.exit(asyncio.run(replay_task(args.replay_task)))
     if args.replay:
-        asyncio.run(replay(args.replay))
+        try:
+            asyncio.run(replay(args.replay))
+        except ReplayRefused as err:  # lane B: its prompt has gone on
+            log.error("replay refused: %s", err)
+            sys.exit(1)
     else:
         asyncio.run(triage(args.watch))
 

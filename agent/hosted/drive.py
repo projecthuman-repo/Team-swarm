@@ -1,17 +1,20 @@
 """One run of a tool: started, fed, read, held to its limits, and ended with everything
-it started. Knows nothing of money, tasks or the database (session.py does)."""
+it started — by guard.py, when this process is killed first. Knows nothing of money, tasks
+or the database (session.py does)."""
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
 import signal
+import sys
 import time
 import types
 
-from agent.hosted import adapter
+from agent.hosted import adapter, guard
 from agent.hosted.adapter import Plan, Seen
 from agent.hosted.settings import Allowance
 
@@ -50,6 +53,24 @@ async def _end(proc: asyncio.subprocess.Process) -> None:
     await _gone(proc)
 
 
+@contextlib.asynccontextmanager
+async def _guarded():
+    """-> a function that names the tool's process group to a guard. The guard is there
+    before the tool is, and only this process has the other end of its pipe."""
+    it = await asyncio.create_subprocess_exec(
+        sys.executable, "-I", "-S", guard.__file__, str(GRACE_S), stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL, env={}, cwd="/",
+        start_new_session=True)  # fmt: skip
+    assert it.stdin  # nosec B101 - for the type checker
+    pipe = it.stdin
+    try:
+        yield lambda group: pipe.write(f"{group}\n".encode())
+    finally:
+        pipe.write(b"done\n")
+        pipe.close()
+        await asyncio.shield(it.wait())
+
+
 async def _feed(stream: asyncio.StreamWriter, prompt: str) -> None:
     try:
         stream.write(prompt.encode())
@@ -62,6 +83,13 @@ async def _feed(stream: asyncio.StreamWriter, prompt: str) -> None:
 async def _tail(stream: asyncio.StreamReader, kept: list[bytes]) -> None:
     while chunk := await stream.read(65536):
         kept[:] = [b"".join(kept)[-4000:] + chunk[-4000:]]
+
+
+def spent(allow: Allowance) -> str:
+    """The limit that leaves nothing for another run, or nothing."""
+    left = {adapter.TURNS: allow.turns, adapter.MINUTES: allow.seconds,
+            adapter.TOKENS: allow.tokens}  # fmt: skip
+    return next((name for name, rest in left.items() if rest <= 0), "")
 
 
 def _over(seen: Seen, allow: Allowance, started: float) -> str:
@@ -78,12 +106,20 @@ async def run(tool: types.ModuleType, plan: Plan, prompt: str, allow: Allowance,
     """The run from its start to its end, whatever ends it. `allow` is what is left to the
     task, and is taken down by what this run used. A caller that is cancelled gets no
     return value: it finds what the run did in the `seen` it gave."""
-    start = tool.launch(plan)
-    seen, started = Seen() if seen is None else seen, time.monotonic()
+    seen = Seen() if seen is None else seen
+    async with _guarded() as guards:
+        await _run(tool, plan, prompt, allow, seen, guards)
+    return seen
+
+
+async def _run(tool: types.ModuleType, plan: Plan, prompt: str, allow: Allowance, seen: Seen,
+               guards) -> None:  # fmt: skip
+    start, started = tool.launch(plan), time.monotonic()
     proc = await asyncio.create_subprocess_exec(
         *start.argv, cwd=plan.cwd, env=start.env, stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         start_new_session=True, limit=LINE_MAX)  # fmt: skip
+    guards(proc.pid)  # before it gets its task: until then it has nothing to do
     assert proc.stdin and proc.stdout and proc.stderr  # nosec B101 - for the type checker
     out, errors = proc.stdout, [b""]
     stopped = broken = ""
@@ -145,6 +181,4 @@ async def run(tool: types.ModuleType, plan: Plan, prompt: str, allow: Allowance,
         seen.ended = "failed"
         said = b"".join(errors).decode(errors="replace").strip()
         seen.error = said[-1500:] or f"{tool.TITLE} ended without a result ({proc.returncode})"
-    if plan.key:
-        seen.error, seen.text = (t.replace(plan.key, "***") for t in (seen.error, seen.text))
-    return seen
+    seen.error, seen.text = plan.hides(seen.error), plan.hides(seen.text)

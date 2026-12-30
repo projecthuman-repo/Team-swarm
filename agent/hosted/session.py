@@ -13,6 +13,8 @@ engine cannot work now); everything else is an Answer, whose `outcome` says how 
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import logging
 import os
 import shutil
 import tempfile
@@ -28,6 +30,9 @@ from agent.hosted.errors import Refused, Trouble
 from agent.openbao import lease_secret
 from agent.sandbox import SANDBOX_WORKDIR
 
+log = logging.getLogger("hosted")
+
+NOTE_S = 10.0  # how often a run's row says what it has used so far
 _usable: dict[str, str] = {}  # what was looked at once in this process: engine -> program
 
 
@@ -43,8 +48,15 @@ class Answer:
     model: str = ""
 
 
-def _database() -> str:
-    return os.environ.get("DATABASE_URL", "postgres://postgres:dev@localhost:5432/swarm")
+@contextlib.asynccontextmanager
+async def database():
+    conn = await asyncpg.connect(
+        os.environ.get("DATABASE_URL", "postgres://postgres:dev@localhost:5432/swarm")
+    )
+    try:
+        yield conn
+    finally:
+        await asyncio.shield(conn.close())
 
 
 def secret_name(engine: str) -> str:
@@ -53,16 +65,21 @@ def secret_name(engine: str) -> str:
 
 def lease_key(engine: str) -> str:
     """The API key from OpenBao, for the environment of the tool's process and no other
-    place. Not there: what to do about it."""
+    place. Not there, or empty — a tool without a key would take its owner's own login —:
+    what to do about it."""
     provider = engines.adapter(engine).PROVIDER
     try:
-        return lease_secret(secret_name(engine), field="api_key")
+        key = lease_secret(secret_name(engine), field="api_key")
+        why = "" if isinstance(key, str) and key.strip() else "what is there is empty"
     except (requests.RequestException, KeyError, TypeError) as err:
+        why = type(err).__name__
+    if why:
         raise Trouble(
-            f"OpenBao gave no key at secret/swarm/{secret_name(engine)} ({type(err).__name__}); "
+            f"OpenBao gave no key at secret/swarm/{secret_name(engine)} ({why}); "
             "its development server forgets every secret when it restarts. Store the key "
             f"again: make hosted-key PROVIDER={provider}"
-        ) from None
+        )
+    return key.strip()
 
 
 async def ready(engine: str) -> str:
@@ -80,6 +97,8 @@ async def run(engine: str, prompt: str, cwd: str, *, purpose: str, task_id: str 
     what is left to the task over several sessions; without it this session has it all."""
     try:
         allow, reads = allow or settings.allowance(), tuple(settings.read_paths())
+        if why := drive.spent(allow):
+            return Answer("", None, None, 0, 0, 0, adapter.STOPPED + why, model)
         program = await ready(engine)
         proven = await probe.held(engine, program, write)
         return await _run(engine, prompt, cwd, purpose, task_id, write, schema,
@@ -89,25 +108,50 @@ async def run(engine: str, prompt: str, cwd: str, *, purpose: str, task_id: str 
         raise Refused(str(err)) from err
 
 
+async def used(task_id: str) -> settings.Allowance:
+    async with database() as conn:
+        return await ledger.used(conn, task_id)
+
+
+async def _ended(noting: asyncio.Task, writing) -> None:
+    """The last word on a run, once nothing else speaks on its connection."""
+    await asyncio.wait([noting])
+    await writing
+
+
+async def _notes(conn, run_id: int, seen: adapter.Seen, over: asyncio.Event) -> None:
+    """What the run has used is in its row while it goes on: a killed lane writes no end."""
+    while True:
+        try:
+            await asyncio.wait_for(over.wait(), NOTE_S)
+            return
+        except TimeoutError:
+            pass
+        try:
+            await ledger.note(conn, run_id, tokens_in=seen.tokens_in, tokens_out=seen.tokens_out,
+                              turns=seen.turns)  # fmt: skip
+        except Exception as err:  # noqa: BLE001 - its end is written all the same
+            log.warning("run %d: what it has used so far was not noted: %s", run_id, err)
+
+
 async def _run(engine, prompt, cwd, purpose, task_id, write, schema, *, model, asked,
                program, sandboxed, reads, allow) -> Answer:  # fmt: skip
     tool, mode = engines.adapter(engine), settings.auth(engine)
-    key = ""
+    key, token = "", os.environ.get(tool.TOKEN_ENV, "")
     if mode == settings.KEY:
         if tool.PRICED:
             prices.of(model)  # refused before anything is held or started
-        key = await asyncio.to_thread(lease_key, engine)
-    conn = await asyncpg.connect(_database())
-    scratch = ""
-    try:
+        key, token = await asyncio.to_thread(lease_key, engine), ""
+    async with database() as conn:
         run_id, most, why = await ledger.begin(conn, engine=engine, mode=mode, purpose=purpose,
                                                task_id=task_id, model=model)  # fmt: skip
-        seen = adapter.Seen()
+        seen, scratch, over = adapter.Seen(), "", asyncio.Event()
+        noting = asyncio.create_task(_notes(conn, run_id, seen, over))
         try:
             os.makedirs(SANDBOX_WORKDIR, exist_ok=True)
             scratch = tempfile.mkdtemp(prefix="task-session-", dir=SANDBOX_WORKDIR)
             plan = Plan(program=program, cwd=cwd, scratch=scratch, model=model, write=write,
-                        schema=schema, key=key, max_turns=max(1, allow.turns), max_usd=most,
+                        schema=schema, key=key, token=token, max_turns=allow.turns, max_usd=most,
                         read_paths=reads, sandboxed=sandboxed)  # fmt: skip
             await drive.run(tool, plan, prompt, allow, seen)
             if seen.ended == adapter.STOPPED + adapter.MONEY:
@@ -118,14 +162,13 @@ async def _run(engine, prompt, cwd, purpose, task_id, write, schema, *, model, a
             seen.ended = "stopped with its lane"
             raise
         finally:  # whatever ended it: a row without an end holds its money
-            await asyncio.shield(ledger.end(
+            if scratch:
+                shutil.rmtree(scratch, ignore_errors=True)
+            over.set()
+            await asyncio.shield(_ended(noting, ledger.end(
                 conn, run_id, outcome=seen.ended or "failed", model=seen.model,
                 turns=seen.turns, cost=seen.cost if key else None, tokens_in=seen.tokens_in,
-                tokens_out=seen.tokens_out))  # fmt: skip
-    finally:
-        await asyncio.shield(conn.close())
-        if scratch:
-            shutil.rmtree(scratch, ignore_errors=True)
+                tokens_out=seen.tokens_out)))  # fmt: skip
     if seen.trouble and not (seen.no_model and asked):  # a model the task named is its own fault
         raise Trouble(f"{tool.TITLE}: {seen.error[:500]}")
     return Answer(text=seen.text if seen.ended == "ok" else seen.error, data=seen.data,

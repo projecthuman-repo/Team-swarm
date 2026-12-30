@@ -5,6 +5,11 @@ starts and holds the most it may cost (`reserved_usd`), in one transaction under
 two lanes that start at the same moment see each other's reservation. When the run has
 ended its cost takes the reservation's place. A run whose cost nobody knows — killed,
 crashed, or its lane gone — keeps the whole reservation as its cost.
+
+The turns, minutes and tokens one task may use are counted from here too: a task that is
+given back and claimed again, by this lane or the next, goes on with what is left. A person
+who queues it again (engine_route.counts_anew) gives it all of them again; its money is not
+given again.
 """
 
 from __future__ import annotations
@@ -32,6 +37,28 @@ async def totals(conn, task_id: uuid.UUID | None = None):
     """spent: by all runs, with what is held; held: the part of it that belongs to runs
     that are going on; by_task: the task's part."""
     return await conn.fetchrow(_SUMS, task_id)
+
+
+async def used(conn, task_id: str) -> settings.Allowance:
+    """What the task's runs have used since a person last queued it. A run without an end
+    counts with what its lane noted last."""
+    row = await conn.fetchrow(
+        "SELECT COALESCE(sum(turns), 0) AS turns, "
+        "COALESCE(sum(COALESCE(tokens_in, 0) + COALESCE(tokens_out, 0)), 0) AS tokens, "
+        "COALESCE(sum(extract(epoch FROM "
+        "COALESCE(finished_at, seen_at, started_at) - started_at)), 0) AS seconds "
+        "FROM hosted_runs WHERE task_id = $1 AND counts", uuid.UUID(task_id))  # fmt: skip
+    return settings.Allowance(int(row["turns"]), float(row["seconds"]), int(row["tokens"]))
+
+
+async def written_for(conn, task_id: str, engine: str) -> tuple[Decimal, bool]:
+    """(what the engine's runs that wrote for the task have cost, whether every one of them
+    said so)."""
+    row = await conn.fetchrow(
+        "SELECT COALESCE(sum(cost_usd), 0) AS cost, count(*) = count(cost_usd) AS whole "
+        "FROM hosted_runs WHERE task_id = $1 AND engine = $2 AND purpose IN ('write', 'repair')",
+        uuid.UUID(task_id), engine)  # fmt: skip
+    return row["cost"], row["whole"]
 
 
 async def _room(conn, task_id: uuid.UUID | None) -> tuple[Decimal, str]:
@@ -79,6 +106,14 @@ async def begin(conn, *, engine: str, mode: str, purpose: str, task_id: str | No
             "VALUES($1, $2, $3, $4, $5, $6) RETURNING run_id",
             engine, mode, purpose, task, model, most or Decimal(0))  # fmt: skip
     return run_id, most, why
+
+
+async def note(conn, run_id: int, *, tokens_in: int, tokens_out: int, turns: int) -> None:
+    """What a run that goes on has used so far: all that is left of it when its lane is
+    killed."""
+    await conn.execute(
+        "UPDATE hosted_runs SET seen_at=now(), tokens_in=$2, tokens_out=$3, turns=$4 "
+        "WHERE run_id=$1", run_id, tokens_in, tokens_out, turns)  # fmt: skip
 
 
 async def end(conn, run_id: int, *, outcome: str, model: str = "", cost: Decimal | None = None,

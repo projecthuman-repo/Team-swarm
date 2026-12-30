@@ -6,6 +6,9 @@ An engine is one module (claude.py, codex.py) with these names; engines.py lists
     PROGRAM     the command on this machine; PROVIDER, whose key it takes (`hosted-<provider>`)
     TESTED      the version its flags were checked against, and the oldest that is accepted
     GET         where to get it; PRICED, whether its cost comes from prices.py
+    KEY_ENV     the variable it reads an API key from
+    TOKEN_ENV   the one with a login of its owner made for scripts, where there is no browser
+    own_home()  where it keeps its owner's login and settings
     version(text)            the version in what `<program> --version` prints
     signed_in(program)       (True, how) or (False, what to do): the tool's own login
     launch(plan)             the command, its environment, and the files it needs in plan.scratch
@@ -49,11 +52,18 @@ class Plan:
     write: bool = False  # False: it reads, and runs nothing that could change a file
     schema: dict | None = None  # the form of its last answer
     key: str = ""  # an API key; empty: the login of the machine's owner
+    token: str = ""  # that login, where it is one for scripts (TOKEN_ENV)
     max_turns: int = 0  # 0: no limit of the tool's own
     max_usd: Decimal | None = None
     read_paths: tuple[str, ...] = ()  # beside the clone and the system's directories
     base_url: str = ""  # the probe's stand-in for the maker's service
     sandboxed: bool = True  # False only with HOSTED_SANDBOX=off
+
+    def hides(self, text: str) -> str:
+        """`text` without the key and the token of this run."""
+        for secret in filter(None, (self.key, self.token)):
+            text = text.replace(secret, "***")
+        return text
 
 
 @dataclass
@@ -84,13 +94,14 @@ class Seen:
         return self.tokens_in + self.tokens_out
 
 
-def passed_env() -> dict[str, str]:
+def passed_env(*login: str) -> dict[str, str]:
+    """`login`: the variables with which the machine's owner tells a tool who they are."""
     return {k: v for k, v in os.environ.items()
-            if k in _PASSED or k in PROXY or k.startswith("LC_")}  # fmt: skip
+            if k in _PASSED or k in PROXY or k.startswith("LC_") or (k in login and v)}  # fmt: skip
 
 
-def tool_env(plan: Plan) -> dict[str, str]:
-    env = passed_env()
+def tool_env(plan: Plan, *login: str) -> dict[str, str]:
+    env = passed_env(*login)
     if plan.base_url:  # the stand-in is on this machine: no proxy is asked for it
         env = {k: v for k, v in env.items() if k not in PROXY}
     env["TMPDIR"] = temporary(plan)

@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 
 from agent import acceptance
+from agent.pull_requests import base_branch
 
 from .acceptance import is_test
 from .markdown import CODE, plain
@@ -31,37 +32,65 @@ _AT_THE_TOP = re.compile(
 _GONE = re.compile(
     r"\b(?:no|not|never|without|none|nothing|gone|absent|missing|un\w+ed"
     r"|(?:delet|remov|dropp|retir|renam|mov|replac)ed)\b|n[’']t\b", re.I)  # fmt: skip
+# of a test or a gate only what is said of its own name counts, "`a` and `b` are deleted", "no
+# `c` is left": "`full` is green and nothing is skipped" asks for a green one
+_SPAN = "`[^`]+`"
+_NAME_GONE = re.compile(
+    rf"\bno (?:\w+ )?{_SPAN}(?: or {_SPAN})*"
+    r"(?:(?: is| are)? (?:left|there|exists?|any ?more)\b|\W*$)"
+    rf"|{_SPAN}(?:(?:,? and |, )(?:the )?(?:\w+ )?{_SPAN})*"
+    r"(?: (?:tests?|files?|gates?|checks?|is|are|was|were|has|have|been|do|does|now|both|all))*"
+    r" (?:gone|(?:delet|remov|dropp|retir|renam|mov|replac)ed|(?:not|no longer) (?:there|exists?))"
+    r"\b", re.I)  # fmt: skip
 # "all CI gates", "every named test": what the item says of all of them is looked at
 _ALL_GATES = re.compile(
     r"\b(?:all|every)\s+(?:(?:of|the|its|named|ci|pack[’']s)\s+)*gates?\b", re.I
 )
 _ALL_TESTS = re.compile(r"\b(?:all|every)\s+(?:(?:of|the|its)\s+)*named\s+tests?\b", re.I)
-# the words of an item that says of its names no more than what is looked at: that they are
-# there, and of tests and gates that they are green. "All tests", "the suite", "on main",
-# "every commit" and any number say more
-# fmt: off
-_THERE = re.compile(
-    r"(?:a|an|and|are|as|at|be|both|branch|exists?|files?|has|have|here|in|integration|is|it|now"
-    r"|of|on|present|still|that|the|there|these|they|this|tip|well|with|written)", re.I)
-_GREEN = re.compile(
-    r"(?:checks?|ci|collected|gates?|green|named|pass|passed|passes|passing|run|runs|tests?)", re.I)
-# fmt: on
+# What an item may say and be met, when a test or gate it names is GREEN, a file is THERE and
+# BASE is the branch it was looked at on: "The gate <green> and <green> are green on <base>,
+# and <there> exists". Any other word is for a person
+GREEN, THERE, BASE = "\ue000", "\ue001", "\ue002"
+_ON = f"(?: (?:in|on) (?:the )?(?:tip of (?:the )?)?(?:(?:branch )?{BASE}|{BASE} branch))"
+
+
+def _says(name: str, nouns: str, what: str) -> str:
+    listed = f"{name}(?:(?:,? and |, ){name})*"
+    one = f"(?:the )?(?:(?:named )?(?:{nouns}) )?{name}(?: \\({listed}\\))?(?: (?:{nouns}))?"
+    is_ = f"(?:(?:is|are) )?(?:(?:now|still|both|all) )?(?:{what})"
+    return (f"(?:both )?{one}(?:(?:,? and |, ){one})* "
+            f"(?:{is_}(?: and {is_})*{_ON}?|(?:is|are){_ON})")  # fmt: skip
+
+
+_LOOKED_AT = "|".join((
+    _says(GREEN, "tests?|(?:ci )?gates?|checks?", "there|green|exists?|pass(?:es|ed)?|passing"),
+    _says(THERE, "files?", "there|here|present|exists?")))  # fmt: skip
+_MET = re.compile(
+    f"(?:{_LOOKED_AT})(?:(?:,? and |[,;] )(?:{_LOOKED_AT}))*"
+    f"|[{GREEN}{THERE}](?:(?:,? and |, )[{GREEN}{THERE}])*", re.I)  # fmt: skip
+
+
+def _known_gates(pack: Pack) -> dict[str, str]:
+    return {g.name.lower(): g.name
+            for g in (*pack.all_gates(), *(g for p in pack.prompts for g in p.gates))}  # fmt: skip
+
+
+def _kind(span: str, gates: dict[str, str]) -> str:
+    """What a code span of an item is a name of; "": of nothing that is looked at."""
+    if span.lower() in gates:
+        return "gate"
+    if is_test(span):
+        return "test"
+    return "file" if _IN_DIRECTORY.match(span) or _AT_THE_TOP.match(span) else ""
 
 
 def names_of(text: str, pack: Pack) -> tuple[list[str], list[str], list[str]]:
     """(tests, gates, files) an item names."""
-    gates = {g.name.lower(): g.name for g in pack.all_gates()}
-    gates |= {g.name.lower(): g.name for p in pack.prompts for g in p.gates}
-    tests: list[str] = []
-    named: list[str] = []
-    files: list[str] = []
-    for span in (m[2].strip() for m in CODE.finditer(text)):
-        if span.lower() in gates:
-            named.append(gates[span.lower()])
-        elif is_test(span):
-            tests.append(span)
-        elif _IN_DIRECTORY.match(span) or _AT_THE_TOP.match(span):
-            files.append(span)
+    gates = _known_gates(pack)
+    spans = [m[2].strip() for m in CODE.finditer(text)]
+    tests, named, files = ([s for s in spans if _kind(s, gates) == kind]
+                           for kind in ("test", "gate", "file"))  # fmt: skip
+    named = [gates[s.lower()] for s in named]
     if _ALL_GATES.search(text):
         named += [g.name for g in pack.all_gates()]
     if _ALL_TESTS.search(text):
@@ -69,16 +98,32 @@ def names_of(text: str, pack: Pack) -> tuple[list[str], list[str], list[str]]:
     return tuple(list(dict.fromkeys(x)) for x in (tests, named, files))  # type: ignore[return-value]
 
 
-def says_more(text: str, tests: list[str], gates: list[str]) -> bool:
-    """Whether an item says more than that its names are there and green."""
-    left = _ALL_TESTS.sub(" ", _ALL_GATES.sub(" ", CODE.sub(" ", text)))
-    for word in re.findall(r"\w+", left):
-        if _GREEN.fullmatch(word):
-            if not (tests or gates) or (word.lower() in ("test", "tests") and not tests):
-                return True
-        elif not _THERE.fullmatch(word):
-            return True
-    return False
+def _gone(text: str) -> set[str]:
+    """The names, in lower case, of which an item says that they are gone."""
+    text = " ".join(text.replace("**", "").lower().split())
+    return {m[2].strip() for said in _NAME_GONE.finditer(text) for m in CODE.finditer(said[0])}
+
+
+def beyond(text: str, pack: Pack) -> tuple[bool, list[str]]:
+    """(whether an item says more than is looked at, what it has in backticks and is not
+    looked at)."""
+    gates, base, unknown = _known_gates(pack), base_branch(), []
+
+    def mark(m) -> str:
+        span = m[2].strip()
+        if span == base:
+            return BASE
+        if kind := _kind(span, gates):
+            return THERE if kind == "file" else GREEN
+        unknown.append(span)
+        return m[0]
+
+    text = CODE.sub(mark, text)
+    text = _ALL_GATES.sub(GREEN, text) if pack.all_gates() else text
+    text = _ALL_TESTS.sub(GREEN, text) if any(p.tests for p in pack.prompts) else text
+    text = re.sub(rf"(?<![\w/.-]){re.escape(base)}(?![\w/-])", BASE, text)
+    said = " ".join(text.replace("**", "").split()).rstrip(".; ")
+    return not _MET.fullmatch(said), unknown
 
 
 def evaluate(pack: Pack, since: str | None, forge, ask=None) -> list[dict]:
@@ -105,7 +150,7 @@ def evaluate(pack: Pack, since: str | None, forge, ask=None) -> list[dict]:
                 down = ""
     out = []
     for item, own_tests, own_gates, files in items:
-        said, bad, unknown, gone = [], False, False, bool(_GONE.search(CODE.sub(" ", item.name)))
+        said, bad, unknown, gone = [], False, False, _gone(item.name)
         for kind, names in (("test", own_tests), ("gate", own_gates)):
             for name in names:
                 ok, why = results.get((kind, name), (False, ""))
@@ -113,13 +158,14 @@ def evaluate(pack: Pack, since: str | None, forge, ask=None) -> list[dict]:
                     unknown = True
                     said.append(f"{name}: not looked at ({down or 'no result'})")
                 else:
-                    bad = bad or not ok
+                    bad = bad or not (ok or name.lower() in gone)
                     said.append(f"{name}: {why or ('green' if ok else 'red')}")
         for path in files:
             there = forge.there(path)
-            bad = bad or not (there or gone)
+            bad = bad or not (there or _GONE.search(CODE.sub(" ", item.name)))
             said.append(f"{path}: {'is there' if there else 'is not there'}")
-        more = gone or says_more(item.name, own_tests, own_gates)
+        more, unknown_spans = beyond(item.name, pack)
+        said += [f"{span}: not looked at" for span in unknown_spans if said]
         state = UNMET if bad else UNKNOWN if unknown else PERSON if more or not said else MET
         if state == PERSON and said:
             said.append("the rest is for a person")

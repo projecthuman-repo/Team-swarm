@@ -154,6 +154,55 @@ def test_the_lane_is_off_and_only_a_typed_engine_counts(lane):
     assert "Nothing was taken from the queue" in said and lane.synced() == ""
 
 
+def test_make_expands_nothing_of_what_is_typed(lane, tmp_path):
+    made = tmp_path / "made"
+    code, said = lane(f"ENGINE=$(shell touch {made})", env="HOSTED_ENGINES=claude\n")
+    assert code and "usage: make engine-lane" in said and not made.exists()
+    done = subprocess.run(["make", "-s", "hosted-key", f"PROVIDER=$(shell touch {made})",
+                           f"FILE=$(shell touch {made})"], cwd=ROOT, text=True,
+                          capture_output=True, stdin=subprocess.DEVNULL)  # fmt: skip
+    assert done.returncode and "PROVIDER=" in done.stderr + done.stdout and not made.exists()
+
+
+TYPED = {"engine-lane": ["ENGINE"], "hosted-key": ["PROVIDER", "FILE"], "pack-status": ["PACK"],
+         "pack-check": ["FILE", "REPO"], "pack-continue": ["PACK", "ANYWAY"],
+         "pack": ["FILE", "REPO", "FROM", "TO", "ENGINE", "MODEL"],
+         "pack-write": ["SPEC", "REPO", "OUT", "ENGINE", "MODEL"]}  # fmt: skip
+
+
+def test_what_is_typed_for_a_target_of_the_lane_is_never_run(tmp_path):
+    """make would run $(shell …) of a variable on its command line as soon as it exports it."""
+    for part in ("Makefile", "mk", "deploy", "scripts", ".env.example"):
+        source = os.path.join(ROOT, part)
+        if os.path.isdir(source):
+            shutil.copytree(source, tmp_path / part, ignore=shutil.ignore_patterns(".env"))
+        else:
+            shutil.copy(source, tmp_path / part)
+    for script in ("pack", "engine_lane", "hosted_key"):
+        (tmp_path / f"scripts/{script}.sh").write_text("#!/bin/bash\nenv\n")
+    ran = tmp_path / "ran"
+    lane = (tmp_path / "mk/lane-b.mk").read_text()
+    for target, names in TYPED.items():
+        if f"\n{target}: ##" not in lane:
+            continue  # its row is not here yet
+        typed = [f"{name}=$(shell touch {ran})" for name in names]
+        done = subprocess.run(["make", "-s", target, *typed], cwd=tmp_path, text=True,
+                              capture_output=True, timeout=120)  # fmt: skip
+        assert done.returncode == 0, (target, done.stderr)
+        assert done.stdout.count(f"=$(shell touch {ran})") >= len(names), (target, done.stdout)
+        assert not ran.exists(), target
+
+
+def test_make_of_a_mac_reads_the_lanes_file():
+    """GNU Make 3.81 reads only one word after `override` (read.c): it takes the rest of
+    `target: override export X := …` for a rule, and stops, whatever target was asked for."""
+    folder = os.path.join(ROOT, "mk")
+    for name in os.listdir(folder):
+        with open(os.path.join(folder, name)) as f:
+            assert not re.search(r"^[^#\n]*:\s*(override\s+export|export\s+override)\b",
+                                 f.read(), re.M), name  # fmt: skip
+
+
 def test_the_lane_has_the_settings_the_agents_have(lane):
     env = ("HOSTED_ENGINES = Codex, claude\nFORGEJO_REPO=phc\nHOSTED_MAX_TURNS=50 # a night\n"
            "MAX_REPAIR_CYCLES=3\nSWARM_GUIDANCE_FILES=\nAGENT_IMAGE=swarm-target-phc:dev\n"

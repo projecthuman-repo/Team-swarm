@@ -18,6 +18,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 import tomllib
 import types
 from decimal import Decimal
@@ -1165,8 +1166,8 @@ class Gate(ThreadingHTTPServer):
 
     daemon_threads = True
 
-    def __init__(self):
-        super().__init__(("127.0.0.1", 0), GateHandler)
+    def __init__(self, address=("127.0.0.1", 0)):
+        super().__init__(address, GateHandler)
         self.reply, self.asked = (200, "VERDICT: PASS"), []
         self.models = ["swarm-local", "swarm-local-35b", "swarm-api", "anthropic"]
 
@@ -1326,6 +1327,56 @@ def test_litellm_smoke(gate):
     code, marks, said = smoke(url, key="wrong")
     assert (code, marks) == (1, ["ok", "ok", "FAIL", "FAIL", "FAIL", "FAIL"])
     assert smoke("http://127.0.0.1:9")[:2] == (1, ["FAIL", "FAIL"])
+
+
+def nobody_at(address):
+    with socket.socket() as port:
+        port.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            port.bind((address, 4000))
+        except OSError:
+            pytest.skip("a gateway of this machine answers on every address (SWARM_BIND_ADDR)")
+
+
+def test_litellm_smoke_waits_for_a_gateway_that_starts(gate, tmp_path):
+    """`make litellm` ends when the container is started; LiteLLM listens half a minute later."""
+    nobody_at("127.0.0.77")
+    runtime = tmp_path / "podman"
+    runtime.write_text('#!/bin/sh\ncase "$*" in *service=litellm*) echo 0123 ;; esac\n')
+    runtime.chmod(0o755)
+    late = []
+
+    def comes():
+        time.sleep(8)
+        late.append(Gate(("127.0.0.77", 4000)))
+        late[0].models = ["swarm-local"]
+        late[0].serve_forever()
+
+    threading.Thread(target=comes, daemon=True).start()
+    out = subprocess.run(
+        [os.path.join(ROOT, "scripts", "gateway_smoke.sh")], capture_output=True, text=True,
+        env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "SWARM_BIND_ADDR": "127.0.0.77",
+             "LITELLM_MASTER_KEY": "sk-agents-1"})  # fmt: skip
+    for one in late:
+        one.shutdown()
+        one.server_close()
+    assert out.returncode == 0 and out.stdout.endswith("PASS\n"), out.stdout + out.stderr
+
+
+def test_litellm_smoke_names_a_container_that_never_answers(tmp_path):
+    """It waits by the clock and while the container is there; then it says which log to read."""
+    nobody_at("127.0.0.78")
+    runtime = tmp_path / "podman"
+    runtime.write_text('#!/bin/sh\ncase "$*" in *service=litellm*) echo 0123 ;; esac\n')
+    late = tmp_path / "date"  # three minutes pass between two looks at the clock
+    late.write_text(f"#!/bin/sh\necho x >> {tmp_path}/n\necho $(($(wc -l < {tmp_path}/n) * 100))\n")
+    for program in (runtime, late):
+        program.chmod(0o755)
+    out = subprocess.run(
+        [os.path.join(ROOT, "scripts", "gateway_smoke.sh")], capture_output=True, text=True,
+        env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "SWARM_BIND_ADDR": "127.0.0.78",
+             "LITELLM_MASTER_KEY": "sk-agents-1"})  # fmt: skip
+    assert out.returncode == 1 and "is there and does not answer: podman logs 0123" in out.stdout
 
 
 # --- the api tier's desk ------------------------------
