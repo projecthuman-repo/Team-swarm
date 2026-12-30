@@ -166,6 +166,9 @@ class GitHub:
         return self.call("GET", f"/repos/{home}/issues/{number}").status_code in (404, 410)
 
 
+LABELS = {"swarm-ready", "swarm-hard", *(f"role:{role}" for role in sync.ROLES)}
+
+
 def as_issue(home: str, it: dict) -> dict:
     """As forgejo_issue_sync.ingest takes it. GitHub's labels do not differ by case, and may
     be bare names."""
@@ -175,8 +178,9 @@ def as_issue(home: str, it: dict) -> dict:
     return {
         "number": it["number"], "title": as_shown.shown(it["title"]),
         "body": as_shown.markdown(it.get("body_html")),
-        "labels": [{"name": name.lower()} for name in names
-                   if not name.lower().startswith("tier:")],
+        # what others mean something else by there: `bug` wants a test that fails first,
+        # `swarm-tests-change` lets existing tests be changed, `tier:` says what it may cost
+        "labels": [{"name": name.lower()} for name in names if name.lower() in LABELS],
         "ext_id": f"{PLACE}:{home.lower()}#{it['number']}",
     }  # fmt: skip
 

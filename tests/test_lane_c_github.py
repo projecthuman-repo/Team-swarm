@@ -223,14 +223,16 @@ async def test_a_forgejo_issue_of_the_same_number_and_title_is_another(swarm, ho
 
 
 async def test_a_teams_own_labels_do_not_stop_the_swarm(swarm, host):
-    """`Tier: 1` would be part of a subject that nobody can publish to."""
-    host.issue(HOME, "one", "swarm-ready", "role:backend", "Tier: 1")
+    """`Tier: 1` would be part of a subject that nobody can publish to, and the swarm reads
+    `bug` and `swarm-tests-change` as orders to the gate."""
+    host.issue(HOME, "one", "swarm-ready", "role:backend", "Tier: 1", "Bug", "swarm-tests-change")
     host.issue(HOME, "two", "swarm-ready", "role:nobody", "tier:enterprise")
+    host.issue(HOME, "three", "role:design", "swarm-ready", "role:review")
     assert await passed()
     subjects = [
         r["subject"] for r in await swarm.pg.fetch("SELECT subject FROM outbox ORDER BY id")
     ]
-    assert subjects == ["swarm.tasks.backend", "swarm.tasks.triage"]
+    assert subjects == ["swarm.tasks.backend", "swarm.tasks.triage", "swarm.tasks.review"]
     assert [r["labels"] for r in await tasks(swarm.pg)][0] == ["swarm-ready", "role:backend"]
 
 
