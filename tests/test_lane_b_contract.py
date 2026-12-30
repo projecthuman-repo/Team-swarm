@@ -1,5 +1,5 @@
 """Lane B: what its rows share — the message's fields, where a task is published, and
-migrations 016 to 019 (each applied twice, and the same as db/schema.sql).
+migrations 016 to 018 (each applied twice, and the same as db/schema.sql).
 """
 
 import os
@@ -16,9 +16,8 @@ from tests.test_r11_flow import Pool
 task_pb2 = agent_worker.task_pb2
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-TABLES = ("packs", "pack_prompts", "hosted_runs", "hosted_routes", "hosted_route_calls", "tasks")
-MIGRATIONS = ("016_packs.sql", "017_task_engine.sql", "018_hosted_runs.sql",
-              "019_hosted_routes.sql")  # fmt: skip
+TABLES = ("packs", "pack_prompts", "hosted_runs", "tasks")
+MIGRATIONS = ("016_packs.sql", "017_task_engine.sql", "018_hosted_runs.sql")
 
 
 def sql(*path):
@@ -76,7 +75,7 @@ async def test_the_migrations_and_the_schema_are_one(pg):
     new = await columns(pg)
     assert ("packs", "base_sha") in new and ("tasks", "engine") in new
     await pg.execute(
-        "DROP TABLE pack_prompts, packs, hosted_runs, hosted_route_calls, hosted_routes; "
+        "DROP TABLE pack_prompts, packs, hosted_runs; "
         "ALTER TABLE tasks DROP COLUMN engine, DROP COLUMN model"
     )
     for _ in range(2):
@@ -84,7 +83,7 @@ async def test_the_migrations_and_the_schema_are_one(pg):
             await pg.execute(sql("migrations", name))
     assert await columns(pg) == new
     await pg.execute(  # and schema.sql again, as every `make start` does
-        "DROP TABLE pack_prompts, packs, hosted_runs, hosted_route_calls, hosted_routes; "
+        "DROP TABLE pack_prompts, packs, hosted_runs; "
         "ALTER TABLE tasks DROP COLUMN engine, DROP COLUMN model"
     )
     await pg.execute(sql("schema.sql"))

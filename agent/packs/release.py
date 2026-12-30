@@ -7,7 +7,6 @@ goes in with its outbox row in one transaction; only the relay publishes (Hard R
 
 from __future__ import annotations
 
-import ast
 import os
 import re
 import sys
@@ -116,45 +115,23 @@ def grown_test_files(prompt: Prompt, forge: Forge) -> list[str]:
         m = re.match(r"^(\S+?\.\w+)(?:::| > | › )(.+)$", test.name)
         if not m:
             continue
-        path, names = m[1], re.split(r"::| > | › ", m[2])
+        path, inside = m[1], re.split(r"::| > | › ", re.sub(r"\[.*\]$", "", m[2]))[-1]
         if path not in texts:
             texts[path] = forge.text(path)
         there = texts[path]
-        if there is not None and path not in grown and not defines(path, there, names):
+        if there is not None and inside not in there and path not in grown:
             grown.append(path)
     return grown
-
-
-# of a test that is not in Python: `func TestPost(`, `it("posts one entry"`
-_DEFINES = (r"^\s*(?:[\w.<>@]+\s+)*(?:(?:def|fn|fun|func|function|void)\s+{0}\s*(?:\(|$)"
-            r"|(?:it|test|specify)(?:\.\w+)*\s*\(?\s*(['\"`]){0}\1)")  # fmt: skip
-
-
-def defines(path: str, text: str, names: list[str]) -> bool:
-    """Whether a file surely holds the test `names`, a class or a group before what is in it.
-    False in doubt: a case of a parametrized test, a group in another language than Python."""
-    if not path.endswith(".py"):
-        return len(names) == 1 and bool(re.search(_DEFINES.format(re.escape(names[0])), text, re.M))
-    try:
-        inside: list = ast.parse(text).body
-    except (SyntaxError, ValueError, RecursionError):
-        return False
-    for name in names:
-        found = next((n for n in inside if getattr(n, "name", None) == name), None)
-        if found is None:
-            return False
-        inside = getattr(found, "body", [])
-    return True
 
 
 def mark_of(pack: str, prompt: str, digest: str, tries: int) -> str:
     return f"<!-- pack:{pack}/{prompt}/{digest[:8]}/{tries} -->"
 
 
-async def let_go(conn, forge: Forge, line, why: str) -> dict | None:
+async def let_go(conn, forge: Forge, line, why: str) -> bool:
     """What a try of this prompt left open is closed: its pull request, its issue, and the
-    one the morning triage opened for its task. -> the pull request, when it is merged."""
-    is_merged = None
+    one the morning triage opened for its task. -> whether the pull request is merged."""
+    is_merged = False
     if line["task_id"]:
         task = await conn.fetchrow("SELECT pr_number, triage_issue FROM tasks WHERE task_id=$1",
                                    line["task_id"])  # fmt: skip

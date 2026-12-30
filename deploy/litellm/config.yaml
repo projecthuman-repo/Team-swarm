@@ -7,9 +7,6 @@
 # local failure fails closed to the normal JetStream retry path.
 # The fallback API key is an OpenBao lease injected as FALLBACK_API_KEY
 # (Hard Rule 7) — never hard-coded here.
-#
-# The hosted routes with a spending cap are data of their own, routes.toml: they
-# exist only in a gateway started with `make litellm-routes`.
 
 model_list:
   - model_name: swarm-local
@@ -23,14 +20,11 @@ model_list:
       model: openai/Ornith-1.0-35B
       api_base: os.environ/VLLM_OPENAI_BASE # http://vllm:8000/v1
       api_key: "unused"
-  # BEGIN fallback (entrypoint.sh takes these lines out unless the flag is on: LiteLLM
-  # reports a deployment without a model with a traceback at every start)
   - model_name: swarm-api-fallback
     litellm_params:
       model: os.environ/FALLBACK_API_MODEL # any OpenAI/Anthropic-compatible
       api_base: os.environ/FALLBACK_API_BASE
       api_key: os.environ/FALLBACK_API_KEY # OpenBao lease, injected
-  # END fallback
 
 litellm_settings:
   num_retries: 3
@@ -39,7 +33,7 @@ litellm_settings:
   context_window_fallbacks:
     - swarm-local: [swarm-local-35b]
 
-# the last block: entrypoint.sh appends its `fallbacks` to it, ONLY when
-# ROUTE_API_FALLBACK=1
 router_settings:
   routing_strategy: simple-shuffle
+  # fallbacks list is appended at startup ONLY when ROUTE_API_FALLBACK=1
+  # (see deploy/litellm/entrypoint.sh)

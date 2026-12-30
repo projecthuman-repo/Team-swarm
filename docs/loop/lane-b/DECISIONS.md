@@ -78,7 +78,7 @@ of it.
   that); the header's owner may differ, the name may not.
 - **An existing test file.** The swarm undoes edits of existing tests unless the issue says
   `swarm-tests-change`. A pack that names a new test in an old file asks for exactly that, so its issue
-  gets the label, unless the test is surely in the file already; `PACK_TESTS_CHANGE=0` does not give it.
+  gets the label; `PACK_TESTS_CHANGE=0` does not give it.
 - **Decisions are written under a lock of the table,** after a look at whether pack and prompt are still
   what they were when Forgejo or the checks were asked: that takes seconds to minutes, and the runner or
   another person may have gone on meanwhile. Then nothing is written and the command says so.
@@ -86,8 +86,7 @@ of it.
   the relay sends it again. All rules of a prompt together get 40,000 characters, the longest cut
   first and saying so; a text of more than 600,000 bytes is red before it is sent.
 - **The checklist** is evaluated by the machine where it names tests, gates or files, and an item is met
-  only when it matches a small, closed form of what was looked at; an unusual wording goes to a person, even
-  where a reader would call it met. What is not met, or could not be looked at,
+  only when that is all it says; the rest is for a person. What is not met, or could not be looked at,
   holds the gate until it is or a person types `ANYWAY=1`.
 - **One pack of a program at a time,** in whatever order they are given, and several packs in one command
   only as one program: else each would be built on work that does not exist yet.
@@ -95,15 +94,9 @@ of it.
   work by hand in another pull request had no way on.
 - **`TO=` stays** until it is typed anew or lifted by `make pack-continue`, as `ENGINE=` does: a file given
   again changes no more than the file says.
-- **A prompt is known by its text, then by its title, then by its number,** not by its place in the file. A
-  pack that is given again with a prompt put in, taken out or moved keeps the pull request of each prompt with
-  the prompt it was made for; the first version counted places, and an inserted prompt inherited its
-  neighbour's merge.
-- **Up to the last prompt that is released or merged, the file says what it said,** left-out prompts
-  included. Another text, prompt or number there is refused as a whole; behind it the pack follows the file,
-  and what a command leaves out or holds back is said.
-- **`FROM=` names the first prompt to run behind what is out.** It is "the same again" only where it names the
-  first one that ran.
+- **A prompt is known by its text, then by its number,** not by its place in the file. A pack that is given
+  again with a prompt put in, taken out or moved keeps the pull request of each prompt with the prompt it was
+  made for; the first version counted places, and an inserted prompt inherited its neighbour's merge.
   `pack_prompts.sent` holds the digest of the text that went out: a merge of a text that has been changed
   since stops the pack and says so, instead of counting for the new one.
 - **What is no longer wanted is closed by its mark.** Every issue of a pack carries `<!-- pack:<name>/… -->`;
@@ -112,79 +105,25 @@ of it.
 - **`make dlq-replay` asks the pack.** A task of a prompt that has been given up, or of a pack that has gone
   on, is not sent again: it would open a second pull request for work that is done.
 - **`depends_on:` of a header is a condition,** not a remark: a pack that names another one of this machine
-  starts when that one is done. It is asked each time until the first prompt is out. A pack nobody gave to
-  this machine is a note, because it may have been run by hand.
-- **What a waiting pack waits for is worked out when it is shown,** not stored: a stored reason went on naming
-  a pack that was done.
+  starts when that one is done. A pack nobody gave to this machine is a note, because it may have been run
+  by hand.
 - **The runner is down while `make add-repo` switches:** a prompt released then would be taken by the
   agents of the other repository. It comes back however the switch ends.
 - **An issue is asked for once.** The helper of 4.4 repeats a call three times, which makes two issues of
   one when only the answer was lost; the next look finds the first by its mark.
 
-## LB-9 — a pack's prompt is held to its names, after the repository's own checks
+## LB-8 — the writer gives parts, the pack is put together here
 
-The stage of row B3 (`agent/acceptance.py`) runs after a green gate, wherever the gate runs: the
-worker, the sealed gate, the escalation lane, the engine lanes, the local check. `SWARM_ACCEPTANCE=0`
-switches it off; a task without a pack is judged as in 4.4.
+A small model asked for a whole pack gets its form wrong before its content. So the writer answers in
+JSON of a given form, first the decisions and the list of prompts, then every prompt's sections, and
+`agent/packs/write.py` makes the chained pack of it: the ADR numbers are assigned between the two, and
+nothing the writer says can open or close a section. What was given is compared with what the reader
+reads back; a difference goes to the writer like any other finding of the check.
 
-- **Outcomes come from a reporter, never from words on the screen.** Each runner in
-  `agent/test_runners/` gets a reporter of ours, copied outside the repository, or its own
-  machine-readable stream is read. A runner nobody knows gives no verdict, and no verdict is red.
-- **What "passes" means.** The whole file of a named test runs. A name that means several tests needs
-  all of them. Skipped, deselected and expected failures are not passed, an expected failure that passes
-  included. A file passes with one test that passes and none that fails.
-- **The named file is git's and stays as it was.** Git calls and digests are made before the change's
-  code runs, and compared again after the reporters' runs.
-- **A gate's name is read from the base commit:** a stage, a command, a program behind its starter. One
-  that does not exist is said so and is red, unless the pack's header allows it.
-- **Every command that is a runner is asked,** those of `[tests].run` first, then the full stage's.
-- **What no change can satisfy fails before the engine runs.**
-- **The sealed gate gets the names on standard input.** A green answer that does not answer every name is
-  red, so an old image cannot pass one.
-- **The local check trusts the database, not the pull request,** for the names. A mismatch, or a database
-  that is silent, is "not checked".
-- **A name means the same in the local check and in the agents' gate, by adding and never by taking away.**
-  For a pull request held to names the sandbox runs its own checks and those only the agents' gate has.
-  Handing it `QUALITY_CHECKS` itself would have let a setting remove checks from the merge gate of 4.4.
-- **`make graph` does not split a task that is held to names:** its parts would not carry them.
-- **The checker waits a run out when its caller has gone.** The sandbox works on regardless; a lock that
-  is free too early makes the next check red for no reason of its own.
-
-## LB-11 — hosted routes: declared as data, off, and capped before the request
-
-`make litellm` stays the local route alone. `make litellm-routes` starts the same gateway with the routes
-of `deploy/litellm/routes.toml` that have a key in OpenBao and a cap from the owner.
-
-- **The most a request can cost is held in Postgres before it is sent,** in one compare-and-set, and
-  replaced by the provider's own count at the file's prices. LiteLLM's budgets look afterwards, do not
-  hold when many ask at once, and count a model they do not know as free. Valkey has no volume here.
-- **A cap comes only from the owner:** `HOSTED_ROUTE_CAPS=anthropic=5` in the shell or `deploy/.env`, in
-  US dollars and in all. `routes.toml` refuses a cap, so no change to the repository can spend. The
-  charter lists the cap among the fields of a route; it is given beside them. An entry that cannot be
-  read turns every route off.
-- **Only a sure "no" is free.** The hold goes back when the provider refused (4xx but 408, 503, 529) or no
-  connection was made. A 500, a lost answer or one that cannot be read keeps its hold for good, because
-  it may be billed. A provider's bad day can so use a cap up; the way out is a higher one.
-- **A stream is settled with the provider's count only.** LiteLLM guesses one when it is missing, and
-  thinking that is not shown is not in the guess.
-- **The ladder is ours, behind one deployment of LiteLLM for each name.** LiteLLM's own order cools a
-  failed route down and tells only the last error. Ours goes on after an error, a full cap or a request
-  that is too long, and says what each route said.
-- **What other calls hold is waited for, up to 120 s;** a cap that is reached is refused at once.
-- **The keys are only in the gateway's memory,** leased from OpenBao at its start. The agents have a
-  second key that opens the list of models and a hosted chat and nothing else; the `api` tier's engine
-  has none, a server on its container's loopback adds it.
-- **`REVIEW_ROUTE` never falls back to the local model.** Off, capped, empty or refused is an error of the
-  reviewer, and that blocks as it did in 4.4. Which tasks are reviewed is unchanged.
-- **Hosted routes take text only.** Tools, pictures, `n` above 1 and parameters nobody knows are refused:
-  no hold covers them.
-- **The api agents follow the swarm:** `make add-repo` and `make start` renew them, or stop them and say
-  why, so that none works in the repository before.
-- **LiteLLM fetches nothing itself.** `compose.yaml` says that the gateway's way out is used only with the
-  opt-in flag. It was not so: the pinned LiteLLM fetched its price list at every start and a list of
-  Anthropic's headers at the first such request. `LITELLM_OFFLINE_MODE` and the local price list are set
-  now, for the local gateway too.
-- **`licensing.md` says `enterprise/` is unused;** importing the pinned LiteLLM's proxy loads modules of
-  `litellm_enterprise`. With routes on they are blocked. The local-only gateway loads them as in 4.4:
-  that is lane A's to decide, since it changes what 4.4 starts.
-- **Kubernetes gets no hosted route.**
+- **Three rounds,** then the last draft is written with what is wrong with it in a comment. A draft with
+  that comment counts for no pack: else each failed try would take a number and be told to the next
+  writer as work that exists.
+- **`ENGINE=` that names no engine is refused.** "The strongest" may be a hosted one, and a typing error
+  must not send a plan off the machine.
+- **A draft names a test for every prompt.** The reader accepts `none` from a person; from a model it is
+  the easy way out, and a prompt without a test is accepted unseen.

@@ -17,7 +17,6 @@ PLAIN_LABEL = re.compile(r"^([A-Za-z][A-Za-z '/()-]{2,40}):(?:\s+(.*))?$")
 CODE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.S)
 _NUMBER = re.compile(r"^\W*(?:\d{1,3}|[A-Za-z])[.)]\s+")  # ### 3. Steps
 RULER = re.compile(r"^\|?[\s:|-]*-[\s:|-]*$")  # the line below a table's head
-LINK = re.compile(r"\[([^\[\]]{0,300})\]\([^()\s]{1,300}\)")
 
 
 @dataclass(frozen=True)

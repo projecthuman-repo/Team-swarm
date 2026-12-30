@@ -33,7 +33,4 @@ id="$(sed -n 's/^task //p' <<< "$said")"
 case "${ROLE:-backend}" in
   review | triage) echo "note: an agent of this role gets the same work as any other: a task that changes no file ends red" ;;
 esac
-case ",${TASK_LABELS//[[:space:]]/,}," in # lane B
-  *,tier:api,*) running "api-agent-${ROLE:-backend}" || echo "note: no agent takes tier:api now, the task waits: make litellm-routes, then make api-tier" ;;
-esac
 echo "watch: make status TASK=${id:0:8}"
