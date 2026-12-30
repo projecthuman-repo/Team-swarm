@@ -1,2 +1,3 @@
 G0	doctor says this machine's disk is too small	PASS	016533e84b1fe9005213cff64087cf20b5ef0c0d	4	0	2026-12-30T02:20:23Z	docs/loop/lane-g/doctor-4.4-before.log
 G1	the user's path from a git archive, a task merged	PASS	8a4581d57582514a732f1ad19bee70e3fa24687d	1816	0	2026-12-30T03:33:09Z	docs/loop/lane-g/walkthrough-4.4.log
+G2	the real escalation run	PASS	a6d1bdd6673fc6cf6dc172bba53ea0090e47db48	16	0.09 USD	2026-12-30T03:56:54Z	docs/loop/lane-g/escalation-4.4.log
