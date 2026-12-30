@@ -9,6 +9,7 @@ One entry per unit, newest last. "Core hours" = 4 processors times the hours sin
 - 2026-12-30T04:09Z · G1 · `ci-local: all gates passed` on 601d143 in 621 s, syft's part included · core hours 7.7 · 0.09 USD
 - 2026-12-30T04:09Z · decision · `origin/feature/code-quality` moved from 016533e to f9aa69a while part one ran. D-113 there changes how `agent/sandbox.py` clones and pushes (the bot's token in no command line) and calls every earlier recording stale. Part one is about 4.4 as that branch holds it, so it is merged here and the walkthrough, `ci-local` and the real escalation run again; `origin/feature/phc-fit` does not exist yet
 - 2026-12-30T04:50Z · G1, G2 again · on 7949cff, 4.4 with D-113: `WALKTHROUGH: PASS` (2228 s in all; the task merged on its first try after 1738 s and four requests to the model) and the real escalation `PASS (18s, 7949cff)`, 0.0193 USD, the four agents stopped while the key was in the store. The rows of `evidence.tsv` and the two logs are these runs; the ones before are in the history (0785163, 601d143). Cost of G2 in all: 0.0194 + 0.0532 + 0.0186 + 0.0193 = 0.11 USD · core hours 10.4
+- 2026-12-30T04:58Z · G3 · `ci-local: all gates passed` on cec4d7b in 611 s; part one handed over. `origin/feature/phc-fit` does not exist, so part two has not begun · core hours 11.1 of 16 · 0.11 USD of 40 · 0 `login` runs of 10
 
 ## Findings of part one
 

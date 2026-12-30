@@ -40,4 +40,5 @@ Commits, seconds and cost: `evidence.tsv`.
 
 ## Spent
 
-See the last journal entry. The limits are for both parts together: 40 USD, 10 `login` runs.
+11.1 core hours of the 16 of part one, 0.11 USD of the owner's API credit (as the SDK reports
+it), no `login` run. What is left for part two: 48 core hours, 39.89 USD, 10 `login` runs.

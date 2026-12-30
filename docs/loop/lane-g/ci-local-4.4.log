@@ -1,9 +1,9 @@
-== commit 601d143765be6e9ab9340a919901cec6b7ab4f83
-== Linux 6.8.0-1073-azure x86_64, 4 processors, 2026-12-30T03:57:45Z
+== commit cec4d7b254c39f5efb115735b6cb755f5d33e695
+== Linux 6.8.0-1073-azure x86_64, 4 processors, 2026-12-30T04:48:19Z
 ./scripts/ci_local.sh
 
 ==> locked environment
-Checked 219 packages in 224ms
+Checked 219 packages in 257ms
 Resolved 619 packages in 9ms
 
 ==> embeddings extra is torch-free
@@ -34,31 +34,32 @@ agent/gen matches a fresh protoc run
 All checks passed!
 
 ==> tests + coverage floor
-..............s......................s.................................. [  4%]
-..sssss.......s...s..................................................... [  9%]
+..............s................................s........................ [  4%]
+............sssss.......s...s........................................... [  9%]
 ........................................................................ [ 13%]
 ........................................................................ [ 18%]
 ........................................................................ [ 22%]
-.....s.................................................................. [ 27%]
-..........................s............................................. [ 32%]
-.........................................sssssss.....sss................ [ 36%]
-......sss............................................................... [ 41%]
+...............s........................................................ [ 27%]
+....................................s................................... [ 31%]
+...................................................sssssss.....sss...... [ 36%]
+................sss..................................................... [ 40%]
 ........................................................................ [ 45%]
-.................................................s...s...............ss. [ 50%]
-...........................................................sss....ssss.s [ 54%]
-.......................ssss....sssss..sss..ss.ssssssssss..s......s...... [ 59%]
-.ss...ss...ss....ss.......ss............sssss..........ss..........sssss [ 64%]
-.s.s.sss..........ss.....s...s..ss...sssss.ssss......................... [ 68%]
-.....................................................sssssss..ssssssssss [ 73%]
-.......................s.....ssssssss.ssssssss.ss..ss.ss................ [ 77%]
-.............sssss.sssssssssss.s...ssssssss.s.sssssssss...ssssss.......s [ 82%]
-ss.......sssssssssssssssssssssss.ss.sss....sssssssssssssssssssss....ssss [ 86%]
-.ssssssssssssssssss.sssss............sss..s.s..s........ss.............. [ 91%]
-......sssssssssss..sssssssss........................sss................. [ 96%]
-...............................................................          [100%]
+...........................................................s...s........ [ 49%]
+.......ss............................................................sss [ 54%]
+....ssss.s.......................ssss....sssss..sss..ss.ssssssssss..s... [ 59%]
+...s.......ss...ss...ss....ss.......ss............sssss..........ss..... [ 63%]
+.....sssss.s.s.sss..........ss.....s...s..ss...sssss.ssss............... [ 68%]
+...............................................................sssssss.. [ 72%]
+ssssssssss.......................s.....ssssssss.ssssssss.ss..ss.ss...... [ 77%]
+.......................sssss.sssssssssss.s...ssssssss.s.sssssssss...ssss [ 81%]
+ss.......sss.......sssssssssssssssssssssss.ss.sss....sssssssssssssssssss [ 86%]
+ss....ssss.ssssssssssssssssss.sssss............sss..s.s..s........ss.... [ 90%]
+................sssssssssss..sssssssss........................sss....... [ 95%]
+........................................................................ [ 99%]
+.                                                                        [100%]
 =============================== warnings summary ===============================
 tests/test_p2_gates.py::test_the_services_are_sealed_like_the_agents
-  /workspaces/Team-swarm/.venv/lib/python3.12/site-packages/_pytest/unraisableexception.py:63: PytestUnraisableExceptionWarning: Exception ignored in: <function BaseSubprocessTransport.__del__ at 0x78b7c6daade0>
+  /workspaces/Team-swarm/.venv/lib/python3.12/site-packages/_pytest/unraisableexception.py:63: PytestUnraisableExceptionWarning: Exception ignored in: <function BaseSubprocessTransport.__del__ at 0x7ecd525d6de0>
 
   Traceback (most recent call last):
     File "/usr/lib/python3.12/asyncio/base_subprocess.py", line 126, in __del__
@@ -88,7 +89,7 @@ Name                              Stmts   Miss  Cover
 agent/__init__.py                     0      0   100%
 agent/agent_worker.py               376    219    42%
 agent/budget.py                      71     19    73%
-agent/candidates.py                 151     17    89%
+agent/candidates.py                 151     16    89%
 agent/capacity.py                    55     20    64%
 agent/ccompat.py                     19     19     0%
 agent/checks_profile.py             106      5    95%
@@ -110,14 +111,14 @@ agent/gate_entry.py                  62     35    44%
 agent/health.py                      54     15    72%
 agent/lessons.py                    124     35    72%
 agent/model_turns.py                 78      2    97%
-agent/openbao.py                     16      9    44%
+agent/openbao.py                     24      9    62%
 agent/orchestrator_langgraph.py     195    150    23%
 agent/outcome_lessons.py             35     20    43%
 agent/planner.py                     65     24    63%
 agent/pull_requests.py              113      9    92%
 agent/review_gate.py                 70     38    46%
 agent/router.py                      32     17    47%
-agent/sandbox.py                   1393    105    92%
+agent/sandbox.py                   1394    105    92%
 agent/sealed_gate.py                111      8    93%
 agent/sealed_gate_check.py           38     23    39%
 agent/shared_context.py              34     11    68%
@@ -125,14 +126,14 @@ agent/sla_metrics.py                 51     11    78%
 agent/tracing.py                     55     16    71%
 agent/verifier.py                    92     18    80%
 ingest/__init__.py                    0      0   100%
-ingest/chat_ingress.py              119    119     0%
+ingest/chat_ingress.py              119     81    32%
 ingest/compress_util.py              43     31    28%
 ingest/forgejo_issue_sync.py         80     38    52%
 ingest/new_task.py                   73     15    79%
 -----------------------------------------------------
-TOTAL                              5158   1534    70%
-Required test coverage of 20% reached. Total coverage: 70.26%
-1280 passed, 295 skipped, 1 warning in 584.74s (0:09:44)
+TOTAL                              5167   1495    71%
+Required test coverage of 20% reached. Total coverage: 71.07%
+1290 passed, 295 skipped, 1 warning in 578.65s (0:09:38)
 
 ==> security scan (bandit)
 [manager]	WARNING	Test in comment: a is not a test name or id, ignoring
@@ -207,7 +208,7 @@ Required test coverage of 20% reached. Total coverage: 70.26%
 [tester]	WARNING	nosec encountered (B108), but no failed test on file scripts/target_task_smoke.py:30
 
 ==> diff-size limit
-diff size vs main: 106200 changed line(s), generated files excluded (limit 1500)
+diff size vs main: 107016 changed line(s), generated files excluded (limit 1500)
 over the limit, but main is a human-reviewed gate: reported, not enforced (set DIFF_SIZE_ENFORCE=1 to enforce)
 
 ==> AGENTS.md size gate (cross-tool constitution, v4.2 T7.5)
@@ -263,4 +264,4 @@ license gate zone B — Python, publisher metadata for 618 lock entries
 license gate zone B: 1230 package(s) from syft, no AGPL/SSPL/BUSL/Commons Clause ✓
 
 ci-local: all gates passed
-== exit 0 after 621 s; tree unchanged
+== exit 0 after 611 s; tree unchanged
