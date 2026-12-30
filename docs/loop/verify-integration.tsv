@@ -1,22 +1,22 @@
 # name	result	commit	seconds	utc
 Q13 the baseline on the smoke pack, one run: the environment record (capacity, ollama show, engine versions) and the smoke runner under today's defaults	PASS	6f06a253ab2680730878c9e86e869825809e78f3	17730	2026-12-22T17:43:05Z
-L0.1 footprint (wheels + images + disk + SLA latency)	PASS	fed3c3cd17f3f4a3d9f8df7aaf580a24e6598267	138	2026-12-29T18:25:17Z
-L0.2/L0.4/L1.4/R1 images build within size targets	PASS	fed3c3cd17f3f4a3d9f8df7aaf580a24e6598267	33	2026-12-29T18:25:50Z
-R1 Headroom proxy image starts: /health 200	PASS	fed3c3cd17f3f4a3d9f8df7aaf580a24e6598267	9	2026-12-29T18:25:59Z
-L1.1 CPU-only torch for the torch extras	PASS	fed3c3cd17f3f4a3d9f8df7aaf580a24e6598267	4	2026-12-29T18:26:03Z
-L1.2/L3.1/R2 license gate zone C (publisher metadata + syft over code and the npm lock, fail-closed)	PASS	fed3c3cd17f3f4a3d9f8df7aaf580a24e6598267	11	2026-12-29T18:26:14Z
-L3.1/R2 license gate zone B (publisher metadata + syft over the repository, denylist)	PASS	fed3c3cd17f3f4a3d9f8df7aaf580a24e6598267	13	2026-12-29T18:26:27Z
-L1.5/R5 lite spine: host reaches the ports, spine has no egress (HOSTPORTS=1 only if needed), one task reaches done	PASS	fed3c3cd17f3f4a3d9f8df7aaf580a24e6598267	797	2026-12-29T18:39:45Z
-L2.2+ real-Postgres tests (hybrid retrieval SQL) on the spine	PASS	7924c3c33b4708cda6be4348e3dfbe0e4d3847d2	1099	2026-12-29T18:58:04Z
-R12 queue on a throwaway nats:2.12: long task delivered once, killed holder taken over, transient failure retried, five failures in SWARM_DLQ; R20 a stalled holder that lost its claim leaves no outcome; R13 a terminated task is not in SWARM_DLQ and is triaged	PASS	7924c3c33b4708cda6be4348e3dfbe0e4d3847d2	82	2026-12-29T18:59:26Z
-L2.3 fastembed option embeds: embed('hello') is a 384-vector	PASS	7924c3c33b4708cda6be4348e3dfbe0e4d3847d2	3	2026-12-29T18:59:29Z
-R4 api embedder against the spine's Ollama: embed('hello') is a 384-vector	PASS	7924c3c33b4708cda6be4348e3dfbe0e4d3847d2	1	2026-12-29T18:59:30Z
-L3.2 observability: gauges scraped, task span in Jaeger, Perses dashboard	PASS	7924c3c33b4708cda6be4348e3dfbe0e4d3847d2	49	2026-12-29T19:00:19Z
-L3.2 percli lint of the Perses dashboard (needs percli)	PASS	7924c3c33b4708cda6be4348e3dfbe0e4d3847d2	0	2026-12-29T19:00:19Z
-R13 triage on the running spine: a task with verify_cmd false ends failed with a reason, its MSG_TERMINATED advisory is published, make dlq opens a needs-human issue for it	PASS	7924c3c33b4708cda6be4348e3dfbe0e4d3847d2	3707	2026-12-29T20:02:06Z
-R7 v4.2 Codex lane image builds (the build itself runs codex --version)	PASS	7924c3c33b4708cda6be4348e3dfbe0e4d3847d2	2	2026-12-29T20:02:08Z
 R7 v4.2 Codex offline-egress audit (the lane image on the internal network; needs the spine's Ollama with a model)	PASS	7924c3c33b4708cda6be4348e3dfbe0e4d3847d2	265	2026-12-29T20:06:33Z
 R15 the escalation lane's sealed gate: a patch whose test opens a socket and looks for a host process is red (container mode; builds swarm-agent:dev when absent)	PASS	7924c3c33b4708cda6be4348e3dfbe0e4d3847d2	9	2026-12-29T20:06:42Z
 R11/R15 v4.2 real escalation run, the gate sealed in a container: staged hand-off -> lane -> gate -> feature/* branch (SKIP unless ROUTE_API_FALLBACK=1 and the Claude key lease succeeds; needs the spine with the relay and Forgejo)	SKIP	7924c3c33b4708cda6be4348e3dfbe0e4d3847d2	0	2026-12-29T20:06:42Z
 Q8 target image for the TypeScript fixture builds; a scripted task passes fast, types (tsc --noEmit) and full (node --test) inside it with --network none	PASS	7924c3c33b4708cda6be4348e3dfbe0e4d3847d2	13	2026-12-29T20:06:55Z
 Q12 engine image for mini-swe-agent builds; inside it (--network none, read-only) the swarm's invocation completes a task against a scripted model on loopback; ENGINE=openhands refuses to build	PASS	7924c3c33b4708cda6be4348e3dfbe0e4d3847d2	36	2026-12-29T20:07:31Z
+L0.1 footprint (wheels + images + disk + SLA latency)	PASS	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	133	2026-12-30T00:11:10Z
+L0.2/L0.4/L1.4/R1 images build within size targets	PASS	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	25	2026-12-30T00:11:35Z
+R1 Headroom proxy image starts: /health 200	PASS	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	7	2026-12-30T00:11:42Z
+L1.1 CPU-only torch for the torch extras	PASS	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	2	2026-12-30T00:11:44Z
+L1.2/L3.1/R2 license gate zone C (publisher metadata + syft over code and the npm lock, fail-closed)	PASS	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	10	2026-12-30T00:11:54Z
+L3.1/R2 license gate zone B (publisher metadata + syft over the repository, denylist)	PASS	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	9	2026-12-30T00:12:03Z
+L1.5/R5 lite spine: host reaches the ports, spine has no egress (HOSTPORTS=1 only if needed), one task reaches done	FAIL	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	2311	2026-12-30T00:50:34Z
+L2.2+ real-Postgres tests (hybrid retrieval SQL) on the spine	PASS	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	1100	2026-12-30T01:08:54Z
+R12 queue on a throwaway nats:2.12: long task delivered once, killed holder taken over, transient failure retried, five failures in SWARM_DLQ; R20 a stalled holder that lost its claim leaves no outcome; R13 a terminated task is not in SWARM_DLQ and is triaged	PASS	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	76	2026-12-30T01:10:10Z
+L2.3 fastembed option embeds: embed('hello') is a 384-vector	PASS	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	1	2026-12-30T01:10:11Z
+R4 api embedder against the spine's Ollama: embed('hello') is a 384-vector	PASS	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	1	2026-12-30T01:10:12Z
+L3.2 observability: gauges scraped, task span in Jaeger, Perses dashboard	PASS	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	57	2026-12-30T01:11:09Z
+L3.2 percli lint of the Perses dashboard (needs percli)	PASS	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	0	2026-12-30T01:11:10Z
+R13 triage on the running spine: a task with verify_cmd false ends failed with a reason, its MSG_TERMINATED advisory is published, make dlq opens a needs-human issue for it	PASS	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	2650	2026-12-30T01:55:20Z
+R7 v4.2 Codex lane image builds (the build itself runs codex --version)	PASS	cfe2ce7ee3c90ef8f2e11a3f0865d62600571f08	2	2026-12-30T01:55:22Z
