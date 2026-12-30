@@ -7,8 +7,6 @@ round P1/P2): run in the agent image, the admin's token on standard input.
     forgejo_admin.py create           makes it, private, without a commit
     forgejo_admin.py access           the bot and the checker may write; the labels that
                                       change what a task may do exist
-    forgejo_admin.py label <name> <what it does>
-                                      one more label (`make api-tier`)
     forgejo_admin.py on               only the checker and a human merge into
                                       `integration`, and only with the status of the
                                       local check and an approval; the workflow,
@@ -102,17 +100,6 @@ def access(api: Api) -> None:
             changed(f"the label {name}")
 
 
-def label(api: Api, name: str, what: str) -> None:  # lane B: `make api-tier`'s own
-    page, there = 1, True
-    while there:  # Forgejo would make a second label of the same name
-        there = api("GET", f"{REPO}/labels?limit=50&page={page}")
-        if name in {x["name"] for x in there}:
-            return
-        page += 1
-    api("POST", f"{REPO}/labels", json={"name": name, "color": "#cccccc", "description": what})
-    changed(f"the label {name}")
-
-
 def rule(api: Api, wanted: dict, what: str) -> None:
     now = api("GET", RULE)
 
@@ -198,8 +185,6 @@ def main(argv: list[str]) -> int:
             create(api)
         case ["access"]:
             access(api)
-        case ["label", name, what]:
-            label(api, name, what)
         case ["on"]:
             on(api)
         case ["off", *rest]:

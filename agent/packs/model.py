@@ -7,15 +7,14 @@ import json
 import re
 from dataclasses import dataclass, field
 
-# INV-027, ADR-0041, D-107, SEC-API-3, ADR-2024-003, SEC-1.2; never a part of a longer number
-ID = re.compile(r"\b(?:[A-Z][A-Z0-9]{0,15}-){1,4}(?:(?:19|20)\d\d-)?\d{1,5}(?:\.\d{1,3}){0,3}\b"
-                r"(?!-\d+\b)(?!\.\d)")  # fmt: skip
+# INV-027, ADR-0041, D-107, SEC-API-3
+ID = re.compile(r"\b[A-Z][A-Z0-9]{0,15}(?:-[A-Z][A-Z0-9]{0,15})*-\d{1,5}\b")
 
 
 def id_key(name: str) -> str:
-    """ADR-41 and ADR-0041 are one ID, ADR-2024-3 and ADR-2024-4 are two."""
+    """ADR-41 and ADR-0041 are one ID."""
     prefix, _, number = name.rpartition("-")
-    return f"{prefix}-{'.'.join(str(int(part)) for part in number.split('.'))}"
+    return f"{prefix}-{int(number)}"
 
 
 @dataclass(frozen=True)
@@ -54,14 +53,11 @@ class Prompt:
     model: str = ""
     repository: str = ""
     role: str = ""
-    span: range = range(0)  # its lines, from 0
-    accept: list[tuple[int, str]] = field(default_factory=list)  # what is read as its acceptance
 
     def digest(self) -> str:
-        """Changes with what the prompt says, and with nothing else of its file: not with its
-        number, which a prompt put before it may change."""
+        """Changes with what the prompt says, and with nothing else of its file."""
         text = "\n".join(line.rstrip() for line in self.text.strip().splitlines())
-        return hashlib.sha256(json.dumps([self.title, text]).encode()).hexdigest()
+        return hashlib.sha256(json.dumps([self.number, self.title, text]).encode()).hexdigest()
 
 
 @dataclass
@@ -85,28 +81,18 @@ class Pack:
     invariants: dict[str, tuple[str, int]] = field(default_factory=dict)
     gates: list[Named] = field(default_factory=list)  # the header's list
     allow_missing_gates: list[str] = field(default_factory=list)
-    depends_on: list[str] = field(default_factory=list)  # packs that are to be done before
-    depends_at: int = 0  # the line that names them
     migrations: list[Named] = field(default_factory=list)
     checklist: list[Named] = field(default_factory=list)
     stop: Named | None = None
     lines: list[str] = field(default_factory=list)
-    headed: bool = False  # it has a header, which is blank in `lines`
-    unused: list[tuple[int, str, str]] = field(default_factory=list)  # its (line, key, value)
-    settings: set[int] = field(default_factory=set)  # the lines, from 0, a prompt's were read from
-    shared: list[range] = field(default_factory=list)  # the lines that go to more than one prompt
     problems: list[Problem] = field(default_factory=list)
     notes: list[Problem] = field(default_factory=list)
 
     def problem(self, line: int, message: str) -> None:
-        self._say(self.problems, line, message)
+        self.problems.append(Problem(self.path, line, message))
 
     def note(self, line: int, message: str) -> None:
-        self._say(self.notes, line, message)
-
-    def _say(self, to: list[Problem], line: int, message: str) -> None:
-        if (one := Problem(self.path, line, message)) not in to:
-            to.append(one)
+        self.notes.append(Problem(self.path, line, message))
 
     def engine_of(self, prompt: Prompt) -> str:
         """The prompt's own, else the pack's; empty: neither names one."""

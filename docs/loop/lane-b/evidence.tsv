@@ -1,7 +1,0 @@
-# name	result	commit	seconds	utc
-B6 tests	PASS	a237cd81f70c9f48ec7c8feb4d8dcde8c27a7790	296	2026-12-30T09:03:20Z
-B5 tests	PASS	a237cd81f70c9f48ec7c8feb4d8dcde8c27a7790	396	2026-12-30T09:09:58Z
-B5 no image contains either tool	PASS	a237cd81f70c9f48ec7c8feb4d8dcde8c27a7790	1	2026-12-30T09:09:59Z
-B1 tests	PASS	a237cd81f70c9f48ec7c8feb4d8dcde8c27a7790	17	2026-12-30T09:10:16Z
-B0 tests	PASS	a237cd81f70c9f48ec7c8feb4d8dcde8c27a7790	16	2026-12-30T09:10:32Z
-B7 ci-local	FAIL	a237cd81f70c9f48ec7c8feb4d8dcde8c27a7790	2076	2026-12-30T09:32:09Z
