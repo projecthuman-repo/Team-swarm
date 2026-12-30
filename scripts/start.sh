@@ -167,5 +167,9 @@ done
 say "the relay and the four agents are up"
 repos_wait # lane C
 ./scripts/github_issues.sh again < /dev/null # lane C: only where it was turned on
+./scripts/pack.sh runner # lane B: the pack runner again, where a pack was started before
+for role in backend frontend review triage; do # lane B: the agents of the api tier
+  ! running "api-agent-$role" || { ./scripts/api_tier.sh renew || exit 1; break; }
+done
 echo
 ./scripts/status.sh

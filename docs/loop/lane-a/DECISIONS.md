@@ -64,3 +64,27 @@ are lent to one run at a time, whoever's it is, so the repositories share them:
 Read twice by a subagent with fresh context: nine must-fix and minor faults in the first
 version, five in the corrections (one of them: `make escalation` would have ended without a
 word), all fixed, each with a test in `tests/test_lane_a_join.py`.
+
+## LA-5 — Lane B's packs and engines with lane C's several repositories (2026-12-30)
+
+Lane B was written for one active repository, and the charter asks that a pack may name any
+registered one. So:
+
+- One pack runner looks after every repository that is served (`SWARM_REPOS`). `make pack REPO=`
+  takes a pack to any of them, `make pack-continue` finds it wherever it is, and its tasks go to the
+  queue of their repository's own worker.
+- An engine's tasks for a further repository have a queue of their own,
+  `swarm.tasks.repo.<key>.engine.<engine>`, and `make engine-lane ENGINE= REPO=` runs a lane for it,
+  on that repository's image and with its services. Without `REPO=` a lane is the first one's,
+  whichever repository was used last: it runs for hours. `make status` says whose lane is missing
+  (migration 028, `hosted_lanes.repo`).
+- The agents of the api tier work on the first repository alone. `make task … LABELS=tier:api` for a
+  further one is refused, because nobody would take it.
+- One way to give git the bot's token: `git_auth` (D-113). It takes a user's name now, and then the
+  token goes as a login, which is what lane B's lanes send.
+- `add-repo` stops the pack runner before it counts the tasks under way, as lane B had it.
+
+Tests of lanes B and C that changed, each because the join moved what it names: the fields and the
+migrations of lane B's contract, where the count of tasks stands (`scripts/repos_lib.sh`), the
+stand-in for the sandbox (it takes lane C's `human_head`), lane D's Containerfile in the list of the
+sealed Codex, and lane C's count of field numbers, which is of `Task` alone now.

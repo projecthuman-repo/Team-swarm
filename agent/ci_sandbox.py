@@ -10,9 +10,12 @@ request leaves behind — a file, a process, an environment — meets the next.
 One connection on a unix socket, from agent/ci_checker.py:
     in   one JSON line {"base": <commit>, "head": <commit>, "size": <bytes>},
          then a git bundle of that size; "human": true for a pull request that the
-         swarm did not open, whose lockfiles count (lane C)
+         swarm did not open, whose lockfiles count (lane C); with "accept"
+         (agent/acceptance.py) the tests and gates the change is held to, after its
+         own checks (lane B)
     out  one JSON line {"green", "stage", "output", "stages": {…}}, sent only when
-         every process the checks started is dead
+         every process the checks started is dead; with "accept" also "acceptance",
+         what became of each name, or null
 The gate is the agents' own (agent/gate_entry.py: the profile read from the base
 commit, its stages in order). The result leaves on this process's connection,
 which no check can reach: the process is not dumpable and the descriptor is
@@ -34,6 +37,7 @@ import threading
 
 MAX_OUTPUT = 20_000
 MAX_BUNDLE = 2**31
+MAX_REQUEST = 2**20
 GATE_TIMEOUT_S = int(os.environ.get("GATE_TIMEOUT_S") or 7200) - 60  # the checker's, less a minute
 SOCKET = "/run/gates/sandbox.sock"
 REPO = "/tmp/repo"  # nosec B108 - the container's own tmpfs, new for every check
@@ -79,6 +83,8 @@ def stage_of(green: bool, timings: dict) -> str:
     """Which stage was red, from what ran."""
     if green:
         return ""
+    if timings.get("acceptance") is not None:  # lane B: B3, looked at after all others
+        return "acceptance"
     if timings.get("stage2_ms") is not None:
         return "full"
     if timings.get("types_ms") is not None:
@@ -90,12 +96,12 @@ def stage_of(green: bool, timings: dict) -> str:
     return "setup"
 
 
-async def gate(base: str, env: dict, human_head: str = "") -> dict:
+async def gate(base: str, env: dict, accept: dict | None = None, human_head: str = "") -> dict:
     from agent import sandbox, services
     from agent.gate_entry import _gate
     from agent.merged_lockfiles import after_the_merge
 
-    args = argparse.Namespace(repo=REPO, base=base, verify_cmd="")
+    args = argparse.Namespace(repo=REPO, base=base, verify_cmd="", accept=accept)
     timings: dict = {}
     failed: list[str] = []
     sandbox._FAILED_CHECKS.set(failed)
@@ -118,6 +124,7 @@ async def gate(base: str, env: dict, human_head: str = "") -> dict:
         "not_checked": bool(timings.get("unavailable")),  # lane D: agent/services.py
         "stages": {"fast": timings.get("stage1_ms"), "types": timings.get("types_ms"),
                    "full": timings.get("stage2_ms")},
+        **({"acceptance": timings.get("acceptance")} if accept else {}),  # lane B: B3
     }  # fmt: skip
 
 
@@ -136,7 +143,7 @@ def leave_with(conn: socket.socket) -> None:
 
 
 def serve(conn: socket.socket) -> None:
-    request = json.loads(read_line(conn))
+    request = json.loads(read_line(conn, MAX_REQUEST))
     size = int(request["size"])
     if not 0 < size <= MAX_BUNDLE:
         raise ValueError(f"a bundle of {size} bytes")
@@ -152,7 +159,8 @@ def serve(conn: socket.socket) -> None:
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)  # fmt: skip
         os.unlink("/tmp/bundle")  # nosec B108
         human = {"human_head": request["head"]} if request.get("human") else {}
-        result = asyncio.run(gate(request["base"], env, **human))
+        held = {"accept": request["accept"]} if request.get("accept") else {}
+        result = asyncio.run(gate(request["base"], env, **human, **held))
     except (subprocess.SubprocessError, OSError) as err:
         said = getattr(err, "output", None) or err
         result = {"green": False, "stage": "setup", "failed": [], "stages": {}, "output": f"{said}"}

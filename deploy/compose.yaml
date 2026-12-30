@@ -59,6 +59,7 @@ x-agent-base: &agent-base
     OPENBAO_TOKEN: dev-root
     OLLAMA_API_BASE: http://ollama:11434
     FORGEJO_URL: http://forgejo:3000
+    GATEWAY_URL: http://litellm:4000/v1 # lane B: asked only with REVIEW_ROUTE set
     # L3.2: spans + logs to Jaeger when the observability profile runs.
     # Unset -> Jaeger; set it empty to disable, or point it at OpenObserve.
     OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://jaeger:4318}
@@ -81,6 +82,7 @@ x-agent-base: &agent-base
     CODEX_MODEL: "${CODEX_MODEL:-}"
     VERIFIER_MODEL: "${VERIFIER_MODEL:-}"
     VERIFIER_API_BASE: "${VERIFIER_API_BASE:-}"
+    REVIEW_ROUTE: "${REVIEW_ROUTE:-}"
     # — target
     FORGEJO_OWNER: "${FORGEJO_OWNER:-swarm}"
     FORGEJO_REPO: "${FORGEJO_REPO:-sandbox-repo}"
@@ -120,6 +122,7 @@ x-agent-base: &agent-base
     REPRO_ENFORCE: "${REPRO_ENFORCE:-1}"
     TESTS_MUST_COLLECT: "${TESTS_MUST_COLLECT:-1}"
     SWARM_CANON: "${SWARM_CANON:-1}"
+    SWARM_ACCEPTANCE: "${SWARM_ACCEPTANCE:-1}"
     BLOCKED_EXIT: "${BLOCKED_EXIT:-1}"
     SWARM_DEPS_Q16: "${SWARM_DEPS_Q16:-1}"
     QUALITY_FAST_CHECK: "${QUALITY_FAST_CHECK-ruff check --force-exclude}"
@@ -320,6 +323,7 @@ services:
       TELEGRAM_ALLOWED_CHATS: "${TELEGRAM_ALLOWED_CHATS:-}" # empty = every chat
       SLACK_CHANNEL_ID: "${SLACK_CHANNEL_ID:-}"
       DISCORD_CHANNEL_ID: "${DISCORD_CHANNEL_ID:-}"
+      SWARM_HARD_ENGINE: ${SWARM_HARD_ENGINE:-} # lane B: make ingest-container, the engine of a swarm-hard issue
     depends_on:
       postgres:
         condition: service_healthy

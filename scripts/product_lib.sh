@@ -133,7 +133,10 @@ target_tag() { # the image name of a repository: lower case, single separators; 
 compose() { make --no-print-directory compose ARGS="$*"; }
 # scripts/forgejo_admin.py as Forgejo's administrator, whose token goes in on
 # standard input
-admin() { in_image "$AGENT_TAG" python scripts/forgejo_admin.py "$@" < "$SECRETS/swarm-admin.token"; }
+admin() ( # a subshell: what is added to IN_ENV is gone after it
+  IN_ENV+=(-e "HOSTED_ENGINES=$(chosen HOSTED_ENGINES)") # lane B: their labels (engine:claude, engine:codex)
+  in_image "$AGENT_TAG" python scripts/forgejo_admin.py "$@" < "$SECRETS/swarm-admin.token"
+)
 # The active repository's own checks, once, on the untouched integration, in its image,
 # sealed as an agent's gate is. Sets base (the commit), green (green | red) and gate
 # (why it is red); 1 when nothing could be checked, and gate says why
@@ -190,7 +193,7 @@ tasks_under_way() { # as 4.4: every task there is
   "$RUNTIME" exec "$(service postgres)" psql -U postgres -d swarm -tAc \
     "SELECT count(*) FROM tasks WHERE status IN ('pending', 'claimed', 'escalated')"
 }
-for nothing in repos_prepare repos_start repos_wait repos_line more_workers each_gate repo_key repo_env become_first; do
+for nothing in repos_prepare repos_start repos_wait repos_line more_workers each_gate repo_key repo_env repos_map become_first; do
   eval "$nothing() { :; }"
 done
 worker_of() { echo "agent-$2"; }
@@ -199,6 +202,11 @@ readers() { # what else reads the first repository's settings, started anew wher
   if running codex-engine; then logged codex make --no-print-directory codex-engine; fi
   # lane C: a chat's task names its repository
   if running chat-ingress; then logged chat compose "--profile chat up -d --no-deps chat-ingress"; fi
+  local role
+  for role in backend frontend review triage; do # lane B: the agents of the api tier
+    ! running "api-agent-$role" || { ./scripts/api_tier.sh renew || exit 1; break; }
+  done
+  if running pack-runner; then env -u FORGEJO_REPO -u FORGEJO_OWNER ./scripts/pack.sh runner; fi
 }
 is_address() { case "$1" in http://* | https://*) ;; *) return 1 ;; esac }
 own_git() { # as 4.4: a public address, without a login

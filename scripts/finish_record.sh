@@ -16,7 +16,7 @@ if [ $# -lt 4 ] || [ "$3" != "--" ]; then
 fi
 table="$1" name="$2"
 case "$table" in # the later rounds call more things code (scripts/product_check.sh)
-  */product-evidence.tsv | */lane-[abd]/evidence.tsv) CODE=("${PRODUCT_CODE[@]}") ;;
+  */product-evidence.tsv | */lane-[ad]/evidence.tsv | */lane-b/evidence.tsv) CODE=("${PRODUCT_CODE[@]}") ;;
 esac
 shift 3
 said="" # lane D's table says what was run, too

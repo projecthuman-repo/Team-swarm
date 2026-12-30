@@ -21,7 +21,7 @@ lower() { tr '[:upper:]' '[:lower:]' <<< "$1"; }
 registered() { # the names in the registry, whether they are served or not
   [ ! -d "$REGISTRY" ] || (cd "$REGISTRY" && ls -1)
 }
-OUT="$LOCAL/removed" # <name in lower case>: make remove-repo took it out
+TAKEN_OUT="$LOCAL/removed" # <name in lower case>: make remove-repo took it out
 FIRST="$LOCAL/first-repo" # whose the four agents are: written when they are started
 OWNER="$LOCAL/owner"      # and the account in Forgejo that all of them are under
 first_repo() { # the one they work on, whatever this shell names
@@ -41,7 +41,7 @@ first_named() { # whose they would be, started from here: deploy/.env's. The she
   local v s="${FORGEJO_REPO:-}"
   v="$(in_settings)"
   if [ -n "$s" ] && [ "$(lower "$s")" != "$(lower "$v")" ] && { ! several \
-    || { [ ! -e "$OUT/$(lower "$s")" ] && ! grep -qixF -- "$s" <<< "$(registered)"; }; }; then v="$(as_registered "$s")"; fi
+    || { [ ! -e "$TAKEN_OUT/$(lower "$s")" ] && ! grep -qixF -- "$s" <<< "$(registered)"; }; }; then v="$(as_registered "$s")"; fi
   echo "${v:-$SAMPLE}"
 }
 give_first() { # before the four agents are started from here
@@ -227,7 +227,7 @@ enter() { # $1 = name: a further repository from now on
       || die "$1 and ${other##*/} would share the name $key: give this one another NAME="
   done
   echo "$key" > "$REGISTRY/$1"
-  rm -f "${OUT:?}/$(lower "$1")"
+  rm -f "${TAKEN_OUT:?}/$(lower "$1")"
 }
 images_know() { # the workers of a further one, and what writes its tasks, have to know of
   # several: with 4.4's images they would take the first one's tasks
@@ -244,7 +244,7 @@ image_has() { # $1 = a script that a command runs in the agents' image
 become_first() { # $1 = name, which deploy/.env has now
   note_first "$1"
   active_owner > "$OWNER"
-  rm -f "${OUT:?}/$(lower "$1")"
+  rm -f "${TAKEN_OUT:?}/$(lower "$1")"
   [ ! -e "$REGISTRY/$1" ] || rm -f "${REGISTRY:?}/${1:?}"
   drop_unserved || die "the containers of a repository that is not served any more could not be taken away"
   repos_compose
@@ -282,11 +282,15 @@ note_base() { mkdir -p "$BASES"; echo "$2 $3" > "$BASES/$1"; } # $1 = name, $2 =
 
 # --- the containers of the further ones ------------------------------------------------------
 repos_compose() { # writes deploy/.local/compose.repos.yaml. One whose image is not here has none
-  local name key image owner workers yaml volumes="" new one mounts window=""
+  local name key image owner workers yaml volumes="" new one mounts window="" names=""
   services_settle # lane D: what runs beside the checks of all of them
   # lane G: one window for every request, for these agents too (deploy/compose.one-window.yaml)
   [ "$(chosen MODEL_ONE_WINDOW)" != 1 ] || [ -z "$(chosen OLLAMA_CONTEXT_LENGTH)" ] \
     || window=", OLLAMA_CONTEXT_LENGTH: \"$(chosen OLLAMA_CONTEXT_LENGTH)\""
+  # lane B: what its check must know of the agents' gate (deploy/compose.acceptance.yaml)
+  for one in SWARM_ACCEPTANCE SWARM_CHECKS_PROFILE QUALITY_FAST_CHECK QUALITY_CHECKS; do
+    [ -z "$(chosen "$one")" ] || names="$names, $one: \"$(chosen "$one" | sed 's/[\\"]/\\&/g; s/\$/$$/g')\""
+  done
   owner="$(active_owner)" workers="$(chosen SWARM_REPO_WORKERS)"
   case "${workers:=1}" in *[!0-9]* | 0) die "SWARM_REPO_WORKERS=$workers: a number from 1" ;; esac
   # the container that reads issues and chats has to know whose they are
@@ -321,7 +325,7 @@ services:
     volumes: !override [\"repo-$key-gates-runner:/config:ro\"]
   repo-$key-gate-checker:
     extends: { file: compose.yaml, service: gate-checker }
-    environment: { FORGEJO_OWNER: \"$owner\", FORGEJO_REPO: \"$name\" }
+    environment: { FORGEJO_OWNER: \"$owner\", FORGEJO_REPO: \"$name\"$names }
     volumes: !override [\"repo-$key-gates-checker:/run/secrets/checker:ro\", \"repo-$key-gates-socket:/run/gates\"]
   repo-$key-gate-sandbox:
     extends: { file: compose.yaml, service: gate-sandbox }
@@ -465,7 +469,7 @@ repos_line() { # a line of `make status`, where there is more than one
 if [ -n "${FORGEJO_REPO:-}" ]; then
   if [ -n "$(spelled "$FORGEJO_REPO")" ]; then FORGEJO_REPO="$(spelled "$FORGEJO_REPO")"
   elif ! several; then FORGEJO_REPO="$(as_registered "$FORGEJO_REPO")"
-  elif several && [ -e "$OUT/$(lower "$FORGEJO_REPO")" ]; then
+  elif several && [ -e "$TAKEN_OUT/$(lower "$FORGEJO_REPO")" ]; then
     say "note: FORGEJO_REPO=$FORGEJO_REPO of this shell was taken out: it is not looked at" >&2
     unset FORGEJO_REPO
   fi

@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x13swarm/v1/task.proto\x12\x08swarm.v1\"\xec\x01\n\x04Task\x12\x0f\n\x07task_id\x18\x01 \x01(\t\x12\x0c\n\x04role\x18\x02 \x01(\t\x12\r\n\x05title\x18\x03 \x01(\t\x12\x10\n\x08spec_ref\x18\x04 \x01(\t\x12\x0e\n\x06\x62ranch\x18\x05 \x01(\t\x12\x0f\n\x07\x61ttempt\x18\x06 \x01(\x05\x12\x15\n\rbudget_tokens\x18\x07 \x01(\x03\x12\x15\n\rdeadline_unix\x18\x08 \x01(\x03\x12\x16\n\x0eparent_task_id\x18\t \x01(\t\x12\x12\n\nverify_cmd\x18\n \x01(\t\x12\x0c\n\x04tier\x18\x0b \x01(\t\x12\x0c\n\x04repo\x18\x10 \x01(\t\x12\r\n\x05queue\x18\x11 \x01(\tb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x13swarm/v1/task.proto\x12\x08swarm.v1\"\xaf\x02\n\x04Task\x12\x0f\n\x07task_id\x18\x01 \x01(\t\x12\x0c\n\x04role\x18\x02 \x01(\t\x12\r\n\x05title\x18\x03 \x01(\t\x12\x10\n\x08spec_ref\x18\x04 \x01(\t\x12\x0e\n\x06\x62ranch\x18\x05 \x01(\t\x12\x0f\n\x07\x61ttempt\x18\x06 \x01(\x05\x12\x15\n\rbudget_tokens\x18\x07 \x01(\x03\x12\x15\n\rdeadline_unix\x18\x08 \x01(\x03\x12\x16\n\x0eparent_task_id\x18\t \x01(\t\x12\x12\n\nverify_cmd\x18\n \x01(\t\x12\x0c\n\x04tier\x18\x0b \x01(\t\x12\x0e\n\x06\x65ngine\x18\x0c \x01(\t\x12\r\n\x05model\x18\r \x01(\t\x12\"\n\x04pack\x18\x0e \x01(\x0b\x32\x14.swarm.v1.PackPrompt\x12\x0c\n\x04repo\x18\x10 \x01(\t\x12\r\n\x05queue\x18\x11 \x01(\t\"y\n\nPackPrompt\x12\x0c\n\x04pack\x18\x01 \x01(\t\x12\x0e\n\x06prompt\x18\x02 \x01(\t\x12\x12\n\nrepository\x18\x03 \x01(\t\x12\r\n\x05tests\x18\x04 \x03(\t\x12\r\n\x05gates\x18\x05 \x03(\t\x12\x1b\n\x13\x61llow_missing_gates\x18\x06 \x03(\tb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -32,5 +32,7 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'swarm.v1.task_pb2', _global
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
   _globals['_TASK']._serialized_start=34
-  _globals['_TASK']._serialized_end=270
+  _globals['_TASK']._serialized_end=337
+  _globals['_PACKPROMPT']._serialized_start=339
+  _globals['_PACKPROMPT']._serialized_end=460
 # @@protoc_insertion_point(module_scope)

@@ -8,6 +8,8 @@ round P1/P2): run in the agent image, the admin's token on standard input.
     forgejo_admin.py delete           deletes it, with its issues and pull requests (lane C)
     forgejo_admin.py access           the bot and the checker may write; the labels that
                                       change what a task may do exist
+    forgejo_admin.py label <name> <what it does>
+                                      one more label (`make api-tier`)
     forgejo_admin.py on               only the checker and a human merge into
                                       `integration`, and only with the status of the
                                       local check and an approval; the workflow,
@@ -32,6 +34,7 @@ import requests
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 from agent.checks_profile import PATH as PROFILE  # noqa: E402
+from ingest.engine_route import HOSTED  # noqa: E402
 from scripts.render_gates import CONTEXT, PATH, own_gates, render  # noqa: E402
 
 URL = os.environ.get("FORGEJO_URL", "http://forgejo:3000").rstrip("/") + "/api/v1"
@@ -44,6 +47,9 @@ RULE = f"{REPO}/branch_protections/integration"
 # a pull request that changes one of these waits for a human
 LABELS = {"bug": "the change's new test must fail before it", "swarm-tests-change":
           "existing tests may be changed"}  # fmt: skip
+# lane B: a task with one of these goes to an engine lane; for the engines turned on here
+_LANES = os.environ.get("HOSTED_ENGINES", "").replace(" ", "").lower().split(",")
+LABELS |= {f"engine:{n}": f"written by {n}, in an engine lane" for n in HOSTED if n in _LANES}
 DEFINES = ".forgejo/**;.github/**;.gitea/**;.swarm/**"
 
 
@@ -103,6 +109,17 @@ def access(api: Api) -> None:
             label = {"name": name, "color": "#cccccc", "description": what}
             api("POST", f"{REPO}/labels", json=label)
             changed(f"the label {name}")
+
+
+def label(api: Api, name: str, what: str) -> None:  # lane B: `make api-tier`'s own
+    page, there = 1, True
+    while there:  # Forgejo would make a second label of the same name
+        there = api("GET", f"{REPO}/labels?limit=50&page={page}")
+        if name in {x["name"] for x in there}:
+            return
+        page += 1
+    api("POST", f"{REPO}/labels", json={"name": name, "color": "#cccccc", "description": what})
+    changed(f"the label {name}")
 
 
 def rule(api: Api, wanted: dict, what: str) -> None:
@@ -199,6 +216,8 @@ def main(argv: list[str]) -> int:
             delete(api)
         case ["access"]:
             access(api)
+        case ["label", name, what]:
+            label(api, name, what)
         case ["on"]:
             on(api)
         case ["off", *rest]:

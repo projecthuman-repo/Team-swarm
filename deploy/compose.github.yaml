@@ -13,6 +13,7 @@ services:
       OPENBAO_ADDR: http://openbao:8200
       OPENBAO_TOKEN: dev-root
       FORGEJO_URL: http://forgejo:3000
+      SWARM_HARD_ENGINE: ${SWARM_HARD_ENGINE:-} # lane B: the engine of a swarm-hard issue
       GITHUB_POLL_S: ${GITHUB_POLL_S:-60}
       HTTPS_PROXY: ${GITHUB_PROXY:-}
       NO_PROXY: postgres,openbao,forgejo

@@ -424,4 +424,5 @@ verify-integration: ## run every deferred integration check (runtime host)
 	@$(VI) "Q13 the baseline on the smoke pack, one run: the environment record (capacity, ollama show, engine versions) and the smoke runner under today's defaults" $(MAKE) --no-print-directory baseline PACK=smoke RUNS=1
 	@./scripts/vi_summary.sh
 
+# every lane of the PHC-fit round keeps its targets in a file of its own
 -include mk/*.mk

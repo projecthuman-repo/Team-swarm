@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "agent", "gen")
 from swarm.v1 import task_pb2  # noqa: E402
 
 from agent import repos  # noqa: E402
+from ingest import engine_route  # noqa: E402
 
 log = logging.getLogger("issue-sync")
 
@@ -169,6 +170,7 @@ async def _ingest(pool, issues: list[dict]) -> int:
                     branch=f"feature/{tid}",
                     budget_tokens=DEFAULT_BUDGET,
                     tier=tier,
+                    engine=engine_route.of_labels(labels_of(it)),  # lane B: "" as before
                 )
                 repos.stamp(task, f"{OWNER}/{REPO}")  # lane C
                 # R13: the message as published, for `make dlq-replay TASK=`
@@ -191,9 +193,13 @@ async def _ingest(pool, issues: list[dict]) -> int:
                     continue  # another pass, at this moment, was first
                 await conn.execute("UPDATE tasks SET repo=$2 WHERE task_id=$1",
                                    uuid.UUID(tid), f"{OWNER}/{REPO}")  # fmt: skip
+                if task.engine:  # lane B: waits for its engine lane (docs/HOSTED_ENGINES.md)
+                    await conn.execute("UPDATE tasks SET engine=$2 WHERE task_id=$1",
+                                       uuid.UUID(tid), task.engine)  # fmt: skip
                 await conn.execute(
                     "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
-                    repos.subject(role, tier, task.queue),  # lane C: its repository's own
+                    # lane C: its repository's own; lane B: an engine lane's
+                    engine_route.routed(repos.subject(role, tier, task.queue), task),
                     tid,
                     task.SerializeToString(),
                 )

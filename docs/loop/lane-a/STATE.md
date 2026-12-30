@@ -10,8 +10,8 @@ each row from artifacts and never reads it. The round began on 2026-12-30 on
 | A1 | Models that fit the computer | OPEN | |
 | A2 | A model server on another machine | OPEN | |
 | A3 | Machines in the cloud for bigger models | OPEN | |
-| A4 | While the lanes work | OPEN | C and D say READY, G has handed over part one, B works |
-| A5 | Integrate | under way | merged: G (070c5fd), C (c806228), D (38cc4b6); B when it is ready |
+| A4 | While the lanes work | done | B, C and D said READY, G handed over part one |
+| A5 | Integrate | under way | merged: G (070c5fd), C (c806228), D (38cc4b6), B (1e7675b); the joined documents and the version are open |
 | A6 | Record on the final code | OPEN | |
 | A7 | Close | OPEN | |
 

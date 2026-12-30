@@ -29,6 +29,9 @@ A check cut off by a stop or a restart is taken up again when this service start
 (`take_up`): the job that asked for it is gone, so its status is written here. Forgejo
 finds out ten minutes later that the job is gone and calls it a failure; for half an hour
 the status of each commit is kept at what the last check of it, whoever asked, has found.
+
+What the prompt of a pack names is looked at as well, and `POST /accept` asks the same of
+the tip of `integration`: agent/ci_acceptance.py.
 """
 
 from __future__ import annotations
@@ -49,6 +52,7 @@ from typing import NamedTuple
 
 import requests
 
+from agent import ci_acceptance
 from scripts.render_gates import CONTEXT
 
 log = logging.getLogger("ci-checker")
@@ -159,6 +163,8 @@ def in_the_sandbox(bundle: dict, say) -> dict:
         request = {"base": bundle["base"], "head": bundle["head"],
                    "size": os.path.getsize(bundle["path"]),
                    "human": bool(bundle.get("human"))}  # fmt: skip
+        if "accept" in bundle:  # lane B: B3
+            request["accept"] = bundle["accept"]
         conn.settimeout(600)
         conn.sendall(json.dumps(request).encode() + b"\n")
         conn.sendfile(f)
@@ -175,7 +181,10 @@ def in_the_sandbox(bundle: dict, say) -> dict:
                     # not ended by us: the container is another's. It stays busy, and
                     # so does this checker's next connection attempt
                     raise NotChecked(f"no result after {spent} s") from None
-                say(f"the checks run ({spent} s)")
+                try:
+                    say(f"the checks run ({spent} s)")
+                except OSError:
+                    pass  # lane B: B3, whoever asked is gone: the sandbox works on, so wait
                 continue
             if not data:
                 break
@@ -245,6 +254,7 @@ def judge(number: int, say) -> Found:
         head = pull["head"]["sha"]
         _found[head] = None
         say(f"pull request {number}: {head} into {BASE}")
+        names = ci_acceptance.held_to(pull, sys.modules[__name__], say)  # lane B: B3
         with tempfile.TemporaryDirectory(prefix="check-") as work:
             tip, bundle = merged_bundle(work, number, head)
             if bundle == {}:
@@ -255,7 +265,8 @@ def judge(number: int, say) -> Found:
             else:
                 say(f"on the merge with {BASE} at {tip}")
                 bundle["human"] = pull["user"]["login"] != BOT  # lane C: its lockfiles count
-                result = in_the_sandbox(bundle, say)
+                # lane B: B3, in_the_sandbox() with the names
+                result = ci_acceptance.judged(sys.modules[__name__], bundle, names, say)
         for line in str(result["output"]).splitlines():
             say(line)
         said = summary(result, time.monotonic() - started)
@@ -266,7 +277,7 @@ def judge(number: int, say) -> Found:
         if there != ("open", BASE, head, tip):  # lane C: nor into another branch meanwhile
             say(f"the pull request or {BASE} moved meanwhile: again")
             continue
-        body = said
+        body = said + ci_acceptance.listed(result)  # lane B: B3
         if not result["green"]:
             body += "\n\n```\n" + str(result["output"])[-3000:].replace("```", "'''") + "\n```"
         api("POST", f"/pulls/{number}/reviews", json={
@@ -420,6 +431,9 @@ class Handler(BaseHTTPRequestHandler):
                 merge(number, head)
         finally:
             _one_at_a_time.release()
+
+    def do_POST(self) -> None:  # noqa: N802 - lane B: B3
+        ci_acceptance.answer(self, sys.modules[__name__])
 
     def log_message(self, fmt: str, *args) -> None:
         log.info(fmt, *args)

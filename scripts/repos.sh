@@ -62,13 +62,17 @@ own_gone() { # $1 = key: what ran for it beside the others
   in_image "$AGENT_TAG" python -m agent.repos forget "$1" < /dev/null > /dev/null \
     || die "its queues could not be taken away; run this again"
 }
-out() { mkdir -p "$OUT" && : > "$OUT/$(lower "$name")"; } # who still names it means no first place
+out() { mkdir -p "$TAKEN_OUT" && : > "$TAKEN_OUT/$(lower "$name")"; } # who still names it means no first place
 remove() {
-  local plain name key left from its # $OUT, $FIRST: scripts/repos_lib.sh
+  local plain name key left from its # $TAKEN_OUT, $FIRST: scripts/repos_lib.sh
   [ -n "${NAME:-}" ] || die "usage: make remove-repo NAME=<name> [DATA=delete]"
   case "${DATA:-}" in "" | keep | delete) ;; *) die "DATA=$DATA: delete, or nothing" ;; esac
   several || die "SWARM_REPOS_AT_ONCE=0: one repository at a time, make add-repo switches"
   need_started
+  if [ -f scripts/pack.sh ]; then # lane B: no prompt is released meanwhile, however this ends
+    ./scripts/pack.sh runner-down < /dev/null
+    trap 'env -u FORGEJO_REPO -u FORGEJO_OWNER ./scripts/pack.sh runner < /dev/null' EXIT
+  fi
   # a name alone, or owner/name as this Forgejo has it: a path or another address could
   # end in the name of a repository that nobody meant
   plain="${NAME#"$(active_owner)/"}"
@@ -155,6 +159,11 @@ UPDATE tasks SET repo = repo || ' (deleted)', ext_id = 'deleted:' || task_id || 
   triaged_at = coalesce(triaged_at, now()) -- no issue can be opened there any more
   WHERE lower(repo) = lower(:'repo');
 S
+  # lane B: a pack would take the new one's pull requests for its own. Its file is the user's
+  "$RUNTIME" exec -i "$(service postgres)" psql -q -v ON_ERROR_STOP=1 -U postgres -d swarm \
+    -v "repo=$(active_owner)/$name" > /dev/null << 'P' || die "its packs could not be taken away: make start, and run this again"
+DELETE FROM packs WHERE lower(repo) = lower(:'repo');
+P
   "$RUNTIME" image rm "$(target_tag "$name")" > /dev/null 2>&1 \
     || say "note: the image $(target_tag "$name") could not be deleted"
   rm -f "${LOCAL:?}/repos/${name:?}" "${BASES:?}/${name:?}" "${SECRETS:?}/runner-${name:?}.secret" \

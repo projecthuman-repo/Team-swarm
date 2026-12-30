@@ -15,8 +15,8 @@ ifneq ($(wildcard $(OWN_STATE)/compose.repos.yaml),)
 COMPOSE += -f deploy/.local/compose.repos.yaml
 endif
 # REPO=, BRANCH=, SETTLED=, REWRITTEN= and UNPUSHED= are words of the command line; variables of those
-# names in somebody's shell are not
-ifneq ($(origin REPO),command line)
+# names in somebody's shell are not. mk/lane-b.mk takes a typed REPO over with `override`
+ifeq ($(filter command override,$(firstword $(origin REPO))),)
 unexport REPO
 endif
 ifneq ($(origin BRANCH),command line)

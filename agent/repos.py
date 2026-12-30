@@ -64,6 +64,12 @@ def key_of(repo: str) -> str:
     raise UnknownRepository(f"no worker serves {repo}: make add-repo brings it in")
 
 
+def checker_url() -> str:
+    """The local check of the repository this process works on (scripts/repos_lib.sh)."""
+    own = next((its for repo, its in served().items() if same(repo, mine())), "")
+    return f"http://{f'repo-{own}-' if own else ''}gate-checker:8300"
+
+
 def same(one: str, other: str) -> bool:  # Forgejo's names do not differ by case
     return one.lower() == other.lower()
 

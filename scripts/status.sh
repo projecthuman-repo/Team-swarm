@@ -40,4 +40,7 @@ for name in postgres openbao forgejo; do
 done
 IN_ENV=(-e VALKEY_URL=valkey://valkey:6379 -e "MODEL_TURNS=$(chosen MODEL_TURNS)")
 if [ -n "${TASK:-}" ]; then in_image "$AGENT_TAG" python scripts/swarm_status.py task "$TASK" < /dev/null
-else in_image "$AGENT_TAG" python scripts/swarm_status.py < /dev/null; fi
+else
+  in_image "$AGENT_TAG" python scripts/swarm_status.py < /dev/null || exit
+  [ ! -f scripts/lane_b_status.sh ] || ./scripts/lane_b_status.sh # the packs and the engine lanes
+fi

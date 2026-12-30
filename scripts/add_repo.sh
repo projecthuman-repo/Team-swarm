@@ -26,7 +26,9 @@ need_started
 mkdir -p "$LOGS" "$LOCAL/repos"
 work="$(mktemp -d)"
 again="" # lane C: the note that it was taken out goes back where this does not come to its end
-trap 'rm -rf "${work:?}"; [ -z "$again" ] || : > "$again"' EXIT
+# lane B: no prompt of a pack is released while the repository changes, and however this ends
+# the pack runner goes on, with the repository deploy/.env names then
+trap 'rm -rf "${work:?}"; [ -z "$again" ] || : > "$again"; env -u FORGEJO_REPO -u FORGEJO_OWNER ./scripts/pack.sh runner' EXIT
 export GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1
 git() { command git -c core.hooksPath=/dev/null "$@"; } # lane C: no hook of this machine's or shell's
 
@@ -85,6 +87,7 @@ if several; then
     active="$name"
   fi
 fi
+./scripts/pack.sh runner-down # lane B: before the tasks are counted
 whose="${active:-sandbox-repo}"
 if [ "$place" = first ] && [ -n "${REGISTRY:-}" ]; then
   if [ -e "$REGISTRY/$name" ] && [ "$name" != "$(cat "$FIRST" 2> /dev/null)" ]; then
@@ -173,8 +176,8 @@ export AGENT_IMAGE
 
 # --- 4. the target image --------------------------------------------------------------------------
 # a note that it was taken out would make every command from here on look at another one
-if several && [ -e "$OUT/$(lower "$name")" ]; then
-  again="$OUT/$(lower "$name")"
+if several && [ -e "$TAKEN_OUT/$(lower "$name")" ]; then
+  again="$TAKEN_OUT/$(lower "$name")"
   rm -f "${again:?}"
 fi
 ./scripts/target_build.sh || {

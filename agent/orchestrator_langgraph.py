@@ -48,7 +48,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "gen"))
 
 from swarm.v1 import event_pb2, task_pb2  # noqa: E402
 
-from agent import agent_worker, delivery, repos, sandbox  # noqa: E402
+from agent import acceptance, agent_worker, delivery, repos, sandbox  # noqa: E402
 
 log = logging.getLogger("langgraph-orchestrator")
 
@@ -148,6 +148,8 @@ def build_graph(pool: asyncpg.Pool, checkpointer=None):
         if not planner.should_decompose(task.title, list(labels or [])):  # R14: the labels too
             return {"decomposed": False}
         if repos.foreign(task):  # lane C: `work` refuses it; no subtask of it here
+            return {"decomposed": False}
+        if acceptance.wanted(task):  # lane B: B3, its names are for one pull request
             return {"decomposed": False}
         # a blocking HTTP call to the model (up to 300 s): off the event loop,
         # where the heartbeat runs (R12)

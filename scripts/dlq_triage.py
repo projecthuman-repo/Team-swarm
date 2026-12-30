@@ -54,6 +54,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from swarm.v1 import task_pb2  # noqa: E402
 
 from agent import repos  # noqa: E402
+from agent.packs.release import gone_on  # noqa: E402
+from ingest import engine_route  # noqa: E402
 
 log = logging.getLogger("dlq-triage")
 
@@ -253,15 +255,22 @@ async def replay(stream_seq: int) -> None:
     raw = await js.get_msg("SWARM_TASKS", stream_seq)
     task = task_pb2.Task.FromString(raw.data)
     task.attempt += 1
-    moved = ""  # lane C: its repository may have changed places, or left, since
-    noted = await pool.fetchval("SELECT repo FROM tasks WHERE task_id=$1", uuid.UUID(task.task_id))
-    try:
-        if repos.again(task, noted).repo and os.environ.get("SWARM_REPOS"):
-            moved = repos.subject_of(task)
-    except repos.UnknownRepository as err:
-        raise ReplayRefused(f"seq {stream_seq}: {err}") from err
     async with pool.acquire() as conn:
         async with conn.transaction():
+            # lane B: a prompt of a pack; `make pack-continue` waits for this row, or this for it
+            await conn.execute("SELECT 1 FROM tasks WHERE task_id=$1 FOR UPDATE",
+                               uuid.UUID(task.task_id))  # fmt: skip
+            moved = ""  # lane C: its repository may have changed places, or left, since
+            noted = await conn.fetchval("SELECT repo FROM tasks WHERE task_id=$1",
+                                        uuid.UUID(task.task_id))  # fmt: skip
+            try:
+                if repos.again(task, noted).repo and os.environ.get("SWARM_REPOS"):
+                    # lane B: an engine lane's task stays there
+                    moved = engine_route.routed(repos.subject_of(task), task)
+            except repos.UnknownRepository as err:
+                raise ReplayRefused(f"seq {stream_seq}: {err}") from err
+            if why := await gone_on(conn, task):
+                raise ReplayRefused(why)
             # R17: as a replay by id — the reason and the triage mark are
             # cleared, so a replayed task that fails again is triaged again
             await conn.execute(
@@ -270,6 +279,7 @@ async def replay(stream_seq: int) -> None:
                 "WHERE task_id=$1",
                 uuid.UUID(task.task_id),
             )
+            await engine_route.counts_anew(conn, task.task_id)  # lane B: a hosted engine's task
             await conn.execute(
                 "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
                 moved or replay_subject(raw.subject, task.role),
@@ -306,18 +316,22 @@ async def replay_task_by_id(pool, task_id: str) -> str:
                     "scripts/inject_task.py)"
                 )
             task = task_pb2.Task.FromString(row["payload"])
+            if why := await gone_on(conn, task):  # lane B: a prompt of a pack
+                raise ReplayRefused(why)
             task.attempt += 1
             role = task.role or row["role"]
             try:  # lane C: the queue its repository has today
                 subject = repos.subject(role, task.tier, repos.again(task, row["repo"]).queue)
             except repos.UnknownRepository as err:
                 raise ReplayRefused(f"task {task_id}: {err}") from err
+            subject = engine_route.routed(subject, task)  # lane B: stays with its engine lane
             await conn.execute(
                 "UPDATE tasks SET status='pending', claimed_by=NULL, heartbeat_at=NULL, "
                 "attempt=attempt+1, failure_reason=NULL, triaged_at=NULL, updated_at=now() "
                 "WHERE task_id=$1",
                 uuid.UUID(task_id),
             )
+            await engine_route.counts_anew(conn, task_id)  # lane B: a hosted engine's task
             await conn.execute(
                 "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
                 subject,
@@ -361,7 +375,7 @@ def main() -> None:
     if args.replay:
         try:
             asyncio.run(replay(args.replay))
-        except ReplayRefused as err:
+        except ReplayRefused as err:  # lane B: its prompt has gone on
             log.error("replay refused: %s", err)
             sys.exit(1)
     else:

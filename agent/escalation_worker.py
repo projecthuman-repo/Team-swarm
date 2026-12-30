@@ -152,9 +152,11 @@ async def open_pr(pool, task, result, secret) -> int | None:
         return None
     ext_id = await pool.fetchval("SELECT ext_id FROM tasks WHERE task_id=$1",
                                  uuid.UUID(task.task_id))  # fmt: skip
+    sections = (getattr(result, "extra", None) or {}).get("pr_sections")  # lane B: B3
+    more = {"sections": sections} if sections else {}
     try:
         pr = await asyncio.to_thread(pull_requests.open_pull_request, secret, task, result,
-                                     ext_id=ext_id)  # fmt: skip
+                                     ext_id=ext_id, **more)  # fmt: skip
     except pull_requests.PullRequestNotOpened as err:
         raise PoisonError(f"pr-not-opened: {result.branch}: {err}") from err
     return pr["number"]

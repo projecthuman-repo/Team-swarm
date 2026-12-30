@@ -48,6 +48,12 @@ group = "models"
 help = "the reviewers' endpoint; empty = the agent's model endpoint (Headroom when enabled)"
 
 [[setting]]
+name = "REVIEW_ROUTE"
+default = ""
+group = "models"
+help = "the review step (RUBRIC_ENABLED=1, or CODEX_REVIEW=1 for swarm-hard tasks) asks a hosted route of the model gateway instead of the local model (make litellm-routes): swarm-review, or a route's name; switches no review on; VERIFIER_* win (lane B)"
+
+[[setting]]
 name = "FORGEJO_OWNER"
 default = "swarm"
 group = "target"
@@ -239,6 +245,12 @@ name = "SWARM_CANON"
 default = "1"
 group = "gate"
 help = "1 = conventions/canon.toml is given to the engine and what a change adds against it is red, in a repository with a checks profile (lane D, D4); 0 = as before"
+
+[[setting]]
+name = "SWARM_ACCEPTANCE"
+default = "1"
+group = "gate"
+help = "1 = a task that is one prompt of a pack is green only with the tests and CI gates the prompt names (lane B; the engine lanes and the local check too); 0 = the repository's own checks alone"
 
 [[setting]]
 name = "BLOCKED_EXIT"
@@ -442,6 +454,7 @@ names = [
   "OPENSEARCH_URL", "QDRANT_URL", "CHROMA_PATH", "APICURIO_URL", "LANGFUSE_HOST",
   "HEALTH_PORT", "SANDBOX_WORKDIR", "CODEX_HOME", "CODEX_EGRESS", "SWARM_DEPS_ROOT",
   "SWARM_ENGINE_HOME", "GATE_TIMEOUT_S", "OLLAMA_CONTEXT_LENGTH", "SWARM_REPO_KEY", "SWARM_REPOS",
+  "GATE_CHECKER_URL", "GATEWAY_URL",
 ]
 
 [host_only]

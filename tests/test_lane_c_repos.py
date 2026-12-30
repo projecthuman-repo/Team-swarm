@@ -657,6 +657,7 @@ async def test_one_tasks_pull_request_is_its_own(pool, monkeypatch, capsys):  # 
 
 def test_what_a_message_says_is_in_the_checked_in_code():
     text = open(f"{ROOT}/proto/swarm/v1/task.proto").read()
+    text = re.search(r"^message Task \{(.*?)^\}", text, re.M | re.S)[1]  # PackPrompt counts anew
     numbers = [int(n) for n in re.findall(r"= (\d+);", text)]
     assert len(numbers) == len(set(numbers))
     fields = {f.name: f.number for f in task_pb2.Task.DESCRIPTOR.fields}

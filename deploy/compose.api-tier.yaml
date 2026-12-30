@@ -1,0 +1,40 @@
+# The agents of the `api` tier (lane B, row B6): `make api-tier` starts one per role, as the
+# swarm has them; they take the tasks labelled tier:api and nothing else.
+#
+# Each is an agent of deploy/compose.yaml — the internal network only, no way out, read-only,
+# no capability — whose engine asks the model gateway instead of the local model. The
+# gateway's master key is not passed: agent/hosted/api_tier.py leases the agents' key.
+x-api-agent: &api-agent
+  extends: { file: compose.yaml, service: agent-backend }
+  image: "${AGENT_IMAGE:-swarm-agent:dev}"
+  build: !reset null
+  pull_policy: never
+  command: ["python", "-m", "agent.hosted.api_tier"]
+  pids_limit: ${AGENT_PIDS_LIMIT:-0} # 0: no limit, as the other agents
+  mem_limit: ${AGENT_MEM_LIMIT:-0}
+
+x-api-env: &api-env
+  WORKER_TIERS: api
+  AGENT_ENGINE: aider # the engine that takes its endpoint from OPENAI_API_BASE
+  AGENT_ENGINE_CMD: ""
+  AIDER_MODEL: openai/swarm-api
+  AIDER_EDITOR_MODEL: ""
+  HEADROOM_ENABLED: "0" # its proxy would take the request to the local model
+  ROUTER_ENABLED: "0"
+  MODEL_TURNS: "0" # the turns are the local model's, which these agents do not use
+  OPENAI_API_BASE: http://127.0.0.1:4001/v1 # api_tier.py, in the same container
+  OPENAI_API_KEY: none # aider wants one; the real one is not in this environment
+
+services:
+  api-agent-backend:
+    <<: *api-agent
+    environment: { <<: *api-env, AGENT_ROLE: backend }
+  api-agent-frontend:
+    <<: *api-agent
+    environment: { <<: *api-env, AGENT_ROLE: frontend }
+  api-agent-review:
+    <<: *api-agent
+    environment: { <<: *api-env, AGENT_ROLE: review }
+  api-agent-triage:
+    <<: *api-agent
+    environment: { <<: *api-env, AGENT_ROLE: triage }
