@@ -785,7 +785,10 @@ def test_the_text_goes_task_by_task_with_each_gate_summary():
     assert ("- **Add a thing** (task 0a1b2c3d, 2026-12-29)\n  - checks: gates green (full 9 s); "
             "in the agent's own gate the first try was red (fast 1 s, full 9 s), 1 repair(s); "
             "2 file(s), 30 line(s)\n") in body  # fmt: skip
-    assert "- **By hand** (merged by a human, 2026-12-29)\n  - checks: no summary was kept" in body
+    assert "- **By hand** (no task, 2026-12-29)\n  - checks: no summary was kept" in body
+    for who, by in (("swarm-admin", "a human"), ("swarm-checker", "the local check")):
+        pull = entry()[0] | {"merged_by": {"login": who}}
+        assert f"(no task, merged by {by}, 2026-12-29)" in text("x/y", [(pull, None, "")])
     assert "Closes" not in body
 
 
@@ -801,6 +804,8 @@ def test_an_issue_of_the_home_is_closed_by_it_and_no_other():
     "Fixes #12 for @octocat, closes https://github.com/x/y/issues/3 <b>`x`</b>",
     "closes GH-12", "fixes gh-12", "closes HTTPS://github.com/x/y/issues/3", "ftp://h/x",
     "see www.evil.example/x", "&commat;octocat &num;12 &#35;12", "a\u202eb \x1b[31m", "x/y#3 !7",
+    "a_https://github.com/x/y/issues/3", "_www.evil.example", "a_www.evil.example b_GH-12",
+    "c_@octocat d_#3", "\u4fee\u590dhttps://github.com/x/y/issues/3", "7www.evil.example",
 ])  # fmt: skip
 def test_a_title_calls_nobody_and_closes_nothing(title):
     import re
@@ -810,6 +815,18 @@ def test_a_title_calls_nobody_and_closes_nothing(title):
     said = plain(title)
     assert not re.search(r"[@#!]\w|gh-\d|https?:|ftp:|www\.|&(?!amp;)|[<`\x1b\u202e]", said, re.I)
     assert said  # and what it says can still be read
+
+
+@pytest.mark.parametrize("title, said", [
+    ("Add is_even to my_module.py", "Add is_even to my_module.py"), ("a__b", "a__b"),
+    ("Mend __init__.py", r"Mend \_\_init\_\_.py"), ("_so_ (_x_)", r"\_so\_ (\_x\_)"),
+    ("*a_b* [c_d](e_)", r"a_b c_d (e\_)"), (r"\_a", r"\_a"), ("HIGH-5", "HIGH-5"),
+    ("a@-a_b.co", "a@\u200b-a_b.co"), ("~~_x~~ ~/y", r"\_x ~/y"), ("x" * 98 + "__y", "x" * 98 + r"\_…"),
+])  # fmt: skip
+def test_a_name_keeps_its_underscores_and_no_mark_stays(title, said):
+    from scripts.plain_text import plain
+
+    assert plain(title) == said
 
 
 def test_what_means_something_only_here_stays_here():
@@ -958,8 +975,8 @@ async def test_only_what_is_new_there_is_listed(monkeypatch, capsys):
 
     from scripts import swarm_publish
 
-    m2, m3, theirs, early = (str(n) * 40 for n in (2, 3, 8, 9))
-    pulls = [entry(n)[0] for n in (1, 2, 3)]
+    m2, m3, m4, theirs, early = (str(n) * 40 for n in (2, 3, 4, 8, 9))
+    pulls = [entry(n)[0] for n in (1, 2, 3, 4)]  # the list does not say who merged them
     # a branch that is deleted: Forgejo names it in the label alone
     pulls[1]["head"] = {"ref": "refs/pull/2/head", "label": "feature/2"}
     pulls[2]["head"] = {"ref": "refs/pull/3/head", "label": "sync/integration"}
@@ -974,6 +991,10 @@ async def test_only_what_is_new_there_is_listed(monkeypatch, capsys):
 
     class Forgejo:
         def get(self, path):
+            if path == "/pulls/4":
+                return pulls[3] | {"merged_by": {"login": "swarm-checker"}}
+            if path == "/pulls/4/reviews":
+                return []
             assert path == "/pulls/2/reviews"
             checker = {"user": {"login": "swarm-checker"}, "state": "APPROVED"}
             return [checker | {"id": 5, "body": "gates green (x)\nmore"},
@@ -992,6 +1013,7 @@ async def test_only_what_is_new_there_is_listed(monkeypatch, capsys):
     jo, ours = "jo@h.example", "swarm-bot@swarm"
     commits = [
         f"{m2} {early} {theirs}\x1f{jo}\x1fMerge",
+        f"{m4} {m3}\x1fswarm-admin@swarm.local\x1f",
         f"{m3} {m2}\x1fswarm-admin@swarm.local\x1f",
         f"{theirs} \x1f{ours}\x1ffixes #8 \xff",
         f"{early} \x1f{jo}\x1fFixes #9",
@@ -1004,6 +1026,7 @@ async def test_only_what_is_new_there_is_listed(monkeypatch, capsys):
     # a commit from before that merge, by somebody else; what the merge brought is the swarm's
     assert said.split("\n")[:3] == ["1", f"{early[:9]} Fixes #\u200b9",
                                     "The swarm's merged work: 1 task"]  # fmt: skip
-    assert said.count("- **") == 1 and "gates green (x); in the agent" in said
+    assert said.count("- **") == 2 and "gates green (x); in the agent" in said
+    assert "(no task, merged by the local check, 2026-12-29)" in said
     assert "(task 0a1b2c3d" in said and f"- in the message of {theirs[:9]}: fixes" in said
     assert "of customer Acme" not in said and f"in the message of {early[:9]}" not in said

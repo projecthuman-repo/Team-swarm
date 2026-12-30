@@ -12,8 +12,14 @@ import re
 import unicodedata
 
 INVISIBLE = "\u200b"
-CALLS = re.compile(r"[@#!](?=\w)|\bGH-(?=\d)|\b(?:https?|ftp)(?=:)|\bwww(?=\.)", re.IGNORECASE)
-MARKS = re.compile(r"[`<>|\[\]\\*_]")
+# an address can be a link right after an underscore or a letter of another script, where no
+# word begins for `\b`; `HIGH-5` names no issue
+CALLS = re.compile(
+    r"[@#!](?=[\w-])|(?<![^\W_])GH-(?=\d)|(?:https?|ftp)(?=:)|www(?=\.)", re.IGNORECASE
+)
+MARKS = re.compile(r"[`<>|\[\]\\*]|~~+")
+# within a word an underscore marks nothing in Markdown; at its ends it is written as itself
+EDGES = re.compile(r"(?<!\w)_+|_+(?!\w)")
 # addresses that mean something, or somebody, on this machine and in its network alone
 HERE = re.compile(
     # a service of the swarm's by its name; `postgres:17` is an image, `src/nats/x` a folder,
@@ -41,7 +47,8 @@ def harmless(text: str) -> str:
 
 def plain(text: str, most: int = 100) -> str:
     line = " ".join(MARKS.sub(" ", str(text or "")).split())
-    return harmless(line if len(line) <= most else line[: most - 1] + "…")
+    said = harmless(line if len(line) <= most else line[: most - 1] + "…")
+    return EDGES.sub(lambda m: "\\_" * len(m[0]), said)
 
 
 def outside(text: str) -> str:

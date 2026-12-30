@@ -166,7 +166,10 @@ def text(home: str, entries: list[tuple[dict, dict | None, str]], closing: list[
     if len(entries) > MOST:
         lines.append(f"- {len(entries) - MOST} more, before these")
     for pull, row, review in entries[-MOST:]:
-        what = f"task {str(row['task_id'])[:8]}" if row is not None else "merged by a human"
+        by = (pull.get("merged_by") or {}).get("login")
+        what = "no task" + (f", merged by {'the local check' if by == CHECKER else 'a human'}"
+                            if by else "")  # fmt: skip
+        what = f"task {str(row['task_id'])[:8]}" if row is not None else what
         merge = pull.get("merge_commit_sha")
         back = ", taken back later" if merge in undone else ""
         back = ", partly taken back later" if merge in partly else back
@@ -221,6 +224,8 @@ async def main(home: str) -> int:
                 "SELECT task_id, ext_id, first_pass_green, repair_cycles, changed_files, "
                 "changed_lines, gate_stage1_ms, gate_types_ms, gate_stage2_ms "
                 "FROM tasks WHERE branch=$1", branch_of(pull))  # fmt: skip
+            if row is None:  # who merged it, only the pull request alone tells, not the list
+                pull = forgejo.get(f"/pulls/{pull['number']}") or pull
             # the checker's own last word; a human's remark is not for the home
             said = [r for r in forgejo.get(f"/pulls/{pull['number']}/reviews") or []
                     if (r.get("user") or {}).get("login") == CHECKER and not r.get("dismissed")
