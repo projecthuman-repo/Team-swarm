@@ -126,6 +126,7 @@ FETCH_TIMEOUT_S = int(os.environ.get("FETCH_TIMEOUT_S", "30"))
 # WORKER_TIERS=auto derives serveable tiers from the capacity probe.
 WORKER_TIERS = os.environ.get("WORKER_TIERS", "default")
 WORKER_ID = f"{ROLE}-{uuid.uuid4().hex[:8]}"
+RUNNER = None  # lane B: an engine lane's own way to a pushed branch (agent/hosted/flow.py)
 
 
 # Review R12: a role consumer's message for a task in one of these states is
@@ -275,7 +276,8 @@ async def handle_task(
         try:
             # Q14: SPECULATIVE_CANDIDATES>1 on a swarm-hard task; else this same call
             result = await candidates.run(task, secret, budget=budget, hard=hard,
-                                          runner=run_sandboxed_aider, **flow)  # fmt: skip
+                                          runner=RUNNER or run_sandboxed_aider,
+                                          **flow)  # fmt: skip
         except PoisonError as err:
             # Q3: a failed run's metrics too (under the claim); SWARM_ROUND_METRICS=0: not
             if err.result is not None and round_metrics_on():
@@ -516,6 +518,8 @@ async def _settle(pool, m, task, budget, err, delivered, heartbeat) -> str:
         await m.term()  # removed from the work queue; MSG_TERMINATED advisory
         await trace("failed", task.task_id, ROLE, detail=f"reason=snowball {err}")
         return "failed"
+    if put_back := getattr(err, "put_back", None):  # lane B: a hosted engine cannot work now
+        return await put_back(pool, m, task, heartbeat)
     if (
         model_turns.turns()
         and delivered >= delivery.MAX_DELIVER
@@ -723,7 +727,7 @@ def refuse_unsealed_engine() -> None:
         raise SystemExit(f"refusing to start: {err}") from err
 
 
-def stop_on_sigterm() -> None:
+def stop_on_sigterm(*more: signal.Signals) -> None:  # lane B: an engine lane has a terminal
     """SIGTERM (`docker stop`, `make down`, a rollout) cancels the worker as
     Ctrl-C does, so that a task it holds is given back; Python's default ends
     the process at once and leaves the claim to go stale."""
@@ -733,7 +737,8 @@ def stop_on_sigterm() -> None:
         if task is not None and not task.cancelling():
             task.cancel()
 
-    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop)
+    for sig in (signal.SIGTERM, *more):
+        asyncio.get_running_loop().add_signal_handler(sig, stop)
 
 
 async def main() -> None:
