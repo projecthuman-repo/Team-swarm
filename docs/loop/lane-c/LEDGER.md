@@ -47,3 +47,10 @@ of 4.4 is removed. Lane A folds it into `docs/loop/LEDGER.md`.
 | the notes `deploy/.local/settled/` | generated (at run time) | C2 — `make remove-repo DATA=delete` |
 | `scripts/plain_text.py`: titles that call nobody and close nothing | generated (new) | C2, C3 |
 | `make publish [REPO=] [BRANCH=swarm/…] [UNPUSHED=yes]`; `scripts/publish.sh`, `scripts/swarm_publish.py`, `tests/test_lane_c_publish.py` | generated (new) | C3 |
+| `make github-issues [OFF=1]`; `ingest/github_issues.py`, `ingest/as_shown.py`, `scripts/github_issues.sh`, `deploy/compose.github.yaml`, `tests/test_lane_c_github.py` | generated (new) | C4 — off until it is given a token |
+| `tier:` labels with a space or a sign in them no longer stop the relay: they are not taken for a tier | repaired | C4 |
+| the table `task_reports`: `db/migrations/020_task_reports.sql`, `db/schema.sql`, a row in `docs/RUNBOOK.md` | generated (new) | C4 |
+| `ingest/forgejo_issue_sync.py`: an issue may bring its own `ext_id`, and then `ingest(issues, "<owner>/<name>")` is told whose it is | extended | C4 — Forgejo's have none: as 4.4 |
+| `deploy/Containerfile.ingest` has `scripts/swarm_status.py` as well | extended | C4 |
+| `GITHUB_HOST`, `GITHUB_POLL_S`, `GITHUB_PROXY`, `GITHUB_API_URL` (a user's), `GITHUB_HOMES` (set by the script) | generated (new) | C4 — `.env.example` |
+| `make start`, `make status`, `make add-repo`, `make remove-repo` each ask `scripts/github_issues.sh` once | extended | C4 — silent while it is off |

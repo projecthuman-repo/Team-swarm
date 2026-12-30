@@ -44,6 +44,7 @@ WORKDIR /app
 COPY ingest/ ingest/
 COPY agent/__init__.py agent/openbao.py agent/router.py agent/repos.py agent/
 COPY agent/gen/ agent/gen/
+COPY scripts/swarm_status.py scripts/
 
 RUN useradd --create-home --uid 10001 swarm
 USER swarm

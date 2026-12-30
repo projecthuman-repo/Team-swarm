@@ -305,3 +305,70 @@ they stand in its files, and nothing is run from those.
 A task called `Fixes #12` has these words in its commit's message too, and GitHub closes its
 own issue 12 when that arrives in a default branch. Such messages are named, in the output
 and in the text, before anybody merges; a mention in a commit's message is not.
+
+## LC-11 — C4: issues and results on GitHub
+
+**One reader, beside the chats' one.** `ingest/github_issues.py` runs in the ingest image,
+which has a way out, as the service `github-issues` of `deploy/compose.github.yaml`; that file
+joins the compose commands only while the reader is turned on, so that every other command is
+4.4's. It refuses to run where `AGENT_ROLE` is set. It polls (60 s; `GITHUB_POLL_S`), because
+a machine of a developer's cannot be called by a webhook, and it stays away for as long as
+GitHub says when it is refused for asking too much.
+
+**The same rules as Forgejo's.** The issues go through `forgejo_issue_sync.ingest`: the row
+and its outbox row in one transaction. The key is `github:<owner/name>#<number>`, in lower case
+as GitHub's names do not differ by it; an issue of the same number and title in the same
+repository here is the same one, so that a renamed home does not run everything again.
+
+**Off until a token is there.** `make github-issues` takes it from standard input or a hidden
+prompt, tries it on each home, keeps it in `deploy/.secrets/github.token` as the other tokens
+are kept (the development OpenBao forgets on a restart) and puts it at
+`secret/data/swarm/github`, where the reader leases it for each pass. It is kept with the server that
+it was given for and goes to no other. `GITHUB_HOST` says for which one `make github-issues` is given a
+token; without it, for the one that is read already. Until then the reader stays where it is,
+whatever a shell or `deploy/.env` says, and it is ended before another token is put into OpenBao,
+since it would lease that with its next pass. The reader hides it in every line it writes, its libraries' too. A token that was put
+there by hand turns the reader on at the next `make start`. The command waits until the reader
+has begun, and where it does not, says its last line. `gh`'s own login is used only when
+somebody pipes it in, because it can do far more than write issues, and every container of the
+swarm can ask OpenBao: a fine-grained token for that repository, *Issues: read and write*, is
+what the guide asks for.
+
+**One comment for a task**, changed when the outcome changes: an edit calls nobody. It is
+written when there is a result, not when the task is taken. The address in it is the one of the
+local Forgejo and says so; the pull request at GitHub is `make publish`'s, whose `Closes #n`
+puts it on the issue. A closed pull request is looked at for seven days more, in case it is
+opened again. `task_reports` (migration 020) notes what was written, and how often GitHub did
+not take it: such a comment is tried again after two minutes, four, eight, a day at most, so that
+one issue that refuses comments does not keep the others waiting. Until then every pass says that it
+waits, and `make status` with it. Another token tries them all at once. A task that was taken apart
+has the pull requests of its parts in its comment.
+
+**The comment has the swarm's own words and nobody else's.** That it was merged, or stayed red after
+so many repairs; the stage of the check only where a pull request is open and red. Not what a check
+printed, nor what the model wrote. That text is
+made by code and a model that somebody outside may have influenced through the issue itself,
+and a public issue is read by everybody. It stands in the local Forgejo, where the comment
+points. There is no switch for quoting it.
+
+**What is read** is the issue as it stands at the poll after it was labelled, and as a person sees
+it there: the text is made from the HTML that GitHub itself shows (`body_html`), not from its
+source, which can hold what nobody sees (`ingest/as_shown.py`). What that HTML has and a browser
+hides is left out too: everything within `<rp>`, and the name of a code block's language unless it is one
+that GitHub knows, because an author can write a sentence there. Three things that a person sees only
+by opening them come along, because a task may need them: the address behind a link, what
+stands folded in `<details>`, and the source of a diagram or a formula. Of an image it says only
+that there is one: no agent can fetch it, and its address and its words are not on the page. An
+issue that cannot be read holds up no other. A server that does not give the HTML is not read. Of the labels, `swarm-ready`, the
+role's label and `swarm-hard` count; a `tier:` label does not, because it chooses what a task
+may cost, and that is said here and not there. One home belongs to one swarm: two that read
+the same one would both do its issues.
+
+**Who may give a task**: GitHub lets only people with triage rights label an issue. An issue
+form that sets `swarm-ready` by itself would open that to everybody; the guide says so.
+
+**What is left open.** In the development profile every container of the swarm can ask OpenBao,
+an agent as well, and an agent reaches no server outside, but it could read this token. So the
+guide asks for a fine-grained one that can write issues of these repositories and nothing
+else. Closing it takes a policy of OpenBao's for each kind of container, which this release
+does not have: 4.4 gives every one of them the same development token.

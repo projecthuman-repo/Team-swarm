@@ -1,7 +1,7 @@
 # Lane C (several repositories, GitHub, the self-test, extensions): its targets and what
 # they need of the Makefile. Included at the Makefile's end; every line of 4.4 stands as
 # it was. docs/loop/lane-c/CHARTER.md
-.PHONY: lane-c-check repos remove-repo publish
+.PHONY: lane-c-check repos remove-repo publish github-issues
 
 lane-c-check: ## lane C: decide every row of docs/loop/lane-c/CHARTER.md from artifacts; last line LANE-C: READY | OWNER <n> | OPEN <n>
 	@./scripts/lane_c_check.sh
@@ -79,3 +79,13 @@ sync-skips = $(shell GIVEN="$(SYNC_GIVEN)" $(sync-words) ./scripts/sync.sh skip 
 # --- C3: GitHub, out ----------------------------------------------------------------------
 publish: ## the merged work to the source's own home as the branch swarm/integration, and its pull request [REPO=<name>]
 	@./scripts/publish.sh
+
+# --- C4: issues and results on GitHub -----------------------------------------------------
+# scripts/github_issues.sh writes the settings when it is turned on; without them every
+# compose command is what it was
+ifneq ($(wildcard $(OWN_STATE)/github.env),)
+COMPOSE += -f deploy/compose.github.yaml
+endif
+
+github-issues: ## issues labelled swarm-ready in a repository's GitHub home become tasks, results go back: gh auth token | make github-issues; OFF=1 ends it
+	@OFF='$(if $(filter command line,$(origin OFF)),$(OFF))' ./scripts/github_issues.sh on
