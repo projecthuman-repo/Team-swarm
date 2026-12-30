@@ -12,7 +12,7 @@ The verdict is `make lane-d-check`, never this table. Branch `feature/stack`, fr
 | D4 | the stack canon as data | done |
 | D5 | a supported Forgejo | done |
 | D6 | the Kubernetes path, once | done |
-| D7 | close | open |
+| D7 | close | done |
 
 ## This machine
 
