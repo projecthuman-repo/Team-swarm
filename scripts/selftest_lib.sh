@@ -19,7 +19,7 @@ renamed_files() { # what runs on this machine or names a container, in the tree 
     ! -path '*/k8s/*' ! -path '*/gen/*' 2> /dev/null | sort) || true
 }
 # clean up, prove or measure on this machine, whatever swarm it has
-NOT_WALKED="clean.sh finish_*.* k8s_*.* lane_?_check.sh lane_?_proofs.sh lane_d_shapes.sh lite_smoke*.sh observability_smoke.sh product_check.sh product_proofs.sh selftest*.sh strix_*.sh walkthrough*.*"
+NOT_WALKED="clean.sh cloud_*.sh finish_*.* k8s_*.* lane_?_check.sh lane_?_proofs.sh lane_d_shapes.sh lite_smoke*.sh observability_smoke.sh product_check.sh product_proofs.sh selftest*.sh strix_*.sh walkthrough*.*"
 renamed() { # $1 = the unpacked tree: every name and port of the first swarm in it
   local file new port="s/(for port in( [0-9]+)*) ([0-9]{4})([ ;]|\$)/\1 2\3\4/" # one of a list each time
   for file in $NOT_WALKED; do rm -f "$1/scripts"/$file; done

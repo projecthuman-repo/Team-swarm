@@ -32,12 +32,12 @@ in_tunnel() { # rest = a command in the tunnel's image, with the key
   "$RUNTIME" run --rm -i --cap-drop ALL --security-opt no-new-privileges=true \
     -v deploy_model-ssh:/ssh --entrypoint "$1" "$TUNNEL_TAG" "${@:2}"
 }
-over_ssh() { # one command there
+over_ssh() { # one command there; $2 = a file for its standard input
   local machine="${target%:*}" at=22
   case "$target" in *:*) at="${target##*:}" ;; esac
   in_tunnel ssh -F /dev/null -T -i /ssh/key -p "$at" -o BatchMode=yes -o IdentitiesOnly=yes \
     -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/ssh/known_hosts \
-    -o ConnectTimeout=15 -- "$machine" "$1" < /dev/null
+    -o ConnectTimeout=15 -- "$machine" "$1" < "${2:-/dev/null}"
 }
 key() { # -> $KEYS/key, given or made; its copy in the volume
   local given
@@ -79,12 +79,30 @@ told() { # what to do there, once
   else echo "$made"; fi
 }
 
-prepare() {
-  named
+image() {
   if [ -z "$("$RUNTIME" images -q "$TUNNEL_TAG" 2> /dev/null)" ] || [ -n "${REBUILD:-}" ]; then
     fetch_flags
     logged build-tunnel "$RUNTIME" build -f deploy/Containerfile.tunnel -t "$TUNNEL_TAG" . ${FETCH[@]+"${FETCH[@]}"}
   fi
+}
+public_key() { # for a machine that `make cloud-model` makes with it: its file
+  image
+  key
+  public > "$KEYS/key.pub" && [ -s "$KEYS/key.pub" ] && echo "$KEYS/key.pub"
+}
+run() { # $1 = one command there, $2 = the file for its standard input
+  named
+  over_ssh "$1" "${2:-/dev/null}"
+}
+drop() { # that machine's host key alone: a cloud gives its address to another one
+  named
+  local machine="${target##*@}"
+  case "$machine" in *:22) machine="${machine%:22}" ;; *:*) machine="[${machine%:*}]:${machine##*:}" ;; esac
+  in_tunnel ssh-keygen -q -f /ssh/known_hosts -R "$machine"
+}
+prepare() {
+  named
+  image
   key
   over_ssh "$LOOK" > /dev/null 2> "$LOGS/model-ssh.log" || {
     local why
@@ -123,5 +141,8 @@ forget() { # the other machine's host key: the next answer is remembered instead
 }
 case "${1:-}" in
   prepare | look | state | forget) "$1" ;;
+  key) public_key ;;
+  run) shift && run "$@" ;;
+  drop) drop ;;
   *) die "usage: scripts/model_remote.sh prepare | look | state | forget" ;;
 esac
