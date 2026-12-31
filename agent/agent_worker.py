@@ -49,6 +49,7 @@ from agent import (  # noqa: E402
     candidates,
     delivery,
     escalation,
+    model_there,
     model_turns,
     outcome_lessons,
     pull_requests,
@@ -65,6 +66,7 @@ from agent.budget import (  # noqa: E402
 from agent.health import serve_health  # noqa: E402
 from agent.openbao import lease_secret  # noqa: E402
 from agent.planner import should_decompose  # noqa: E402
+from agent.put_back import PutBack  # noqa: E402
 from agent.sandbox import (  # noqa: E402
     ENGINE,
     TASK_LABELS,
@@ -621,10 +623,15 @@ async def run_claimed(pool: asyncpg.Pool, m, task: task_pb2.Task, delivered: int
         breaker = CircuitBreaker(task.task_id, time.time() - await model_turns.worked(task.task_id))
         await breaker.check(time.time())
         started = time.monotonic()
+        lost = False
         try:
             await handle_task(pool, task, budget, heartbeat, holder=WORKER_ID)
+        except PutBack:  # A2: as if it had not been tried
+            lost = True
+            raise
         finally:
-            await model_turns.add_worked(task.task_id, time.monotonic() - started)
+            await model_turns.add_worked(task.task_id,
+                                         0.0 if lost else time.monotonic() - started)  # fmt: skip
 
     with own_process_groups():  # the step task inherits the setting
         running = asyncio.create_task(step())
@@ -785,6 +792,7 @@ async def main() -> None:
     health = asyncio.create_task(serve_health(WORKER_ID, ROLE, pool))
 
     while True:  # event-driven pull, not fixed-interval poll
+        await model_there.wait()  # A2: MODEL_WAIT=1, else at once
         msgs = []
         for sub in subs:
             try:

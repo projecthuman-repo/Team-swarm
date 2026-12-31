@@ -81,3 +81,45 @@ side. On a processor that takes hours; `TASKS=2` runs only the first two.
 
 One run says what to expect. It does not change the product's default: that takes the
 procedure in `conventions/evaluation.md`.
+
+## A model on another machine
+
+The model can run on any machine you reach by SSH: a computer with a graphics card under the
+desk, a rack, a cloud machine. The swarm stays here; only questions to the model go there and
+answers come back, inside the SSH connection.
+
+On that machine, install [Ollama](https://ollama.com/download) and start it as it comes: it
+listens on its own loopback, and the swarm needs no more. Do not set `OLLAMA_HOST=0.0.0.0`, and
+open no port. Then here, in `deploy/.env`:
+
+    MODEL_SERVER=remote
+    MODEL_SSH=me@that-machine          # or me@that-machine:2222
+
+and `make start`. The first time it makes a key for this alone, prints one line, and stops: add
+the line to `~/.ssh/authorized_keys` on that machine, and run `make start` again. The key can
+reach the model server's port and show what the machine has, and nothing else (that machine needs
+OpenSSH 7.8 or newer, of 2018). To use a key of
+your own, set `MODEL_SSH_KEY=~/.ssh/<file>`; it must have no passphrase, because nobody is there
+to type it.
+
+- `make start` measures that machine, not this one, and takes the model that fits it. The model is
+  downloaded there, by the Ollama there.
+- **The first answer is remembered.** If the machine shows another host key later, the tunnel
+  refuses it. When you know why it changed: `./scripts/model_remote.sh forget`, then `make start`.
+- **Another machine later,** or back to this one: change the two lines and `make start`. A model it
+  had chosen by itself is chosen anew; one you chose with `make model-use` stays.
+- **The tunnel breaks** — the laptop moves, the machine is switched off: `make status` says so and
+  since when. No task is taken meanwhile. One that was under way goes back to the queue as it was,
+  and neither the lost try nor its time counts. It goes on by itself when the machine is back.
+- The key lives in `deploy/.secrets/model-ssh`, which git ignores, and in the tunnel's container.
+  The agents get neither the key nor the address.
+
+**vLLM instead of Ollama.** Start it on that machine on the loopback, with a name you choose:
+
+    vllm serve deepreinforce-ai/Ornith-1.0-9B --host 127.0.0.1 --port 8000 \
+      --served-model-name Ornith-1.0-9B
+
+and here, beside the two lines above, `MODEL_SERVER_PORT=8000` and
+`AIDER_MODEL=openai/Ornith-1.0-9B`. The swarm sends the sampling that the model's maker documents.
+vLLM serves the models it was started with: `make model-use` and `make model-add` are for Ollama,
+and lessons are stored without their embeddings. Not tried here on a real vLLM.

@@ -169,9 +169,13 @@ def command(check: str) -> tuple[list[str], bool]:
 def secrets() -> list[str]:
     """What must not be printed: what deploy/.secrets holds, and this shell's own."""
     found = [v for k, v in os.environ.items() if SECRET_NAME.search(k)]
-    for path in glob.glob(os.path.join(ROOT, "deploy", ".secrets", "*")):
-        with open(path, errors="replace") as f:
-            found += f.read().split()
+    for path in glob.glob(os.path.join(ROOT, "deploy", ".secrets", "**"), recursive=True):
+        if os.path.isfile(path) and not path.endswith(".pub"):
+            with open(path, errors="replace") as f:
+                # `NAME=value`, and the lines of a key, whose first and last are everybody's
+                lines = [x for x in f.read().splitlines() if not x.startswith("-----")]
+                found += [w.split("=", 1)[-1] if re.match(r"[A-Z_]+=", w) else w
+                          for x in lines for w in x.split()]  # fmt: skip
     return [s for s in found if len(s) >= 8 and s != "dev-root"]
 
 

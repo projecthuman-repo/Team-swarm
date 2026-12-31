@@ -156,10 +156,10 @@ if judge "$EVIDENCE" "P7 walkthrough"; then
 fi
 if [ -f "$LOOP/walkthrough.log" ]; then
   # the values this checkout's bring-up made; the walkthrough looks for its own
-  for f in deploy/.secrets/*; do
+  while IFS= read -r f; do # in its folders, too (model-ssh, openbao)
     [ -s "$f" ] || continue
-    ! grep -qF -f <(grep -E '.{8,}' "$f") "$LOOP/walkthrough.log" || todo "walkthrough.log holds a value of $f"
-  done
+    ! grep -qF -f <(sed 's/^[A-Z][A-Z_]*=//' "$f" | grep -E '.{8,}') "$LOOP/walkthrough.log" || todo "walkthrough.log holds a value of $f"
+  done < <(find deploy/.secrets -type f ! -name '*.pub' 2> /dev/null)
 fi
 close_row
 

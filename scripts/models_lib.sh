@@ -67,6 +67,36 @@ server_is_elsewhere() { # MODEL_SERVER=host with an address that is none of this
   { ip -o addr 2> /dev/null || ifconfig 2> /dev/null; } | tr ' /' '\n\n' | grep -qxF -- "$host" && return 1
   [ "$("$RUNTIME" network inspect bridge 2> /dev/null | sed -n 's/.*"[Gg]ateway": *"\([0-9.]*\)".*/\1/p' | head -1)" != "$host" ]
 }
+far_machine() { # MODEL_SERVER=remote: the machine at the end of the tunnel, asked by SSH
+  local said rc what name total free n=0 sum=0 best=0 whole=0 held memory=0 cores="?" cards="" mac=""
+  KIND=elsewhere ROOM=0
+  said="$(./scripts/model_remote.sh look 2>&1)" rc=$?
+  if [ "$rc" != 0 ]; then
+    [ "$rc" = 3 ] && said="make start connects it first"
+    MACHINE="$(chosen MODEL_SSH) was not measured: $said; $MACHINE"
+    return
+  fi
+  while IFS=$'\t' read -r what name total free; do
+    case "$what" in
+      gpu)
+        case "$total$free" in "" | *[!0-9]*) continue ;; esac
+        n=$((n + 1)) sum=$((sum + free)) whole=$((whole + total))
+        [ "$free" -le "$best" ] || best="$free"
+        cards="$cards$name, $total MiB, $free free; " ;;
+      memory) memory="${name//[!0-9]/}" memory="${memory:-0}" ;;
+      processors) cores="${name//[!0-9]/}" ;;
+      mac) mac=1 ;;
+    esac
+  done <<< "$said"
+  MACHINE="$cards$(chosen MODEL_SSH) has $cores processors, $memory MiB of memory; $MACHINE"
+  if [ "$n" -gt 0 ]; then
+    KIND=gpu held="$(server_holds)" sum=$((sum + ${held:-0}))
+    [ "$sum" -le "$whole" ] || sum="$whole"
+    ROOM=$((sum - (n - 1) * 1024))
+    [ "$ROOM" -ge "$best" ] || ROOM="$best"
+  elif [ -n "$mac" ] && [ "$memory" -gt 0 ]; then KIND=mac ROOM=$((memory * 2 / 3))
+  elif [ "$memory" -gt 0 ]; then KIND=processor ROOM=$((memory - 1024)); fi
+}
 # -> KIND (gpu | mac | processor | elsewhere), ROOM (MiB a model may take), MACHINE (in words)
 machine() { # $1 = MODEL_SERVER's value, $2 = MiB free on the best card, as a container saw it
   local limit all n=0 sum=0 best=0 whole=0 held name total free
@@ -75,6 +105,11 @@ machine() { # $1 = MODEL_SERVER's value, $2 = MiB free on the best card, as a co
   ROOM=$((all - REST_MB))
   [ "$ROOM" -gt 0 ] || ROOM=0
   MACHINE="$(getconf _NPROCESSORS_ONLN 2> /dev/null || sysctl -n hw.ncpu 2> /dev/null || echo '?') processors, $all MiB of memory for containers"
+  if [ "$1" = remote ]; then
+    MACHINE="here: $MACHINE"
+    far_machine
+    return
+  fi
   if [ "$1" = host ] && server_is_elsewhere; then
     KIND=elsewhere ROOM=0
     MACHINE="the model server is on another machine, $(ollama_url), which was not measured; here: $MACHINE"
@@ -150,6 +185,23 @@ strongest() { # -> BEST (a line), NEXT (the next stronger one, which does not fi
   done)"
 }
 gb() { awk -v b="$1" 'BEGIN { printf "%.1f", b / 1e9 }'; }
+
+CHOSEN_FOR="$LOCAL/chosen-for" # "<machine> <tag>": what `make start` chose by itself, and where
+machine_key() { # the machine the model runs on, as the settings name it
+  case "$(chosen MODEL_SERVER)" in host) echo "host=$(ollama_url)" ;; *) mode_key "$(chosen MODEL_SERVER)" ;; esac
+}
+forget_choice() { # it was made for another machine than the settings name now
+  local key tag name
+  [ -s "$CHOSEN_FOR" ] && [ -n "$(chosen MODEL_SERVER)" ] || return 0
+  read -r key tag < "$CHOSEN_FOR"
+  [ "$key" != "$(machine_key)" ] || return 0
+  rm -f "$CHOSEN_FOR"
+  ours AIDER_MODEL && [ "$(env_value AIDER_MODEL)" = "ollama/$tag" ] || return 0
+  say "$tag was chosen for another machine: choosing anew"
+  for name in AIDER_MODEL MODEL_PROFILES OLLAMA_CONTEXT_LENGTH; do
+    if in_env_file "$name" && ours "$name"; then drop_setting "$name"; fi
+  done
+}
 
 # --- a model that is not in the catalogue ---------------------------------------------------
 outside() { # curl to an outside source as a build asks it: FETCH_PROXY and FETCH_CA, or directly

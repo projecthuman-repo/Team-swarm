@@ -31,7 +31,7 @@ place="$(mktemp -d)" # outside the checkout: the product, the sample and the tas
 exec > >(tee docs/loop/walkthrough.log) 2>&1
 say() { echo "== $*"; }
 fail() { echo "!! $*"; finish FAIL; }
-secrets() { cat "$place"/swarm/deploy/.secrets/* 2> /dev/null | grep -E '.{8,}'; }
+secrets() { find "$place/swarm/deploy/.secrets" -type f ! -name '*.pub' -exec sed 's/^[A-Z][A-Z_]*=//' {} + 2> /dev/null | grep -E '.{8,}'; }
 finish() {
   local verdict="$1"
   sync

@@ -57,6 +57,8 @@ names() { # names of people, places and repositories -> what stands for them
   for name in "$(id -un 2> /dev/null)" "$(uname -n 2> /dev/null)" "$(uname -n 2> /dev/null | cut -d. -f1)"; do
     [ "${#name}" -lt 3 ] || ours "$name" || printf '%s\t%s\n' "$name" '[#2]'
   done
+  name="$(chosen MODEL_SSH)" # the machine with the model (A2)
+  [ -z "$name" ] || printf '%s\t%s\n' "$name" '[#4]' "${name%:*}" '[#4]' "$(sed 's/^[^@]*@//; s/:[0-9]*$//' <<< "$name")" '[#4]' "${name%%@*}" '[#2]'
   while IFS= read -r name; do
     [ -z "$name" ] || ours "$name" || printf '%s\t%s\n' "$name" '[#3]'
   done <<< "$({ all_repos; cat "$LOCAL"/repos/*; } 2> /dev/null)"
@@ -169,7 +171,7 @@ first() { "$@" 2> /dev/null | head -1; }
   fi
   echo
   echo "== the model"
-  echo "$MODEL, MODEL_SERVER=$(chosen MODEL_SERVER | grep . || echo 'not chosen yet')"
+  echo "$(model_now architect), MODEL_SERVER=$(chosen MODEL_SERVER | grep . || echo 'not chosen yet')"
   if [ -s "$LOCAL/speed" ]; then
     read -r prompt output mode < "$LOCAL/speed"
     echo "measured: $prompt prompt and $output output tokens a second (${mode:-?})"

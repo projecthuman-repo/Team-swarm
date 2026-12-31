@@ -25,6 +25,13 @@ ME=start
 . scripts/product_lib.sh
 mkdir -p "$LOGS"
 
+# a model server on another machine (A2): the way there first, so that it can be measured
+if [ "$(chosen MODEL_SERVER)" = remote ] && [ -n "$RUNTIME" ] && "$RUNTIME" info > /dev/null 2>&1; then
+  REBUILD=1 ME=start ./scripts/model_remote.sh prepare || exit 1
+  say "$(chosen MODEL_SSH) lets the tunnel in"
+fi
+if [ -f scripts/models_lib.sh ]; then forget_choice; fi
+case "$(chosen MODEL_SERVER)" in container*) ! ours MODEL_WAIT || ! in_env_file MODEL_WAIT || drop_setting MODEL_WAIT ;; esac
 found="$(./scripts/doctor.sh)" || { printf '%s\n' "$found"; exit 1; }
 grep -A1 '^warn' <<< "$found" || true
 mode="$(sed -n 's/^model: \([a-z-]*\) .*/\1/p' <<< "$found")"
@@ -36,6 +43,7 @@ chmod go= deploy/.env # a directory with a default ACL (every GitHub codespace's
 [ -n "${FORGEJO_SSH_PORT:-}" ] || unset FORGEJO_SSH_PORT # empty is no choice, but compose would take it for one
 # given in the shell or on the command line: later commands must see the same
 for name in FETCH_PROXY FETCH_CA FETCH_NETWORK MODEL_SERVER MODEL_SERVER_HOST MODEL_SERVER_PORT \
+  MODEL_SSH MODEL_SSH_KEY \
   OLLAMA_API_BASE OLLAMA_CONTEXT_LENGTH HOSTPORTS SWARM_BIND_ADDR FORGEJO_SSH_PORT SWARM_LOCAL_CI MODEL_TURNS MODEL_ONE_WINDOW \
   TASK_TIMEOUT_S MAX_TASK_WALL_S AIDER_TIMEOUT QUALITY_CHECK_TIMEOUT_S SANDBOX_TMPFS_SIZE \
   MODEL_AUTO AIDER_MODEL AIDER_EDITOR_MODEL VERIFIER_MODEL FORGEJO_SERIES; do
@@ -46,11 +54,15 @@ done
 ssh_port="$(sed -n 's/^  FORGEJO_SSH_PORT=\([0-9]*\)$/\1/p' <<< "$found")" # only where it has to move
 [ -z "$ssh_port" ] || { put_setting FORGEJO_SSH_PORT "$ssh_port"; say "Forgejo's SSH goes to port $ssh_port: another program has the one before"; }
 [ -n "$(chosen MODEL_TURNS)" ] || add_setting MODEL_TURNS 1
+[ "$mode" != remote ] || [ -n "$(chosen MODEL_WAIT)" ] || add_setting MODEL_WAIT 1 # tasks wait while the tunnel is down
 [ -n "$(chosen SWARM_LOCAL_CI)" ] || add_setting SWARM_LOCAL_CI 1
 # the strongest model that fits here, unless somebody chose (A1; docs/MODELS.md)
 for name in AIDER_MODEL OLLAMA_CONTEXT_LENGTH; do
   value="$(sed -n "s/^  $name=\(.*\)\$/\1/p" <<< "$found")"
-  [ -z "$value" ] || [ -n "$(chosen "$name")" ] || { add_setting "$name" "$value"; [ "$name" != AIDER_MODEL ] || profiles; }
+  [ -z "$value" ] || [ -n "$(chosen "$name")" ] || {
+    add_setting "$name" "$value"
+    [ "$name" != AIDER_MODEL ] || { profiles; echo "$(machine_key) ${value#ollama/}" > "$CHOSEN_FOR"; }
+  }
 done
 grep '^choice: ' <<< "$found" || true
 # Codex cannot work in the 4096 tokens Ollama gives a model on the processor
@@ -129,8 +141,16 @@ esac
 
 # --- the model ---------------------------------------------------------------------------------
 ollama="$(ollama_url)"
-for _ in $(seq 60); do curl -sf --noproxy '*' -m 3 -o /dev/null "$ollama/api/tags" && break; sleep 1; done
-tags="$(curl -sf --noproxy '*' -m 10 "$ollama/api/tags")" || die "no model server answers at $ollama"
+for _ in $(seq 60); do curl -sf --noproxy '*' -m 3 -o /dev/null "$ollama/api/tags" && break
+  curl -sf --noproxy '*' -m 3 -o /dev/null "$ollama/v1/models" && break; sleep 1; done
+tags="$(curl -sf --noproxy '*' -m 10 "$ollama/api/tags")" || tags=""
+if ! served_here architect; then # vLLM: it has the models it was started with, and no Ollama's list
+  served="$(curl -sf --noproxy '*' -m 10 "$ollama/v1/models" | printable)"
+  [ -n "$tags$served" ] || die "no model server answers at $ollama$([ "$mode" != remote ] || echo ": the tunnel is $(./scripts/model_remote.sh state)")"
+  name="$(chosen AIDER_MODEL)" name="${name#openai/}"
+  [ "$mode" != remote ] || grep -qF "\"$name\"" <<< "$served" \
+    || die "$(chosen MODEL_SSH) does not serve $name: $(tr ',{' '\n\n' <<< "$served" | sed -n 's/.*"id" *: *"\([^"]*\)".*/\1/p' | tr '\n' ' ')"
+else [ -n "$tags" ] || die "no model server answers at $ollama$([ "$mode" != remote ] || echo ": the tunnel is $(./scripts/model_remote.sh state)")"; fi
 absent="" size=""
 for name in architect editor review; do
   served_here "$name" || continue
@@ -138,13 +158,14 @@ for name in architect editor review; do
   case "$tag" in *:*) ;; *) tag="$tag:latest" ;; esac
   grep -qF "\"$tag\"" <<< "$tags" || absent=1
 done
-grep -qF "\"$EMBED:" <<< "$tags" || absent=1
+# vLLM serves no second model: the lessons go without their embeddings there
+[ -z "$tags" ] || grep -qF "\"$EMBED:" <<< "$tags" || absent=1
 if [ -n "$absent" ]; then
   if [ -f scripts/models_lib.sh ] && served_here architect; then size="$(field "$(model_row "$(model_now architect)")" bytes)"; fi
   say "pulling the models (about $([ -z "$size" ] && echo 6 || awk -v b="$size" 'BEGIN { printf "%d", b / 1e9 + 1 }') GB, once; $LOGS/models.log)"
   logged models make --no-print-directory models
 fi
-./scripts/images.sh models > /dev/null # says so when a model is not the one that was proven
+[ -z "$tags" ] || ./scripts/images.sh models > /dev/null # says so when a model is not the one that was proven
 measure_model "$mode"
 
 # --- the local check, the relay and the agents ------------------------------------------------------

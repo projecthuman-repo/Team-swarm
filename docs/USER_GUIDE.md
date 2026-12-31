@@ -203,6 +203,7 @@ A red pull request stays open in Forgejo with the output of its check as a revie
 |---|---|---|
 | `container` | on the processor, in a container | any machine; slow |
 | `container-nvidia` | on an NVIDIA GPU, in a container | Linux, or Windows with WSL 2, with the NVIDIA Container Toolkit |
+| `remote` | on another machine that you reach by SSH ([how](MODELS.md#a-model-on-another-machine)) | a graphics card that is not in this machine |
 | `host` | in the Ollama installed on the machine | a Mac, whose GPU no container can use; start Ollama before `make start` |
 
 After changing it, `make start` measures again and writes new time limits where they are needed.

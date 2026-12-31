@@ -115,3 +115,31 @@ sealed Codex, and lane C's count of field numbers, which is of `Task` alone now.
 A reader found four must-fix faults and twelve smaller ones in the first version (among them: vLLM's
 model name pulled from Ollama, a second start that changed the model, the keys of a vision tower read as
 the text's). All fixed, each with a test.
+
+## LA-7 — A model server on another machine (2026-12-30)
+
+- The tunnel is the service `ollama` itself: an SSH client in an image of its own, with
+  `deploy/model_forward.py` in front. It runs as nobody, read-only, without a capability; the key
+  comes in through a volume, as the runner's secret does, because a mounted file of the user's
+  could not be read by it.
+- `ssh -N -L 127.0.0.1:…:127.0.0.1:<port>`: both ends on a loopback. The other machine's first host
+  key is remembered (`accept-new`), another one is refused.
+- A key that `make start` made is of use for two things there, by the line it prints: the one port,
+  and a fixed command that shows cards, memory and processors. `make doctor` runs that command.
+- **Tasks wait.** While the tunnel is down a request is held for `MODEL_HOLD_S`; no agent takes a task
+  (`MODEL_WAIT=1`); an engine run that ended while the server was away is not judged, and its task goes
+  back without an attempt counted. Without this aider ends in peace after its retries, has changed
+  nothing, and the task is red.
+- The tunnel is set up before `make doctor` measures, so the choice of the model is made once, for
+  that machine.
+- vLLM: the name must be one that the server lists, or `make start` says which it lists.
+- **What the other machine says is a stranger's text.** Only digits go into arithmetic (bash runs what
+  stands in a subscript there), and only printable characters to a terminal. A reader showed that the
+  first version ran a command from a card's name.
+- The printed line also has `permitlisten`: `port-forwarding` alone gives back `ssh -R`.
+- A task that is given back counts neither the try nor its time; before, enough outages would have ended
+  it with "wall clock exceeded". A run that its limit ended after a minute or more of outage is given back
+  too. Two looks, fifteen seconds apart, before anything is thrown away.
+
+A reader found four must-fix faults, nine others and eight nits; all fixed but these: `make start` with a
+far account whose `sh` is missing, and OpenSSH older than 7.8 there.

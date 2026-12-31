@@ -117,7 +117,7 @@ networks:
 }
 needs_gb() { # the memory that has to be free: 3 for the second swarm, and 8 for the model
   # where nobody has loaded it yet; not on a GPU, nor beside a Mac's virtual machine
-  case "$MODEL_MODE $(uname -s)" in container-nvidia* | "host Darwin") echo 3; return ;; esac
+  case "$MODEL_MODE $(uname -s)" in container-nvidia* | remote* | "host Darwin") echo 3; return ;; esac
   if curl -sf --noproxy '*' -m 5 "$(ollama_url)/api/ps" 2> /dev/null | grep -q '"name"'; then echo 3; else echo 11; fi
 }
 second_compose() { # $1 = the tree, $2 = MODEL_YAML. Some commands of the first swarm look

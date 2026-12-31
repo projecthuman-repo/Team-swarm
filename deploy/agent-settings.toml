@@ -169,6 +169,12 @@ group = "engine"
 help = "P1: engine runs of the whole swarm that go on at once; the others wait their turn, outside TASK_TIMEOUT_S and MAX_TASK_WALL_S, and the last failed delivery ends a task as failed; 0 = no turns, as before (make start sets 1)"
 
 [[setting]]
+name = "MODEL_WAIT"
+default = "0"
+group = "engine"
+help = "1 (make start writes it for MODEL_SERVER=remote) = while the model server does not answer no task is taken, and one that was cut off goes back as it was, uncounted; 0 = as before"
+
+[[setting]]
 name = "AIDER_TIMEOUT"
 default = "600"
 group = "engine"

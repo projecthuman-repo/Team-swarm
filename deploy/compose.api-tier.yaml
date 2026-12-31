@@ -21,6 +21,7 @@ x-api-env: &api-env
   AIDER_EDITOR_MODEL: ""
   HEADROOM_ENABLED: "0" # its proxy would take the request to the local model
   ROUTER_ENABLED: "0"
+  MODEL_WAIT: "0" # they ask the gateway, not the model server
   MODEL_TURNS: "0" # the turns are the local model's, which these agents do not use
   OPENAI_API_BASE: http://127.0.0.1:4001/v1 # api_tier.py, in the same container
   OPENAI_API_KEY: none # aider wants one; the real one is not in this environment

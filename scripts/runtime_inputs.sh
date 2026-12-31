@@ -11,6 +11,8 @@
 #                     the NVIDIA Container Toolkit)
 #   host              Ollama runs on this machine itself (a Mac: no container
 #                     can use its GPU); the service `ollama` only forwards
+#   remote            the model server runs on a machine that this one reaches by
+#                     SSH (MODEL_SSH); the service `ollama` holds the tunnel
 #
 # OLLAMA_CONTEXT_LENGTH — the window, in tokens, the two container modes load a
 # model with when a request names none (default: Ollama's own choice);
@@ -60,9 +62,10 @@ case "${1:-}" in
       container) ;;
       container-nvidia) printf '%s\n' -f deploy/compose.ollama-nvidia.yaml ;;
       host) printf '%s\n' -f deploy/compose.ollama-host.yaml ;;
-      *) echo "MODEL_SERVER=$MODEL_SERVER: expected container, container-nvidia or host" >&2; exit 1 ;;
+      remote) printf '%s\n' -f deploy/compose.ollama-remote.yaml ;;
+      *) echo "MODEL_SERVER=$MODEL_SERVER: expected container, container-nvidia or host, or remote" >&2; exit 1 ;;
     esac
-    [ -z "$OLLAMA_CONTEXT_LENGTH" ] || [ "$MODEL_SERVER" = host ] \
+    [ -z "$OLLAMA_CONTEXT_LENGTH" ] || [ "$MODEL_SERVER" = host ] || [ "$MODEL_SERVER" = remote ] \
       || printf '%s\n' -f deploy/compose.ollama-context.yaml
     [ -z "$OLLAMA_CONTEXT_LENGTH" ] || [ "$MODEL_ONE_WINDOW" != 1 ] \
       || printf '%s\n' -f deploy/compose.one-window.yaml

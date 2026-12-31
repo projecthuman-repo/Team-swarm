@@ -85,6 +85,7 @@ too_large() { # $1 = its name, $2 = what it needs, $3 = with which window
 }
 free_disk() { # $1 = bytes that will come: refused where the disk has not as much, and 5 GB
   local where free
+  case "$(mode_now)" in host | remote) return 0 ;; esac # not on this disk, or not ours to count
   where="$("$RUNTIME" info --format '{{.DockerRootDir}}' 2> /dev/null)"
   [ -d "$where" ] || where=.
   free="$(df -Pk "$where" | awk 'NR == 2 { print int($4 / 1000000) }')"
@@ -239,6 +240,7 @@ use() {
   case "$KIND" in processor | elsewhere) window="${window:-0}" ;; esac
   [ -n "$window" ] || put_setting OLLAMA_CONTEXT_LENGTH "$(field "$row" window)"
   profiles
+  rm -f "$CHOSEN_FOR" # chosen by a person: it stays, wherever the model runs
   echo "$name ($tag) is this machine's choice${role:+ for $role}: deploy/.env"
   if [ "$role" = review ] && [ "$(chosen RUBRIC_ENABLED)" != 1 ] && [ "$(chosen CODEX_REVIEW)" != 1 ]; then
     echo "note: no review is switched on, so nobody asks it: RUBRIC_ENABLED=1 in deploy/.env has every task reviewed, CODEX_REVIEW=1 the swarm-hard ones; then make start"

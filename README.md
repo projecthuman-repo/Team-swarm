@@ -42,6 +42,7 @@ for good.
 |---|---|---|
 | `container` | on the processor, in a container | run here; about 3 tokens a second on 4 processors |
 | `container-nvidia` | on an NVIDIA GPU, in a container | configuration rendered, never started |
+| `remote` | on another machine, by SSH ([docs/MODELS.md](docs/MODELS.md)) | run against a second container with Ollama on a processor |
 | `host` | in the Ollama installed on the machine, for a Mac | run against an Ollama on a processor, never on a Mac's GPU |
 
 ## What is proven and what is not

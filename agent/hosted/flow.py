@@ -26,22 +26,21 @@ import logging
 import os
 import shutil
 import tempfile
-import uuid
 from dataclasses import dataclass
 
 from agent import (
     acceptance,
     checks_profile,
     codex_review,
-    delivery,
     sandbox,
     sealed_gate,
     services,
 )
-from agent.budget import BudgetExceeded, client
+from agent.budget import BudgetExceeded
 from agent.hosted import adapter, crossreview, engines, ledger, session, settings
 from agent.hosted.errors import NoMoney, Refused, Trouble
 from agent.openbao import git_auth
+from agent.put_back import PutBack, queue_again, storable  # noqa: F401 - the lane's too
 from agent.sandbox import (
     MAX_REPAIR_CYCLES,
     NO_CHANGE,
@@ -64,53 +63,13 @@ files and run the tests. Do not commit: what is in the files when you finish is 
 It is then checked elsewhere, by the repository's own checks, and becomes a pull request."""
 
 
-def storable(text: str) -> str:
-    """What a program or an engine said, as a row of the database can hold it. A text it
-    refuses would leave the task without an end."""
-    return text.encode(errors="replace").decode().replace("\0", "")
-
-
-class GivenBack(Exception):
-    """The task goes back to the queue as it was: the engine cannot work now. agent_worker
-    settles it with `put_back`. `lasting`: waiting alone will not help."""
+class GivenBack(PutBack):
+    """The task goes back to the queue as it was: the engine cannot work now. `lasting`:
+    waiting alone will not help."""
 
     def __init__(self, why: str, lasting: bool = False) -> None:
-        super().__init__(storable(why))
+        super().__init__(why)
         self.lasting = lasting
-
-    async def put_back(self, pool, m, task, heartbeat) -> str:
-        """The row back to `pending` and a new message for it, in one transaction, while
-        this worker holds it; the old message goes. So a task that waits for days uses up
-        neither its deliveries nor its attempts."""
-        from agent import agent_worker
-
-        async with pool.acquire() as conn, conn.transaction():
-            mine = await conn.fetchval(
-                "UPDATE tasks SET status='pending', claimed_by=NULL, heartbeat_at=NULL, "
-                "last_error=$3, updated_at=now() WHERE task_id=$1 AND status='claimed' "
-                "AND claimed_by=$2 RETURNING 1",
-                uuid.UUID(task.task_id), agent_worker.WORKER_ID, str(self)[-1500:])  # fmt: skip
-            if mine is None:
-                raise delivery.ClaimLost(f"task {task.task_id}: taken over before it was put back")
-            await queue_again(conn, task, m.data)  # as it came: retrieval may have added text
-        if heartbeat is not None:
-            await heartbeat.stop()
-        await m.ack()
-        try:  # this delivery was no attempt at the task (agent.budget.CircuitBreaker)
-            await client().decr(f"attempts:{task.task_id}")
-        except Exception as err:  # noqa: BLE001 - one attempt more on the count
-            log.warning("task %s: its attempt still counts: %s", task.task_id, err)
-        log.warning("task %s given back: %s", task.task_id, self)
-        await agent_worker.trace("given-back", task.task_id, agent_worker.ROLE, detail=str(self))
-        return "given-back"
-
-
-async def queue_again(conn, task, payload: bytes) -> None:
-    """A new message for a task that waits for its engine, by way of the outbox."""
-    await conn.execute(
-        "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
-        engine_route.subject_of(task.engine, task.queue),
-        f"again-{task.task_id}-{uuid.uuid4().hex[:8]}", payload)  # fmt: skip
 
 
 class Revise(Exception):

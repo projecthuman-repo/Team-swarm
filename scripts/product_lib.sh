@@ -25,6 +25,7 @@ NO_PROXY="$no_proxy"
 export no_proxy NO_PROXY
 
 say() { echo "$ME: $*"; }
+printable() { LC_ALL=C tr -cd ' -~\n'; } # what another machine or program said, for a terminal
 die() { echo "$ME: $*" >&2; exit 1; }
 fetch_flags() { # what a machine behind a proxy hands to a build, one word a line -> FETCH
   local line inputs
@@ -245,7 +246,10 @@ drop_setting() { # $1 = name: its lines leave deploy/.env
   rest="$(grep -vE "^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=" deploy/.env 2> /dev/null || true)"
   { [ -z "$rest" ] || printf '%s\n' "$rest"; } > deploy/.env
 }
-measured() { # $1 = mode, $2 = tag: $LOCAL/speed is of them ("<reads> <writes> <mode> [<tag>]")
+mode_key() { # $1 = mode: with the machine, where it can be another one
+  case "$1" in remote) echo "remote=$(chosen MODEL_SSH)" ;; *) echo "$1" ;; esac
+}
+measured() { # $1 = mode_key, $2 = tag: $LOCAL/speed is of them ("<reads> <writes> <mode> [<tag>]")
   local mode tag
   [ -s "$LOCAL/speed" ] && read -r _ _ mode tag < "$LOCAL/speed" || return 1
   [ "$mode" = "$1" ] && [ "${tag:-$MODEL}" = "$2" ]
@@ -258,6 +262,7 @@ measure_model() { # $1 = mode, $2 = tag (else the engine's): how fast it is here
     tag="$(model_now architect)"
   fi
   url="$(ollama_url)"
+  set -- "$(mode_key "$1")"
   if ! measured "$1" "$tag"; then
     say "measuring the model (a minute or two on a processor)"
     words="$(for i in $(seq 120); do printf 'line %d of a text to read. ' "$i"; done)"

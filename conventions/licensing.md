@@ -78,6 +78,7 @@ image cells are the references themselves: `make images-update` rewrites them.
 | OpenBao | `openbao/openbao:2.5.0@sha256:d24890f589bc57658a43c18faab2afc4fbedaadad3806d5a638e1adaed2dff8d` | MPL-2.0 | A | leased secrets |
 | Ollama | `ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d` | MIT | A | Tier A inference |
 | Model forwarder | `python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76` | PSF-2.0 (Python), Debian packages' licences | A | `MODEL_SERVER=host` only: runs `deploy/model_forward.py` |
+| Tunnel to a model server | `swarm-tunnel:dev` | PSF-2.0 (Python), BSD (OpenSSH), Debian packages' licences | A | `MODEL_SERVER=remote` only (PHC-fit round, A2): built on this machine by `deploy/Containerfile.tunnel`; an unmodified SSH client and `deploy/model_tunnel.py`, reached over a socket, never distributed |
 | vLLM | `vllm/vllm-openai:v0.36.0@sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2` | Apache-2.0 | A | `--profile vllm`, Tier B |
 | LiteLLM | `ghcr.io/berriai/litellm:v1.115.1@sha256:77a5829661ef3bcf03ba661ce9e59668ceaab6e1d1dc6dc52b14811209c43110` | MIT | A | `--profile litellm`; core only, `enterprise/` unused |
 | Qdrant | `qdrant/qdrant:v1.21.0@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23` | Apache-2.0 | A | `--profile qdrant` |

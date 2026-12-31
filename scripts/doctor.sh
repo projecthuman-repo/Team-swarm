@@ -107,7 +107,20 @@ fi
 [ -n "$mode" ] || { mode=container why="neither a usable GPU nor an Ollama here: the processor"; }
 case "$mode" in
   container | container-nvidia | host) ;;
-  *) missing "MODEL_SERVER=$mode means nothing" "set it to container, container-nvidia or host (deploy/.env or the shell)" ;;
+  remote)
+    why="on $(chosen MODEL_SSH), by an SSH tunnel" vram=0
+    if [ "$up" = 1 ]; then
+      far="$(./scripts/model_remote.sh look 2>&1)" rc=$?
+      case "$rc" in
+        0) ok "the machine with the model lets the tunnel in"
+          vram="$(awk -F '\t' '$1 == "gpu" { print $4 }' <<< "$far" | sort -rn | head -1)" vram="${vram//[!0-9]/}" vram="${vram:-0}"
+          serves="$(curl -sf --noproxy '*' -m 10 "$(ollama_url)/v1/models" 2> /dev/null | tr ',{' '\n\n' | sed -n 's/.*"id" *: *"\([^"]*\)".*/\1/p' | printable | tr '\n' ' ')"
+          [ -z "$serves" ] || ok "it serves: ${serves% }" ;;
+        3) ok "the machine with the model: make start connects it first" ;;
+        *) missing "the machine with the model does not answer: $(tail -1 <<< "$far")" "docs/MODELS.md, another machine; make start shows the line its authorized_keys needs" ;;
+      esac
+    fi ;;
+  *) missing "MODEL_SERVER=$mode means nothing" "set it to container, container-nvidia, host or remote (deploy/.env or the shell)" ;;
 esac
 
 # --- which model ------------------------------------------------------------------------
@@ -147,6 +160,7 @@ if [ "$up" = 1 ]; then
   # measured here: the containers take about 3 GB, the 9B model with its window 7 to 8
   need=8
   [ "$mode" != container ] || need=12
+  [ "$mode" != remote ] || need=4 # the model is not here
   if [ "$gb" -ge "$need" ]; then ok "memory: $gb GB for containers, $need needed"
   else missing "memory: $gb GB for containers, $need needed" "give the runtime more (Docker Desktop: Settings, Resources), or run the model elsewhere (MODEL_SERVER)"
   fi
@@ -166,7 +180,8 @@ if [ "$up" = 1 ]; then
   absent 2 chrislusf/seaweedfs
   absent 1 openbao/openbao
   absent 1 data.forgejo.org/forgejo/forgejo
-  if [ "$mode" != host ]; then
+  if [ "$mode" = remote ]; then absent 1 swarm-tunnel:dev
+  elif [ "$mode" != host ]; then
     absent 13 ollama/ollama
     # with a card the weights are those of the choice, which are not here yet
     [ "$more_disk" -gt 0 ] || "$RUNTIME" volume inspect deploy_ollama > /dev/null 2>&1 || need=$((need + 6))
@@ -176,6 +191,7 @@ if [ "$up" = 1 ]; then
   free="$(df -Pk "$where" | awk 'NR == 2 { print int($4 / 1000000) }')"
   small=6
   ! "$RUNTIME" volume inspect deploy_ollama > /dev/null 2>&1 || small=0 # the default, as 4.4 counts it
+  case "$mode" in host | remote) more_disk=0 small=0 ;; esac # not on this disk, or that Ollama's own
   if [ -n "$picks" ] && [ "$(field "$BEST" tag)" != "$MODEL" ] && [ "$free" -lt $((need + more_disk)) ]; then
     warn "$best fits the graphics memory and not the disk: $free GB free, $((need + more_disk)) needed" \
       "free some and make model-use NAME=$best; until then it is the product's default"

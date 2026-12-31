@@ -48,7 +48,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "gen"))
 
 from swarm.v1 import event_pb2, task_pb2  # noqa: E402
 
-from agent import acceptance, agent_worker, delivery, repos, sandbox  # noqa: E402
+from agent import acceptance, agent_worker, delivery, model_there, repos, sandbox  # noqa: E402
 
 log = logging.getLogger("langgraph-orchestrator")
 
@@ -324,6 +324,7 @@ async def main() -> None:
     log.info("langgraph orchestrator up (role=%s, HIL=%s)", agent_worker.ROLE, HIL)
 
     while True:
+        await model_there.wait()  # A2
         try:
             msgs = await sub.fetch(1, timeout=30)
         except NatsTimeoutError:

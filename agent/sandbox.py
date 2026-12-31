@@ -41,6 +41,7 @@ from agent import (
     canon,
     checks_profile,
     engines,
+    model_there,
     model_turns,
     sealed_gate,
     services,
@@ -1993,7 +1994,16 @@ async def run_sandboxed_aider(
         async def engine_run(cmd: list[str], env: dict, check: bool) -> tuple[int, str]:
             async with model_turns.turn(task.task_id, lambda: _heartbeat(workdir)):  # P1
                 _heartbeat(workdir)
-                return await _run(cmd, repo, env, TASK_TIMEOUT_S, check=check)
+                async with model_there.watched() as seen:
+                    try:
+                        ended = await _run(cmd, repo, env, TASK_TIMEOUT_S, check=check)
+                    except (RuntimeError, TimeoutError) as err:
+                        late = isinstance(err, TimeoutError)
+                        await model_there.judged_only_when_there(seen, late)
+                        raise
+                # A2: aider also ends in peace when nobody answers it any more
+                await model_there.judged_only_when_there()
+                return ended
 
         async def engine_until_green(original: str, first: bool) -> tuple[bool, str]:
             """The engine run plus the grounded repair loop (T2.1/T2.6)."""
@@ -2141,6 +2151,7 @@ async def run_sandboxed_aider(
                     diff = await workspace_diff(repo, env, base)
                     verdict = await review.judge(diff, message, base, repo)
             if green and verdict.action != "push":
+                await model_there.judged_only_when_there()  # A2: a reviewer nobody answered
                 # A block, or a second MISS: never pushed, never a third round.
                 result.check_output = check_out[-4000:]
                 if verdict.action == "escalate" and escalate:

@@ -29,7 +29,11 @@ if [ -z "${TASK:-}" ]; then
     speed="$prompt prompt and $output output tokens a second when measured"
   fi
   mode="$(chosen MODEL_SERVER)"
-  echo "model    $MODEL, MODEL_SERVER=${mode:-container}, $speed"
+  echo "model    $(model_now architect), MODEL_SERVER=${mode:-container}, $speed"
+  if [ "$mode" = remote ]; then
+    if tunnel="$(./scripts/model_remote.sh state)"; then echo "tunnel   to $(chosen MODEL_SSH) is up"
+    else echo "tunnel   to $(chosen MODEL_SSH) is $tunnel — tasks wait until it is back"; fi
+  fi
   from="$(cat "$LOCAL/repos/$(active_repo)" 2> /dev/null || true)"
   echo "repo     $(active_owner)/$(active_repo)${from:+ from $from}  (http://localhost:3000/$(active_owner)/$(active_repo))"
   repos_line # lane C: the others, where there are others

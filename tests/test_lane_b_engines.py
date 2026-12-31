@@ -69,7 +69,7 @@ async def engine_lane(scripted, forge, tools, runs, bao, pool, worker, monkeypat
         async def decr(self, key):
             self.undone.append(key)
 
-    monkeypatch.setattr(flow, "client", Counts)
+    monkeypatch.setattr("agent.put_back.client", Counts)
     it = lane.Lane("claude", pool)
     monkeypatch.setattr(agent_worker, "RUNNER", it.runner)
     tools.play("claude", {"write": SLUGIFY})

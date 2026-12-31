@@ -58,6 +58,9 @@ x-agent-base: &agent-base
     OPENBAO_ADDR: http://openbao:8200
     OPENBAO_TOKEN: dev-root
     OLLAMA_API_BASE: http://ollama:11434
+    # the same server as an OpenAI-compatible one, for AIDER_MODEL=openai/… (vLLM; A2)
+    OPENAI_API_BASE: http://ollama:11434/v1
+    OPENAI_API_KEY: none # litellm wants one
     FORGEJO_URL: http://forgejo:3000
     GATEWAY_URL: http://litellm:4000/v1 # lane B: asked only with REVIEW_ROUTE set
     # L3.2: spans + logs to Jaeger when the observability profile runs.
@@ -106,6 +109,7 @@ x-agent-base: &agent-base
     # — engine
     TASK_TIMEOUT_S: "${TASK_TIMEOUT_S:-1800}"
     MODEL_TURNS: "${MODEL_TURNS:-0}"
+    MODEL_WAIT: "${MODEL_WAIT:-0}"
     AIDER_TIMEOUT: "${AIDER_TIMEOUT:-600}"
     SWARM_ARCHITECT: "${SWARM_ARCHITECT:-1}"
     SPECULATIVE_CANDIDATES: "${SPECULATIVE_CANDIDATES:-1}"

@@ -26,10 +26,13 @@ for name in MODEL_SERVER OLLAMA_NO_CLOUD FETCH_PROXY FETCH_CA FETCH_NETWORK MODE
 done
 ./scripts/runtime_inputs.sh compose > /dev/null # refuses a value that means nothing
 
+if [ "$MODEL_SERVER" = remote ]; then # the service `ollama` is the way there (A2)
+  MODEL_SERVER=host OLLAMA_API_BASE="${OLLAMA_API_BASE:-http://localhost:11434}"
+fi
 if [ "$MODEL_SERVER" = host ]; then
   [ "${MODEL_SERVER_HOST:-host.docker.internal}" != host.docker.internal ] || MODEL_SERVER_HOST=localhost
   base="${OLLAMA_API_BASE:-http://$MODEL_SERVER_HOST:${MODEL_SERVER_PORT:-11434}}"
-  echo "==> pulling $model into this machine's Ollama ($base)"
+  echo "==> pulling $model into the Ollama at $base"
   # one JSON object per line; the last one says how it ended
   last="$(jq -n --arg model "$model" '{model: $model}' \
     | curl -sSfN "$base/api/pull" -d @- | tail -n 1)"

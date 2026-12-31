@@ -249,7 +249,7 @@ step "$(line 8)" || fail "make start after make stop failed"
 step "$(line 9)" || fail "make status failed after stop and start"
 all_runs
 grep -q "${task:0:8} .*merged" <<< "$out" || fail "the task is forgotten after stop and start"
-if grep -qFf <(cat "$tree"/deploy/.secrets/* 2> /dev/null | grep -E '.{8,}') "$LOGS/selftest.log"; then
+if grep -qFf <(find "$tree/deploy/.secrets" -type f ! -name '*.pub' -exec sed 's/^[A-Z][A-Z_]*=//' {} + 2> /dev/null | grep -E '.{8,}') "$LOGS/selftest.log"; then
   fail "a secret is in the log"
 fi
 end PASS

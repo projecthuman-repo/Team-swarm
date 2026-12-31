@@ -72,6 +72,7 @@ task takes 10 to 25 minutes). Set `MODEL_SERVER` in `deploy/.env`:
 |---|---|---|
 | `container` (default) | the `ollama` service, on the processor | nothing |
 | `container-nvidia` | the same service with the machine's NVIDIA GPUs | the NVIDIA Container Toolkit |
+| `remote` | a tunnel to the model server of another machine (`docs/MODELS.md`) | `MODEL_SSH`, and Ollama or vLLM there |
 | `host` | Ollama on the machine itself, as on a Mac (no container can use its GPU); the service only forwards that one port to it | Ollama installed; on Linux see `deploy/compose.ollama-host.yaml` |
 
 Codex needs a larger context window than Ollama's default on the processor or a

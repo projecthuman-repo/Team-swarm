@@ -15,3 +15,6 @@ What was added, what was extended, and how each thing goes back to what it was. 
 | `MODEL_PROFILES` (`deploy/agent-settings.toml`, `agent/sandbox.py model_settings`, `agent/engines sampling`) | extended | A1 — empty, the default: Ornith's settings alone, as before |
 | `make doctor` lists the graphics cards, what fits and the choice; `$LOCAL/speed` names the model when it is another than the default; the time limits `make start` wrote are written anew when the model or the mode changes | extended | A1 |
 | the self-test's second swarm takes the first one's model | extended | A1 |
+| `MODEL_SERVER=remote`, `MODEL_SSH`, `MODEL_SSH_KEY`, `MODEL_HOLD_S`; `deploy/Containerfile.tunnel`, `deploy/model_tunnel.py`, `deploy/compose.ollama-remote.yaml`, `scripts/model_remote.sh`, `tests/test_lane_a_remote.py` | generated (new) | A2 — any other `MODEL_SERVER`: nothing of it is built or started |
+| `MODEL_WAIT` (`agent/model_there.py`, `agent/put_back.py`); the engine lanes' `GivenBack` uses the same way back | generated (new) | A2 — 0, the default everywhere but with `MODEL_SERVER=remote`: nobody asks whether the model server is there |
+| the agents' containers get `OPENAI_API_BASE=http://ollama:11434/v1`, `OPENAI_API_KEY=none` | extended | A2 — read with an `openai/…` model and by the planner of `make graph`, whose default was the container itself |

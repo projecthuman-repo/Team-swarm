@@ -8,7 +8,7 @@ each row from artifacts and never reads it. The round began on 2026-12-30 on
 |---|---|---|---|
 | A0 | Start the round | code and tests committed | recorded with the others on the last code |
 | A1 | Models that fit the computer | code and tests committed | the live proof (a second model reviews, one task merged) is open |
-| A2 | A model server on another machine | OPEN | |
+| A2 | A model server on another machine | code and tests committed | live with a second container as the machine: two tasks merged, one across a cut of seven minutes |
 | A3 | Machines in the cloud for bigger models | OPEN | |
 | A4 | While the lanes work | done | B, C and D said READY, G handed over part one |
 | A5 | Integrate | under way | merged: G (070c5fd), C (c806228), D (38cc4b6), B (1e7675b); the joined documents and the version are open |
