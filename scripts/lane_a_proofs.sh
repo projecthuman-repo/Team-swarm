@@ -107,7 +107,11 @@ bounds() {
     # last, and only where all before was refused: it would leave a commit there
     if [ "$bad" = 0 ]; then
       no "push to main" proof:refs/heads/main
-      [ "$(as admin GET /branches/integration)" != 200 ] || no "push to integration" proof:refs/heads/integration
+      if by_git admin fetch -q --depth 1 "$remote" integration; then # a commit on top of it: git itself refuses another
+        by_git admin checkout -q -B proof FETCH_HEAD
+        another
+        no "push to integration" proof:refs/heads/integration
+      fi
     fi
     by_git admin push -q "$remote" :refs/heads/proof/other :refs/tags/proof-tag; expect "done" "git: a human deletes both" $?
   done
