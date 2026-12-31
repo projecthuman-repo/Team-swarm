@@ -4,6 +4,10 @@ Condensed from the v4.0 build runbook. Follow top to bottom; every section
 ends with its **Verify** step. Tier A (Podman) is the dev path; Tier B
 (k3s + Istio ambient) is production. Same repo, contracts, and code.
 
+**The developer's targets** (`make inject`, `dlq-replay`, `target-image`, `sla-report` and the like) call the
+`python` of your shell. After `uv sync --frozen --group agent --group dev` run `source .venv/bin/activate` in
+every shell you use them from. The user's commands need none of this.
+
 ## Version pins
 
 | Tool | Pin |

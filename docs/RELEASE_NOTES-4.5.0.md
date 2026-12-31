@@ -94,6 +94,19 @@ Without a switch, because the old behaviour was a fault: the secret store's root
 everywhere and every container had it; addresses in your shell led the swarm's data and passwords
 elsewhere.
 
+## Faults of 4.4.0 that are repaired
+
+- **The bot could get work into `main` of the local copy**, through the git server's API: by itself, through
+  the checker, or by turning a pull request to another branch. The notes of 4.4.0 say the server refuses it
+  there; it refused only the push. Your own checkout and GitHub were never reached by it.
+- `make start` could write the swarm's tables into a database of yours, named in your shell.
+- Every agent's container could read the whole secret store.
+- `make start` refused on a GitHub codespace, on a checkout made under `umask 077`, and with a git that
+  signs every commit or has hooks of yours.
+- The hosted fallback failed on nearly every answer, and with a blank key used the machine's own login.
+- `make ingest` and `make escalation` always served the sample repository; the issue of a failed task was
+  opened in the active repository instead of its own; a `tier:` label with a space stopped the relay.
+
 ## Known limits
 
 - **The model is small.** It does small, clear tasks; many others end red. Red work is not

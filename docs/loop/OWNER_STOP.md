@@ -1,30 +1,40 @@
 # OWNER_STOP — what only the owner can do
 
-The product round (P0–P8) stops here: version 4.4.0 is on `feature/code-quality`. What is
-proven, and how, is in [product-evidence.tsv](product-evidence.tsv) and in the table of the
-[release notes](../RELEASE_NOTES-4.4.0.md). `make product-check` ended `READY` and `make
-finish-check` `OWNER 3` when the round was closed: [close-4.4.0.txt](close-4.4.0.txt). The commit
-after that changes only `README.md`, which the checks count as code, so on it they call the
-recordings stale (D-115). That is expected.
+Version 4.5.0 is on `feature/phc-fit`. What is proven, and how, is in the table of the
+[release notes](../RELEASE_NOTES-4.5.0.md) and in [lane-a/evidence.tsv](lane-a/evidence.tsv),
+[product-evidence.tsv](product-evidence.tsv) and [finish-evidence.tsv](finish-evidence.tsv).
+The last line of every check on that commit is in [phc-fit/READY](phc-fit/READY).
 
-## 1. Three taps on GitHub, in this order
+## 1. Taps on GitHub, in this order
 
 They work on a tablet, in the browser, signed in as the owner of the repository.
 
-1. **Pull request #3.** Open it, scroll down to the merge button. If the button does not say
-   "Create a merge commit", tap the arrow beside it and choose **Create a merge commit**.
+1. **Pull request #3**, if it is still open: scroll down to the merge button. If the button does
+   not say "Create a merge commit", tap the arrow beside it and choose **Create a merge commit**.
    Tap it, then **Confirm merge**. Not "Squash", not "Rebase": the history names its commits.
-2. **Pull request #4.** The same way: **Create a merge commit**, **Confirm merge**.
-3. **The release.** On the repository's front page tap **Releases**, then **Draft a new release**.
-   - *Choose a tag*: type `v4.4.0`, tap **Create new tag: v4.4.0 on publish**.
+2. **Pull request #4** (4.4.0), if it is still open: the same way.
+3. **The pull request for 4.5.0**, from `feature/phc-fit` to `main`: the same way, **Create a merge
+   commit**, **Confirm merge**. If GitHub shows none, tap **Pull requests**, **New pull request**,
+   *base* `main`, *compare* `feature/phc-fit`, **Create pull request**; its text is
+   [PR_BODY.md](PR_BODY.md).
+4. **The release.** On the repository's front page tap **Releases**, then **Draft a new release**.
+   - *Choose a tag*: type `v4.5.0`, tap **Create new tag: v4.5.0 on publish**.
    - *Target*: `main`.
-   - *Title*: `4.4.0`.
+   - *Title*: `4.5.0`.
    - *Description*: the text of
-     [`docs/RELEASE_NOTES-4.4.0.md`](https://github.com/projecthuman-repo/Team-swarm/blob/feature/code-quality/docs/RELEASE_NOTES-4.4.0.md)
+     [`docs/RELEASE_NOTES-4.5.0.md`](https://github.com/projecthuman-repo/Team-swarm/blob/feature/phc-fit/docs/RELEASE_NOTES-4.5.0.md)
      (open it, tap the copy sign above the text, paste).
    - Tap **Publish release**.
 
-GitHub shows no checks on either pull request: the project's checks are Forgejo Actions only,
+   A release of 4.4.0 beside it is yours to want: `v4.4.0` with the merge commit of #4 as its target.
+   What 4.4.0 does wrong stands in the notes of 4.5.0; its own notes are too kind in one place: they
+   say the git server refuses the swarm's bot at `main`, and through the server's API it did not.
+
+**One decision is yours alone.** The repository is public and carries no licence. Without one nobody
+may use the code, and everybody can read it. If it is to be private: **Settings**, **General**, at the
+end **Danger Zone**, **Change visibility**. If others are to use it, it needs a licence that you choose.
+
+GitHub shows no checks on the pull requests: the project's checks are Forgejo Actions only,
 and the same gates ran here with `make ci-local`. Nothing else is needed for the release.
 
 *Later, from a computer, if you want them:* the tags of the earlier rounds, which this session
@@ -49,7 +59,7 @@ this repository's history) and the plan ([compare-all-plan.md](compare-all-plan.
 On this machine's processor it would take weeks — baseline estimate: 210 h.
 
 **Bring the machine up** (a checkout of `main` once merged, else of
-`feature/code-quality`; Docker or Podman with compose, `uv`, `jq`, `git`):
+`feature/phc-fit`; Docker or Podman with compose, `uv`, `jq`, `git`):
 
 ```bash
 uv sync --frozen --group agent --group dev --extra orchestration
@@ -156,29 +166,21 @@ Forgejo needs its own:
 - **Branch protection** on `integration` and `main`. A job reports as
   `<workflow> / <job> (<event>)`: require `* / gates (*)`, not `gates` (D-107). Forgejo 11's
   support ended in July 2026; the next long-term version is 15, not tried here.
-- **A token for each service.** In this development setup every agent holds the secret store's
-  root token, and code it runs could disturb the database or the queue. It cannot merge anything
-  (D-107); on a machine others use, give each service its own.
+- **Its own passwords.** The bot is held to `feature/*` and each container reads its own secrets, but the
+  database's password is a development one that every agent has. On a machine others use, give it another.
 
-## 4a. Known in 4.4.0, fixed in 4.5.0
+## 4a. Still not proven, and what each needs
 
-Nothing to do for the release. The [release notes](../RELEASE_NOTES-4.4.0.md) say what helps
-until then. Found by lane G on a GitHub codespace (F-, A-) or here (D-).
-
-- `make start` refuses on a GitHub codespace: port 2222 is taken there (F-1).
-- `make start` stops at a user's signed-commit or hooks setting (F-4).
-- A checkout made under umask 077 does not start (F-3, F-8, A-13).
-- The hosted fallback fails on nearly every answer (F-9).
-- A blank key makes the hosted fallback use the machine's own Claude login (F-6).
-- `make start` takes `DATABASE_URL` and the other addresses from the user's shell, and can write
-  its tables into a database of the user's own (A-1).
-- In a folder with a default ACL the generated secrets are open to the machine's other users (F-2).
-- The server does not bound the bot's token to `feature/*`: other branches and tags are open to
-  it, by git and by the API (D-113).
-- On Tier A every agent container holds the secret store's root token: until 4.5.0 put no hosted
-  model's key and no GitHub token there (D-113).
-- The engine may name a file outside its clone: the edit is lost, on a host an empty file is
-  left (D-114).
+| what | what it needs |
+|---|---|
+| 4.5.0 on a second machine | lane G's codespace; it waits for `phc-fit/READY` |
+| a graphics card, the larger models | step 2 |
+| a Mac, Windows under WSL 2, Podman | one such machine and the seven commands of the README |
+| Claude Code and Codex in a lane | a machine where they are installed and signed in; `docs/HOSTED_ENGINES.md` |
+| a provider's model behind the gateway | a key of yours and a cap, for example `HOSTED_ROUTE_CAPS=anthropic=5` |
+| GitHub: `make sync`, `publish`, `github-issues` | a private test repository; the steps are at the end of [lane-c/LEDGER.md](lane-c/LEDGER.md) |
+| `make cloud-model` | a limit you set and an hour of a codespace, or your cloud's own command line; `docs/CLOUD.md` |
+| Kubernetes on several nodes | a cluster; `docs/RUNBOOK.md`, section 14 |
 
 ## 5. For each further repository
 

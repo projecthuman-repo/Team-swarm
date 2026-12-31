@@ -132,8 +132,9 @@ def bounds(api: Api, wanted: str, everywhere: bool = False) -> None:
     if everywhere:
         places, page = [], 1
         while found := api("GET", f"/repos/search?limit=50&page={page}&private=true")["data"]:
-            places += [f"/repos/{r['full_name']}" for r in found
-                       if r["owner"]["login"].lower() == OWNER.lower()]  # fmt: skip
+            # nobody writes to an archived one, and its rules cannot be set
+            ours = [r for r in found if r["owner"]["login"].lower() == OWNER.lower()]
+            places += [f"/repos/{r['full_name']}" for r in ours if not r.get("archived")]
             page += 1
     for place in places:
         path = f"{place}/tag_protections"

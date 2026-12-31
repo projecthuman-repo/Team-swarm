@@ -58,7 +58,7 @@ Upgrading, limits and what is proven: [release notes](docs/RELEASE_NOTES-4.5.0.m
 - `make ingest` and `make escalation` serve the active repository, not always the sample.
 - `make models-bf16` pulls a model that exists.
 - A worker that stops leaves no traceback; an interrupted smoke of the fallback does not shift the next.
-- Every script honours `RUNTIME=docker`; developer targets use `.venv`'s Python.
+- Every script honours `RUNTIME=docker`.
 
 ## 4.4.0 — December 2026
 

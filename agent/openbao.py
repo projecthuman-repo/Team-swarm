@@ -23,7 +23,7 @@ def _token() -> str:
     """OPENBAO_TOKEN; else, for a command on a developer's machine, the one `make up` made
     for those (scripts/openbao_access.sh, A5b). No image has that file."""
     given = os.environ.get("OPENBAO_TOKEN")
-    if given is not None and given != "dev-root":  # 4.4's .env.example had that one
+    if given and given != "dev-root":  # 4.4's .env.example had that one
         return given
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     try:

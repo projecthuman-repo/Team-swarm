@@ -105,7 +105,7 @@ gates.
 |---|---|
 | a whole machine with the developer tools | `make finish-up`; what is proven on it: `make finish-check`, `make product-check` |
 | the parts one by one | `make up`, `make bootstrap`, `make models`, `make forgejo-provision`, `make swarm`; the smallest spine: `make up-lite` |
-| working on the swarm itself | `make sync`, `make hooks`, `make lock`, `make ci-local`; the relay on the host: `(cd relay && npm install)`, then `make relay` |
+| working on the swarm itself | `make sync`, then `source .venv/bin/activate` in every shell: the targets below take that Python; `make hooks`, `make lock`, `make ci-local`; the relay on the host: `(cd relay && npm install)`, then `make relay` |
 | the checks that need a container runtime | `make verify-integration` |
 | disk | `make disk-usage`, `make clean`, `make footprint`; image size targets: agent ≤ 850 MB, ingest ≤ 450 MB, relay ≤ 160 MB, headroom ≤ 760 MB |
 | published ports | they bind to `127.0.0.1`; `SWARM_BIND_ADDR` names another address |

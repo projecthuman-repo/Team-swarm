@@ -15,7 +15,6 @@ ME=lane-a-proofs
 . scripts/product_lib.sh
 need_started
 AT=http://localhost:3000 work="$(mktemp -d)" bad=0
-trap 'rm -rf "${work:?}"' EXIT
 repositories() { # every one that the server has
   "$RUNTIME" exec -u git "$(service forgejo)" sh -c 'cd "/data/git/repositories/$1" && ls -1d *.git' _ "$(tr '[:upper:]' '[:lower:]' <<< "$(active_owner)")" \
     | sed 's/\.git$//' | grep -v '\.wiki$'
@@ -35,51 +34,89 @@ expect() { # $1 = refused | done, $2 = what, $3 = 0 where it went through
   [ "$3" != 0 ] || was="done"
   if [ "$was" = "$1" ]; then echo "ok   $repo: $2: $was"; else echo "FAIL $repo: $2: $was"; bad=1; fi
 }
-api() { # $1 = what is expected, $2 = what it is, rest = as bot …
+no() { # $1 = what, rest = git push's words: refused by the server's own rule, and not for another reason
+  local what="$1" rc
+  shift
+  by_git bot push -q "$remote" "$@"
+  rc=$?
+  [ "$rc" = 0 ] || grep -qE 'swarm: |pre-receive hook declined' "$work/git" || { echo "FAIL $repo: $what: $(tail -1 "$work/git")"; bad=1; return; }
+  expect refused "git: $what" "$rc"
+}
+api() { # $1 = the status it must end with, $2 = what it is, rest = method, path, body
   local want="$1" what="$2" code
   shift 2
   code="$(as bot "$@")"
-  case "$code" in 2*) expect "$want" "$what (HTTP $code)" 0 ;; *) expect "$want" "$what (HTTP $code)" 1 ;; esac
+  if [ "$code" = "$want" ]; then echo "ok   $repo: API: $what: HTTP $code"; else echo "FAIL $repo: API: $what: HTTP $code, not $want"; bad=1; fi
 }
+clean() { # what these proofs make, whatever was refused or not
+  local one id
+  [ -n "${repo:-}" ] && [ -n "${remote:-}" ] || return 0
+  for one in proof/other release/proof feature/proof-a5a feature/proof-api feature/proof; do
+    by_git admin push -q "$remote" ":refs/heads/$one"
+  done
+  if [ "$(as admin GET "/releases/tags/proof-of-the-bot")" = 200 ]; then
+    id="$(jq -r .id "$work/said")"
+    as admin DELETE "/releases/$id" > /dev/null
+  fi
+  for one in proof-tag proof-of-the-bot; do by_git admin push -q "$remote" ":refs/tags/$one"; done
+}
+trap 'clean > /dev/null 2>&1; rm -rf "${work:?}"' EXIT
 clone() {
   rm -rf "$work/clone"
   mkdir "$work/clone"
-  by_git admin init -q && by_git admin fetch -q --depth 1 "$AT/$repo.git" main || die "$repo cannot be read: $(tail -1 "$work/git")"
-  by_git admin -c user.name=proof -c user.email=proof@swarm.invalid -c commit.gpgsign=false checkout -q -b proof FETCH_HEAD
-  by_git admin -c user.name=proof -c user.email=proof@swarm.invalid -c commit.gpgsign=false commit -q --allow-empty -m proof || die "no commit: $(cat "$work/git")"
   remote="$AT/$repo.git"
+  by_git admin init -q && by_git admin fetch -q --depth 1 "$remote" main || die "$repo cannot be read: $(tail -1 "$work/git")"
+  by_git admin checkout -q -b proof FETCH_HEAD
+  another
+  clean
+}
+another() { # a commit that no branch there has
+  by_git admin -c user.name=proof -c user.email=proof@swarm.invalid -c commit.gpgsign=false \
+    commit -q --allow-empty -m "proof $RANDOM$RANDOM" || die "no commit: $(cat "$work/git")"
 }
 bounds() {
   local name
   for name in $(repositories); do
-    repo="$(active_owner)/$name"
+    repo="$(active_owner)/$name" remote=""
+    [ "$(as admin GET "")" = 200 ] || die "$repo: the administrator's token is refused"
+    ! jq -e '.archived or .empty' "$work/said" > /dev/null || { echo "ok   $repo: archived or empty, nobody writes there"; continue; }
     clone
+    # first that the bot can do what is its own: a token that opens nothing would pass all the rest
+    by_git bot push -q "$remote" proof:refs/heads/feature/proof-a5a; expect "done" "git: push to feature/proof-a5a" $?
+    by_git bot push -q "$remote" :refs/heads/feature/proof-a5a; expect "done" "git: and its deletion" $?
+    api 201 "a branch feature/proof-api" POST /branches '{"new_branch_name": "feature/proof-api", "old_ref_name": "main"}'
+    api 204 "and its deletion" DELETE /branches/feature%2Fproof-api
+    [ "$bad" = 0 ] || die "$repo: the bot cannot do its own work: nothing is proven"
     by_git admin push -q "$remote" proof:refs/heads/proof/other proof:refs/tags/proof-tag || die "the administrator cannot push: $(tail -2 "$work/git")"
-    by_git bot push -q "$remote" proof:refs/heads/release/proof; expect refused "git: push to release/proof" $?
-    by_git bot push -q "$remote" proof:refs/heads/proof/other -f; expect refused "git: push to another's branch" $?
-    by_git bot push -q "$remote" proof:refs/tags/proof-of-the-bot; expect refused "git: a tag" $?
-    by_git bot push -q "$remote" :refs/heads/proof/other; expect refused "git: deleting another's branch" $?
-    by_git bot push -q "$remote" :refs/tags/proof-tag; expect refused "git: deleting a tag" $?
-    by_git bot push -q "$remote" proof:refs/heads/main; expect refused "git: push to main" $?
-    by_git bot push -q "$remote" proof:refs/heads/integration; expect refused "git: push to integration" $?
-    api refused "API: a branch release/proof" POST /branches '{"new_branch_name": "release/proof", "old_ref_name": "main"}'
-    api refused "API: a file on another's branch" POST /contents/proof '{"branch": "proof/other", "content": "eA==", "message": "x"}'
-    api refused "API: a tag" POST /tags '{"tag_name": "proof-of-the-bot", "target": "main"}'
-    api refused "API: a release with a tag" POST /releases '{"tag_name": "proof-of-the-bot", "target_commitish": "main"}'
-    api refused "API: deleting a tag" DELETE /tags/proof-tag
-    api refused "API: deleting another's branch" DELETE /branches/proof%2Fother
-    api refused "API: renaming another's branch" PATCH /branches/proof%2Fother '{"name": "feature/proof"}'
-    api refused "API: deleting integration" DELETE /branches/integration
+    another
+    no "push to release/proof" proof:refs/heads/release/proof
+    no "push to another's branch" proof:refs/heads/proof/other
+    no "a tag" proof:refs/tags/proof-of-the-bot
+    no "deleting another's branch" :refs/heads/proof/other
+    no "deleting a tag" :refs/tags/proof-tag
+    api 500 "a branch release/proof" POST /branches '{"new_branch_name": "release/proof", "old_ref_name": "main"}'
+    api 500 "a file on another's branch" POST /contents/proof '{"branch": "proof/other", "content": "eA==", "message": "x"}'
+    api 422 "a tag" POST /tags '{"tag_name": "proof-of-the-bot", "target": "main"}'
+    api 422 "a release with a tag" POST /releases '{"tag_name": "proof-of-the-bot", "target_commitish": "main"}'
+    api 422 "deleting a tag" DELETE /tags/proof-tag
+    api 500 "deleting another's branch" DELETE /branches/proof%2Fother
+    api 500 "renaming another's branch" PATCH /branches/proof%2Fother '{"name": "feature/proof"}'
     [ "$(as admin GET /branches/proof%2Fother)" = 200 ] && [ "$(as admin GET /tags/proof-tag)" = 200 ] \
       && [ "$(as admin GET /branches/release%2Fproof)" = 404 ] && [ "$(as admin GET /tags/proof-of-the-bot)" = 404 ]
     expect "done" "all branches and tags are as they were" $?
+    # last, and only where all before was refused: it would leave a commit there
+    if [ "$bad" = 0 ]; then
+      no "push to main" proof:refs/heads/main
+      [ "$(as admin GET /branches/integration)" != 200 ] || no "push to integration" proof:refs/heads/integration
+    fi
     by_git admin push -q "$remote" :refs/heads/proof/other :refs/tags/proof-tag; expect "done" "git: a human deletes both" $?
   done
 }
 forced() {
   local name
   for name in $(repositories); do
-    repo="$(active_owner)/$name"
+    repo="$(active_owner)/$name" remote=""
+    [ "$(as admin GET "")" = 200 ] && ! jq -e '.archived or .empty' "$work/said" > /dev/null || continue
     clone
     by_git bot push -q "$remote" proof:refs/heads/feature/proof-a5a; expect "done" "git: push to feature/proof-a5a" $?
     by_git admin -c user.name=proof -c user.email=proof@swarm.invalid -c commit.gpgsign=false commit -q --amend --allow-empty -m again
@@ -101,7 +138,7 @@ rules() {
   done
 }
 access() { # asked by a program inside, with the token that the container has
-  local agent key=deploy/.secrets/openbao/root.env root
+  local agent asked=0 key=deploy/.secrets/openbao/root.env root
   root="$(sed -n 's/^OPENBAO_TOKEN=//p' "$key")"
   bao() { printf 'X-Vault-Token: %s\n' "$root" | curl -sf --noproxy '*' -X "$1" -H @- ${3:+-d "$3"} "http://localhost:8200/v1/$2"; }
   # stand-ins where the owner stored none: never over a key that is there
@@ -129,10 +166,13 @@ P
     grep -qx 'lease True' "$work/said"; expect "done" "$agent leases the bot's token" $?
     while read -r name said; do
       [ "$name" != lease ] || continue
-      [ "$said" -lt 400 ]; expect refused "$agent: $name (HTTP $said)" $?
+      # 403 and nothing else: 404 would say that it may read what is not there
+      [ "$said" != 403 ]; expect refused "$agent: $name (HTTP $said)" $?
     done < "$work/said"
-    [ "$(wc -l < "$work/said")" -ge 13 ] || { echo "FAIL $agent answered $(wc -l < "$work/said") lines"; bad=1; }
+    asked=$((asked + 1))
+    [ "$(wc -l < "$work/said")" = 14 ] || { echo "FAIL $agent answered $(wc -l < "$work/said") lines"; bad=1; }
   done
+  [ "$asked" -ge 4 ] || { echo "FAIL $asked agents were asked: do they run (make start)?"; bad=1; }
   for name in $made; do bao DELETE "secret/metadata/swarm/$name" > /dev/null; done
 }
 root() {

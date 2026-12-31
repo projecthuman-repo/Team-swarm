@@ -1,6 +1,6 @@
 LANE-A: OPEN
 
-**Where the open rows stand** (2026-12-31T18:05Z). A0 to A2 and A4 are committed on
+**Where the open rows stand** (2026-12-31T17:47Z). A0 to A2 and A4 are committed on
 `feature/phc-fit`; the rest is work in progress, pushed to `feature/phc-fit-wip` at least once an
 hour, and gets one commit a row on `feature/phc-fit`.
 

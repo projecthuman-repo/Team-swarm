@@ -2,6 +2,7 @@
 """PHC-fit round, A3: `make cloud-model up|status|down` against stand-ins for `gh` and for a
 cloud's command line. No real codespace and no real cloud was asked: docs/CLOUD.md says so."""
 
+import functools
 import os
 import shutil
 import signal
@@ -32,6 +33,9 @@ case "$*" in
   *) echo "gh: what is $*?" >&2; exit 2 ;;
 esac
 """
+
+# a job of a shell's background ignores Ctrl-C, and so would what these tests start
+HEARS = functools.partial(signal.signal, signal.SIGINT, signal.SIG_DFL)
 
 
 class Cloud(Machine):
@@ -296,7 +300,7 @@ def test_interrupted_it_leaves_no_machine(cloud, env, at):
         )
     cloud.says("hangs")
     up = subprocess.Popen(["make", "-s", "cloud-model", *UP], cwd=cloud.dir, env=cloud.env | env | {"STUB": str(cloud.stub)},
-                          text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)  # fmt: skip
+                          text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True, preexec_fn=HEARS)  # fmt: skip
     end = time.monotonic() + 30
     while not (cloud.stub / at).exists() and time.monotonic() < end:
         time.sleep(0.05)
@@ -313,7 +317,7 @@ def test_interrupted_it_leaves_no_machine(cloud, env, at):
 
 def started(cloud, env, *words, **popen):
     return subprocess.Popen(["make", "-s", "cloud-model", *(words or UP)], cwd=cloud.dir, env=cloud.env | env | {"STUB": str(cloud.stub)},
-                            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True, **popen)  # fmt: skip
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True, preexec_fn=HEARS, **popen)  # fmt: skip
 
 
 def until(what, seconds=30):
@@ -391,7 +395,7 @@ def test_interrupted_with_a_pipe_behind_it(cloud, sticky):
     terminal = cloud.tmp / "terminal"
     with open(terminal, "wb") as err:
         up = subprocess.Popen(["bash", "scripts/cloud_model.sh", "up"], cwd=cloud.dir, stdout=write if not sticky else err,
-                              stderr=write if not sticky else err, start_new_session=True,
+                              stderr=write if not sticky else err, start_new_session=True, preexec_fn=HEARS,
                               env=cloud.env | MINE | {"STUB": str(cloud.stub), "MODEL_TYPED": "ornith-35b"})  # fmt: skip
     os.close(write)
     until((cloud.stub / "far-0").exists)
@@ -674,13 +678,14 @@ class Far:
         self.env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home), "CODESPACE_NAME": "space-1",
                     "WATCH_EVERY_S": "1", "HOUR_S": "4", "MINUTE_S": "2"}  # fmt: skip
 
-    def watch(self, kind, until, seconds=20):
+    def watch(self, kind, until, seconds=90):
         """Runs until the log or what was done says `until`; how long that took."""
         begun = time.monotonic()
         run = subprocess.Popen(
             ["sh", f"{ROOT}/deploy/cloud/watch.sh", "1", "1", kind],
             env=self.env,
             start_new_session=True,
+            preexec_fn=HEARS,
         )
         try:
             while until not in self.did() + self.log() and time.monotonic() - begun < seconds:

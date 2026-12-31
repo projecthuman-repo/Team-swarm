@@ -26,18 +26,20 @@ while read -r _ new ref; do
   esac
   # A human's merge into main can be one that they allowed for something else: whoever may
   # write turns a pull request to another branch. So what a feature/* has goes into main by
-  # way of integration, where it was checked (lane A, A5a)
-  if [ "@BOUNDED@" = 1 ] && [ "$ref" = refs/heads/main ]; then
+  # way of integration, where it was checked (lane A, A5a). What `make sync` brings is the
+  # source's own, also where a person finished one of these branches at home
+  if [ "@BOUNDED@" = 1 ] && [ "$ref" = refs/heads/main ] && [ "$new" != "$(at sync/main)" ]; then
     case "$new" in
       *[!0]*)
-        while read -r tip name; do
-          [ -n "$tip" ] || continue
-          git merge-base --is-ancestor "$tip" refs/heads/main 2> /dev/null \
-            || git merge-base --is-ancestor "$tip" refs/heads/integration 2> /dev/null || {
-            echo "swarm: ${name#refs/heads/} is not in integration: merge it there, then integration into main" >&2
-            exit 1
-          }
-        done <<< "$(git for-each-ref --merged "$new" --format='%(objectname) %(refname)' refs/heads/feature/)" ;;
+        in=()
+        for name in main integration; do
+          [ -z "$(at "$name")" ] || in+=(--no-merged "refs/heads/$name")
+        done
+        name="$(git for-each-ref --count=1 --merged "$new" ${in[@]+"${in[@]}"} --format='%(refname:short)' refs/heads/feature/)"
+        [ -z "$name" ] || {
+          echo "swarm: $name is not in integration: merge it there, then integration into main. Or delete the branch" >&2
+          exit 1
+        } ;;
     esac
   fi
   case "${GITEA_PUSHER_NAME:-}" in "@BOT@" | swarm-checker | forgejo-actions | gitea-actions) ;; *) continue ;; esac

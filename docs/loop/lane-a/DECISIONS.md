@@ -238,6 +238,7 @@ somebody restarts has no timer any more.
 ## LA-13 — Lane G's findings (2026-12-31)
 
 A-2, A-4 to A-13, A-15, A-16 and A-20 are repaired, each with a test in `tests/test_lane_a_findings.py`,
-but A-4, which needs the real lane; A-17 is a line in the troubleshooting guide. A-14 stays: `make finish-up`
+and A-17 is a line in the troubleshooting guide. A-10 is a sentence in the README and the runbook,
+`source .venv/bin/activate`: tests of the earlier rounds hold the targets to the words `python scripts/…`. A-14 stays: `make finish-up`
 is the developers' tool, and the runbook says to run `make start` first on a codespace. A-1 is LA-11,
 A-3 LA-12, A-18 lane G's own F-10, and A-19 is for the documents of 4.4.0.

@@ -198,6 +198,7 @@ def test_agents_openbao_takes_the_developers_token(tmp_path):
     keys.mkdir(parents=True)
     (keys / "host.env").write_text("OPENBAO_TOKEN=swarm-1\n")
     assert token() == "swarm-1" and token(OPENBAO_TOKEN="mine") == "mine"
+    assert token(OPENBAO_TOKEN="") == "swarm-1"
     assert token(OPENBAO_TOKEN="dev-root") == "swarm-1"  # a shell with 4.4's settings
 
 

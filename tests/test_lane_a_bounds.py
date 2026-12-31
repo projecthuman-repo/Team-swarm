@@ -154,6 +154,16 @@ def test_a_feature_goes_into_main_by_way_of_integration(server):
     assert server.push("swarm-admin", "HEAD:refs/heads/main")[0]
 
 
+def test_sync_brings_what_a_person_finished_at_home(server):
+    """A red feature/* that a human mended and merged in the source."""
+    server.commit()
+    assert server.push("swarm-bot", "HEAD:refs/heads/feature/red")[0]
+    server.commit()
+    assert not server.push("swarm-admin", "HEAD:refs/heads/main")[0]
+    assert server.push("swarm-admin", "HEAD:refs/heads/sync/main")[0]
+    assert server.push("swarm-admin", "HEAD:refs/heads/main")[0]
+
+
 def test_gits_own_work_goes_on(server):
     assert server.there("pack-refs", "--all")[0] and server.there("gc", "-q")[0]
     assert server.there("update-ref", "refs/pull/1/head", "main")[0]
@@ -199,8 +209,8 @@ def test_every_repository_on_the_server_gets_them(capsys):
     assert "install_bounds" in served and 'admin bounds "$bounded"' in served
     assert "forgejo_gates.sh bounds" in Path(f"{ROOT}/scripts/start.sh").read_text()
     names = [
-        {"full_name": n, "owner": {"login": n.split("/")[0]}}
-        for n in ("swarm/a", "swarm/b", "me/c")
+        {"full_name": n, "owner": {"login": n.split("/")[0]}, "archived": n == "swarm/old"}
+        for n in ("swarm/a", "swarm/old", "swarm/b", "me/c")
     ]
     made = []
 

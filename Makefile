@@ -9,8 +9,6 @@ FOR_CLOUD := $(filter cloud-model,$(MAKECMDGOALS))
 ifeq ($(RUNTIME),)
 RUNTIME := $(shell command -v podman || command -v docker)
 endif
-# the Python of the developer's targets: the one `uv sync` made, unless a venv of your own is active
-PY := $(if $(VIRTUAL_ENV)$(filter-out base,$(CONDA_DEFAULT_ENV)),python,$(or $(wildcard .venv/bin/python),python))
 COMPOSE := $(RUNTIME) compose -f deploy/compose.yaml
 COMPOSE_LITE := $(RUNTIME) compose -f deploy/compose.lite.yaml
 # HOSTPORTS=1 (review R5): also attach the port-publishing spine services to
@@ -222,16 +220,16 @@ relay-cdc: ## CDC relay option: tail logical replication instead of polling
 # an agent on the host names the window under the same switch as one in a container
 ONE_WINDOW = OLLAMA_CONTEXT_LENGTH='$(if $(filter 1,$(MODEL_ONE_WINDOW)),$(OLLAMA_CONTEXT_LENGTH))'
 agent: ## run one agent worker on the host (AGENT_ROLE=backend|frontend|review|triage)
-	AIDER_SHOW_MODEL_WARNINGS=false $(ONE_WINDOW) AGENT_ROLE=$(or $(ROLE),backend) $(PY) -m agent.agent_worker
+	AIDER_SHOW_MODEL_WARNINGS=false $(ONE_WINDOW) AGENT_ROLE=$(or $(ROLE),backend) python -m agent.agent_worker
 
 graph: ## LangGraph orchestration option (HIL=1 to pause before work)
-	$(ONE_WINDOW) AGENT_ROLE=$(or $(ROLE),backend) $(PY) -m agent.orchestrator_langgraph
+	$(ONE_WINDOW) AGENT_ROLE=$(or $(ROLE),backend) python -m agent.orchestrator_langgraph
 
 crew: ## CrewAI role-modeling option (declarative planning crew)
-	$(PY) -m agent.crew_roles "$(or $(TITLE),demo: add a /healthz endpoint)"
+	python -m agent.crew_roles "$(or $(TITLE),demo: add a /healthz endpoint)"
 
 ingest: ## one issue-sync pass (Forgejo swarm-ready issues -> tasks)
-	$(PY) -m ingest.forgejo_issue_sync
+	python -m ingest.forgejo_issue_sync
 
 ingest-container: ## build the ingest image (headroom-ai inside) and run one issue sync in it
 	$(COMPOSE) --profile chat build chat-ingress
@@ -241,51 +239,51 @@ tools: ## isolated CLI tools: headroom (learn loop), pinned by uv.lock — never
 	uv tool install --constraints requirements-headroom-proxy.txt headroom-ai==0.31.0
 
 inject: ## inject a synthetic task through the outbox
-	$(PY) scripts/inject_task.py --role backend --title "synthetic task"
+	python scripts/inject_task.py --role backend --title "synthetic task"
 
 qualify: ## stage-1 qualification checks (after: inject_task.py --count 100)
-	$(PY) scripts/qualify_stage1.py
+	python scripts/qualify_stage1.py
 
 dlq: ## triage pass: drain SWARM_DLQ, then one needs-human issue per failed task (Stage 4; R13)
-	$(PY) scripts/dlq_triage.py
+	python scripts/dlq_triage.py
 
 dlq-replay: ## re-inject a fixed task: by stream sequence (SEQ=<n>) or by task id (TASK=<id>)
-	$(PY) scripts/dlq_triage.py $(if $(TASK),--replay-task $(TASK),--replay $(SEQ))
+	python scripts/dlq_triage.py $(if $(TASK),--replay-task $(TASK),--replay $(SEQ))
 
 sla: ## operational SLA report (completion, latency, green rate, headroom savings)
-	$(PY) scripts/sla_report.py
+	python scripts/sla_report.py
 
 seed: ## seed vector memory from knowledge/ (Appendix C packs)
-	$(PY) scripts/seed_knowledge.py
+	python scripts/seed_knowledge.py
 
 index-repo: ## RAG-index a repo's files + signatures (REPO=/path)
-	$(PY) scripts/seed_knowledge.py --index-repo $(or $(REPO),.)
+	python scripts/seed_knowledge.py --index-repo $(or $(REPO),.)
 
 shadow-eval: ## compare a candidate config vs default on the golden pack
-	$(PY) scripts/shadow_eval.py $(foreach kv,$(CANDIDATE),--candidate $(kv))
+	python scripts/shadow_eval.py $(foreach kv,$(CANDIDATE),--candidate $(kv))
 
 shadow-eval-engines: ## cross-engine eval: aider (default) vs codex (v4.2 T7.6)
-	env AGENT_ENGINE=aider $(PY) scripts/shadow_eval.py --single engine-aider
-	env AGENT_ENGINE=codex $(PY) scripts/shadow_eval.py --single engine-codex
-	$(PY) scripts/shadow_eval.py --report eval/engine-aider.json eval/engine-codex.json
+	env AGENT_ENGINE=aider python scripts/shadow_eval.py --single engine-aider
+	env AGENT_ENGINE=codex python scripts/shadow_eval.py --single engine-codex
+	python scripts/shadow_eval.py --report eval/engine-aider.json eval/engine-codex.json
 
 morning: ## Morning Operator Routine: dlq + sla + verifier audit + learn
 	./scripts/morning_routine.sh
 
 speculative: ## multi-candidate patch fan-out for a swarm-hard task (TASK=<id>)
-	$(PY) scripts/speculative_patch.py $(TASK)
+	python scripts/speculative_patch.py $(TASK)
 
 verify-diff: ## independent verifier over a diff+spec (DIFF=<f> SPEC=<f>)
-	$(PY) -m agent.verifier --diff $(DIFF) --spec $(SPEC)
+	python -m agent.verifier --diff $(DIFF) --spec $(SPEC)
 
 codex-review: ## Codex as a 2nd independent reviewer over a diff (v4.2 T7.4)
-	$(PY) -m agent.codex_review --base $(or $(BASE),integration)
+	python -m agent.codex_review --base $(or $(BASE),integration)
 
 codex-audit: ## Codex offline egress audit — sealed vs lane (v4.2 T7.1)
 	./scripts/codex_egress_audit.sh
 
 agents-md-check: ## AGENTS.md <= 32 KiB cross-tool constitution (v4.2 T7.5)
-	$(PY) .forgejo/scripts/agents_md_gate.py
+	python .forgejo/scripts/agents_md_gate.py
 
 escalation: ## escalation lane (v4.2 T7.7; R11): HOST-RUN worker for swarm-hard tasks handed off after repair — needs ROUTE_API_FALLBACK=1 and the Claude key in OpenBao; never in a container or an image
 	./scripts/escalation_lane.sh
@@ -294,10 +292,10 @@ strix-scan: ## same lane as `make strix` (one script): a quick scan of this repo
 	./scripts/strix_quick_scan.sh
 
 strix-findings: ## route a Strix JSON report -> lessons + issues (REPORT=<f>)
-	$(PY) scripts/strix_findings.py --report $(REPORT)
+	python scripts/strix_findings.py --report $(REPORT)
 
 doomloop: ## measure Ornith doom-loop + snowball rate (v4.2 T9.2)
-	$(PY) scripts/doomloop_probe.py --snowball-rate
+	python scripts/doomloop_probe.py --snowball-rate
 
 migrate: ## apply db/migrations/*.sql in order (idempotent; optional/ is applied by hand)
 	for f in db/migrations/*.sql; do \
@@ -343,43 +341,43 @@ hooks: ## install the developer pre-commit hooks (ruff, ruff-format, uv-lock, hy
 	uv run --no-sync pre-commit install
 
 gate: ## license gate zones C (fail-closed) + B (denylist), Zone A table (needs syft)
-	$(PY) .forgejo/scripts/license_gate.py --zone C
-	$(PY) .forgejo/scripts/license_gate.py --zone B
-	$(PY) .forgejo/scripts/license_gate.py --zone A
+	python .forgejo/scripts/license_gate.py --zone C
+	python .forgejo/scripts/license_gate.py --zone B
+	python .forgejo/scripts/license_gate.py --zone A
 
 profile-init: ## propose a checks profile (.swarm/checks.toml) for TARGET=<checkout> from its manifests and print it (Q5)
 	@test -n "$(TARGET)" || { echo "usage: make profile-init TARGET=<checkout>" >&2; exit 2; }
-	$(PY) scripts/profile_init.py $(TARGET)
+	python scripts/profile_init.py $(TARGET)
 
 target-image: ## build a target image for TARGET=<checkout>: the agent image + the profile's [toolchain] (node, python) + a dependency cache per lockfile (Q8); TARGET_IMAGE=<tag>
 	@test -n "$(TARGET)" || { echo "usage: make target-image TARGET=<checkout> [TARGET_IMAGE=<tag>]" >&2; exit 2; }
-	$(PY) scripts/target_image.py $(TARGET) $(if $(TARGET_IMAGE),--tag $(TARGET_IMAGE))
+	python scripts/target_image.py $(TARGET) $(if $(TARGET_IMAGE),--tag $(TARGET_IMAGE))
 
 PACK ?=
 MAX ?= 100
 mine-pack: ## mine a task pack with held-out tests from TARGET=<checkout>'s history into eval/packs/PACK (Q9, Q16; a rerun replaces it); run where the target's dependencies are installed (a target image, or its own virtualenv)
 	@test -n "$(TARGET)" -a -n "$(PACK)" || { echo "usage: make mine-pack TARGET=<checkout> PACK=<name> [MAX=100]" >&2; exit 2; }
-	$(PY) scripts/mine_pack.py $(TARGET) --pack $(PACK) --max $(MAX)
+	python scripts/mine_pack.py $(TARGET) --pack $(PACK) --max $(MAX)
 
 baseline: ## Q13 (owner's host): record the environment and run PACK=<name>|smoke under today's defaults; RUNS=3 [MIRROR=<checkout>]
 	@test -n "$(PACK)" || { echo "usage: make baseline PACK=<name>|smoke [RUNS=3]" >&2; exit 2; }
-	$(PY) scripts/evaluate.py baseline --pack $(PACK) --runs $(RUNS) $(if $(MIRROR),--mirror $(MIRROR))
+	python scripts/evaluate.py baseline --pack $(PACK) --runs $(RUNS) $(if $(MIRROR),--mirror $(MIRROR))
 
 compare: ## Q13: one paired comparison — PACK=<name> A="K=V,…" B="K=V,…" [NAME=] [RUNS=3]; report in eval/reports, a row in eval/reports/DECISIONS.md
 	@test -n "$(PACK)" -a -n "$(B)" || { echo 'usage: make compare PACK=<name> [A="K=V,..."] B="K=V,..."' >&2; exit 2; }
-	$(PY) scripts/evaluate.py compare --pack $(PACK) --a "$(A)" --b "$(B)" --runs $(RUNS) $(if $(NAME),--name $(NAME)) $(if $(MIRROR),--mirror $(MIRROR))
+	python scripts/evaluate.py compare --pack $(PACK) --a "$(A)" --b "$(B)" --runs $(RUNS) $(if $(NAME),--name $(NAME)) $(if $(MIRROR),--mirror $(MIRROR))
 
 compare-all: ## Q13: the eleven comparisons in order, resumable, with a time estimate — PACK=<name> [RUNS=3] [DRY_RUN=1 lists them]
 	@test -n "$(PACK)" || { echo "usage: make compare-all PACK=<name> [RUNS=3] [DRY_RUN=1]" >&2; exit 2; }
-	$(PY) scripts/evaluate.py compare-all --pack $(PACK) --runs $(RUNS) $(if $(DRY_RUN),--dry-run) $(if $(MIRROR),--mirror $(MIRROR))
+	python scripts/evaluate.py compare-all --pack $(PACK) --runs $(RUNS) $(if $(DRY_RUN),--dry-run) $(if $(MIRROR),--mirror $(MIRROR))
 
 REVIEWER ?= lenses
 RUNS ?= 3
 review-eval: ## reviewer catch rate on eval/review (Q11): REVIEWER=lenses[,rubric][,codex] RUNS=3 [LABEL=]; REPORT="A.jsonl [B.jsonl]" prints the report
-	$(if $(REPORT),$(PY) scripts/review_eval.py --report $(REPORT),$(PY) scripts/review_eval.py --reviewer $(REVIEWER) --runs $(RUNS) $(if $(LABEL),--label $(LABEL)))
+	$(if $(REPORT),python scripts/review_eval.py --report $(REPORT),python scripts/review_eval.py --reviewer $(REVIEWER) --runs $(RUNS) $(if $(LABEL),--label $(LABEL)))
 
 gen: ## regenerate protobuf code from proto/ (needs grpcio-tools; or use buf)
-	$(PY) -m grpc_tools.protoc -Iproto \
+	python -m grpc_tools.protoc -Iproto \
 	  --python_out=agent/gen --pyi_out=agent/gen \
 	  proto/swarm/v1/task.proto proto/swarm/v1/event.proto
 

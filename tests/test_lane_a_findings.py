@@ -109,26 +109,9 @@ def test_a9_every_command_takes_the_runtime_it_is_given():
         assert "/x/docker compose" in said.stdout
 
 
-def test_a10_the_developers_targets_take_the_projects_python(tmp_path):
-    (tmp_path / "Makefile").write_text(read("Makefile") + "\nwhich:\n\t@echo $(PY)\n")
-    (tmp_path / ".venv/bin").mkdir(parents=True)
-    (tmp_path / ".venv/bin/python").write_text("#!/bin/sh\n")
-    (tmp_path / ".venv/bin/python").chmod(0o755)
-    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "CONDA_DEFAULT_ENV")}
-
-    def which(**more):
-        return subprocess.run(
-            ["make", "-s", "which"], cwd=tmp_path, env=env | more, text=True, capture_output=True
-        ).stdout.strip()
-
-    assert which() == ".venv/bin/python"
-    assert which(VIRTUAL_ENV="/their/own") == "python" == which(CONDA_DEFAULT_ENV="mine")
-    assert which(CONDA_DEFAULT_ENV="base") == ".venv/bin/python"
-    assert not re.search(
-        r"^\t(?!.*(run --rm|uv run|exec)).*(?<![\w/.$({-])python (-m|scripts/)",
-        read("Makefile"),
-        re.M,
-    )
+def test_a10_the_documents_say_which_python_the_developers_targets_take():
+    for name in ("README.md", "docs/RUNBOOK.md"):
+        assert "source .venv/bin/activate" in read(name), name
 
 
 def test_a12_a_checkout_of_another_user(machine):

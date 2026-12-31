@@ -46,3 +46,22 @@ All four come before A6: they are recorded on the final code.
 
 Lane G stands in for lane M. Its findings are in `docs/loop/lane-g/JOURNAL.md` on that branch:
 A-2 to A-20, but A-3, which is A5b, and A-19, which 4.4.0's documents settle.
+
+## The end of the round (the owner, 2026-12-31), word for word
+
+> 1. One more piece of code belongs into 4.5.0: lane B's second round, branch origin/feature/packs-real,
+> from origin/feature/phc-fit. Lane B's pack reader was run over 21 real PHC packs and read none of them
+> right and accepted. Go on with everything else. Merge that branch when the first line of
+> docs/loop/lane-b/HANDOFF.md there is "LANE-B: READY" and the second is "second round". The final
+> recording starts only after that merge.
+> 2. When all code of 4.5.0 is in, freeze it: push it to feature/phc-fit with docs/loop/phc-fit/FROZEN,
+> which holds the commit, and say so in your message. From then on only docs/ and eval/reports/ change.
+> 3. On that commit you do not record everything yourself. The sessions of lanes B, C and D record their own
+> rows, and the helper records Q13, each on its own machine and each pushed as docs/loop/ and eval/reports/
+> alone on the branches lane/b-4.5, lane/c-4.5, lane/d-4.5 and lane/q13-4.5. You record the rest: your own
+> rows, ci-local, P1 to P5, the suites, the other steps of verify-integration, the walkthrough. Merge their
+> evidence as it arrives. A row that comes back dirty or red is yours to look into.
+> 4. Then docs/loop/phc-fit/READY as your charter says.
+
+And of the same day: work in progress goes to `feature/phc-fit-wip` at least once an hour; `feature/phc-fit`
+keeps one commit a row; no turn ends while a row is open and can be worked on.
