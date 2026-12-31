@@ -19,14 +19,11 @@ engine_settings() {
 # The settings the agents have — what the shell sets, else what deploy/.env says — and a
 # Python with the locked `agent` and `gate` groups, in a directory of its own: ENGINE_PYTHON
 engine_env() {
-  local name value dir="${TMPDIR:-/tmp}/engine-lane-env"
+  local name dir="${TMPDIR:-/tmp}/engine-lane-env"
   command -v uv > /dev/null 2>&1 ||
     die "uv is not installed on this machine: https://docs.astral.sh/uv/ (a hosted engine runs here, not in a container)"
   while IFS= read -r name; do
-    if [ -z "${!name+set}" ] && in_env_file "$name"; then
-      value="$(env_value "$name")"
-      [ -z "$value" ] || export "$name=$value" # an empty line is no setting: a number would not be one
-    fi
+    if [ -z "${!name+set}" ] && in_env_file "$name"; then export "$name=$(env_value "$name")"; fi
   done < <(engine_settings)
   own_addresses > /dev/null
   if [ -x scripts/openbao_access.sh ]; then # not the store's own (A5b)

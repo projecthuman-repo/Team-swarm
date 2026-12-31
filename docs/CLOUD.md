@@ -28,7 +28,8 @@ counts against the limit for ever; to begin a new month, delete the files of del
 `deploy/.local/cloud/swarm-model-*`.
 
 `down` deletes the machine, looks for it in the cloud's own list, and says "deleted" only when it is
-not in there any more. Your own
+not in there any more. It waits its turn while an `up` is at work. When the cloud's list never showed the
+machine, it says so and looks again a quarter of an hour later. Your own
 model settings come back; run `make start`.
 
 **When your laptop is lost or off,** the machine still stops: a timer on it ends the model server

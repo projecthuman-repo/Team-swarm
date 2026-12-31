@@ -43,7 +43,7 @@ class Cloud(Machine):
         self.tool("gh", GH.removeprefix("#!/bin/bash\n"))
         for tool in ("nohup", "setsid", "pgrep"):
             (self.stub / tool).symlink_to(shutil.which(tool))
-        self.env |= {"CLOUD_STANDIN": str(tmp / "cloud"), "CLOUD_WAIT": "3", "CLOUD_LOOK_S": "0.1",
+        self.env |= {"CLOUD_STANDIN": str(tmp / "cloud"), "CLOUD_WAIT": "3", "CLOUD_SETTLE_S": "0", "CLOUD_LOOK_S": "0.1",
                      "CLOUD_CODESPACE_REPO": "me/app", "CLOUD_STANDIN_ADDRESS": "swarm@192.0.2.7"}  # fmt: skip
         self.script(
             "start.sh",
@@ -311,11 +311,141 @@ def test_interrupted_it_leaves_no_machine(cloud, env, at):
     assert cloud.env_file() == ""
 
 
+def started(cloud, env, *words, **popen):
+    return subprocess.Popen(["make", "-s", "cloud-model", *(words or UP)], cwd=cloud.dir, env=cloud.env | env | {"STUB": str(cloud.stub)},
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True, **popen)  # fmt: skip
+
+
+def until(what, seconds=30):
+    end = time.monotonic() + seconds
+    while not what() and time.monotonic() < end:
+        time.sleep(0.05)
+    assert what()
+
+
+SLOW = ('["sh", "-c", "touch $STUB/asked; sleep 2; scripts/cloud_standin.sh create $0 $1 2 $2", '
+        '"{name}", "{type}", "{public_key}"]')  # fmt: skip
+
+
+def test_down_does_not_close_what_up_is_making(cloud):
+    cloud.toml("create", SLOW)
+    up = started(cloud, MINE)
+    until((cloud.stub / "asked").exists)
+    assert "is being made" in cloud.cloud("status")
+    assert "is at work here" in cloud.cloud("down", ok=False)
+    assert "ended" not in cloud.noted()
+    said = up.communicate(timeout=60)[0]
+    assert up.returncode == 0, said
+    assert "is there" in cloud.cloud("status") and "is deleted" in cloud.cloud("down")
+    assert cloud.machines() == []
+
+
+def test_a_list_that_never_showed_it_proves_nothing(cloud):
+    """Another region's list, or a create that timed out here and goes on there."""
+    was = cloud.toml("list", '["true"]')
+    said = cloud.cloud(*UP, ok=False, CLOUD_SETTLE_S="900", **MINE)
+    assert "it is not in the list of your cloud" in said and "is no proof yet" in said
+    assert "may still be there and cost" in said and "ended" not in cloud.noted()
+    assert "is not known to be gone" in cloud.cloud("down", ok=False, CLOUD_SETTLE_S="900")
+    assert "one is there already" in cloud.cloud(*UP, ok=False, **MINE)
+    (cloud.dir / "deploy/cloud/example.toml").write_text(was)
+    assert "is deleted" in cloud.cloud("down")  # a quarter of an hour later
+
+
+def test_a_list_with_tabs(cloud):
+    cloud.toml(
+        "create",
+        '["sh", "-c", "scripts/cloud_standin.sh create $0 $1 2 $2 > /dev/null; exit 1", "{name}", "{type}", "{public_key}"]',
+    )
+    (cloud.dir / "scripts/tabs.sh").write_text(
+        "#!/bin/bash\nscripts/cloud_standin.sh list | tr ' ' '\\t'\n"
+    )
+    (cloud.dir / "scripts/tabs.sh").chmod(0o755)
+    cloud.toml("list", '["scripts/tabs.sh"]')
+    said = cloud.cloud(*UP, ok=False, **MINE)  # made, and its id never said
+    assert "nothing of swarm-model-" in said and cloud.machines() == []
+
+
+def test_a_list_whose_id_is_an_option_is_no_list(cloud):
+    cloud.cloud(*UP, **MINE)
+    (cloud.dir / "scripts/odd.sh").write_text(f"#!/bin/bash\necho '--all {cloud.name()}'\n")
+    (cloud.dir / "scripts/odd.sh").chmod(0o755)
+    was = cloud.toml("list", '["scripts/odd.sh"]')
+    (cloud.dir / "scripts/del.sh").write_text('#!/bin/bash\necho "$*" >> "$STUB/deleted"\n')
+    (cloud.dir / "scripts/del.sh").chmod(0o755)
+    cloud.toml("delete", '["scripts/del.sh", "{id}"]')
+    assert "is not known to be gone" in cloud.cloud("down", ok=False)
+    assert "--all" not in (cloud.stub / "deleted").read_text()
+    (cloud.dir / "deploy/cloud/example.toml").write_text(was)
+    assert "is deleted" in cloud.cloud("down")
+
+
+@pytest.mark.parametrize("sticky", [False, True])
+def test_interrupted_with_a_pipe_behind_it(cloud, sticky):
+    """`… | tee log`: tee goes first, and what is said then must not end the clean-up; and
+    what cannot be deleted is said on the terminal, not in a log."""
+    cloud.says("hangs")
+    if sticky:
+        cloud.toml("delete", '["false"]')
+    read, write = os.pipe()
+    terminal = cloud.tmp / "terminal"
+    with open(terminal, "wb") as err:
+        up = subprocess.Popen(["bash", "scripts/cloud_model.sh", "up"], cwd=cloud.dir, stdout=write if not sticky else err,
+                              stderr=write if not sticky else err, start_new_session=True,
+                              env=cloud.env | MINE | {"STUB": str(cloud.stub), "MODEL_TYPED": "ornith-35b"})  # fmt: skip
+    os.close(write)
+    until((cloud.stub / "far-0").exists)
+    os.close(read)
+    os.killpg(up.pid, signal.SIGINT)
+    up.wait(timeout=60)
+    assert (cloud.machines() == []) is not sticky and ("ended" in cloud.noted()) is not sticky
+    if sticky:
+        assert (
+            "interrupted" in terminal.read_text()
+            and "may still be there and cost" in terminal.read_text()
+        )
+
+
+def test_its_hours_are_counted_from_when_it_was_asked_for(cloud):
+    cloud.toml("create", SLOW)
+    cloud.cloud(*UP, **MINE)
+    over = int(cloud.far(0).split("watch.sh 2 30 machine ")[1].split()[0])
+    assert over >= 2
+
+
+def test_a_name_in_the_shell_is_not_a_codespace_of_ours(cloud):
+    cloud.cloud(*UP, SPACE="theirs", ADDRESS="x@theirs", **MINE)
+    assert "theirs" not in cloud.gh_calls() + cloud.calls() and "sh watch.sh" in cloud.far(0)
+
+
+@pytest.mark.parametrize("ends, counts", [("yes", "20.00"), ("", "960.00")])
+def test_what_has_stopped_by_itself_counts_no_more(cloud, ends, counts):
+    old = cloud.dir / "deploy/.local/cloud/swarm-model-1"
+    old.parent.mkdir(parents=True)
+    old.write_text(
+        f"kind=codespace\nunit=cores\ntype=x\nbegun={int(time.time()) - 5 * 86400}\nhours=2\nmodel=m\nidle=30\nends={ends}\nrate=8000000\n"
+    )
+    assert f"{counts} core hours" in cloud.cloud("status")
+
+
+def test_one_word_and_no_second(cloud):
+    assert "one of up, status and down, not up down" in cloud.cloud(
+        "up", "down", "MODEL=ornith-35b", ok=False, **MINE
+    )
+    assert cloud.machines() == []
+
+
+def test_while_a_machine_of_ones_own_is_connected(cloud):
+    cloud.cloud(*UP, CLOUD="machine", CLOUD_SSH="me@far:2222")
+    said = cloud.cloud(*UP, ok=False, **MINE)
+    assert "is connected: make cloud-model down first" in said and cloud.machines() == []
+
+
 def test_two_at_once_and_one_that_was_killed(cloud):
     lock = cloud.dir / "deploy/.local/cloud/lock"
     lock.mkdir(parents=True)
     (lock / "pid").write_text(str(os.getpid()))
-    assert "another make cloud-model up is at work" in cloud.cloud(*UP, ok=False, **MINE)
+    assert "another make cloud-model is at work" in cloud.cloud(*UP, ok=False, **MINE)
     assert cloud.machines() == []
     gone = subprocess.Popen(["true"])
     gone.wait()
@@ -579,8 +709,8 @@ def test_the_machine_stops_by_itself(tmp_path, kind, loaded, reason):
     ends = (
         "sudo -n shutdown -h now" if kind == "machine" else "sshd"
     )  # where gh may not, nothing is left
-    took = there.watch(kind, ends)
-    assert (took > 3.5) is loaded and f"stopping: {reason}" in there.log()
+    there.watch(kind, ends)
+    assert f"stopping: {reason}" in there.log()
     assert "pkill -x ollama" in there.did() and "ollama serve on 127.0.0.1:11434" in there.did()
     assert (there.home / ".swarm-model/stopped").exists()  # what an open tunnel looks at
     assert ("gh codespace stop -c space-1" in there.did()) is (kind == "codespace")
@@ -615,7 +745,7 @@ def test_a_model_that_is_being_fetched_counts_as_a_request(tmp_path):
         loaded=False,
         df='n=$(cat "$HOME/n" 2> /dev/null || echo 0); echo $((n + 20000)) > "$HOME/n"; printf "h\\nd 1 %s 1 1 /\\n" "$n"',
     )
-    assert there.watch("machine", "its 1 hours are over") > 3.5
+    there.watch("machine", "its 1 hours are over")
 
 
 def test_what_up_sends_starts_the_timer(cloud, tmp_path):

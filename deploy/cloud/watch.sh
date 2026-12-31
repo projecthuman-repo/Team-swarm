@@ -1,12 +1,13 @@
 #!/bin/sh
 # Runs on a machine that `make cloud-model up` made (PHC-fit round, A3): starts the model
 # server there and stops the machine by itself, so that a lost laptop cannot leave it running.
-#   watch.sh <hours at most> <minutes without a request> <codespace | machine>
+#   watch.sh <hours at most> <minutes without a request> <codespace | machine> <seconds that are over>
 # `up` trusts it when its log says "watching". Ollama listens on this machine's loopback
 # alone. A model stays loaded for five minutes after its last request, so "no model is loaded"
 # means that nobody has asked for that long; a model that is being fetched counts as a request.
 set -u
-begun="$(date +%s)" asked="$(date +%s)" hours="$1" idle="$2" kind="$3" every="${WATCH_EVERY_S:-30}"
+asked="$(date +%s)" hours="$1" idle="$2" kind="$3" every="${WATCH_EVERY_S:-30}"
+begun=$((asked - ${4:-0})) # its hours began when it was asked for, not when it came up
 dir="$HOME/.swarm-model"
 mkdir -p "$dir" && cd "$dir" || exit 1
 log() { echo "$(date -u) $1" >> watch.log; }

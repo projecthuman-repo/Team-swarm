@@ -162,6 +162,9 @@ far account whose `sh` is missing, and OpenSSH older than 7.8 there.
   timer's is refused.
 - `down` asks for the deletion in any case and then believes the cloud's own list, twice, and nothing
   else. A command that answers "is it there" with an exit code would have called a network error "gone".
+  A list that never showed the machine proves nothing for a quarter of an hour: it can be another
+  region's, and a create that ran into a timeout can go on at the cloud.
+- The hours are counted from when the machine was asked for, also by its own timer.
 - `up`, `status` and `down` are words of this command and targets of the swarm. With `cloud-model` on the
   line the Makefile does not define those targets, and refuses any other: `down` can not take the swarm
   down by mistake.
@@ -169,8 +172,10 @@ far account whose `sh` is missing, and OpenSSH older than 7.8 there.
   a machine with an address over A2's tunnel.
 - Not proven: a real codespace, a real cloud, a graphics card.
 
-A reader found ten must-fix faults and thirteen others. All are fixed, each with a test, but these: no
-test runs GitHub's or a cloud's own command, and a machine that somebody restarts has no timer any more.
+A reader found ten must-fix faults and thirteen others, a second one, after the repair, five and six more
+(`down` closed the line of a machine that `up` was still making; a broken pipe ended the clean-up). All are
+fixed, each with a test, but these: no test runs GitHub's or a cloud's own command, and a machine that
+somebody restarts has no timer any more.
 
 ## LA-9 — The server bounds the bot (A5a, 2026-12-30)
 

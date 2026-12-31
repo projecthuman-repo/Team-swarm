@@ -15,6 +15,8 @@ ME=cloud-model
 . scripts/product_lib.sh
 MADE="$LOCAL/cloud" # <name>: kind, id, type, begun, ended, rate (micro-dollars or cores an hour), hours
 KEPT="$LOCAL/cloud/settings" # what deploy/.env had before
+LOCK="$MADE/lock"            # one `up` or `down` at a time; its pid
+SPACE="" ADDRESS=""          # a name like these in the shell is not meant
 shopt -u patsub_replacement 2> /dev/null || true # bash 5.2: an & in a cloud's word is an &
 set_or() { local v; v="$(chosen "$1")"; echo "${v:-$2}"; }
 whole() { [[ "$2" =~ ^(0|[1-9][0-9]{0,3})$ ]] || die "$1=$2: a whole number, at most 9999"; }
@@ -27,11 +29,14 @@ made() { [ ! -d "$MADE" ] || (cd "$MADE" && ls -1 2> /dev/null | grep '^swarm-mo
 get() { sed -n "s/^$2=//p" "$MADE/$1" 2> /dev/null | tail -1; } # $1 = machine, $2 = key
 note() { echo "$2=$3" >> "$MADE/$1" || echo "$ME: $MADE/$1 cannot be written: note $2=$3" >&2; }
 last() { tail -1 "$LOGS/$1.log" 2> /dev/null | printable; } # what a cloud said, for a terminal
-used() { # $1 = machine: seconds since it was made, to its end where it has one
-  local end took
+used() { # $1 = machine: seconds since it was made, to its end where it has one, or to where it
+  # has stopped by itself: a codespace, and a machine that its cloud deletes
+  local end took most
   end="$(get "$1" ended)"
   took=$((${end:-$(date +%s)} - $(get "$1" begun)))
-  [ "$took" -ge 0 ] || took=$(($(get "$1" hours) * 3600)) # the clock went back: all it could use
+  most=$(($(get "$1" hours) * 3600 + $(get "$1" idle | grep . || echo 0) * 60))
+  [ "$took" -ge 0 ] || took="$most" # the clock went back: all it could use
+  [ -z "$(get "$1" ends)" ] || [ "$took" -le "$most" ] || took="$most"
   echo "$took"
 }
 spent() { # $1 = machine: millionths of a dollar, or of a core hour, so far; begun minutes count
@@ -60,7 +65,7 @@ template() { # $1 = CLOUD -> TEMPLATE, its file; 1 = there is none
 whole_template() { # every command is there before anything is made with one of them
   local one
   for one in create address delete list; do
-    grep -q "^$one *= *\[.*\] *$" "$TEMPLATE" || die "$TEMPLATE has no \`$one\`, a list on one line"
+    grep -q "^$one *= *\[[^']*\] *$" "$TEMPLATE" || die "$TEMPLATE has no \`$one\`, a list on one line of words in double quotes"
   done
 }
 by_template() { # $1 = create|address|delete|list; {words} from NAME_ TYPE_ ID_ HOURS IDLE PUBLIC
@@ -125,7 +130,7 @@ hold_tunnel() { # $1 = machine: gh's own tunnel to its codespace, kept up by a p
         Shut* | Archived | Deleted | Failed) exit 0 ;;
       esac
       sleep "${CLOUD_AGAIN_S:-10}"
-    done' tunnel "$(get "$1" id)" "$at" "$said" "$(($(get "$1" begun) + $(get "$1" hours) * 3600))" > "$said" 2>&1 < /dev/null &
+    done' tunnel "$(get "$1" id)" "$at" "$said" "$(($(get "$1" begun) + $(get "$1" hours) * 3600))" > "$said" 2>&1 3>&- < /dev/null &
   note "$1" tunnel "$!"
 }
 tunnel_is_up() { # $1 = machine: the process that hold_tunnel started runs
@@ -147,8 +152,9 @@ far() { # $1 = a command there, $2 = the file for its standard input
 }
 set_timer() { # $1 = codespace | machine. It is trusted when it says that it watches, not before
   for _ in $(seq "${CLOUD_WAIT:-60}"); do # one that was just made answers after a while
+    # its hours are counted from when it was asked for: what is over is told
     ! far "mkdir -p ~/.swarm-model && cd ~/.swarm-model && rm -f watch.log stopped && cat > watch.sh || exit 1
-      (\$(command -v setsid) nohup sh watch.sh $HOURS $IDLE $1 > /dev/null 2>&1 < /dev/null &)
+      (\$(command -v setsid) nohup sh watch.sh $HOURS $IDLE $1 $(used "$NAME_") > /dev/null 2>&1 < /dev/null &)
       for i in 1 2 3 4 5 6 7 8 9 10; do ! grep -q watching watch.log 2> /dev/null || exit 0; sleep 1; done
       cat watch.log >&2; exit 1" deploy/cloud/watch.sh > "$LOGS/cloud-watch.log" 2>&1 || return 0
     ! grep -q 'cannot stop' "$LOGS/cloud-watch.log" || return 1
@@ -184,21 +190,20 @@ give_back() { # as they were
 }
 
 # --- up ----------------------------------------------------------------------------------------------
-one_at_a_time() { # two at once would each find the limit free
-  LOCK="$MADE/lock"
+at_work() { kill -0 "$(cat "$LOCK/pid" 2> /dev/null || echo 0)" 2> /dev/null; }
+one_at_a_time() { # two would each find the limit free, or one delete what the other makes
   mkdir -p "$MADE" 2> /dev/null || die "$MADE cannot be made: nothing was made"
   if ! mkdir "$LOCK" 2> /dev/null; then
-    # one whose process is gone was left by a kill
-    ! kill -0 "$(cat "$LOCK/pid" 2> /dev/null || echo 0)" 2> /dev/null || die "another make cloud-model up is at work"
-    rm -f "${LOCK:?}/pid"
-    rmdir "$LOCK" 2> /dev/null
-    mkdir "$LOCK" || die "$LOCK is in the way: nothing was made"
+    ! at_work || die "another make cloud-model is at work here (Ctrl-C there ends it, and deletes what it made)"
+    # one whose process is gone was left by a kill; of two that find it one alone can move it
+    mv "$LOCK" "$LOCK.$$" 2> /dev/null && rm -f "${LOCK:?}.$$/pid" && rmdir "$LOCK.$$"
+    mkdir "$LOCK" 2> /dev/null || die "$LOCK is in the way: another make cloud-model is at work, or delete that folder"
   fi
   trap 'rm -f "${LOCK:?}/pid"; rmdir "$LOCK"' EXIT
   echo $$ > "$LOCK/pid" || die "$LOCK cannot be written: nothing was made"
 }
 up() {
-  local row need best="" type gpu memory rate limit have total minutes cloud unit id="" rc
+  local row need best="" type gpu memory rate limit have total minutes cloud unit id="" rc ends
   need_started
   cloud="${CLOUD:-$(chosen CLOUD_PROVIDER)}"
   [ -n "${MODEL_TYPED:-}" ] || die "usage: make cloud-model up MODEL=<name in make models> CLOUD=machine|codespace|<a cloud of yours>"
@@ -206,6 +211,8 @@ up() {
   row="$(model_row "$MODEL_TYPED")"
   [ -n "$row" ] || die "no model $MODEL_TYPED here: make models"
   one_at_a_time
+  [ ! -e "$KEPT" ] || [ -n "$(made | while read -r one; do [ -n "$(get "$one" ended)" ] || echo "$one"; done)" ] \
+    || die "$(chosen MODEL_SSH) is connected: make cloud-model down first, which gives your own settings back"
   [ -z "$(made | while read -r one; do [ -n "$(get "$one" ended)" ] || echo "$one"; done)" ] \
     || die "one is there already: make cloud-model status, make cloud-model down"
   HOURS="$(set_or CLOUD_MAX_HOURS 2)" IDLE="$(set_or CLOUD_IDLE_MINUTES 30)"
@@ -220,6 +227,7 @@ up() {
     return
   fi
   minutes=$((HOURS * 60))
+  [[ "$(field "$row" ram_mb) $(field "$row" gpu_mb)" =~ ^[0-9]+\ [0-9]+$ ]] || die "$MODEL_TYPED has no gpu_mb and ram_mb in the catalogue: how large it is is not known"
   if [ "$cloud" = codespace ]; then
     gh_ready
     [ "$IDLE" -le 240 ] || die "CLOUD_IDLE_MINUTES: GitHub takes 240 at most"
@@ -248,7 +256,7 @@ up() {
     echo "machine:  $type, $gpu MiB of graphics memory, \$$(money "$rate") an hour"
     echo "estimate: \$$(money "$total") for $HOURS hour(s), and \$$(money "$have") used before; the limit is \$$(money "$limit") (CLOUD_BUDGET_USD)"
   else
-    echo "machine:  a codespace $type of $SPACE_REPO, $((rate / 1000000)) cores, $memory MiB of memory, no graphics card"
+    echo "machine:  a codespace $(printable <<< "$type") of $SPACE_REPO, $((rate / 1000000)) cores, $memory MiB of memory, no graphics card"
     echo "estimate: $(money "$total") core hours for $HOURS hour(s) and the $IDLE minutes after which GitHub stops it, and $(money "$have") used before; the limit is $((limit / 1000000)) (CLOUD_CORE_HOURS)"
   fi
   [ $((have + total)) -le "$limit" ] || die "that is over the limit: nothing was made. Fewer hours (CLOUD_MAX_HOURS), a smaller model, or another limit"
@@ -258,10 +266,14 @@ up() {
     PUBLIC="$(./scripts/model_remote.sh key | tail -1)"
     [ -s "$PUBLIC" ] || die "there is no key for it: nothing was made"
   fi
-  NAME_="swarm-model-$(date +%s)-$$" TYPE_="$type"
+  NAME_="swarm-model-$(date +%s)-$$" TYPE_="$type" ends=yes
+  [ "$unit" = cores ] || grep -q '^deletes_itself *= *true' "$TEMPLATE" || ends="" # then it counts on
+  # what a broken pipe or a redirection would swallow is said on the terminal (undo)
+  trap '' PIPE
+  exec 3>&2
   # written before it is made: whatever happens next, status and down know of it
-  printf 'kind=%s\nunit=%s\ntype=%s\nbegun=%s\nhours=%s\nmodel=%s\nlogin=%s\nrate=%s\n' "$cloud" "$unit" "$type" \
-    "$(date +%s)" "$HOURS" "$(field "$row" name)" "${LOGIN:-}" "$rate" > "$MADE/$NAME_"
+  printf 'kind=%s\nunit=%s\ntype=%s\nbegun=%s\nhours=%s\nmodel=%s\nlogin=%s\nidle=%s\nends=%s\nrate=%s\n' "$cloud" "$unit" "$type" \
+    "$(date +%s)" "$HOURS" "$(field "$row" name)" "${LOGIN:-}" "$((minutes - HOURS * 60))" "$ends" "$rate" > "$MADE/$NAME_"
   [ "$(get "$NAME_" rate)" = "$rate" ] || die "$MADE/$NAME_ cannot be written: nothing was made"
   say "making $NAME_; make cloud-model down deletes it"
   trap 'undo "interrupted"' INT TERM HUP # until its timer runs nothing but this stops it
@@ -270,6 +282,7 @@ up() {
       --retention-period 24h --default-permissions 2> "$LOGS/cloud-create.log" | tail -1)"
     an_id "$id" || undo "gh made no codespace: $(last cloud-create)"
     note "$NAME_" id "$id"
+    seen_there || undo "it is not in your list of codespaces"
     SPACE="$id"
     set_timer codespace || undo "its timer could not be set: $(last cloud-watch)"
   else
@@ -278,7 +291,8 @@ up() {
     id="$(tail -1 <<< "$id")"
     ! an_id "$id" || note "$NAME_" id "$id"
     [ "$rc" = 0 ] && an_id "$id" || undo "the machine was not made: $(last cloud-create)"
-    ID_="$id" ADDRESS=""
+    seen_there || undo "it is not in the list of your cloud ($TEMPLATE, list)"
+    ID_="$id"
     for _ in $(seq "${CLOUD_WAIT:-60}"); do
       ADDRESS="$(by_template address 2> /dev/null | tail -1)"
       [ -z "$ADDRESS" ] || break
@@ -301,8 +315,16 @@ up() {
   fi
   echo "make cloud-model status shows what it has used; make cloud-model down deletes it"
 }
-undo() { # it is half there: deleted, not left
-  trap '' INT TERM HUP
+seen_there() { # the list shows it once: only then does its absence mean something later
+  for _ in $(seq "${CLOUD_WAIT:-60}"); do
+    if there "$NAME_"; then note "$NAME_" seen 1; return 0; fi
+    sleep "${CLOUD_LOOK_S:-5}"
+  done
+  return 1
+}
+undo() { # it is half there: deleted, not left. It may be called while an output is redirected
+  trap '' INT TERM HUP PIPE
+  exec 2>&3
   echo "$ME: $1" >&2
   remove "$NAME_" || die "$NAME_ may still be there and cost: look at your cloud, then make cloud-model down"
   echo "$ME: nothing of $NAME_ is left at your cloud" >&2
@@ -351,10 +373,12 @@ there() { # $1 = machine: 0 = there (and FOUND its id), 1 = gone, 2 = nobody kno
   local all id rest
   NAME_="$1" ID_="$(get "$1" id)" TYPE_="$(get "$1" type)" FOUND=""
   [ "$(get "$1" kind)" = codespace ] || template "$(get "$1" kind)" || return 2
-  all="$(listed "$1")" || return 2
+  all="$(listed "$1" | tr '\t\r' '  ')" || return 2 # pipefail: the list's own exit
   while read -r id rest; do
+    [ -n "$id" ] || continue
     case " $id $rest " in *" $1 "*) FOUND="$id" ;; esac
     [ -z "$ID_" ] || [ "$id" != "$ID_" ] || FOUND="$id"
+    [ -z "$FOUND" ] || an_id "$FOUND" || { FOUND=""; return 2; } # an option of the cloud's command
   done <<< "$all"
   [ -n "$FOUND" ]
 }
@@ -365,17 +389,20 @@ status() {
     [ -n "$one" ] || continue
     any=1
     if [ -n "$(get "$one" ended)" ]; then state="deleted"
+    elif [ -z "$(get "$one" seen)" ] && at_work; then state="is being made"
     else
       there "$one"
       rc=$?
       case "$rc" in
         0) state="is there" ;;
-        1) state="is not in its cloud's list: make cloud-model down closes its line" ;;
+        1) state="is not in its cloud's list: make cloud-model down looks again and closes its line" ;;
         *) state="may be there: nobody could be asked" ;;
       esac
       if [ "$rc" = 0 ] && [ -n "$(get "$one" tunnel)" ] && ! tunnel_is_up "$one"; then
-        hold_tunnel "$one" # this machine was off; it comes only while the codespace runs
-        state="$state; its tunnel had ended and is tried again"
+        if gh codespace list --limit 100 --json name,state --jq ".[] | select(.name == \"$(get "$one" id)\") | .state" 2> /dev/null | grep -q '^Available$'; then
+          hold_tunnel "$one" # this machine was off
+          state="$state; its tunnel had ended and is tried again"
+        else state="is there and has stopped"; fi
       fi
     fi
     printf '%s  %s %s, %s, %s h of %s, ' "$one" "$(get "$one" kind)" "$(get "$one" type)" "$(get "$one" model)" \
@@ -409,11 +436,17 @@ remove() { # $1 = machine; 1 = it is not known to be gone
     sleep "${CLOUD_LOOK_S:-5}"
   done
   [ "$gone" -ge 2 ] || return 1
+  # one that no list ever showed can still come: a create that ran into a timeout goes on
+  if [ -z "$(get "$1" seen)" ] && [ "$(used "$1")" -lt "${CLOUD_SETTLE_S:-900}" ]; then
+    echo "$ME: $1 was never in your cloud's list, which is no proof yet: make cloud-model down looks again after a quarter of an hour" >&2
+    return 1
+  fi
   [ -z "$(get "$1" address)" ] || MODEL_SSH="$(get "$1" address)" ./scripts/model_remote.sh drop > /dev/null 2>&1
   note "$1" ended "$(date +%s)"
 }
 down() {
   local one left="" any=""
+  one_at_a_time
   while IFS= read -r one; do
     if [ -z "$one" ] || [ -n "$(get "$one" ended)" ]; then continue; fi
     any=1
@@ -430,6 +463,6 @@ down() {
   [ -z "$left" ] || die "look at your cloud yourself:$left. Then make cloud-model down again"
 }
 case "${1:-}" in
-  up | status | down) "$1" ;;
+  up | status | down) [ $# = 1 ] || die "one of up, status and down, not $*"; "$1" ;;
   *) die "usage: make cloud-model up MODEL=<name> CLOUD=<where> | status | down" ;;
 esac
