@@ -28,7 +28,7 @@ class Machine(Tree):
 
     def __init__(self, tmp):
         super().__init__(tmp)
-        for name in ("models", "models_lib", "model_server"):
+        for name in ("models", "models_lib", "model_server", "openbao_access"):
             shutil.copy2(f"{ROOT}/scripts/{name}.sh", self.dir / "scripts")
         for name in ("deploy/models.catalog.toml", "deploy/agent-settings.toml"):
             shutil.copy2(f"{ROOT}/{name}", self.dir / name)

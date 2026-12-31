@@ -64,8 +64,48 @@ keep_setting() { # $1 = name: what the shell or the make command line says is re
 ours() { # the line of this name in deploy/.env is one the product wrote, or there is none
   ! in_env_file "$1" || grep -E "^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=" deploy/.env | tail -n 1 | grep -q ' # make start$'
 }
+# A user's shell may hold the addresses of a project of their own: DATABASE_URL would get the
+# swarm's tables, FORGEJO_URL its administrator's password (A5d). The swarm's services are here
+own_addresses() {
+  local name had=""
+  for name in DATABASE_URL NATS_URL VALKEY_URL OPENBAO_ADDR OPENBAO_TOKEN APICURIO_URL FORGEJO_URL; do
+    [ -z "${!name:-}" ] || had="$had, $name"
+    unset "$name"
+  done
+  [ -z "$had" ] || say "not used here, the swarm has its own: ${had#, } (from your shell)"
+}
+key_stays_here() { # a key goes to the secret store of this machine, wherever OPENBAO_ADDR points
+  local here='^(http://(localhost|127\.0\.0\.1):[0-9]+/?)?$'
+  [[ "${OPENBAO_ADDR:-}" =~ $here ]] || {
+    say "not used here, the swarm has its own: OPENBAO_ADDR (from your shell)"
+    unset OPENBAO_ADDR
+  }
+  unset OPENBAO_TOKEN # of that project, or 4.4's, which everybody knew
+}
 # is something listening on this machine's port?
 reach() { (exec 3<> "/dev/tcp/127.0.0.1/$1") 2> /dev/null; }
+
+disk_free() { # GB free where images and volumes go: on the fuller disk, where they are two
+  local root also="" one free least=""
+  root="$("$RUNTIME" info --format '{{.DockerRootDir}}' 2> /dev/null)"
+  [ -d "$root" ] || root=. # a Mac: inside the virtual machine; its disk file is here
+  # Docker 29 leaves the images to containerd, which has a root of its own when it is a
+  # service of the machine and not Docker's own
+  case "$("$RUNTIME" info --format '{{.DriverStatus}}' 2> /dev/null)" in
+    *io.containerd.snapshotter*)
+      if [ ! -d "$root/containerd/daemon" ]; then
+        also="$(ps -eo args 2> /dev/null | sed -n 's/^[^ ]*containerd .*--root[= ]\([^ ]*\).*/\1/p' | head -1)"
+        [ -n "$also" ] || also="$(sed -n "s/^root *= *[\"']\([^\"']*\)[\"'].*/\1/p" /etc/containerd/config.toml 2> /dev/null | head -1)"
+        also="${also:-/var/lib/containerd}"
+      fi ;;
+  esac
+  for one in "$root" "$also"; do
+    [ -n "$one" ] && [ -d "$one" ] || continue
+    free="$(df -Pk "$one" 2> /dev/null | awk 'NR == 2 { print int($4 / 1000000) }')"
+    [ -z "$free" ] || { [ -n "$least" ] && [ "$least" -le "$free" ]; } || least="$free"
+  done
+  echo "$least"
+}
 
 # Containers of this product, found by compose's own labels: a name can match a
 # stranger's container.
@@ -99,6 +139,7 @@ ollama_url() { # the model server as this machine reaches it (scripts/model_serv
   echo "${base:-http://localhost:11434}"
 }
 need_started() {
+  own_addresses > /dev/null
   [ -n "$RUNTIME" ] || die "neither podman nor docker found: make doctor"
   "$RUNTIME" info > /dev/null 2>&1 || die "$RUNTIME does not answer: make doctor"
   local name
@@ -111,12 +152,15 @@ need_started() {
 # active repository's settings; standard input is passed on.
 in_image() { # $1 = image, rest = command; IN_ENV = more -e / -v flags
   local image="$1"
+  local token=(--env-file "$SECRETS/openbao/agents.env") # reads the bot's lease (A5b)
+  # before the first `make start` of this version the store that runs is 4.4's, with 4.4's token
+  [ -s "${token[1]}" ] || token=(-e OPENBAO_TOKEN=dev-root)
   shift
   repo_env
   "$RUNTIME" run --rm -i --network deploy_swarm-internal --cap-drop ALL \
     --security-opt no-new-privileges=true \
     -e DATABASE_URL=postgres://postgres:dev@postgres:5432/swarm \
-    -e OPENBAO_ADDR=http://openbao:8200 -e OPENBAO_TOKEN=dev-root \
+    -e OPENBAO_ADDR=http://openbao:8200 "${token[@]}" \
     -e FORGEJO_URL=http://forgejo:3000 \
     -e "FORGEJO_OWNER=$(active_owner)" -e "FORGEJO_REPO=$(active_repo)" \
     ${REPO_ENV[@]+"${REPO_ENV[@]}"} ${IN_ENV[@]+"${IN_ENV[@]}"} "$image" "$@"
@@ -299,11 +343,14 @@ for nothing in repos_prepare repos_start repos_wait repos_line more_workers each
   eval "$nothing() { :; }"
 done
 worker_of() { echo "agent-$2"; }
-readers() { # what else reads the first repository's settings, started anew where it runs
+opt_ins() { # the engines and the chats that somebody turned on: anew where they run
   if running mini-engine; then logged engines make --no-print-directory engines; fi
   if running codex-engine; then logged codex make --no-print-directory codex-engine; fi
   # lane C: a chat's task names its repository
   if running chat-ingress; then logged chat compose "--profile chat up -d --no-deps chat-ingress"; fi
+}
+readers() { # what else reads the first repository's settings, started anew where it runs
+  opt_ins
   local role
   for role in backend frontend review triage; do # lane B: the agents of the api tier
     ! running "api-agent-$role" || { ./scripts/api_tier.sh renew || exit 1; break; }

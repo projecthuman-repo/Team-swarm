@@ -11,6 +11,7 @@ cd "$(dirname "$0")/.." || exit 1
 ME=api-tier
 # shellcheck source=scripts/product_lib.sh
 . scripts/product_lib.sh
+own_addresses
 FILE_API="-f deploy/compose.api-tier.yaml"
 AGENTS="api-agent-backend api-agent-frontend api-agent-review api-agent-triage"
 
