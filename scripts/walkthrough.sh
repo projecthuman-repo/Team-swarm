@@ -9,6 +9,8 @@
 #                                      cache of this machine's runtime first; asked for
 #                                      by name, because it does not ask back
 #   scripts/walkthrough.sh --no-wipe   with what is here (a trial: it proves less)
+#   … --more                           and then on (A6): a second repository of another stack, a
+#                                      pack of three prompts, a second model that reviews; hours
 #
 # FETCH_PROXY, FETCH_CA, FETCH_NETWORK of this shell are passed on, nothing else.
 # It makes its own sample repository and gives one small task; a run in which the
@@ -22,7 +24,7 @@ RUNTIME="${RUNTIME:-$(command -v podman || command -v docker || true)}"
 TASK_HOURS="${WALKTHROUGH_TASK_HOURS:-4}" # one task's time, waiting included
 case "${1:-}" in
   --wipe | --no-wipe) ;;
-  *) sed -n '8,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) sed -n '8,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
 [ -n "$RUNTIME" ] || { echo "walkthrough: no container runtime" >&2; exit 1; }
 commit="$(git rev-parse HEAD)"
@@ -233,4 +235,6 @@ cmp -s "$place/history" <(history) || fail "the tasks are not what they were"
 timed "$(line 9)" || fail "status after stop and start failed"
 grep -q "${task:0:8} .*merged" <<< "$out" || fail "status does not show the merged task"
 say "after stop and start: the same tasks and the same pull requests"
+# shellcheck source=scripts/walkthrough_more.sh
+[ "${2:-}" != --more ] || . "$here/scripts/walkthrough_more.sh"
 finish PASS

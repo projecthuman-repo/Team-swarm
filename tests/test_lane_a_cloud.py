@@ -71,6 +71,10 @@ esac
     def says(self, word):
         (self.stub / word).touch()
 
+    def make(self, *args, **env):  # as Machine's, with time for a busy machine
+        return subprocess.run(["make", "-s", *args], cwd=self.dir, env=self.env | env, text=True,
+                              capture_output=True, timeout=240)  # fmt: skip
+
     def cloud(self, *words, ok=True, **env):
         r = self.make("cloud-model", *words, **env)
         assert (r.returncode == 0) is ok, r.stdout + r.stderr

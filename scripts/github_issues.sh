@@ -39,7 +39,7 @@ key_stays_here
 bao() { # $1 = method, $2 = path below /v1/secret, rest = curl's words
   local method="$1" path="$2"
   shift 2
-  curl -sf --noproxy '*' -m 10 -X "$method" -H @<(printf 'X-Vault-Token: %s\n' "${OPENBAO_TOKEN:-$(./scripts/openbao_access.sh token root)}") \
+  curl -sf --noproxy '*' -m 10 -X "$method" -H @<(printf 'X-Vault-Token: %s\n' "${OPENBAO_TOKEN:-$(sed -n 's/^OPENBAO_TOKEN=//p' deploy/.secrets/openbao/root.env 2> /dev/null | grep . || echo dev-root)}") \
     "$@" "${OPENBAO_ADDR:-http://localhost:8200}/v1/secret/$path"
 }
 store() { # the token on standard input -> OpenBao

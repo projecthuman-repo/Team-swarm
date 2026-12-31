@@ -223,7 +223,7 @@ if [ "$(api "$root" GET "$repo/collaborators/$FORGEJO_BOT_USER/permission" 2> /d
 fi
 
 # --- 4. the bot's token in OpenBao ----------------------------------------------------------
-bao() { printf 'X-Vault-Token: %s\n' "${OPENBAO_TOKEN:-$(./scripts/openbao_access.sh token root)}"; }
+bao() { printf 'X-Vault-Token: %s\n' "${OPENBAO_TOKEN:-$(sed -n 's/^OPENBAO_TOKEN=//p' deploy/.secrets/openbao/root.env 2> /dev/null | grep . || echo dev-root)}"; }
 bot="$SECRETS/$FORGEJO_BOT_USER.token"
 if ! cmp -s <(curl -sf "$BAO" -H @<(bao) | jq -r '.data.data.token') "$bot"; then
   jq -Rnc '{data: {token: input}}' < "$bot" | curl -sSf -X POST "$BAO" -H @<(bao) -d @- > /dev/null

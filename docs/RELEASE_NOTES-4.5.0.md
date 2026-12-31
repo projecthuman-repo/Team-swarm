@@ -104,8 +104,11 @@ elsewhere.
 - **An agent can keep the checker busy** or fill its queue. That delays other pull
   requests; it merges nothing.
 - **Agents can read and write the swarm's database**, which holds the tasks and their texts, no key.
-- **In the local git server** a branch that is not `feature/*` is deleted with `git push --delete`; the
-  button on its page is refused, for you too, because the server does not say there who asks.
+- **In the local git server** a branch that is not `feature/*` is deleted with `git push --delete`, and a tag
+  is made and deleted with `git push`. The buttons on its pages are refused, for you too, because the
+  server does not say there who asks. A merge that also deletes the branch is done and says it failed.
+- **Do not let one of the swarm's pull requests merge by itself later** ("when checks succeed") with a
+  squash or a rebase: an agent could turn it to `main` before. Without those two the server refuses it.
 - On a processor one task is at the model at a time, and one task in a few takes an hour.
 - A rented machine that somebody restarts has lost the timer that stops it.
 - `make engine-lane` and `deploy/k8s/` serve one repository each.

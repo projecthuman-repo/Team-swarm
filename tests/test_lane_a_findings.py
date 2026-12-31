@@ -205,7 +205,7 @@ async def test_a4_an_interrupted_smoke_is_not_paid_for_again(pg):
         await pg.execute("INSERT INTO tasks(task_id, role, status, title, branch, payload, budget_tokens) VALUES($1, 'backend', $2, $3, 'feature/x', $4, 1)",
                          tid, status, title, b"x")  # fmt: skip
         await pg.execute(
-            "INSERT INTO escalations(task_id, spec, failing_diff, check_output) VALUES($1, '', '', '')",
+            "INSERT INTO escalations(task_id, reason, failing_diff, gate_output) VALUES($1, '', '', '')",
             tid,
         )
         rows[tid] = (title, status)
@@ -215,8 +215,12 @@ async def test_a4_an_interrupted_smoke_is_not_paid_for_again(pg):
         assert now == ("failed" if title == "smoke" and status != "done" else status)
 
 
-def test_a16_aider_opens_no_page():
-    assert sandbox.build_env()["AIDER_SHOW_MODEL_WARNINGS"] == "false"
+def test_a16_aider_opens_no_page_on_a_desktop():
+    """In a container there is none: `make agent` alone is on the user's machine."""
+    said = subprocess.run(
+        ["make", "-n", "agent"], cwd=ROOT, text=True, capture_output=True, check=True
+    ).stdout
+    assert "AIDER_SHOW_MODEL_WARNINGS=false" in said
 
 
 def test_a20_a_worker_that_stops_leaves_no_traceback(tmp_path):

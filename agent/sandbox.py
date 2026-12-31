@@ -1560,8 +1560,6 @@ def build_env() -> dict:
         **os.environ,
         "OLLAMA_API_BASE": OLLAMA_API_BASE,
         "GIT_TERMINAL_PROMPT": "0",
-        # on a machine with a desktop aider opens a page about a model it does not know, and waits
-        "AIDER_SHOW_MODEL_WARNINGS": "false",
     }
     if HEADROOM_ENABLED:
         # aider/litellm honor OPENAI_API_BASE for openai/<model> names;

@@ -109,7 +109,7 @@ row F4
   || todo "scripts/forgejo_provision.sh / make forgejo-provision do not exist"
 # the two probes of OWNER_STOP step 1; the token travels on standard input
 bot_header() {
-  printf 'X-Vault-Token: %s\n' "${OPENBAO_TOKEN:-$(./scripts/openbao_access.sh token root)}" \
+  printf 'X-Vault-Token: %s\n' "${OPENBAO_TOKEN:-$(sed -n 's/^OPENBAO_TOKEN=//p' deploy/.secrets/openbao/root.env 2> /dev/null | grep . || echo dev-root)}" \
     | local_curl -H @- "$BAO/v1/secret/data/swarm/forgejo" \
     | jq -er '"Authorization: token " + .data.data.token' 2>/dev/null
 }

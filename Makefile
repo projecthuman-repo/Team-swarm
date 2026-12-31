@@ -6,7 +6,9 @@
 FOR_CLOUD := $(filter cloud-model,$(MAKECMDGOALS))
 
 # Podman where both are installed; RUNTIME=docker, on the line or in the shell, is the other
-RUNTIME := $(or $(RUNTIME),$(shell command -v podman || command -v docker))
+ifeq ($(RUNTIME),)
+RUNTIME := $(shell command -v podman || command -v docker)
+endif
 # `python` of the developer's targets is the one `uv sync` made, unless a venv of your own is active
 ifeq ($(VIRTUAL_ENV)$(filter-out base,$(CONDA_DEFAULT_ENV)),)
 ifneq ($(wildcard .venv/bin/python),)
@@ -224,7 +226,7 @@ relay-cdc: ## CDC relay option: tail logical replication instead of polling
 # an agent on the host names the window under the same switch as one in a container
 ONE_WINDOW = OLLAMA_CONTEXT_LENGTH='$(if $(filter 1,$(MODEL_ONE_WINDOW)),$(OLLAMA_CONTEXT_LENGTH))'
 agent: ## run one agent worker on the host (AGENT_ROLE=backend|frontend|review|triage)
-	$(ONE_WINDOW) AGENT_ROLE=$(or $(ROLE),backend) python -m agent.agent_worker
+	AIDER_SHOW_MODEL_WARNINGS=false $(ONE_WINDOW) AGENT_ROLE=$(or $(ROLE),backend) python -m agent.agent_worker
 
 graph: ## LangGraph orchestration option (HIL=1 to pause before work)
 	$(ONE_WINDOW) AGENT_ROLE=$(or $(ROLE),backend) python -m agent.orchestrator_langgraph

@@ -85,7 +85,7 @@ image() {
     logged build-tunnel "$RUNTIME" build -f deploy/Containerfile.tunnel -t "$TUNNEL_TAG" . ${FETCH[@]+"${FETCH[@]}"}
   fi
 }
-public_key() { # for a machine that is made with it (scripts/cloud_model.sh): its file
+public_key() { # for a machine that `make cloud-model` makes with it: its file
   image
   key
   public > "$KEYS/key.pub" && [ -s "$KEYS/key.pub" ] && echo "$KEYS/key.pub"

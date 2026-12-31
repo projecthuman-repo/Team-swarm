@@ -139,7 +139,7 @@ ollama_url() { # the model server as this machine reaches it (scripts/model_serv
   echo "${base:-http://localhost:11434}"
 }
 need_started() {
-  own_addresses
+  own_addresses > /dev/null
   [ -n "$RUNTIME" ] || die "neither podman nor docker found: make doctor"
   "$RUNTIME" info > /dev/null 2>&1 || die "$RUNTIME does not answer: make doctor"
   local name
@@ -153,10 +153,8 @@ need_started() {
 in_image() { # $1 = image, rest = command; IN_ENV = more -e / -v flags
   local image="$1"
   local token=(--env-file "$SECRETS/openbao/agents.env") # reads the bot's lease (A5b)
-  if [ ! -s "${token[1]}" ]; then
-    [ ! -x scripts/openbao_access.sh ] || die "this version was not started here yet: make start"
-    token=(-e OPENBAO_TOKEN=) # a tree without a secret store
-  fi
+  # before the first `make start` of this version the store that runs is 4.4's, with 4.4's token
+  [ -s "${token[1]}" ] || token=(-e OPENBAO_TOKEN=dev-root)
   shift
   repo_env
   "$RUNTIME" run --rm -i --network deploy_swarm-internal --cap-drop ALL \
@@ -345,11 +343,14 @@ for nothing in repos_prepare repos_start repos_wait repos_line more_workers each
   eval "$nothing() { :; }"
 done
 worker_of() { echo "agent-$2"; }
-readers() { # what else reads the first repository's settings, started anew where it runs
+opt_ins() { # the engines and the chats that somebody turned on: anew where they run
   if running mini-engine; then logged engines make --no-print-directory engines; fi
   if running codex-engine; then logged codex make --no-print-directory codex-engine; fi
   # lane C: a chat's task names its repository
   if running chat-ingress; then logged chat compose "--profile chat up -d --no-deps chat-ingress"; fi
+}
+readers() { # what else reads the first repository's settings, started anew where it runs
+  opt_ins
   local role
   for role in backend frontend review triage; do # lane B: the agents of the api tier
     ! running "api-agent-$role" || { ./scripts/api_tier.sh renew || exit 1; break; }

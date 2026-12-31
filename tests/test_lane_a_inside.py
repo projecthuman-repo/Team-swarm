@@ -111,9 +111,8 @@ def test_one_wrong_name_keeps_the_others_from_being_half_done(place):
     (["--edit-format", "patch"], "*** Begin Patch\n*** Update File: a.py\n*** Move to: {}\n@@\n-A = 1\n+A = 2\n*** End Patch\n"),
 ])  # fmt: skip
 def test_the_other_ways_to_write_an_edit(place, formats, reply):
-    said, asked = place(
-        reply.format(WRONG), program=sandbox.AIDER_INSIDE, FORMATS=" ".join(formats)
-    )
+    edit = reply.format(WRONG)  # aider asks again once it has added a.py
+    said, asked = place(edit, edit, program=sandbox.AIDER_INSIDE, FORMATS=" ".join(formats))
     assert f"{WRONG} is not a file of this repository" in asked[-1], said
     assert (
         sorted(os.listdir(place.guide)) == ["AGENTS.md"]

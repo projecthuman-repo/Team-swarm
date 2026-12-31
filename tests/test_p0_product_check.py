@@ -29,7 +29,7 @@ EVIDENCE = (
 )  # fmt: skip
 OWNER_STOP = """1. #3: "Create a merge commit".
 2. #4 the same way.
-3. "Draft a new release", tag v4.4.0, docs/RELEASE_NOTES-4.4.0.md
+3. "Draft a new release", tag v4.5.0, docs/RELEASE_NOTES-4.5.0.md
 Then a GPU: make baseline PACK=team-swarm
 """
 
@@ -65,9 +65,9 @@ class Tree:
         named = "".join(f"make {c}\n" for c in COMMANDS)
         self.write("README.md", named)
         self.write("docs/USER_GUIDE.md", named)
-        self.write("CHANGELOG.md", "## 4.4.0\n")
-        self.write("docs/RELEASE_NOTES-4.4.0.md", "| proven | not proven |\n")
-        self.write("pyproject.toml", 'version = "4.4.0"\n')
+        self.write("CHANGELOG.md", "## 4.5.0\n")
+        self.write("docs/RELEASE_NOTES-4.5.0.md", "| proven | not proven |\n")
+        self.write("pyproject.toml", 'version = "4.5.0"\n')
         self.write("conventions/licensing.md", "| Forgejo runner | Zone A |\n")
         for day in ("2026-12-22", "2026-12-30"):
             self.write(f"eval/reports/smoke/{day}/baseline.json", '"latency_s": 1\n' * 10)
@@ -241,7 +241,7 @@ def test_a_result_of_code_that_was_never_committed_is_marked(tree):
 
 REMOVED = {  # what goes -> the row that opens
     "deploy/images.lock": "P4", "deploy/models.lock": "P4", "docs/USER_GUIDE.md": "P5",
-    "docs/TROUBLESHOOTING.md": "P5", "CHANGELOG.md": "P5", "docs/RELEASE_NOTES-4.4.0.md": "P5",
+    "docs/TROUBLESHOOTING.md": "P5", "CHANGELOG.md": "P5", "docs/RELEASE_NOTES-4.5.0.md": "P5",
     "eval/reports/smoke/2026-12-22/baseline.json": "P6", "scripts/walkthrough.sh": "P7",
     "docs/loop/walkthrough.log": "P7", "docs/loop/PRODUCT.md": "P0",
     "tests/test_p0_product_check.py": "P0",
@@ -250,9 +250,9 @@ CHANGED = [  # file, old, new, row
     ("Makefile", "doctor:\n\t@true\n", "", "P1"),
     ("Makefile", "product-check:\n\t@true\n", "", "P0"),
     ("conventions/licensing.md", "runner", "x", "P2"),
-    ("pyproject.toml", "4.4.0", "4.3.0", "P5"),
-    ("CHANGELOG.md", "4.4.0", "4.3.0", "P5"),
-    ("docs/RELEASE_NOTES-4.4.0.md", "not proven", "x", "P5"),
+    ("pyproject.toml", "4.5.0", "4.3.0", "P5"),
+    ("CHANGELOG.md", "4.5.0", "4.3.0", "P5"),
+    ("docs/RELEASE_NOTES-4.5.0.md", "not proven", "x", "P5"),
     ("README.md", "make results\n", "", "P5"),
     ("docs/USER_GUIDE.md", "make stop\n", "", "P5"),
     ("docs/loop/STATE.md", "**The product round is closed**", "", "P8"),

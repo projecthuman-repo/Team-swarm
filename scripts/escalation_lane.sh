@@ -37,8 +37,11 @@ ENV_DIR="${ESCALATION_ENV:-${TMPDIR:-/tmp}/escalation-env}"
 # secret store what this lane needs (A5b)
 unset DATABASE_URL NATS_URL VALKEY_URL OPENBAO_ADDR APICURIO_URL
 export FORGEJO_URL=http://localhost:3000
-OPENBAO_TOKEN="$(./scripts/openbao_access.sh token lane)"
-export OPENBAO_TOKEN
+unset OPENBAO_TOKEN
+if [ -x scripts/openbao_access.sh ]; then
+  OPENBAO_TOKEN="$(./scripts/openbao_access.sh token lane)"
+  export OPENBAO_TOKEN
+fi
 # what one call may cost and take, as deploy/.env says
 for name in ESCALATION_MAX_USD ESCALATION_CALL_TIMEOUT_S ESCALATION_MODEL ESCALATION_SECRET_NAME; do
   value="${!name:-$(./scripts/dotenv_value.sh "$name")}"

@@ -181,11 +181,20 @@ test runs GitHub's or a cloud's own command, and a machine that somebody restart
   `feature/*` goes; a person deletes another branch with `git push --delete`, where the name is known.
   Two exceptions lose nothing: `sync/…` and `settle/…` go once their commits are in `main` or
   `integration`, because `make sync` and Forgejo's own "delete after merge" need it.
-- Tags over the API ask no hook either: a rule of Forgejo's own (`tag_protections`) names the
-  administrator as the one who may. Its pattern `*` also holds for names with a slash.
+- Tags and git's notes are made and deleted with git alone, too. Forgejo's own rule for tags, which names
+  the administrator, is set as well; alone it does not hold: for a release that is changed, Forgejo makes
+  the tag without looking at the rule. A reader made one that way.
+- Who works for the bot opens no more than it does. The checker merges into `integration` and nowhere else:
+  the bot could turn its pull request to another branch while the checker waits for Forgejo. A job of
+  Forgejo's own pushes `feature/*` alone.
+- `main` takes what a `feature/*` has by way of `integration`. A human who lets a pull request merge "when
+  the checks succeed" lets the bot turn it to `main` first. A squashed merge can not be told from a human's
+  own work, so the release notes ask not to do that with the swarm's pull requests.
+- Every repository on the server gets this at `make start`, also one that is not served now: the bot may
+  still write there.
 - A branch rule for everything but `feature/*` was tried on paper and left: Forgejo compares names in
   lower case, so `Feature/x` would have been open, and nobody could have deleted a branch any more.
-- Tried on Forgejo 15.0.15 with the bot's own token, by git and by the API, 36 ways.
+- Tried on Forgejo 15.0.15 with the bot's own token, by git and by the API, 40 ways, and the reader's five.
 - `SWARM_BOT_BOUNDED=0` brings 4.4's rules back.
 
 ## LA-10 — aider writes only in its clone (A5c, 2026-12-30)

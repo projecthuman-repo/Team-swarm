@@ -185,7 +185,7 @@ forgejo_again() { # F4: a second provisioning run changes nothing
 
 forgejo_push() { # F4: the bot's token from OpenBao works, and may push feature/* but not main
   local bot work url=http://localhost:3000/swarm/sandbox-repo.git
-  bot="$(printf 'X-Vault-Token: %s\n' "${OPENBAO_TOKEN:-$(./scripts/openbao_access.sh token root)}" \
+  bot="$(printf 'X-Vault-Token: %s\n' "${OPENBAO_TOKEN:-$(sed -n 's/^OPENBAO_TOKEN=//p' deploy/.secrets/openbao/root.env 2> /dev/null | grep . || echo dev-root)}" \
     | curl -sSf -H @- http://localhost:8200/v1/secret/data/swarm/forgejo | jq -r '"Authorization: token " + .data.data.token')"
   [ "$(curl -s -o /dev/null -w '%{http_code}' -H @- http://localhost:3000/api/v1/user <<< "$bot")" = 200 ] || fail "/user is not 200"
   curl -sSf -H @- http://localhost:3000/api/v1/repos/swarm/sandbox-repo <<< "$bot" \

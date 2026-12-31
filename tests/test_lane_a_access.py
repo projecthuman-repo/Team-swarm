@@ -202,10 +202,20 @@ def test_agents_openbao_takes_the_developers_token(tmp_path):
 
 
 def test_nothing_falls_back_to_the_token_everybody_knows():
-    """Only where a store was started by hand, or is a check's own."""
+    """Only where no token was made: a store somebody started by hand, or a check's own."""
     allowed = {"scripts/openbao_access.sh", "scripts/lane_d_proofs.sh", "scripts/conformance.py",
-               "scripts/lane_a_proofs.sh", "scripts/bootstrap.sh", "scripts/product_lib.sh"}  # fmt: skip
+               "scripts/lane_a_proofs.sh", "agent/openbao.py"}  # fmt: skip
     for name in subprocess.run(["git", "ls-files", "scripts", "Makefile", "mk", "agent", "ingest"], cwd=ROOT,
                                text=True, capture_output=True, check=True).stdout.split():  # fmt: skip
-        if name not in allowed | {"agent/openbao.py"} and not name.endswith((".gz", ".png")):
-            assert "dev-root" not in open(f"{ROOT}/{name}", errors="replace").read(), name
+        if name in allowed or name.endswith((".gz", ".png")):
+            continue
+        for line in open(f"{ROOT}/{name}", errors="replace"):
+            # what names 4.4's token to refuse it, or for 4.4's store that still runs
+            fine = (
+                "!= dev-root ] || unset",
+                '[ -s "${token[1]}" ] || token=(-e OPENBAO_TOKEN=dev-root)',
+            )
+            if "dev-root" in line and not any(x in line for x in fine):
+                assert re.search(
+                    r"openbao/root\.env 2> /dev/null \| grep \. \|\| echo dev-root", line
+                ), (name, line)

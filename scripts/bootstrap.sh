@@ -15,7 +15,7 @@ DRY_RUN=0
 DATABASE_URL="${DATABASE_URL:-postgres://postgres:dev@localhost:5432/swarm}"
 OPENBAO_ADDR="${OPENBAO_ADDR:-http://localhost:8200}"
 [ "${OPENBAO_TOKEN:-}" != dev-root ] || unset OPENBAO_TOKEN # of 4.4
-OPENBAO_TOKEN="${OPENBAO_TOKEN:-$(./scripts/openbao_access.sh token root)}"
+OPENBAO_TOKEN="${OPENBAO_TOKEN:-$(sed -n 's/^OPENBAO_TOKEN=//p' deploy/.secrets/openbao/root.env 2> /dev/null | grep . || echo dev-root)}"
 APICURIO_URL="${APICURIO_URL:-http://localhost:8081}"
 RUNTIME="${RUNTIME:-$(command -v podman || command -v docker || true)}"
 
@@ -114,7 +114,7 @@ UPDATE tasks SET status = 'failed', updated_at = now(),
 E
 fi
 
-if [ "$OPENBAO_TOKEN" = "$(./scripts/openbao_access.sh token root)" ] && [ -s deploy/.secrets/openbao/root.env ]; then
+if [ "$OPENBAO_TOKEN" = "$(sed -n 's/^OPENBAO_TOKEN=//p' deploy/.secrets/openbao/root.env 2> /dev/null | grep . || echo dev-root)" ] && [ -s deploy/.secrets/openbao/root.env ]; then
   echo "==> who may read what in OpenBao"
   OPENBAO_TOKEN="$OPENBAO_TOKEN" ./scripts/openbao_access.sh apply
 fi
