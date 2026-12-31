@@ -51,12 +51,13 @@ x-agent-base: &agent-base
     context: ..
     dockerfile: deploy/Containerfile.agent
   profiles: [swarm]
+  # OPENBAO_TOKEN: it reads the bot's lease and no other secret (A5b)
+  env_file: &agent-token [{ path: .secrets/openbao/agents.env, required: false }]
   environment: &agent-env
     NATS_URL: nats://nats:4222
     DATABASE_URL: postgres://postgres:dev@postgres:5432/swarm
     VALKEY_URL: valkey://valkey:6379
     OPENBAO_ADDR: http://openbao:8200
-    OPENBAO_TOKEN: dev-root
     OLLAMA_API_BASE: http://ollama:11434
     # the same server as an OpenAI-compatible one, for AIDER_MODEL=openai/… (vLLM; A2)
     OPENAI_API_BASE: http://ollama:11434/v1
@@ -122,6 +123,7 @@ x-agent-base: &agent-base
     # — gate
     MAX_REPAIR_CYCLES: "${MAX_REPAIR_CYCLES:-2}"
     REPAIR_NOOP_FALLBACK: "${REPAIR_NOOP_FALLBACK:-1}"
+    AIDER_PATHS_INSIDE: "${AIDER_PATHS_INSIDE:-1}"
     SWARM_CHECKS_PROFILE: "${SWARM_CHECKS_PROFILE:-1}"
     PROTECT_TESTS: "${PROTECT_TESTS:-1}"
     REPRO_ENFORCE: "${REPRO_ENFORCE:-1}"
@@ -234,7 +236,10 @@ services:
 
   openbao:
     image: openbao/openbao:2.5.0@sha256:d24890f589bc57658a43c18faab2afc4fbedaadad3806d5a638e1adaed2dff8d
-    command: "server -dev -dev-root-token-id=dev-root -dev-listen-address=0.0.0.0:8200"
+    command: "server -dev -dev-listen-address=0.0.0.0:8200"
+    # A5b: its root token is random and stays here and on this machine; `make up` makes it
+    # (scripts/openbao_access.sh). Without the file the server makes one that nobody knows
+    env_file: [{ path: .secrets/openbao/server.env, required: false }]
     environment:
       BAO_ADDR: http://127.0.0.1:8200
     networks: [swarm-internal]
@@ -316,10 +321,10 @@ services:
       dockerfile: deploy/Containerfile.ingest # headroom-ai lives here (L0.2)
     profiles: [chat]
     command: ["python", "-m", "ingest.chat_ingress"]
+    env_file: [{ path: .secrets/openbao/chat.env, required: false }]
     environment:
       DATABASE_URL: postgres://postgres:dev@postgres:5432/swarm
       OPENBAO_ADDR: http://openbao:8200
-      OPENBAO_TOKEN: dev-root
       # for `make ingest-container`: the active repository, as the agents
       FORGEJO_URL: http://forgejo:3000
       FORGEJO_OWNER: "${FORGEJO_OWNER:-swarm}"
@@ -570,6 +575,7 @@ services:
         AGENT_IMAGE: ${AGENT_IMAGE:-swarm-agent:dev}
     profiles: [engines]
     init: true # as the agents
+    env_file: *agent-token
     environment:
       <<: *agent-env
       AGENT_ROLE: backend
@@ -591,6 +597,7 @@ services:
       dockerfile: deploy/Containerfile.codex
     profiles: [codex]
     init: true # as the agents
+    env_file: *agent-token
     environment:
       <<: *agent-env
       AGENT_ROLE: backend

@@ -16,7 +16,7 @@ What each command did is in `deploy/.local/logs/`. A command that fails names it
 |---|---|---|
 | `… is installed but does not answer` | the container runtime is not running, or your user may not use it | start Docker; on Linux `sudo usermod -aG docker $USER`, then log in again |
 | `the swarm of another checkout uses this machine` | two directories of the swarm would share containers and data | go back to that directory, or remove its containers from there: `./scripts/services.sh down`, then `docker compose -f deploy/compose.yaml --profile '*' down`. The data stays |
-| `ports in use by another program` | the swarm needs 3000, 2222, 4222, 5432, 6379, 8081, 8200, 8222, 8333 and 11434 on this machine | find it with `lsof -i :<port>` and stop it. 2222 is only for git over SSH: where it is taken, `make start` takes the next free port by itself (`FORGEJO_SSH_PORT` in `deploy/.env`). For 11434 see the next row |
+| `ports in use by another program` | the swarm needs 3000, 2222, 4222, 5432, 6379, 8081, 8200, 8222, 8333 and 11434 on this machine | find it with `sudo lsof -i :<port>` and stop it. 2222 is only for git over SSH: where it is taken, `make start` takes the next free port by itself (`FORGEJO_SSH_PORT` in `deploy/.env`). For 11434 see the next row |
 | `an Ollama runs on this machine, but containers cannot reach it` | on Linux it listens on the loopback only | stop it, or do what `make doctor` prints: let it listen on the address of the container bridge |
 | `disk: … needed` | images and models are large | `make disk-usage` shows what containers take; `make clean` removes stopped containers and what nothing uses, of other projects too, and keeps the swarm's data |
 | `memory: … needed` | the model on the processor needs 7 to 8 GB, the rest about 3 | on a Mac give Docker Desktop more (Settings, Resources), or run the model elsewhere: `MODEL_SERVER` |
@@ -27,18 +27,23 @@ What each command did is in `deploy/.local/logs/`. A command that fails names it
 | `the image … does not build` | mostly a download that broke off | the end of the log is shown; `make start` again goes on where it stopped |
 | `no model server answers` | the model server did not start, or with `MODEL_SERVER=host` your Ollama is not running | start your Ollama; else read `docker logs deploy-ollama-1` |
 | `DIFFERENT MODEL` | the download is not the model that was proven here | it is used all the same; what the documents say of the model's work was not measured with it |
+| `Podman and Docker are both here, and Podman is taken` | every command takes Podman where both are; the swarm was tried with Docker | `export RUNTIME=docker` in the shell you work in |
+| `not used here, the swarm has its own: DATABASE_URL …` | your shell has the address of a project of yours; the swarm's data does not go there | nothing |
+| `does not let the tunnel in` | the machine with the model has not got the swarm's key, or shows another host key than before | the line it prints goes into `~/.ssh/authorized_keys` there ([guide](MODELS.md#a-model-on-another-machine)) |
+| the disk of a codespace is too small | most of the 32 or 64 GB are the codespace's own image | take a machine type with a larger disk when you make the codespace. `docker system df` shows what the swarm uses; `/tmp` there is a second disk, empty after every stop |
 | `FETCH_PROXY has a user or a password in it` | it would show in process lists | use a proxy that asks for none |
 
 ## `make add-repo`
 
 | You see | Why | Do |
 |---|---|---|
-| `cannot clone … without a credential` | the repository is private; the swarm asks for no password | clone it yourself, then `make add-repo SRC=<that path>` |
+| `cannot read … with this machine's own git or gh login` | the repository is private and this machine has no login that may read it, or the address is wrong; git's own reason stands beside it | `gh auth login`, or clone it yourself and give the path |
+| `belongs to another user` | git reads a checkout of somebody else only when you allow it | the `git config` it prints, then again |
 | `is a shallow clone` | its history is cut off | the `git fetch --unshallow` it prints, then again |
 | `no checks were found` | no test and no linter in a form it knows; without checks everything would pass | write `.swarm/checks.toml` ([format](../conventions/checks-profile.md)), commit it, again |
 | `task(s) on … have not ended` | a task runs on the repository that is active when an agent takes it | wait; `make status` shows them |
 | `is a copy of something else` | another repository of the same name was added before | `make add-repo SRC=… NAME=<another name>` |
-| `the copy stays as it is` | a copy does not follow your checkout | for today's commit give a new `NAME=` |
+| `the copy stays as it is` | a copy does not follow your checkout | `make sync REPO=<name>` brings your new commits in |
 | `the swarm starts from RED` | your checks fail on your code as it is, in the image that was built | read the lines below it. Repair and commit, or correct the profile, then add it under another `NAME=` |
 | `RED`, and the output says a tool or a library is missing | the image has what your lock files name, and Debian's basics | name more under `[toolchain]` in the profile: `uv_groups`, `uv_extras`, `apt` |
 | `RED`, `Permission denied` for a script of yours | `/tmp`, where the checks work, allows no programs of its own | `SANDBOX_TMPFS_SIZE=4g,exec` in `deploy/.env`, then `make start` |
@@ -48,6 +53,7 @@ What each command did is in `deploy/.local/logs/`. A command that fails names it
 | You see | Why | Do |
 |---|---|---|
 | `has no label …` from `make task` | `LABELS` takes labels the repository has | make the label in Forgejo, or put `Bug:` or `[swarm-tests-change]` in the title |
+| `tunnel … is down` in `make status` | the machine with the model does not answer; no task is taken and none is lost | start it, or `make start MODEL_SERVER=container` for the model here |
 | `waits for the model` | one task at a time is at the model | nothing. It costs the task no time |
 | a task is at work for an hour | on a processor the model writes some 3 tokens a second, and it thinks before it answers | wait, or give smaller tasks |
 | `to be retried` | an attempt was given back: a time limit, a stop, a service that was away | nothing; the reason is on the next line |

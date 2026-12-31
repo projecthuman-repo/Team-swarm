@@ -10,6 +10,10 @@ round P1/P2): run in the agent image, the admin's token on standard input.
                                       change what a task may do exist
     forgejo_admin.py label <name> <what it does>
                                       one more label (`make api-tier`)
+    forgejo_admin.py bounds <1 | 0> [all]
+                                      1: only the administrator makes and deletes tags, over
+                                      the API too, which asks no hook (lane A, A5a); 0: as 4.4;
+                                      all: in every repository of the owner
     forgejo_admin.py on               only the checker and a human merge into
                                       `integration`, and only with the status of the
                                       local check and an approval; the workflow,
@@ -122,6 +126,27 @@ def label(api: Api, name: str, what: str) -> None:  # lane B: `make api-tier`'s 
     changed(f"the label {name}")
 
 
+def bounds(api: Api, wanted: str, everywhere: bool = False) -> None:
+    """The bot's token makes and deletes no tag. Branches are the hooks' (deploy/forgejo/)."""
+    me, places = api("GET", "/user")["login"], [REPO]
+    if everywhere:
+        places, page = [], 1
+        while found := api("GET", f"/repos/search?limit=50&page={page}&private=true")["data"]:
+            places += [f"/repos/{r['full_name']}" for r in found
+                       if r["owner"]["login"].lower() == OWNER.lower()]  # fmt: skip
+            page += 1
+    for place in places:
+        path = f"{place}/tag_protections"
+        ours = [r["id"] for r in api("GET", path) or []
+                if r["name_pattern"] == "*" and r["whitelist_usernames"] == [me]]  # fmt: skip
+        if wanted != "0" and not ours:
+            api("POST", path, json={"name_pattern": "*", "whitelist_usernames": [me]})
+            changed(f"only {me} makes and deletes tags in {place.removeprefix('/repos/')}")
+        for one in ours if wanted == "0" else []:
+            api("DELETE", f"{path}/{one}")
+            changed(f"whoever may write makes and deletes tags in {place.removeprefix('/repos/')}")
+
+
 def rule(api: Api, wanted: dict, what: str) -> None:
     now = api("GET", RULE)
 
@@ -218,6 +243,8 @@ def main(argv: list[str]) -> int:
             access(api)
         case ["label", name, what]:
             label(api, name, what)
+        case ["bounds", wanted, *rest]:
+            bounds(api, wanted, rest == ["all"])
         case ["on"]:
             on(api)
         case ["off", *rest]:

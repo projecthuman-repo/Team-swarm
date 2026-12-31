@@ -24,7 +24,41 @@ while read -r _ new ref; do
         exit 1
       fi ;;
   esac
-  case "${GITEA_PUSHER_NAME:-}" in "@BOT@" | swarm-checker) ;; *) continue ;; esac
+  # A human's merge into main can be one that they allowed for something else: whoever may
+  # write turns a pull request to another branch. So what a feature/* has goes into main by
+  # way of integration, where it was checked (lane A, A5a)
+  if [ "@BOUNDED@" = 1 ] && [ "$ref" = refs/heads/main ]; then
+    case "$new" in
+      *[!0]*)
+        while read -r tip name; do
+          [ -n "$tip" ] || continue
+          git merge-base --is-ancestor "$tip" refs/heads/main 2> /dev/null \
+            || git merge-base --is-ancestor "$tip" refs/heads/integration 2> /dev/null || {
+            echo "swarm: ${name#refs/heads/} is not in integration: merge it there, then integration into main" >&2
+            exit 1
+          }
+        done <<< "$(git for-each-ref --merged "$new" --format='%(objectname) %(refname)' refs/heads/feature/)" ;;
+    esac
+  fi
+  case "${GITEA_PUSHER_NAME:-}" in "@BOT@" | swarm-checker | forgejo-actions | gitea-actions) ;; *) continue ;; esac
+  # The bot's token opens its own branches and nothing else (lane A, A5a): no other branch, no
+  # tag. What it merges into integration comes by here too; the branch's rule asks for the
+  # checks and refuses a push. The checker merges there and nowhere else, or the bot could turn
+  # a pull request to another branch while it does; and a job that Forgejo runs for a feature/*
+  # has no more rights than who pushed that. SWARM_BOT_BOUNDED=0 in deploy/.env: as in 4.4
+  if [ "@BOUNDED@" = 1 ]; then
+    case "$GITEA_PUSHER_NAME $ref" in
+      *" refs/heads/integration" | *" refs/heads/main") ;; # judged by the rule, and below
+      "swarm-checker "*)
+        echo "swarm: swarm-checker merges into integration and nowhere else, not into $ref" >&2
+        exit 1 ;;
+      *" refs/heads/feature/"*) ;;
+      *)
+        echo "swarm: $GITEA_PUSHER_NAME pushes only branches feature/*, not $ref" >&2
+        exit 1 ;;
+    esac
+  fi
+  case "$GITEA_PUSHER_NAME" in forgejo-actions | gitea-actions) continue ;; esac
   case "$ref" in
     refs/heads/main | refs/heads/sync | refs/heads/sync/* | refs/heads/settle | refs/heads/settle/*)
       echo "swarm: ${ref#refs/heads/} is a human's to change, $GITEA_PUSHER_NAME is not allowed to push or merge there" >&2

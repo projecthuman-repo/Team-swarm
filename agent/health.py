@@ -84,8 +84,14 @@ async def serve_health(worker_id: str, role: str, pool=None) -> None:
         port=port,
         log_level="warning",
     )
+    server = uvicorn.Server(config)
+    serving = asyncio.ensure_future(server.serve())
     try:
-        await uvicorn.Server(config).serve()
+        await asyncio.shield(serving)
+    except asyncio.CancelledError:  # the worker stops: let it close, or it logs a traceback
+        server.should_exit = True
+        await asyncio.wait([serving], timeout=3)
+        raise
     finally:
         if refresher is not None:
             refresher.cancel()

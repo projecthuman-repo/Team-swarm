@@ -35,7 +35,7 @@ trap 'rm -rf "$CFG_DIR"' EXIT
 if command -v nats >/dev/null 2>&1; then
   NATS=(nats -s "$NATS_URL")
 else
-  RUNTIME="$(command -v podman || command -v docker)"
+  RUNTIME="${RUNTIME:-$(command -v podman || command -v docker)}"
   # host network so the container can reach the compose-published port;
   # mount the config dir so --config files are visible inside.
   NATS=("$RUNTIME" run --rm --network=host -v "$CFG_DIR:$CFG_DIR:ro" \

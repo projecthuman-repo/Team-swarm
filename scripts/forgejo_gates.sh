@@ -7,6 +7,8 @@
 #                               takes only what the checker found green and merges
 #   SWARM_LOCAL_CI=0            none of them: pull requests wait, armed, for the
 #                               status `gates` from a runner elsewhere, as before
+# `forgejo_gates.sh bounds`: what the server refuses the bot, in every repository it has, also
+# one that is not served now, or not any more (A5a); `make start` runs it.
 # Idempotent. The runner's secret and the checker's token go from deploy/.secrets/
 # into a volume each, on standard input; no agent, and not OpenBao, which the agents
 # can read, ever holds them.
@@ -18,6 +20,32 @@ ME=forgejo-gates
 . scripts/product_lib.sh
 umask 077
 need_started
+bounded=1 # A5a: the bot's token opens feature/* and nothing else
+[ "$(chosen SWARM_BOT_BOUNDED)" != 0 ] || bounded=0
+install_hook() { # $1 = its name on the server, $2 = the file here, $3 = what it does
+  local wanted
+  wanted="$(sed "s/@BOT@/$(chosen FORGEJO_BOT_USER | grep . || echo swarm-bot)/; s/@BOUNDED@/$bounded/" "$2")"
+  if [ "$("$RUNTIME" exec -u git "$forgejo" cat "$1" 2> /dev/null || true)" != "$wanted" ]; then
+    # shellcheck disable=SC2016 # expanded inside the container
+    "$RUNTIME" exec -i -u git "$forgejo" sh -c 'cat > "$1.new" && chmod 755 "$1.new" && mv "$1.new" "$1"' \
+      _ "$1" <<< "$wanted"
+    echo "changed: the server refuses the bot $3"
+  fi
+}
+install_bounds() { # $1 = a repository's directory on the server
+  # lane C: a human promotes to main, whoever checks the pull requests
+  install_hook "$1/hooks/pre-receive.d/swarm-human" deploy/forgejo/pre-receive-swarm-human.sh "a push or a merge into main"
+  install_hook "$1/hooks/reference-transaction" deploy/forgejo/reference-transaction-swarm-human.sh "another branch in the place of main or integration"
+}
+if [ "${1:-}" = bounds ]; then
+  forgejo="$(service forgejo)" owner="$(active_owner)"
+  # shellcheck disable=SC2016 # expanded inside the container
+  while IFS= read -r one; do
+    case "$one" in "" | *.wiki.git) ;; *) install_bounds "$one" < /dev/null ;; esac
+  done <<< "$("$RUNTIME" exec -u git "$forgejo" sh -c 'ls -1d "/data/git/repositories/$1/"*.git 2> /dev/null' _ "$(tr '[:upper:]' '[:lower:]' <<< "$owner")")"
+  admin bounds "$bounded" all
+  exit
+fi
 # lane C: run by hand, it sees to every repository; with FORGEJO_REPO set, to that one
 if [ -z "${FORGEJO_REPO:-}" ]; then
   each_gate || die "the local check of a further repository failed: $LOGS"
@@ -32,19 +60,8 @@ forgejo="$(service forgejo)"
 [ -s "$SECRETS/swarm-admin.token" ] || die "no administrator's token in $SECRETS: make start"
 SERVICES="${p}actions-runner ${p}gate-checker ${p}gate-sandbox"
 
-install_hook() { # $1 = its name on the server, $2 = the file here, $3 = what it does
-  local wanted
-  wanted="$(sed "s/@BOT@/$(chosen FORGEJO_BOT_USER | grep . || echo swarm-bot)/" "$2")"
-  if [ "$("$RUNTIME" exec -u git "$forgejo" cat "$1" 2> /dev/null || true)" != "$wanted" ]; then
-    # shellcheck disable=SC2016 # expanded inside the container
-    "$RUNTIME" exec -i -u git "$forgejo" sh -c 'cat > "$1.new" && chmod 755 "$1.new" && mv "$1.new" "$1"' \
-      _ "$1" <<< "$wanted"
-    echo "changed: the server refuses the bot $3"
-  fi
-}
-# lane C: a human promotes to main, whoever checks the pull requests
-install_hook "$hooks/swarm-human" deploy/forgejo/pre-receive-swarm-human.sh "a push or a merge into main"
-install_hook "${hooks%/*}/reference-transaction" deploy/forgejo/reference-transaction-swarm-human.sh "another branch in the place of main or integration"
+install_bounds "${hooks%/hooks/*}"
+admin bounds "$bounded"
 services_for "$repo" || die "a service that the checks of $repo name does not run" # lane D
 
 if [ "$(chosen SWARM_LOCAL_CI)" = 0 ]; then

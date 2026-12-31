@@ -67,10 +67,11 @@ async def test_after_a_no_op_repair_the_next_one_differs(aider):
     aider.play([{"write": RED, "commit": "red"}, {}, {"write": SLUG}])
     task, result = await run()
     first, repair, fallback = aider.argv()
-    assert first[0] == repair[0] == "--yes-always"  # aider as it always is
+    # aider as it always is, and only in its clone (A5c, phc-fit)
+    assert first[:3] == repair[:3] == ["-P", sandbox.AIDER_INSIDE, "--yes-always"]
     assert fallback[:5] == ["-P", sandbox.AIDER_NOOP, "--editor-edit-format", "editor-whole",
                             "--yes-always"]  # fmt: skip
-    assert fallback[4:-1] == repair[:-1]  # the rest of the command is the same
+    assert fallback[4:-1] == repair[2:-1]  # the rest of the command is the same
     assert sandbox.NOOP_NOTE in fallback[-1] and sandbox.NOOP_NOTE not in first[-1] + repair[-1]
     assert result.repair_cycles == 2 and task.branch in aider.branches()
 

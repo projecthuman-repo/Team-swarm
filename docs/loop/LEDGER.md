@@ -718,3 +718,14 @@ where it went) or `generated` (the file stays, with a header saying so).
 | `scripts/forgejo_setup.sh` (at most 40 pages of labels) | extended | D-113 |
 | `eval/reports/smoke/2026-12-30/`, `eval/reports/smoke/2026-12-30b/`, `eval/reports/smoke/side-by-side.md`, `docs/loop/lane-q13.tsv` | generated (new) | P6, D-112, D-114 |
 | `docs/loop/close-4.4.0.txt`, `docs/loop/lane-a/{CHARTER,STATE,HANDOFF}.md` | generated (new) | P8 |
+
+## The PHC-fit round, 4.5.0
+
+What changed against 4.4, file by file, with the switch that restores each new default:
+
+- [lane A](lane-a/LEDGER.md) — lead: models, another machine, the cloud, security, integration: 22 rows
+- [lane B](lane-b/LEDGER.md) — packs, hosted engines and routes: 62 rows
+- [lane C](lane-c/LEDGER.md) — repositories, GitHub, extending: 56 rows
+- [lane D](lane-d/LEDGER.md) — stacks, services, Forgejo 15, Kubernetes: 68 rows
+
+Where each lane stands: [A](lane-a/STATE.md), [B](lane-b/STATE.md), [C](lane-c/STATE.md), [D](lane-d/STATE.md), [G](lane-g/STATE.md).

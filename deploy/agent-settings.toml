@@ -229,6 +229,12 @@ group = "gate"
 help = "1 = after a repair that changed no file the next one differs: the prompt says so, and aider skips a listing equal to its file (P3); 0 = the same command again, as before"
 
 [[setting]]
+name = "AIDER_PATHS_INSIDE"
+default = "1"
+group = "gate"
+help = "1 = aider edits only files of its clone: a path outside it, or in its .git, is refused in words the model reads, and the guidance is shown by its name alone (A5c); 0 = as before"
+
+[[setting]]
 name = "SWARM_CHECKS_PROFILE"
 default = "1"
 group = "gate"

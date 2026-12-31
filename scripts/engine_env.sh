@@ -25,7 +25,10 @@ engine_env() {
   while IFS= read -r name; do
     if [ -z "${!name+set}" ] && in_env_file "$name"; then export "$name=$(env_value "$name")"; fi
   done < <(engine_settings)
-  export FORGEJO_URL="${FORGEJO_URL:-http://localhost:3000}"
+  own_addresses
+  OPENBAO_TOKEN="$(./scripts/openbao_access.sh token engine)" # not the store's own (A5b)
+  export OPENBAO_TOKEN
+  export FORGEJO_URL=http://localhost:3000
   OLLAMA_API_BASE="$(ollama_url)" # for the swarm's own reviewers, when a switch asks for them
   export OLLAMA_API_BASE
   # this machine's own ports are never asked for through a proxy

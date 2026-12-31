@@ -1,5 +1,20 @@
 LANE-A: OPEN
 
+**Where the open rows stand** (2026-12-31T17:25Z). A0 to A2 and A4 are committed on
+`feature/phc-fit`; the rest is work in progress, pushed to `feature/phc-fit-wip` at least once an
+hour, and gets one commit a row on `feature/phc-fit`.
+
+| row | started | state |
+|---|---|---|
+| A3 machines in the cloud | yes | code, guide and 64 tests are there; reworked after a first reader, a second one is reading it |
+| A5 integrate | yes | lanes B, C, D and G merged and on `feature/phc-fit`; version 4.5.0, README, guide, changelog, release notes and lane G's findings written, not committed; the conformance run is not recorded |
+| A5a the server bounds the bot | yes | code and tests are there, tried on a Forgejo 15.0.15 of its own; repaired after a reader; not proven on the running swarm yet |
+| A5b an agent reads only what it needs | yes | code and tests are there, tried on an OpenBao 2.5.0 of its own; repaired after a reader; not proven on the running swarm yet |
+| A5c the engine writes only in its clone | yes | code and tests are there, with aider's own program; repaired after a reader |
+| A5d no address from the user's shell | yes | code and tests are there; repaired after a reader |
+| A6 record on the final code | no | comes after A5a to A5d |
+| A7 close | no | |
+
 # Lane A — handoff
 
 Release 4.4.0 is closed (`../HANDOFF.md` has this machine's traps). The round runs on

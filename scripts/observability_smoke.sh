@@ -8,7 +8,7 @@
 # OBS_SMOKE_TIMEOUT_S (default 300).
 set -uo pipefail
 cd "$(dirname "$0")/.."
-RUNTIME="$(command -v podman || command -v docker || true)"
+RUNTIME="${RUNTIME:-$(command -v podman || command -v docker || true)}"
 TIMEOUT="${OBS_SMOKE_TIMEOUT_S:-300}"
 PROM="${PROMETHEUS_URL:-http://localhost:9090}"
 JAEGER="${JAEGER_URL:-http://localhost:16686}"

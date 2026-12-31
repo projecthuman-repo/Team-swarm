@@ -40,7 +40,7 @@ MODEL="maxwell1500/ornith-9b:Q4_K_M"
 OLLAMA="${OLLAMA_API_BASE:-http://localhost:11434}"
 FORGEJO="${FORGEJO_URL:-http://localhost:3000}"
 BAO="${OPENBAO_ADDR:-http://localhost:8200}"
-RUNTIME="$(command -v podman || command -v docker || true)"
+RUNTIME="${RUNTIME:-$(command -v podman || command -v docker || true)}"
 
 # the probes, the rows and `judge` / `proved`: scripts/finish_lib.sh
 BLOCKED="$LOOP/blocked.tsv"
@@ -109,7 +109,7 @@ row F4
   || todo "scripts/forgejo_provision.sh / make forgejo-provision do not exist"
 # the two probes of OWNER_STOP step 1; the token travels on standard input
 bot_header() {
-  printf 'X-Vault-Token: %s\n' "${OPENBAO_TOKEN:-dev-root}" \
+  printf 'X-Vault-Token: %s\n' "${OPENBAO_TOKEN:-$(./scripts/openbao_access.sh token root)}" \
     | local_curl -H @- "$BAO/v1/secret/data/swarm/forgejo" \
     | jq -er '"Authorization: token " + .data.data.token' 2>/dev/null
 }

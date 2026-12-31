@@ -460,7 +460,7 @@ Tier A: dev server + `make bootstrap` seeds placeholder paths — replace:
 # asks for the token: paste it and press Enter; it reaches no command line and no history
 read -rs BOT_TOKEN && printf '{"data":{"token":"%s"}}' "$BOT_TOKEN" \
   | curl -X POST http://localhost:8200/v1/secret/data/swarm/forgejo \
-      -H @<(printf 'X-Vault-Token: %s\n' "${OPENBAO_TOKEN:-dev-root}") -d @-
+      -H @<(printf 'X-Vault-Token: %s\n' "$(./scripts/openbao_access.sh token root)") -d @-
 ```
 
 Tier B: once OpenBao is initialised and unsealed (§14),

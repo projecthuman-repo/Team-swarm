@@ -18,7 +18,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 here="$(pwd -P)"
-RUNTIME="$(command -v podman || command -v docker || true)"
+RUNTIME="${RUNTIME:-$(command -v podman || command -v docker || true)}"
 TASK_HOURS="${WALKTHROUGH_TASK_HOURS:-4}" # one task's time, waiting included
 case "${1:-}" in
   --wipe | --no-wipe) ;;
@@ -31,7 +31,7 @@ place="$(mktemp -d)" # outside the checkout: the product, the sample and the tas
 exec > >(tee docs/loop/walkthrough.log) 2>&1
 say() { echo "== $*"; }
 fail() { echo "!! $*"; finish FAIL; }
-secrets() { find "$place/swarm/deploy/.secrets" -type f ! -name '*.pub' -exec sed 's/^[A-Z][A-Z_]*=//' {} + 2> /dev/null | grep -E '.{8,}'; }
+secrets() { find "$place/swarm/deploy/.secrets" -type f ! -name '*.pub' -exec sed '/^-----/d; s/^[A-Z][A-Z_]*=//' {} + 2> /dev/null | grep -E '.{8,}'; }
 finish() {
   local verdict="$1"
   sync

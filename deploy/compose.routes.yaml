@@ -6,10 +6,10 @@
 # deploy/.env; without one, every hosted route stays off.
 services:
   litellm:
+    env_file: [{ path: .secrets/openbao/gateway.env, required: false }] # reads hosted-* (A5b)
     environment:
       HOSTED_ROUTES: "1"
       HOSTED_ROUTE_CAPS: "${HOSTED_ROUTE_CAPS:-}" # anthropic=5,openai=2.50: US dollars, in all
       OPENBAO_ADDR: http://openbao:8200
-      OPENBAO_TOKEN: dev-root
       # not DATABASE_URL: with that name LiteLLM would make its own tables there
       ROUTES_LEDGER_URL: postgres://postgres:dev@postgres:5432/swarm

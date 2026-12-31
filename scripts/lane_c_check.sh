@@ -93,9 +93,10 @@ there "$LOOP/CHARTER.md" "$LOOP/STATE.md" "$LOOP/JOURNAL.md" "$LOOP/HANDOFF.md" 
 target lane-c-check
 ! grep -q 'overriding recipe' <<< "$(make -n lane-c-check 2>&1)" || todo "a target of mk/ takes one of the Makefile's away"
 # a value this checkout's bring-up made is in no page and no log of the lane
-for f in deploy/.secrets/*; do
-  [ -s "$f" ] || continue
-  ! git grep -qF -f <(grep -E '.{8,}' "$f") -- docs conventions 2> /dev/null || todo "a committed page holds a value of $f"
+for f in deploy/.secrets/* deploy/.secrets/*/*; do
+  case "$f" in *.pub) continue ;; esac
+  [ -f "$f" ] && [ -s "$f" ] || continue
+  ! git grep -qF -f <(sed '/^-----/d; s/^[A-Z][A-Z_]*=//' "$f" | grep -E '.{8,}') -- docs conventions 2> /dev/null || todo "a committed page holds a value of $f"
 done
 shown "C0 tests"
 close_row

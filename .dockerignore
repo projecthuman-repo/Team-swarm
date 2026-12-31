@@ -12,6 +12,7 @@ eval/
 docs/
 tests/
 deploy/headroom-assets/
+deploy/.secrets/
 relay/dist/
 .cache
 # the finish loop's own tooling (docs/loop/FINISH.md)

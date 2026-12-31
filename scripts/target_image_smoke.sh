@@ -5,7 +5,7 @@
 # task passes fast, types and full inside it with no network.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-RUNTIME="$(command -v podman || command -v docker || true)"
+RUNTIME="${RUNTIME:-$(command -v podman || command -v docker || true)}"
 [ -n "$RUNTIME" ] || { echo "target-smoke: neither podman nor docker found" >&2; exit 1; }
 TAG="${TARGET_SMOKE_IMAGE:-swarm-target-ts-fixture:check}"
 

@@ -17,6 +17,7 @@ case "$what" in list) ME=repos ;; first) ME="${2:-swarm}" ;; *) ME=remove-repo ;
 given="${FORGEJO_REPO:-}"
 # shellcheck source=scripts/product_lib.sh
 . scripts/product_lib.sh
+own_addresses
 
 list() {
   local name mark place work state commit from only=""

@@ -5,7 +5,7 @@
 # As root in there: the image's own user cannot enter a checkout closed to others.
 if ! command -v jq > /dev/null 2>&1; then
   jq() {
-    "$(command -v podman || command -v docker)" run --rm -i --network none --user 0 \
+    "${RUNTIME:-$(command -v podman || command -v docker)}" run --rm -i --network none --user 0 \
       -v "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)/proto:/app/proto:ro" \
       swarm-agent:dev jq "$@"
   }

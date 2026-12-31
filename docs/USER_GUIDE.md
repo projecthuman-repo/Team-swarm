@@ -7,7 +7,7 @@ You need a container runtime with compose (Docker, or Podman), `git`, `make`, `b
 and `curl`; about 38 GB of free disk the first time (19 GB with an Ollama of your own);
 12 GB of memory for containers when the model runs on the processor, 8 GB when it runs
 on a GPU or in an Ollama of your own. What has been run where is in the
-[release notes](RELEASE_NOTES-4.4.0.md).
+[release notes](RELEASE_NOTES-4.5.0.md).
 
 ## The whole path
 
@@ -59,12 +59,13 @@ It is safe to repeat: a second run changes nothing. What it decides goes into
 Forgejo is at <http://localhost:3000>, user `swarm-admin`, password in
 `deploy/.secrets/swarm-admin.password`. What each step printed is in `deploy/.local/logs/`.
 
-### `make add-repo SRC=<a checkout, or a public URL> [NAME=]`
+### `make add-repo SRC=<a checkout, or an address> [NAME=]`
 
-Copies the repository into the local Forgejo and makes it the one the swarm works on.
+Copies the repository into the local Forgejo, for the swarm to work on.
 Your checkout is only read. It takes the last commit of what you have checked out;
-uncommitted changes stay with you, and it says so. No password is asked for: clone a
-private repository yourself and give its path.
+uncommitted changes stay with you, and it says so. An address may be that of a private
+repository: this machine's own `git` or `gh` login reads it, and no password is asked for
+or stored ([GitHub](GITHUB.md)).
 
 Two files appear on the copy's branch `integration`, not in your checkout:
 
@@ -83,9 +84,10 @@ runs your checks once and says plainly **GREEN** or **RED**, and where. From red
 task will be red: repair it first, commit, and add the repository again under another
 `NAME=`.
 
-One repository is active at a time. Running the command again switches; the earlier copy
-stays. It refuses to switch while tasks are under way or a pull request is being checked. A copy stays as it was made: what
-you commit in your checkout later is not in it, a new `NAME=` takes today's commit.
+Each repository you add is served beside those that are there, with an image and a check of
+its own; the first one takes the sample's place. `make repos` lists them, `REPO=` in the other
+commands names one ([several repositories](REPOSITORIES.md)). A copy stays as it was made until
+`make sync` brings your new commits in.
 
 ### `make task TITLE="…" [BODY=<file>] [ROLE=backend] [LABELS="…"]`
 
@@ -239,18 +241,29 @@ Asked for from outside: Docker Hub, `ghcr.io`, `gcr.io`, `data.forgejo.org` (ima
 
 ## A hosted model as a last resort
 
-Off, and to be left off in 4.4.0: it fails on nearly every answer, and 4.5.0 repairs it. For tasks with `[swarm-hard]` in the title that
-stay red, a separate worker on the host can ask a hosted model. It needs a key of yours
-in the secret store and `ROUTE_API_FALLBACK=1`; your code then leaves the machine. In 4.4.0
-every agent's container could read that key, too
-([release notes](RELEASE_NOTES-4.4.0.md#known-in-440-fixed-in-450)). See "Claude escalation" in the
-[runbook](RUNBOOK.md).
+Off. For tasks with `[swarm-hard]` in the title that stay red, a separate worker on the host can
+ask a hosted model for a repair. It needs a key of yours in the secret store and
+`ROUTE_API_FALLBACK=1`; your code then leaves the machine. One call may cost
+`ESCALATION_MAX_USD=1` US dollar at most and take `ESCALATION_CALL_TIMEOUT_S=900` seconds. No agent's
+container can read the key. See "Claude escalation" in the [runbook](RUNBOOK.md); for the Claude
+Code or Codex you installed, and for a provider's model with a cap, see
+[hosted engines](HOSTED_ENGINES.md).
+
+## Beyond one task
+
+- [Packs](PACKS.md): a file of prompts, one pull request after the other.
+- [GitHub](GITHUB.md): new commits in, merged work out as a pull request, issues as tasks.
+- [Models](MODELS.md) and [a machine in the cloud](CLOUD.md) for a bigger one.
+- [Stacks](STACKS.md): what your repository is checked with, beside and against.
+- [Extending](EXTENDING.md): a piece of your own.
 
 ## Removing everything
 
 ```bash
+./scripts/services.sh down                                           # databases the checks used
 make stop
 docker compose -f deploy/compose.yaml --profile '*' down --volumes   # tasks, repositories, models
+docker volume ls -q | grep '^deploy_' | xargs docker volume rm         # of further repositories, if any
 docker network rm swarm-host                                         # if there is one
 docker image prune --all                                             # every unused image
 docker builder prune --all                                           # the build cache, of other projects too
@@ -259,5 +272,5 @@ docker builder prune --all                                           # the build
 Then delete this directory. In your own checkouts only the branch `swarm-integration` is
 left: `git branch -D swarm-integration`.
 
-More: [troubleshooting](TROUBLESHOOTING.md) · [what is proven](RELEASE_NOTES-4.4.0.md) ·
+More: [troubleshooting](TROUBLESHOOTING.md) · [what is proven](RELEASE_NOTES-4.5.0.md) ·
 [for operators](RUNBOOK.md).

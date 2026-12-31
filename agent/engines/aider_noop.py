@@ -7,6 +7,7 @@ same file above one that is not; aider's own get_edits does the rest. Run by pat
 with aider's own interpreter (agent/sandbox.py, noop_fallback_cmd).
 """
 
+import os
 import sys
 
 
@@ -49,6 +50,14 @@ def drop_unchanged_listings(coder_class) -> None:
 
 
 if __name__ == "__main__":
+    if os.environ.get("AIDER_PATHS_INSIDE", "1") != "0":  # A5c, as in every other run
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from aider_inside import stay_inside
+
+        sys.path.pop(0)
+        from aider.coders.base_coder import Coder
+
+        stay_inside(Coder)
     from aider.coders.wholefile_coder import WholeFileCoder
     from aider.main import main
 

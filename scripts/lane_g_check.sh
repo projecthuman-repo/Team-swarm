@@ -76,9 +76,10 @@ says "$LOOP/STATE.md" '^- start: 20[0-9-]+T[0-9:]+Z, [0-9]+ processors' || todo 
 need "doctor says this machine's disk is too small" 'missing  disk: [0-9]+ GB free, about 38 needed'
 # no key and none of this checkout's generated secrets in a committed page
 ! git grep -qE 'sk-ant-[A-Za-z0-9]' -- docs conventions eval || todo "a committed page holds something like a Claude key"
-for f in deploy/.secrets/*; do
-  [ -s "$f" ] || continue
-  ! git grep -qFf <(grep -E '.{8,}' "$f") -- docs conventions || todo "a committed page holds a value of $f"
+for f in deploy/.secrets/* deploy/.secrets/*/*; do
+  case "$f" in *.pub) continue ;; esac
+  [ -f "$f" ] && [ -s "$f" ] || continue
+  ! git grep -qFf <(sed '/^-----/d; s/^[A-Z][A-Z_]*=//' "$f" | grep -E '.{8,}') -- docs conventions || todo "a committed page holds a value of $f"
 done
 ! over "$(sum ' USD$')" 40 || todo "$(sum ' USD$') USD spent, 40 allowed"
 ! over "$(sum ' login runs?$')" 10 || todo "$(sum ' login runs?$') login runs, 10 allowed"

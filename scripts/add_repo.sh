@@ -22,6 +22,7 @@ ME=add-repo
 # shellcheck source=scripts/product_lib.sh
 . scripts/product_lib.sh
 [ -n "${SRC:-}" ] || die "usage: make add-repo SRC=<a checkout, or an address> [NAME=<name>]"
+own_addresses
 need_started
 mkdir -p "$LOGS" "$LOCAL/repos"
 work="$(mktemp -d)"
@@ -29,7 +30,7 @@ again="" # lane C: the note that it was taken out goes back where this does not 
 # lane B: no prompt of a pack is released while the repository changes, and however this ends
 # the pack runner goes on, with the repository deploy/.env names then
 trap 'rm -rf "${work:?}"; [ -z "$again" ] || : > "$again"; env -u FORGEJO_REPO -u FORGEJO_OWNER ./scripts/pack.sh runner' EXIT
-export GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1
+export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="" SSH_ASKPASS="" GIT_LFS_SKIP_SMUDGE=1
 git() { command git -c core.hooksPath=/dev/null "$@"; } # lane C: no hook of this machine's or shell's
 
 # --- 1. the source -------------------------------------------------------------------
@@ -47,6 +48,9 @@ case "$kind $SRC" in
   *)
     [ -d "$SRC" ] || die "SRC=$SRC: no such directory"
     from="$(cd "$SRC" && pwd -P)"
+    case "$(LC_ALL=C git -C "$from" rev-parse 2>&1)" in
+      *"dubious ownership"*) die "$from belongs to another user, and git reads it only when you say so, for both of these: for d in '$from' '$from/.git'; do git config --global --add safe.directory \"\$d\"; done" ;;
+    esac
     prefix="$(git -C "$from" rev-parse --show-prefix 2> /dev/null)" || die "$from is not a git repository: git init, commit, and run this again"
     [ -z "$prefix" ] || die "$from is inside a repository: SRC=$(git -C "$from" rev-parse --show-toplevel)"
     git -C "$from" rev-parse -q --verify HEAD > /dev/null || die "$from has no commit yet"

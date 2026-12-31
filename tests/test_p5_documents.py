@@ -10,7 +10,7 @@ import tomllib
 import pytest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-VERSION = "4.4.0"
+VERSION = "4.5.0"
 GUIDE = "docs/USER_GUIDE.md"
 TROUBLE = "docs/TROUBLESHOOTING.md"
 NOTES = f"docs/RELEASE_NOTES-{VERSION}.md"
@@ -97,16 +97,16 @@ def test_the_version_is_the_same_everywhere():
 
 def test_the_changelog_goes_back_to_4_1():
     found = re.findall(r"^## ([\d.]+)", read("CHANGELOG.md"), re.M)
-    assert found == ["4.4.0", "4.3.0", "4.2.0", "4.1.1", "4.1"]
+    assert found == ["4.5.0", "4.4.0", "4.3.0", "4.2.0", "4.1.1", "4.1"]
 
 
 def sources():
     """What may read a setting: not a document, a test or a comment of .env.example."""
     listed = subprocess.run(
-        ["git", "ls-files", "agent", "ingest", "scripts", "relay/*.ts", "deploy", "Makefile"],
+        ["git", "ls-files", "agent", "ingest", "scripts", "relay/*.ts", "deploy", "Makefile", "mk"],
         cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()  # fmt: skip
     return "\n".join(
-        read(p) for p in listed if p.endswith((".py", ".sh", ".ts", ".yaml", "Makefile"))
+        read(p) for p in listed if p.endswith((".py", ".sh", ".ts", ".yaml", ".mk", "Makefile"))
     )
 
 
@@ -118,7 +118,8 @@ def test_every_setting_named_is_read_somewhere(name):
     assert len(named) >= 8, named
     tree = sources()
     for setting in named:
-        how = rf"\$[({{]?!?{setting}\b|environ[^\n]*[\"']{setting}[\"']|process\.env\.{setting}\b"
+        how = rf"chosen {setting}\b|\$[({{]?!?{setting}\b|environ[^\n]*[\"']{setting}[\"']|"
+        how += rf"process\.env\.{setting}\b"
         assert re.search(how, tree), f"{name} names {setting}, which nothing reads"
 
 

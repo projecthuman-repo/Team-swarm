@@ -50,7 +50,9 @@ pack-status: ## where every pack stands [PACK=<name>]
 	@./scripts/pack.sh status
 
 # `make down` takes the containers of the full compose file; the runner is in a file of its own
+ifeq ($(FOR_CLOUD),)
 down: pack-runner-gone
+endif
 .PHONY: pack-runner-gone
 pack-runner-gone:
 	-@./scripts/pack.sh runner-gone

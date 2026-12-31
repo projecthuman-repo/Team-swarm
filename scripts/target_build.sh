@@ -24,9 +24,7 @@ if [ "${1:-}" = --if-older ]; then
   have="$(layers "$tag")" base="$(layers "$AGENT_TAG")"
   case "$have" in "$base"*) exit 0 ;; esac
 fi
-where="$("$RUNTIME" info --format '{{.DockerRootDir}}' 2> /dev/null || true)"
-[ -d "$where" ] || where=. # Docker Desktop: inside its virtual machine (as scripts/doctor.sh)
-free="$(df -Pk "$where" 2> /dev/null | awk 'NR == 2 { print int($4 / 1000000) }' || true)"
+free="$(disk_free || true)"
 [ "${free:-9}" -ge 5 ] || die "only $free GB of disk are free, 5 are needed: make disk-usage, make clean"
 work="$(mktemp -d)"
 trap 'rm -rf "${work:?}"' EXIT

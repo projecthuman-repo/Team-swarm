@@ -18,5 +18,19 @@ model-use: ## NAME=<name in make models> is this machine's choice [ROLE=architec
 model-qualify: ## the ten small tasks once on NAME=, beside the same on the model in use [TASKS=<the first n>]
 	@TYPED='$(call typed-of,NAME TASKS)' ./scripts/models.sh qualify
 
+# --- A3: machines in the cloud for bigger models (docs/CLOUD.md) --------------------------------
+# up, status and down are its words here, and nothing else (FOR_CLOUD, in the Makefile)
+.PHONY: cloud-model
+cloud-model: ## a machine for a model this one cannot hold, within limits you set: up MODEL= CLOUD=machine|codespace|<yours>, status, down
+	@MODEL_TYPED="$$MODEL" ./scripts/cloud_model.sh $(filter-out cloud-model,$(MAKECMDGOALS))
+ifneq ($(FOR_CLOUD),)
+ifneq ($(filter-out cloud-model up status down,$(MAKECMDGOALS)),)
+$(error make cloud-model up, status or down, and nothing else on that line)
+endif
+.PHONY: up status down
+up status down: cloud-model
+	@:
+endif
+
 release-check: ## every lane's check, make product-check and make finish-check; last line RELEASE-CHECK: READY | OPEN <n>
 	@./scripts/release_check.sh

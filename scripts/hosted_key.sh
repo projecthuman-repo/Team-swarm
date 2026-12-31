@@ -35,8 +35,9 @@ case "$key" in
   *[[:space:]]*) die "that is no key: it has a space in it. Nothing was stored." ;;
 esac
 
+key_stays_here
 BAO="${OPENBAO_ADDR:-http://localhost:8200}/v1/secret/data/swarm/hosted-$PROVIDER"
-bao() { printf 'X-Vault-Token: %s\n' "${OPENBAO_TOKEN:-dev-root}"; }
+bao() { printf 'X-Vault-Token: %s\n' "${OPENBAO_TOKEN:-$(./scripts/openbao_access.sh token root)}"; }
 # printf is the shell's own: the key reaches jq and curl on standard input only
 printf '%s\n' "$key" | jq -Rnc '{data: {api_key: input}}' \
   | curl -sSf --noproxy '*' -X POST "$BAO" -H @<(bao) -H "Content-Type: application/json" -d @- > /dev/null \

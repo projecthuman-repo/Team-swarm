@@ -169,7 +169,7 @@ writing() {
     engine_env
     FORGEJO_OWNER="$(active_owner)" FORGEJO_REPO="$(active_repo)" FORGEJO_BASE_BRANCH="$(base_branch)"
     export FORGEJO_OWNER FORGEJO_REPO FORGEJO_BASE_BRANCH
-    export DATABASE_URL="${DATABASE_URL:-postgres://postgres:dev@localhost:5432/swarm}"
+    export DATABASE_URL=postgres://postgres:dev@localhost:5432/swarm
     if [ -z "$where" ]; then
       # without its links: one could lead out of the copy
       (umask 077 && mkdir "$TMP/checkout" && repo_files "$TMP/checkout") || die "REPO=$REPO cannot be copied"

@@ -13,6 +13,7 @@
 words=()
 { while IFS= read -r -d '' word; do words+=("$word"); done < "/proc/$PPID/cmdline"; } 2> /dev/null \
   || read -r -a words <<< "$(ps -o args= -p "$PPID")"
+asks="${words[0]:-}"
 set -- "${words[@]:1}"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -35,7 +36,47 @@ case " ${1:-} ${2:-} " in
       esac
     done ;;
 esac
+# Over the API a branch goes and is renamed without a word of who asked, and the bot may ask
+# (lane A, A5a). So there only a feature/* goes, or becomes another feature/*. Whoever may
+# delete others does it with git, `git push --delete`, where pre-receive knows the name
+own=1
+if [ "@BOUNDED@" = 1 ]; then
+  case " ${1:-} ${2:-} " in
+    " branch -m " | " branch -M ")
+      for word in "${@:3}"; do
+        case "$word" in feature/* | -*) ;; *) own="" ;; esac
+      done
+      case "${3:-}" in main | integration) own=1 ;; esac ;; # they are refused below
+    " receive-pack "*) ;;
+    *) case "$asks" in *git-receive-pack) ;; *) own="deletes" ;; esac ;;
+  esac
+fi
+[ -n "$own" ] || { echo "swarm: only a branch feature/* is renamed here, and to feature/*" >&2; exit 1; }
 while read -r _ new ref; do
+  case "$own $ref" in
+    # A tag, and git's notes: Forgejo makes one for a changed release, whoever asks, and looks
+    # at its own rule for tags only when the release is new. A mirror's fetch may
+    "deletes refs/tags/"* | "deletes refs/notes/"*)
+      case "${1:-}" in
+        fetch | remote) ;;
+        *)
+          echo "swarm: $ref is made and deleted with git (git push), not here" >&2
+          exit 1 ;;
+      esac ;;
+    "deletes refs/heads/feature/"* | "deletes refs/heads/sync/main" | "deletes refs/heads/sync/integration") ;;
+    "deletes refs/heads/"*)
+      case "$new ${ref#refs/heads/}" in
+        *[!0]*" "*) ;;
+        *" settle/"*) # what a human settled goes when it is merged, and nothing is lost then
+          git merge-base --is-ancestor "$ref" refs/heads/main || git merge-base --is-ancestor "$ref" refs/heads/integration || {
+            echo "swarm: ${ref#refs/heads/} stays until its commits are in main or integration" >&2
+            exit 1
+          } ;;
+        *)
+          echo "swarm: ${ref#refs/heads/} is deleted with git (git push --delete), not here" >&2
+          exit 1 ;;
+      esac ;;
+  esac
   case "$ref" in
     refs/heads/main | refs/heads/integration)
       case "$new" in
