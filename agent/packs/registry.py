@@ -86,7 +86,7 @@ _CHANGES = re.compile(r"(?:^|/)(?:change-?log|release[-_ ]?notes)(?:[-_.]?v?\d[^
 _LOG = re.compile(
     r"(?:^|/)(?:(?:change-?log|release[-_ ]?notes|releases?[-_ ]?v?\d)[^/]*"
     r"|changes|history|news|releases)(?:\.\w+$|/)", re.I)  # fmt: skip
-_PACK = re.compile(r"^\s{0,3}pack(?:_id)?\s*:", re.M)
+_PACK = re.compile(r"^\s{0,3}pack(?:_id)?\s*:|^#\s[^\n]*\b(?:prompt|swarm|build)\s+pack\b", re.M | re.I)
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _YEAR = re.compile(r"(?:19|20)\d\d(?:[-_]\D.*)?$")
 _ADR_NAME = re.compile(r"^(?:(adr)[-_ ]?)?0*((?:(?:19|20)\d\d-)?\d{1,5})(?:[-_ .](.*))?$", re.I)

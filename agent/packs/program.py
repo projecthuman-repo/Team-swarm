@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import replace
 
-from . import again, leftover, migrations
+from . import again, known, leftover, migrations
 from .acceptance import ids_in
 from .model import Named, Pack, id_key
 from .registry import OVER, SETTINGS, Repository, Rule, is_decision, own_of, words
@@ -24,14 +24,20 @@ def in_order(packs: list[Pack]) -> list[Pack]:
 
 def check(packs: list[Pack], repository: Repository | None, every: bool = False) -> None:
     """Problems go to the pack they are in. The packs come in the program's order. With `every`,
-    as the commands ask for it, a note names each registry that gave way to a text elsewhere."""
+    as the commands ask for it, a note names each registry that gave way to a text elsewhere, and
+    each document that a pack in one of the forms here leans on and nobody has."""
     readable = [p for p in packs if p.form not in ("", "design tool")]
+    for pack in readable:
+        known.bind(pack, repository)
     _numbers(readable)
     _depends(readable)
     _ids(readable, repository)
     _gates(readable)
     _migrations(readable, repository)
+    absent: set[str] = set()
     for pack in readable:
+        if every or pack.form == known.WRITTEN:
+            known.look(pack, readable, repository, absent)
         leftover.look(pack, repository)
         again.look(pack)
         if repository:
@@ -75,16 +81,16 @@ def _ids(packs: list[Pack], repository: Repository | None) -> None:
                 key = id_key(name)
                 if key in assigned:
                     other, at, _ = assigned[key]
-                    pack.problem(line, f"{name} is already assigned by {other.path}:{at}")
+                    _say(pack, line, f"{name} is already assigned by {other.path}:{at}")
                     continue
                 if repository and (rule := repository.rule(name)):
                     where = f"{repository.name}: {rule.path}:{rule.line}"
                     said = f" “{rule.title}”" if rule.title else ""
                     ours = words(title)
                     if ours and not _own(ours, rule, kind is pack.invariants):
-                        pack.problem(line, f"{name} is taken in {where}{said}" if said else
-                                     f"{name} exists in {where}, and no title there says "
-                                     "whether it is this pack's")  # fmt: skip
+                        _say(pack, line, f"{name} is taken in {where}{said}" if said else
+                             f"{name} exists in {where}, and no title there says "
+                             "whether it is this pack's")  # fmt: skip
                     elif ours != words(rule.title):  # it has run already, or it is another's
                         pack.note(line, f"{name} exists in {where}{said}: that is what binds")
                 assigned[key] = (pack, line, title)
@@ -95,26 +101,35 @@ def _ids(packs: list[Pack], repository: Repository | None) -> None:
                                     if (name := own_of(path)[0])}  # fmt: skip
         for name, (_, line) in pack.adrs.items():
             if id_key(name) not in used:
-                pack.problem(line, f"{name} is assigned and no prompt uses it")
-        _resolve(pack, assigned, repository)
+                _say(pack, line, f"{name} is assigned and no prompt uses it")
+        _resolve(pack, {*assigned, *known.series(packs, pack).ids}, repository)
 
 
-def _resolve(pack: Pack, assigned: dict[str, tuple[Pack, int, str]],
-             repository: Repository | None) -> None:  # fmt: skip
+def _say(pack: Pack, line: int, message: str) -> None:
+    """A problem of a pack in one of the forms here; of one that somebody wrote before there
+    were any, a problem with STRICT=1 only."""
+    (pack.doubt if pack.form == known.WRITTEN else pack.problem)(line, message)
+
+
+def _resolve(pack: Pack, assigned: set[str], repository: Repository | None) -> None:
     seen: set[tuple[str, int]] = set()
     noted: set[str] = set()
+    lost: set[str] = set()  # without STRICT=1 an ID that is known nowhere is said once
     named = [(c, "constraint ") for p in pack.prompts for c in p.constraints]
-    for i, line in enumerate(pack.lines, 1):
-        named += [(Named(name, i), "") for name in ids_in(line) if name.startswith(CHECKED)]
+    if pack.form == known.WRITTEN:
+        named += [(one, "") for one in known.everywhere(pack, repository)]
+    else:
+        for i, line in enumerate(pack.lines, 1):
+            named += [(Named(name, i), "") for name in ids_in(line) if name.startswith(CHECKED)]
     for constraint, what in named:
         key = id_key(constraint.name)
-        if (constraint.name, constraint.line) in seen:
+        if (constraint.name, constraint.line) in seen or key in lost:
             continue
         seen.add((constraint.name, constraint.line))
         rule = repository.rule(constraint.name) if repository else None
         if rule and rule.unread and what:
             better = " and ".join(rule.unread[:3])
-            pack.problem(constraint.line, f"{what}{constraint.name}: {better} comes first and is "
+            _say(pack, constraint.line, f"{what}{constraint.name}: {better} comes first and is "
                          f"not understood, and {rule.path}:{rule.line} would bind instead. Write "
                          f"`- {constraint.name}: …` there, or name the registry in "
                          f"{SETTINGS}")  # fmt: skip
@@ -123,7 +138,7 @@ def _resolve(pack: Pack, assigned: dict[str, tuple[Pack, int, str]],
             here = all(at.rpartition(":")[0] == rule.path for at in rule.also)
             instead = f"or name the registry in {SETTINGS}" if not here else (
                 "or let no line that only speaks of the rule begin with the ID")  # fmt: skip
-            pack.problem(constraint.line, f"{what}{constraint.name} is defined in "
+            _say(pack, constraint.line, f"{what}{constraint.name} is defined in "
                          f"{len(rule.also) + 1} places: {places}. Which one binds? Give the other "
                          f"a number of its own, {instead}")  # fmt: skip
         if rule and what and key not in noted:
@@ -133,12 +148,20 @@ def _resolve(pack: Pack, assigned: dict[str, tuple[Pack, int, str]],
             continue
         if repository is None:
             if what:
-                pack.problem(constraint.line, f"{constraint.name}: no repository to look it up in")
-        else:
-            holds = ", ".join(repository.holding(constraint.name)[:3])
+                lost |= set() if pack.strict else {key}
+                pack.doubt(constraint.line, f"{constraint.name}: no repository to look it up in")
+            continue
+        holds = ", ".join(repository.holding(constraint.name)[:3])
+        holds = f"; not read as a definition: {holds}" if holds else ""
+        if pack.strict:
             pack.problem(constraint.line, f"{what}{constraint.name} resolves to nothing: neither "
-                         f"{repository.name} defines it nor a pack up to this one"
-                         + (f"; not read as a definition: {holds}" if holds else ""))  # fmt: skip
+                         f"{repository.name} defines it nor a pack up to this one{holds}")  # fmt: skip
+            continue
+        lost.add(key)
+        pack.undefined.append(constraint.name)
+        pack.note(constraint.line, f"{constraint.name} resolves to nothing: neither "
+                  f"{repository.name} defines it nor a pack up to this one{holds}. The task says "
+                  "so to the model, which is not to make up what it means")  # fmt: skip
 
 
 def _note(pack: Pack, constraint: Named, rule: Rule) -> None:
@@ -179,13 +202,13 @@ def _gates(packs: list[Pack]) -> None:
         if missing:
             first = min((g.line for g in own), default=pack.prompts[0].line if pack.prompts else 0)
             left = ", ".join(f"{name} ({before[name].path})" for name in missing)
-            pack.problem(first, f"the gate list only grows, and this pack leaves out {left}")
+            _say(pack, first, f"the gate list only grows, and this pack leaves out {left}")
         for gate in own:
             before.setdefault(gate.name, pack)
         if pack.gates:
             listed = {g.name for g in pack.gates}
             for gate in (g for p in pack.prompts for g in p.gates if g.name not in listed):
-                pack.problem(gate.line, f"gate {gate.name} is not in the header's list")
+                _say(pack, gate.line, f"gate {gate.name} is not in the header's list")
 
 
 def _migrations(packs: list[Pack], repository: Repository | None) -> None:
@@ -215,14 +238,14 @@ def _migrations(packs: list[Pack], repository: Repository | None) -> None:
                 other, holder, at = taken[m.place, m.number]
                 if other.name != m.name:
                     holds = f"{other.file} ({holder.path}:{at})"
-                    pack.problem(line, f"migration number {_shown(m.number)} is taken by {holds}")
+                    _say(pack, line, f"migration number {_shown(m.number)} is taken by {holds}")
                 continue
             if in_repo and repository:
-                pack.problem(line, f"migration number {_shown(m.number)} is taken by "
+                _say(pack, line, f"migration number {_shown(m.number)} is taken by "
                                    f"{m.place}{min(in_repo.values())} in "
                                    f"{repository.name}")  # fmt: skip
             elif m.number < last:
-                pack.problem(line, f"migration {m.file} comes after number "
+                _say(pack, line, f"migration {m.file} comes after number "
                                    f"{_shown(last)}: migrations rise")  # fmt: skip
             taken[m.place, m.number] = (m, pack, line)
             top[m.place] = max(top.get(m.place, m.number), m.number)
@@ -256,9 +279,9 @@ def _named_migrations(pack: Pack, there: dict) -> tuple[Told, Told]:
     listed: Told = []
     for entry in pack.migrations:
         if re.fullmatch(r"\d+\s*(?:-|–|\.\.+|…|to|bis)\s*\d+", entry.name):
-            pack.problem(entry.line, f"`{entry.name}` is a range: write every number out")
+            _say(pack, entry.line, f"`{entry.name}` is a range: write every number out")
         elif (m := migrations.named(entry.name)) is None:
-            pack.problem(entry.line, f"`{entry.name}` is no migration (a number, or 0007_name.sql)")
+            _say(pack, entry.line, f"`{entry.name}` is no migration (a number, or 0007_name.sql)")
         elif m.place:
             listed.append((_in_app(m, places), entry.line))
         else:
@@ -276,7 +299,7 @@ def _placed(pack: Pack, m: migrations.Migration, line: int, places: list[str],
     if not same and len(places) > 1:
         near = [p for p in places if any(p in text for i, text in lines if abs(i - line) < 20)]
         if len(near) != 1:
-            pack.problem(line, f"which directory is migration {m.file} in: "
+            _say(pack, line, f"which directory is migration {m.file} in: "
                                f"{' or '.join(places[:5])}?")  # fmt: skip
             return []
         places = near

@@ -15,6 +15,8 @@ ID = re.compile(r"\b(?:[A-Z][A-Z0-9]{0,15}-){1,4}(?:(?:19|20)\d\d-)?\d{1,5}(?:\.
 def id_key(name: str) -> str:
     """ADR-41 and ADR-0041 are one ID, ADR-2024-3 and ADR-2024-4 are two."""
     prefix, _, number = name.rpartition("-")
+    if not re.fullmatch(r"\d+(?:\.\d+)*", number):  # INV-004a, INV-004-A
+        return re.sub(r"(?<=[-.])0+(?=\d)", "", name)
     return f"{prefix}-{'.'.join(str(int(part)) for part in number.split('.'))}"
 
 
@@ -56,6 +58,8 @@ class Prompt:
     role: str = ""
     span: range = range(0)  # its lines, from 0
     accept: list[tuple[int, str]] = field(default_factory=list)  # what is read as its acceptance
+    shared: str = ""  # what its phase says before its first prompt
+    phase: str = ""  # the headings above it, without the pack's title
 
     def digest(self) -> str:
         """Changes with what the prompt says, and with nothing else of its file: not with its
@@ -74,6 +78,7 @@ class Pack:
     title: str = ""
     program: str = ""
     number: int | None = None  # its place in the program
+    part: str = ""  # what stands behind the number: the B of Pack 01-B
     engine: str = ""
     model: str = ""
     repository: str = ""
@@ -84,13 +89,25 @@ class Pack:
     adrs: dict[str, tuple[str, int]] = field(default_factory=dict)
     invariants: dict[str, tuple[str, int]] = field(default_factory=dict)
     gates: list[Named] = field(default_factory=list)  # the header's list
+    new_gates: list[Named] = field(default_factory=list)  # of these, what this pack brings
     allow_missing_gates: list[str] = field(default_factory=list)
+    # ID -> (title, line): what the header puts in scope, defined by whoever has it
+    scope: dict[str, tuple[str, int]] = field(default_factory=dict)
+    paths: list[Named] = field(default_factory=list)  # where the pack's prompts may work
+    told: Named | None = None  # how many prompts the header says there are
     depends_on: list[str] = field(default_factory=list)  # packs that are to be done before
     depends_at: int = 0  # the line that names them
     migrations: list[Named] = field(default_factory=list)
     checklist: list[Named] = field(default_factory=list)
     stop: Named | None = None
+    # after so many prompts a person is asked, before the end: a STOP between two phases
+    holds: dict[int, Named] = field(default_factory=dict)
     lines: list[str] = field(default_factory=list)
+    raw: list[str] = field(default_factory=list)  # the file as it is; `lines` is what is searched
+    header: set[int] = field(default_factory=set)  # the header's lines, from 0, blank in `lines`
+    places: list[str] = field(default_factory=list)  # where each line went (layouts.PLACES)
+    strict: bool = True  # STRICT=1: what an older pack may lack is a problem, no note
+    undefined: list[str] = field(default_factory=list)  # IDs nobody defines, when that is a note
     headed: bool = False  # it has a header, which is blank in `lines`
     unused: list[tuple[int, str, str]] = field(default_factory=list)  # its (line, key, value)
     settings: set[int] = field(default_factory=set)  # the lines, from 0, a prompt's were read from
@@ -103,6 +120,10 @@ class Pack:
 
     def note(self, line: int, message: str) -> None:
         self._say(self.notes, line, message)
+
+    def doubt(self, line: int, message: str) -> None:
+        """A problem with STRICT=1, else a note."""
+        (self.problem if self.strict else self.note)(line, message)
 
     def _say(self, to: list[Problem], line: int, message: str) -> None:
         if (one := Problem(self.path, line, message)) not in to:
