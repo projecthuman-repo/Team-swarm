@@ -250,6 +250,7 @@ docs ships runnable:
 | Existing tests editable (Q6) | protected, restored from the base | `PROTECT_TESTS=0`; per task: label `swarm-tests-change` |
 | No fail-to-pass / no blocked exit (Q7) | a bug fix's new test must fail on the base; `SWARM_BLOCKED.md` ends the task | `REPRO_ENFORCE=0` / `BLOCKED_EXIT=0` |
 | A test file without a test passes (P3) | red when pytest or unittest collects nothing from a test file the change added or edited | `TESTS_MUST_COLLECT=0` |
+| aider may name a file outside its clone; an empty one was left there and the edit was lost (A5c) | refused, and the model is told | `AIDER_PATHS_INSIDE=0` |
 | A repair that changed nothing is repeated as it was (P3) | the next repair says so, and aider skips a listing equal to its file | `REPAIR_NOOP_FALLBACK=0` |
 | The engine's own commits under its placeholder name (P3) | the clone's git identity is the bot's | `SWARM_ENGINE_IDENTITY=0` |
 | Target image (Q8) | the agent image | `make target-image TARGET=<checkout>` + `AGENT_IMAGE=<tag>` |
@@ -260,6 +261,7 @@ docs ships runnable:
 | Candidates for swarm-hard tasks (Q14) | one run | `SPECULATIVE_CANDIDATES=3` (`make speculative TASK=<id>` for one task) |
 | Lessons from outcomes (Q15) | none | `LESSONS_FROM_OUTCOMES=1` (`LESSONS_MAX_PER_TAG`) |
 | Pull requests checked and merged on this machine (P2) | on after `make start` | `SWARM_LOCAL_CI=0`: they wait for the status `gates` of a runner you provide |
+| The local Forgejo refuses the bot every branch but `feature/*`, and every tag (A5a) | on | `SWARM_BOT_BOUNDED=0` in `deploy/.env`, then `make start`: as in 4.4 |
 | Tasks take turns at the model (P1) | `make start` writes `MODEL_TURNS=1`; without it 0, no turns | `MODEL_TURNS=0` in `deploy/.env`; more for a server that answers several at once |
 | One context window for every request of a task (F-10) | `make start` writes `MODEL_ONE_WINDOW=1`: the agents name `OLLAMA_CONTEXT_LENGTH`, where it is set (by itself in mode `container` only); without it aider names a window for each request, and Ollama loads the model anew for each | `MODEL_ONE_WINDOW=0` in `deploy/.env` |
 

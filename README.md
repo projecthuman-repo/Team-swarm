@@ -1,4 +1,4 @@
-# Team-swarm — Overnight Agent Swarm v4.4.0 "Elevation+" on "Lean & Precise"
+# Team-swarm — Overnight Agent Swarm v4.5.0 "Elevation+" on "Lean & Precise"
 
 You describe a small change in a few sentences. A language model on your own machine
 writes it, your repository's own checks judge it, and what passes is merged into the
@@ -23,7 +23,7 @@ git clone <this repository> && cd Team-swarm
 
 make doctor      # what this machine has and what is missing
 make start       # everything up from nothing; safe to repeat
-make add-repo SRC=<a checkout, or a public URL>
+make add-repo SRC=<a checkout, or an address>
 make task TITLE="…" BODY=<file>
 make status      # tasks, pull requests, what needs you
 make results     # the merged work, as a branch in your own checkout
@@ -45,41 +45,51 @@ for good.
 | `remote` | on another machine, by SSH ([docs/MODELS.md](docs/MODELS.md)) | run against a second container with Ollama on a processor |
 | `host` | in the Ollama installed on the machine, for a Mac | run against an Ollama on a processor, never on a Mac's GPU |
 
+A model that does not fit your computer can run on a rented machine for a few hours, within limits you
+set: `make cloud-model` ([docs/CLOUD.md](docs/CLOUD.md)). It is off, and it was tried against stand-ins,
+not at a real cloud.
+
+## More than one task
+
+All of this is off or unused until you ask for it.
+
+| | command | guide |
+|---|---|---|
+| a list of prompts, one pull request after the other | `make pack FILE=…` | [packs](docs/PACKS.md) |
+| several repositories at the same time | `make add-repo` again, `make repos` | [repositories](docs/REPOSITORIES.md) |
+| a private repository on GitHub, new commits in, merged work out, issues as tasks | `make sync`, `make publish`, `make github-issues` | [GitHub](docs/GITHUB.md) |
+| another model, or another one for the review | `make models`, `make model-use` | [models](docs/MODELS.md) |
+| the Claude Code or Codex you have installed, or a provider's model, as a helper; not run with the real ones | `make engine-lane` | [hosted engines](docs/HOSTED_ENGINES.md) |
+| what your stack is checked with and against | `.swarm/checks.toml`, `conventions/canon.toml` | [stacks](docs/STACKS.md) |
+| a piece of your own | `make conformance` | [extending](docs/EXTENDING.md) |
+
 ## What is proven and what is not
 
 | | |
 |---|---|
 | Linux on x86-64, the model on the processor | proven here; each check with its commit is in [product-evidence.tsv](docs/loop/product-evidence.tsv) |
+| A GitHub codespace | 4.4's code with the repairs of 4.5.0 ran there; 4.5.0 itself not yet |
 | An NVIDIA GPU, a Mac's GPU | not proven, see above |
 | Windows under WSL 2, macOS | not run |
 | Podman | not run |
-| A hosted model as a last resort | off. Run for real once, with repairs that come in 4.5.0; as 4.4.0 ships it, it does not work |
+| GitHub itself | not run: tried against stand-ins that answer as it does |
+| Hosted engines and routes | off, and not run with the real tools or a real key. The hosted model as a last resort ran once for real |
 | How good the work is, measured on a large set of tasks | not run |
 
 The default model is small. Of ten small tasks, run once with 4.4.0 (2026-12-30), 4 passed
 the checks at the first try and 1 after a repair; 3 were cut off by a time limit that `make
-start` sets longer on a slow machine, 1 stayed red, 1 was declined as too vague. A small,
-clear task takes 5 to 25 minutes on 4 processors. Work that stays red is never merged.
-
-## Known in 4.4.0, fixed in 4.5.0
-
-- `make start` refuses on a GitHub codespace (its port 2222 is taken there), and stops at
-  a git setting that signs every commit or runs hooks of your own.
-- A checkout made under `umask 077` does not start.
-- `make start` takes `DATABASE_URL` and other addresses from your shell: with one of your own
-  project's set there, the swarm's tables land in that database. Unset it first.
-- The hosted fallback does not work: it fails on nearly every answer, and with a blank key it uses
-  the machine's own Claude login. Leave it off.
-- The model sometimes names a file outside its copy of the repository; that edit is lost.
-- The bot's token opens more branches than its own, and every agent can read the secret store.
-
-What helps until then: [release notes](docs/RELEASE_NOTES-4.4.0.md#known-in-440-fixed-in-450).
+start` sets longer on a slow machine, 1 stayed red, 1 was declined as too vague. They were not
+run again with 4.5.0. A small, clear task takes 5 to 25 minutes on 4 processors, now and then
+much longer. Work that stays red is never merged.
 
 ## Where to read on
 
 - [User guide](docs/USER_GUIDE.md) — the whole path, writing tasks, proxies, removal
 - [Troubleshooting](docs/TROUBLESHOOTING.md) — what you see, why, what to do
-- [Release notes 4.4.0](docs/RELEASE_NOTES-4.4.0.md) — proven and not, upgrading, limits
+- [Release notes 4.5.0](docs/RELEASE_NOTES-4.5.0.md) — proven and not, upgrading, limits
+- [Models](docs/MODELS.md), [cloud](docs/CLOUD.md), [packs](docs/PACKS.md),
+  [repositories](docs/REPOSITORIES.md), [GitHub](docs/GITHUB.md), [stacks](docs/STACKS.md),
+  [engines of others](docs/HOSTED_ENGINES.md), [extending](docs/EXTENDING.md) — one guide each
 - [Changelog](CHANGELOG.md) — version by version
 - [Runbook](docs/RUNBOOK.md) and [reference](docs/REFERENCE.md) — for operators
 
@@ -95,7 +105,7 @@ gates.
 |---|---|
 | a whole machine with the developer tools | `make finish-up`; what is proven on it: `make finish-check`, `make product-check` |
 | the parts one by one | `make up`, `make bootstrap`, `make models`, `make forgejo-provision`, `make swarm`; the smallest spine: `make up-lite` |
-| working on the swarm itself | `make sync`, `make hooks`, `make lock`, `make ci-local`; the relay on the host: `(cd relay && npm install)`, then `make relay` |
+| working on the swarm itself | `make sync`, then `source .venv/bin/activate` in every shell: the targets below take that Python; `make hooks`, `make lock`, `make ci-local`; the relay on the host: `(cd relay && npm install)`, then `make relay` |
 | the checks that need a container runtime | `make verify-integration` |
 | disk | `make disk-usage`, `make clean`, `make footprint`; image size targets: agent ≤ 850 MB, ingest ≤ 450 MB, relay ≤ 160 MB, headroom ≤ 760 MB |
 | published ports | they bind to `127.0.0.1`; `SWARM_BIND_ADDR` names another address |

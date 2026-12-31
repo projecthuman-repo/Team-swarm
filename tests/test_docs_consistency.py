@@ -15,8 +15,14 @@ def read(*parts):
         return f.read()
 
 
+def makefiles():
+    """The Makefile and what it includes (PHC-fit round: mk/*.mk)."""
+    names = sorted(n for n in os.listdir(os.path.join(ROOT, "mk")) if n.endswith(".mk"))
+    return "\n".join([read("Makefile"), *(read("mk", n) for n in names)])
+
+
 def makefile_targets():
-    return set(re.findall(r"^([a-z][a-z0-9-]*):", read("Makefile"), re.M))
+    return set(re.findall(r"^([a-z][a-z0-9-]*):", makefiles(), re.M))
 
 
 def test_every_documented_make_target_exists():
@@ -67,12 +73,12 @@ def test_every_env_var_read_by_code_is_in_env_example():
 
 def test_versions_and_title():
     with open(os.path.join(ROOT, "pyproject.toml"), "rb") as f:
-        assert tomllib.load(f)["project"]["version"] == "4.4.0"  # R7: v4.2 landed; Q16: v4.3
-    assert json.loads(read("relay", "package.json"))["version"] == "4.4.0"
+        assert tomllib.load(f)["project"]["version"] == "4.5.0"  # R7: v4.2 landed; Q16: v4.3
+    assert json.loads(read("relay", "package.json"))["version"] == "4.5.0"
     lock = json.loads(read("relay", "package-lock.json"))
-    assert lock["version"] == "4.4.0" and lock["packages"][""]["version"] == "4.4.0"
+    assert lock["version"] == "4.5.0" and lock["packages"][""]["version"] == "4.5.0"
     title = read("README.md").splitlines()[0]
-    assert "v4.4.0" in title and '"Elevation+"' in title and '"Lean & Precise"' in title
+    assert "v4.5.0" in title and '"Elevation+"' in title and '"Lean & Precise"' in title
 
 
 def test_runbook_documents_migrations_zones_observability_and_footprint():

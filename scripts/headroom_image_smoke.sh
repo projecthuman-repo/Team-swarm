@@ -5,7 +5,7 @@
 # the proxy must come up without one (compression models load lazily).
 set -uo pipefail
 cd "$(dirname "$0")/.."
-RUNTIME="$(command -v podman || command -v docker || true)"
+RUNTIME="${RUNTIME:-$(command -v podman || command -v docker || true)}"
 PORT="${HEADROOM_SMOKE_PORT:-18787}"
 NAME="swarm-headroom-smoke"
 [ -n "$RUNTIME" ] || { echo "headroom-smoke: neither podman nor docker found" >&2; exit 1; }

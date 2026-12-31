@@ -7,7 +7,7 @@
 #      they are dangling too, and they hold the task table and the lessons.
 #      Dropping swarm data is explicit: `<runtime> compose -f deploy/compose.yaml down -v`.
 set -uo pipefail
-RUNTIME="$(command -v podman || command -v docker || true)"
+RUNTIME="${RUNTIME:-$(command -v podman || command -v docker || true)}"
 PROJECT="${COMPOSE_PROJECT_NAME:-deploy}"
 [ -n "$RUNTIME" ] || { echo "clean: neither podman nor docker found" >&2; exit 1; }
 

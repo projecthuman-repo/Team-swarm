@@ -29,10 +29,10 @@ LOOP="docs/loop"
 EVIDENCE="$LOOP/product-evidence.tsv"
 BLOCKED="$LOOP/product-blocked.tsv"
 OWNER="$LOOP/OWNER_STOP.md"
-VERSION="4.4.0"
+VERSION="4.5.0"
 COMMANDS=(doctor start add-repo task status results stop)
 SMOKE="eval/reports/smoke"
-RUNTIME="$(command -v podman || command -v docker || true)"
+RUNTIME="${RUNTIME:-$(command -v podman || command -v docker || true)}"
 
 # asked now, read in P6: it takes as long as all the rest
 asked="$(mktemp)"
@@ -158,7 +158,7 @@ if [ -f "$LOOP/walkthrough.log" ]; then
   # the values this checkout's bring-up made; the walkthrough looks for its own
   while IFS= read -r f; do # in its folders, too (model-ssh, openbao)
     [ -s "$f" ] || continue
-    ! grep -qF -f <(sed 's/^[A-Z][A-Z_]*=//' "$f" | grep -E '.{8,}') "$LOOP/walkthrough.log" || todo "walkthrough.log holds a value of $f"
+    ! grep -qF -f <(sed '/^-----/d; s/^[A-Z][A-Z_]*=//' "$f" | grep -E '.{8,}') "$LOOP/walkthrough.log" || todo "walkthrough.log holds a value of $f"
   done < <(find deploy/.secrets -type f ! -name '*.pub' 2> /dev/null)
 fi
 close_row

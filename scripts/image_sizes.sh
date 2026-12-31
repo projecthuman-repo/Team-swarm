@@ -12,7 +12,7 @@
 #   (DECISIONS D-035).
 set -uo pipefail
 cd "$(dirname "$0")/.."
-RUNTIME="$(command -v podman || command -v docker)"
+RUNTIME="${RUNTIME:-$(command -v podman || command -v docker)}"
 fail=0
 # F3: what a machine behind a proxy hands to a build; nothing by default
 FETCH=() inputs="$(./scripts/runtime_inputs.sh build)" || exit 1

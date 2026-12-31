@@ -20,7 +20,7 @@ SHIM_PORT="${FINISH_PROXY_PORT:-46480}"
 MODEL="maxwell1500/ornith-9b:Q4_K_M"
 IMAGES=(agent relay ingest headroom codex) # deploy/Containerfile.<name> -> swarm-<name>:dev
 mkdir -p "$LOGS"
-RUNTIME="$(command -v podman || command -v docker || true)"
+RUNTIME="${RUNTIME:-$(command -v podman || command -v docker || true)}"
 say() { echo "finish-up: $*"; }
 die() { echo "finish-up: $*" >&2; exit 1; }
 logged() { # $1 = log name, rest = command; its output goes to the log

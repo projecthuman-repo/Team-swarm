@@ -32,7 +32,7 @@ set -uo pipefail
 
 OLLAMA_HOST="${1:-http://localhost:11434}"
 CODEX_HOME_DIR="${CODEX_HOME:-$(mktemp -d)/codex-home}"
-RUNTIME="$(command -v podman || command -v docker || true)"
+RUNTIME="${RUNTIME:-$(command -v podman || command -v docker || true)}"
 IMAGE="${CODEX_AUDIT_IMAGE:-swarm-codex:dev}"
 NETWORK="${CODEX_AUDIT_NETWORK:-deploy_swarm-internal}"
 

@@ -29,6 +29,9 @@ import os
 log = logging.getLogger("escalation-claude")
 
 ROUTE_API_FALLBACK = os.environ.get("ROUTE_API_FALLBACK", "0") == "1"
+# what one call may cost, and take: the SDK and this process end it there (lane G, A-7)
+MAX_USD = float(os.environ.get("ESCALATION_MAX_USD") or 1)
+TIMEOUT_S = float(os.environ.get("ESCALATION_CALL_TIMEOUT_S") or 900)
 CLAUDE_MODEL = os.environ.get("ESCALATION_MODEL", "claude-opus-4-8")
 CLAUDE_SECRET = os.environ.get("ESCALATION_SECRET_NAME", "claude")
 
@@ -69,6 +72,26 @@ def build_prompt(spec: str, failing_diff: str, check_output: str) -> str:
     )
 
 
+async def _within(messages, seconds: float):
+    """The messages, until `seconds` after the first was asked for."""
+    end, one = asyncio.get_running_loop().time() + seconds, aiter(messages)
+    try:
+        while True:
+            left = end - asyncio.get_running_loop().time()
+            try:
+                yield await asyncio.wait_for(anext(one), max(left, 0.001))
+            except StopAsyncIteration:
+                return
+            except TimeoutError:
+                raise EscalationUnavailable(
+                    f"Claude did not end within {seconds:.0f} s (ESCALATION_CALL_TIMEOUT_S)"
+                ) from None
+    finally:
+        close = getattr(messages, "aclose", None)
+        if close:
+            await close()
+
+
 async def escalate(spec: str, failing_diff: str, check_output: str) -> str:
     """Run the SDK query() against Claude; return the proposed patch text.
 
@@ -103,19 +126,22 @@ async def escalate(spec: str, failing_diff: str, check_output: str) -> str:
     # `setting_sources=[]`: neither this user's settings, hooks and CLAUDE.md nor
     # this checkout's AGENTS.md, which is written for another agent.
     options = sdk.ClaudeAgentOptions(
-        model=CLAUDE_MODEL, tools=[], setting_sources=[], env={"ANTHROPIC_API_KEY": key}
+        model=CLAUDE_MODEL,
+        tools=[],
+        setting_sources=[],
+        env={"ANTHROPIC_API_KEY": key},
+        max_budget_usd=MAX_USD,
     )
     try:
-        async for message in sdk.query(prompt=prompt, options=options):
+        async for message in _within(sdk.query(prompt=prompt, options=options), TIMEOUT_S):
             data = getattr(message, "data", None)
             if isinstance(data, dict) and "apiKeySource" in data:
                 log.info("claude: model %s, key from %s", data.get("model"), data["apiKeySource"])
             if getattr(message, "total_cost_usd", None) is not None:
                 log.info("claude: cost %.4f USD", message.total_cost_usd)
             if getattr(message, "is_error", False):
-                raise EscalationUnavailable(
-                    f"Claude run failed: {getattr(message, 'result', None) or 'no detail'}"
-                )
+                why = getattr(message, "result", None) or getattr(message, "subtype", None)
+                raise EscalationUnavailable(f"Claude run failed: {why or 'no detail'}")
             text = getattr(message, "result", None) or getattr(message, "text", None)
             if text:
                 chunks.append(str(text))

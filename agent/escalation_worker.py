@@ -188,7 +188,12 @@ async def handle(pool, task, escalate_fn=escalate, lease=lease_secret, holder=No
             secret = await asyncio.to_thread(lease, "forgejo")  # blocking HTTP
         except Exception as err:  # noqa: BLE001 - any lease failure is the failure reason
             raise PoisonError(f"could not lease the Forgejo token: {err}") from err
-        result = await run_escalated_patch(task, secret, extract_patch(reply))
+        try:
+            result = await run_escalated_patch(task, secret, extract_patch(reply))
+        except Exception:
+            # it was paid for (lane G, A-5): whoever looks into the failure can read it
+            log.warning("task %s: the refused answer was:\n%s", task.task_id, reply[:20000])
+            raise
         pr = await open_pr(pool, task, result, secret)  # Q4
     except Exception as err:  # noqa: BLE001 - whatever went wrong, the task must not
         # stay `claimed` with no record: the lane has no retry, so every failure

@@ -93,7 +93,7 @@ class ReviewGate:
         self.offset = 0
 
     async def judge(self, diff: str, spec: str, base: str, cwd: str) -> Verdict:
-        from agent import codex_review
+        from agent import codex_review, verifier
         from agent.shared_context import get_handoff, put_handoff
 
         put_handoff(self.task_id, diff, spec)
@@ -123,6 +123,9 @@ class ReviewGate:
             return Verdict("block", f"independent review blocked ({lenses})", notes)
 
         rubric = result["rubric"]
+        if rubric is not None:
+            log.info("task %s: reviewed by %s: %s (%.2f)", self.task_id, verifier.MODEL,
+                     rubric["verdict"], rubric["score"])  # fmt: skip
         if rubric is None or rubric["verdict"] != "MISS":
             return Verdict("push")
         misses = await self.pool.fetchval(

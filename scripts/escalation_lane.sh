@@ -33,7 +33,27 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export UV_PYTHON="${UV_PYTHON:-3.12}"
 ENV_DIR="${ESCALATION_ENV:-${TMPDIR:-/tmp}/escalation-env}"
-export FORGEJO_URL="${FORGEJO_URL:-http://localhost:3000}"
+# the swarm's own services, whatever this shell has for a project of its user (A5d); and of the
+# secret store what this lane needs (A5b)
+unset DATABASE_URL NATS_URL VALKEY_URL OPENBAO_ADDR APICURIO_URL
+export FORGEJO_URL=http://localhost:3000
+unset OPENBAO_TOKEN
+if [ -x scripts/openbao_access.sh ]; then
+  OPENBAO_TOKEN="$(./scripts/openbao_access.sh token lane)"
+  export OPENBAO_TOKEN
+fi
+# what one call may cost and take, as deploy/.env says
+for name in ESCALATION_MAX_USD ESCALATION_CALL_TIMEOUT_S ESCALATION_MODEL ESCALATION_SECRET_NAME; do
+  value="${!name:-$(./scripts/dotenv_value.sh "$name")}"
+  if [ -n "$value" ]; then export "$name=$value"; else unset "$name"; fi
+done
+# the call takes the leased key and nothing of this user's: not a login of the shell's, and
+# not what their Claude remembers of this checkout (lane G, A-15)
+unset ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_CUSTOM_HEADERS \
+  CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY
+export CLAUDE_CONFIG_DIR="$ENV_DIR-claude" # emptied at every start
+rm -rf "${CLAUDE_CONFIG_DIR:?}"
+(umask 077 && mkdir -p "$CLAUDE_CONFIG_DIR")
 export OLLAMA_API_BASE="${OLLAMA_API_BASE:-http://localhost:11434}"
 # Q16 (C17): the agents' image from deploy/.env reaches the sealed gate too
 AGENT_IMAGE="${AGENT_IMAGE:-$(./scripts/dotenv_value.sh AGENT_IMAGE)}"
@@ -134,6 +154,13 @@ async def main() -> int:
     tid = str(uuid.uuid4())
     task = task_pb2.Task(
         task_id=tid, role="backend", title=TITLE, branch=f"feature/{tid}", budget_tokens=1
+    )
+    # one that was cut off left its message first in the queue: it is not picked up again, and
+    # not paid for (lane G, A-4)
+    await pool.execute(
+        "UPDATE tasks SET status='failed', updated_at=now(), failure_reason='an earlier smoke, cut off' "
+        "WHERE status IN ('escalated', 'claimed') AND payload IS NOT NULL AND title=$1 "
+        "AND task_id IN (SELECT task_id FROM escalations WHERE finished_at IS NULL)", TITLE,
     )
     await pool.execute(
         "INSERT INTO tasks(task_id, role, status, claimed_by, title, branch, budget_tokens, labels, "

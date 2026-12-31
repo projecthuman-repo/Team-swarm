@@ -40,6 +40,10 @@ elif ! "$RUNTIME" info > /dev/null 2>&1; then
 else
   up=1
   ok "$("$RUNTIME" --version | head -1)"
+  # lane G, A-9: Podman was never run here, and it is what every command takes where both are
+  if [[ "$(basename "$RUNTIME")" = podman ]] && docker info > /dev/null 2>&1; then
+    warn "Podman and Docker are both here, and Podman is taken" "for Docker, which this was tried with: export RUNTIME=docker"
+  fi
   # compose files here use !reset and !override
   compose="$("$RUNTIME" compose version --short 2> /dev/null | tail -1 | tr -d v)"
   IFS=. read -r major minor _ <<< "$compose"
@@ -186,9 +190,7 @@ if [ "$up" = 1 ]; then
     # with a card the weights are those of the choice, which are not here yet
     [ "$more_disk" -gt 0 ] || "$RUNTIME" volume inspect deploy_ollama > /dev/null 2>&1 || need=$((need + 6))
   fi
-  where="$("$RUNTIME" info --format '{{.DockerRootDir}}' 2> /dev/null)"
-  [ -d "$where" ] || where=. # a Mac: inside the virtual machine; its disk file is here
-  free="$(df -Pk "$where" | awk 'NR == 2 { print int($4 / 1000000) }')"
+  free="$(disk_free)"
   small=6
   ! "$RUNTIME" volume inspect deploy_ollama > /dev/null 2>&1 || small=0 # the default, as 4.4 counts it
   case "$mode" in host | remote) more_disk=0 small=0 ;; esac # not on this disk, or that Ollama's own
@@ -237,7 +239,7 @@ done << 'E'
 3000 forgejo Forgejo
 E
 if [ -z "$busy" ]; then ok "ports: none that is needed is taken"
-else missing "ports in use by another program: $busy" "stop that program (find it: lsof -i :<port>)"
+else missing "ports in use by another program: $busy" "stop that program (find it: sudo lsof -i :<port>; without sudo a program of root is not shown)"
 fi
 
 # --- the outside sources ----------------------------------------------------------------------

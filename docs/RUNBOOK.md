@@ -4,6 +4,10 @@ Condensed from the v4.0 build runbook. Follow top to bottom; every section
 ends with its **Verify** step. Tier A (Podman) is the dev path; Tier B
 (k3s + Istio ambient) is production. Same repo, contracts, and code.
 
+**The developer's targets** (`make inject`, `dlq-replay`, `target-image`, `sla-report` and the like) call the
+`python` of your shell. After `uv sync --frozen --group agent --group dev` run `source .venv/bin/activate` in
+every shell you use them from. The user's commands need none of this.
+
 ## Version pins
 
 | Tool | Pin |
@@ -460,7 +464,7 @@ Tier A: dev server + `make bootstrap` seeds placeholder paths — replace:
 # asks for the token: paste it and press Enter; it reaches no command line and no history
 read -rs BOT_TOKEN && printf '{"data":{"token":"%s"}}' "$BOT_TOKEN" \
   | curl -X POST http://localhost:8200/v1/secret/data/swarm/forgejo \
-      -H @<(printf 'X-Vault-Token: %s\n' "${OPENBAO_TOKEN:-dev-root}") -d @-
+      -H @<(printf 'X-Vault-Token: %s\n' "$(./scripts/openbao_access.sh token root)") -d @-
 ```
 
 Tier B: once OpenBao is initialised and unsealed (§14),

@@ -4105,3 +4105,84 @@ last lines kept on the commit before; the README's change is the last commit of 
 nothing but the README differs between the two. After it `make product-check` and
 `make finish-check` say "stale", which is true by their rule and says nothing about the
 product. In 4.5.0 everything is recorded anew.
+
+## The PHC-fit round, 4.5.0
+
+Four lanes worked at the same time, each with files of its own; lane G tried 4.4 on a second machine.
+Their entries stand where they were written:
+
+**Lane A** — lead: models, another machine, the cloud, security, integration ([all](lane-a/DECISIONS.md)):
+
+- [LA-1 — What the two checks ask (A0, 2026-12-30)](lane-a/DECISIONS.md#la-1--what-the-two-checks-ask-a0-2026-12-30)
+- [LA-2 — The lanes that are ready are merged before A1 is built (2026-12-30)](lane-a/DECISIONS.md#la-2--the-lanes-that-are-ready-are-merged-before-a1-is-built-2026-12-30)
+- [LA-3 — 4.4.0: the bot's token can merge into `main` (2026-12-30)](lane-a/DECISIONS.md#la-3--440-the-bots-token-can-merge-into-main-2026-12-30)
+- [LA-4 — Lane D's services with lane C's several repositories (2026-12-30)](lane-a/DECISIONS.md#la-4--lane-ds-services-with-lane-cs-several-repositories-2026-12-30)
+- [LA-5 — Lane B's packs and engines with lane C's several repositories (2026-12-30)](lane-a/DECISIONS.md#la-5--lane-bs-packs-and-engines-with-lane-cs-several-repositories-2026-12-30)
+- [LA-6 — Models that fit the computer (2026-12-30)](lane-a/DECISIONS.md#la-6--models-that-fit-the-computer-2026-12-30)
+- [LA-7 — A model server on another machine (2026-12-30)](lane-a/DECISIONS.md#la-7--a-model-server-on-another-machine-2026-12-30)
+- [LA-8 — A machine in the cloud (2026-12-30)](lane-a/DECISIONS.md#la-8--a-machine-in-the-cloud-2026-12-30)
+- [LA-9 — The server bounds the bot (A5a, 2026-12-30)](lane-a/DECISIONS.md#la-9--the-server-bounds-the-bot-a5a-2026-12-30)
+- [LA-10 — aider writes only in its clone (A5c, 2026-12-30)](lane-a/DECISIONS.md#la-10--aider-writes-only-in-its-clone-a5c-2026-12-30)
+- [LA-11 — `make start` takes no address from the shell (A5d, 2026-12-30)](lane-a/DECISIONS.md#la-11--make-start-takes-no-address-from-the-shell-a5d-2026-12-30)
+- [LA-12 — Each reader of the secret store has a token of its own (A5b, 2026-12-31)](lane-a/DECISIONS.md#la-12--each-reader-of-the-secret-store-has-a-token-of-its-own-a5b-2026-12-31)
+- [LA-13 — Lane G's findings (2026-12-31)](lane-a/DECISIONS.md#la-13--lane-gs-findings-2026-12-31)
+
+**Lane B** — packs, hosted engines and routes ([all](lane-b/DECISIONS.md)):
+
+- [LB-1 — the lane's check is the product check's shape, with its own tables](lane-b/DECISIONS.md#lb-1--the-lanes-check-is-the-product-checks-shape-with-its-own-tables)
+- [LB-2 — `make help` reads the included files too](lane-b/DECISIONS.md#lb-2--make-help-reads-the-included-files-too)
+- [LB-3 — `ENGINE` and `PACK` keep their meaning for the older targets](lane-b/DECISIONS.md#lb-3--engine-and-pack-keep-their-meaning-for-the-older-targets)
+- [LB-4 — a pack is read by its form, and what is not understood is a problem](lane-b/DECISIONS.md#lb-4--a-pack-is-read-by-its-form-and-what-is-not-understood-is-a-problem)
+- [LB-5 — an ID resolves to its definition, not to a mention](lane-b/DECISIONS.md#lb-5--an-id-resolves-to-its-definition-not-to-a-mention)
+- [LB-6 — the reader gives up early rather than guess](lane-b/DECISIONS.md#lb-6--the-reader-gives-up-early-rather-than-guess)
+- [LB-7 — running a pack: rows, a runner of its own, and the pull request as the only truth](lane-b/DECISIONS.md#lb-7--running-a-pack-rows-a-runner-of-its-own-and-the-pull-request-as-the-only-truth)
+- [LB-8 — the writer gives parts, the pack is put together here](lane-b/DECISIONS.md#lb-8--the-writer-gives-parts-the-pack-is-put-together-here)
+- [LB-9 — a pack's prompt is held to its names, after the repository's own checks](lane-b/DECISIONS.md#lb-9--a-packs-prompt-is-held-to-its-names-after-the-repositorys-own-checks)
+- [LB-11 — hosted routes: declared as data, off, and capped before the request](lane-b/DECISIONS.md#lb-11--hosted-routes-declared-as-data-off-and-capped-before-the-request)
+- [LB-10 — engine lanes: the owner's own tool, held by a sandbox that is tried, not assumed](lane-b/DECISIONS.md#lb-10--engine-lanes-the-owners-own-tool-held-by-a-sandbox-that-is-tried-not-assumed)
+
+**Lane C** — repositories, GitHub, extending ([all](lane-c/DECISIONS.md)):
+
+- [LC-1 — C0: what the check asks](lane-c/DECISIONS.md#lc-1--c0-what-the-check-asks)
+- [LC-2 — C1: where a repository's tasks run](lane-c/DECISIONS.md#lc-2--c1-where-a-repositorys-tasks-run)
+- [LC-3 — C1: the switch, and what adding means](lane-c/DECISIONS.md#lc-3--c1-the-switch-and-what-adding-means)
+- [LC-4 — what 4.4 does that the post did not know](lane-c/DECISIONS.md#lc-4--what-44-does-that-the-post-did-not-know)
+- [LC-5 — C2: one `make sync`, both meanings](lane-c/DECISIONS.md#lc-5--c2-one-make-sync-both-meanings)
+- [LC-6 — C1: how a job finds the checker of its repository](lane-c/DECISIONS.md#lc-6--c1-how-a-job-finds-the-checker-of-its-repository)
+- [LC-7 — C1: what is not there, and what is refused](lane-c/DECISIONS.md#lc-7--c1-what-is-not-there-and-what-is-refused)
+- [LC-8 — C1: who says which repository a command means](lane-c/DECISIONS.md#lc-8--c1-who-says-which-repository-a-command-means)
+- [LC-9 — C2: how the source's commits come in](lane-c/DECISIONS.md#lc-9--c2-how-the-sources-commits-come-in)
+- [LC-10 — C3: what goes out](lane-c/DECISIONS.md#lc-10--c3-what-goes-out)
+- [LC-11 — C4: issues and results on GitHub](lane-c/DECISIONS.md#lc-11--c4-issues-and-results-on-github)
+- [LC-12 — C5: the self-test is a second swarm made by renaming a copy](lane-c/DECISIONS.md#lc-12--c5-the-self-test-is-a-second-swarm-made-by-renaming-a-copy)
+- [LC-13 — C6: what a piece added from outside has to show](lane-c/DECISIONS.md#lc-13--c6-what-a-piece-added-from-outside-has-to-show)
+
+**Lane D** — stacks, services, Forgejo 15, Kubernetes ([all](lane-d/DECISIONS.md)):
+
+- [LD-001 — What keeps a result valid (D0)](lane-d/DECISIONS.md#ld-001--what-keeps-a-result-valid-d0)
+- [LD-002 — What a block covers, and where the owner's items are (D0)](lane-d/DECISIONS.md#ld-002--what-a-block-covers-and-where-the-owners-items-are-d0)
+- [LD-003 — What the canon's stage judges, and what it only names (D4)](lane-d/DECISIONS.md#ld-003--what-the-canons-stage-judges-and-what-it-only-names-d4)
+- [LD-004 — `canon` runs before `fast` (D4)](lane-d/DECISIONS.md#ld-004--canon-runs-before-fast-d4)
+- [LD-005 — A tool is a version, addresses and checksums in one file (D1)](lane-d/DECISIONS.md#ld-005--a-tool-is-a-version-addresses-and-checksums-in-one-file-d1)
+- [LD-006 — The conformance check finds mistakes, not malice (D1)](lane-d/DECISIONS.md#ld-006--the-conformance-check-finds-mistakes-not-malice-d1)
+- [LD-007 — `python_skip` names what is left out of the image (D1)](lane-d/DECISIONS.md#ld-007--python_skip-names-what-is-left-out-of-the-image-d1)
+- [LD-008 — A service has no network, and a socket is its only door (D2)](lane-d/DECISIONS.md#ld-008--a-service-has-no-network-and-a-socket-is-its-only-door-d2)
+- [LD-009 — New for each run means a lease (D2)](lane-d/DECISIONS.md#ld-009--new-for-each-run-means-a-lease-d2)
+- [LD-010 — The process that guards a service is not the service's user (D2)](lane-d/DECISIONS.md#ld-010--the-process-that-guards-a-service-is-not-the-services-user-d2)
+- [LD-011 — What a command leaves running ends with it, where there are services (D2)](lane-d/DECISIONS.md#ld-011--what-a-command-leaves-running-ends-with-it-where-there-are-services-d2)
+- [LD-012 — No service is no verdict (D2)](lane-d/DECISIONS.md#ld-012--no-service-is-no-verdict-d2)
+- [LD-013 — Forgejo 15 and not a newer one, and the runner stays (D5)](lane-d/DECISIONS.md#ld-013--forgejo-15-and-not-a-newer-one-and-the-runner-stays-d5)
+- [LD-014 — Each series has its own data (D5)](lane-d/DECISIONS.md#ld-014--each-series-has-its-own-data-d5)
+- [LD-015 — A runner's registration belongs to the server's container (D5)](lane-d/DECISIONS.md#ld-015--a-runners-registration-belongs-to-the-servers-container-d5)
+- [LD-016 — A tool that writes into `node_modules` writes to a folder of the run (D3)](lane-d/DECISIONS.md#ld-016--a-tool-that-writes-into-node_modules-writes-to-a-folder-of-the-run-d3)
+- [LD-017 — Tests that `[tests] run` does not run are named (D3)](lane-d/DECISIONS.md#ld-017--tests-that-tests-run-does-not-run-are-named-d3)
+- [LD-018 — The shapes are written for this and not copied (D3)](lane-d/DECISIONS.md#ld-018--the-shapes-are-written-for-this-and-not-copied-d3)
+- [LD-019 — What a proposal does not know, it says (D3)](lane-d/DECISIONS.md#ld-019--what-a-proposal-does-not-know-it-says-d3)
+- [LD-020 — The canon is strict from the first day (D4)](lane-d/DECISIONS.md#ld-020--the-canon-is-strict-from-the-first-day-d4)
+- [LD-021 — F4's proof of a push ran on a new server, and a second one beside it (D5)](lane-d/DECISIONS.md#ld-021--f4s-proof-of-a-push-ran-on-a-new-server-and-a-second-one-beside-it-d5)
+- [LD-022 — The cluster's task has a scripted model (D6)](lane-d/DECISIONS.md#ld-022--the-clusters-task-has-a-scripted-model-d6)
+- [LD-023 — A name is a way out (D6)](lane-d/DECISIONS.md#ld-023--a-name-is-a-way-out-d6)
+- [LD-024 — No policy of a chart, and the proof asks through the neighbours (D6)](lane-d/DECISIONS.md#ld-024--no-policy-of-a-chart-and-the-proof-asks-through-the-neighbours-d6)
+- [LD-025 — What a policy leaves open, the pod closes itself (D6)](lane-d/DECISIONS.md#ld-025--what-a-policy-leaves-open-the-pod-closes-itself-d6)
+
+**Lane G** — its findings and what became of them: [journal](lane-g/JOURNAL.md), LA-13.

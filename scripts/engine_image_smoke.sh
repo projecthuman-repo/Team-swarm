@@ -6,7 +6,7 @@
 # license gate refuses its closure — docs/loop/OWNER_STOP.md).
 set -uo pipefail
 cd "$(dirname "$0")/.."
-RUNTIME="$(command -v podman || command -v docker || true)"
+RUNTIME="${RUNTIME:-$(command -v podman || command -v docker || true)}"
 [ -n "$RUNTIME" ] || { echo "engine-smoke: neither podman nor docker found" >&2; exit 1; }
 
 make --no-print-directory engine-image ENGINE=mini RUNTIME="$RUNTIME" || exit 1
