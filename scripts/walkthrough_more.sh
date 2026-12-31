@@ -97,10 +97,12 @@ E
   prompt 1 tripling triple '`3 * n`' '`triple(4) == 12`'
   prompt 2 squaring square '`n * n`' '`square(-3) == 9`'
   prompt 3 negating negate '`-n`' '`negate(5) == -5`'
+  printf '\n## Pack Completion Checklist\n\n'
+  for one in tripling squaring negating; do printf -- '- [ ] `%s.py` exists\n' "$one"; done
   printf '\n## STOP gate\n\nA person reads the three pull requests.\n'
 } > "$place/helpers-1.md"
-timed "make pack-check FILE=../helpers-1.md" || fail "the pack has a problem"
-timed "make pack FILE=../helpers-1.md" || fail "pack failed"
+timed "make pack-check REPO=../numbers FILE=../helpers-1.md" || fail "the pack has a problem"
+timed "make pack REPO=swarm/numbers FILE=../helpers-1.md" || fail "pack failed"
 started="$(date +%s)" again=0
 pack() { sql "SELECT p.$1 FROM packs p WHERE p.name = 'helpers-1' ORDER BY p.pack_id DESC LIMIT 1"; }
 while [ $(($(date +%s) - started)) -lt $((3 * TASK_HOURS * 3600)) ]; do

@@ -43,7 +43,13 @@ RUN set -eu; [ ! -s /etc/fetch_ca.pem ] || export NODE_EXTRA_CA_CERTS=/etc/fetch
     for dir in /opt/swarm-deps/*/; do \
       [ -f "$dir/kind" ] || continue; kind="$(cat "$dir/kind")"; cd "$dir"; \
       case "$kind" in \
-        npm)  npm ci --ignore-scripts --no-audit --no-fund ;; \
+        npm)  npm ci --ignore-scripts --no-audit --no-fund; \
+              # npm makes no node_modules for a lockfile that lists no package; for one that
+              # does, a missing node_modules stays a missing cache
+              for lock in npm-shrinkwrap.json package-lock.json; do \
+                [ ! -f "$lock" ] || ! node -e 'const l = require(process.argv[1]); process.exit(Object.keys({ ...l.packages, ...l.dependencies }).some(Boolean) ? 1 : 0)' "./$lock" \
+                  || mkdir -p node_modules; \
+              done ;; \
         pnpm) corepack enable && pnpm install --frozen-lockfile --ignore-scripts ;; \
         yarn) if [ -s "$dir/yarn" ]; then \
                 # Yarn 3 and later (scripts/target_image.py write_yarn), from the npm registry

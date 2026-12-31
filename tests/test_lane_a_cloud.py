@@ -4,6 +4,7 @@ cloud's command line. No real codespace and no real cloud was asked: docs/CLOUD.
 
 import functools
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -429,7 +430,9 @@ def test_what_has_stopped_by_itself_counts_no_more(cloud, ends, counts):
     old.write_text(
         f"kind=codespace\nunit=cores\ntype=x\nbegun={int(time.time()) - 5 * 86400}\nhours=2\nmodel=m\nidle=30\nends={ends}\nrate=8000000\n"
     )
-    assert f"{counts} core hours" in cloud.cloud("status")
+    said = re.search(r"([0-9.]+) core hours", cloud.cloud("status"))
+    # by the clock: a second on a busy machine is a few thousandths of a core hour
+    assert said and abs(float(said[1]) - float(counts)) < 0.1, said
 
 
 def test_one_word_and_no_second(cloud):

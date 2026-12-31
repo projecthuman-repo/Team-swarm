@@ -9,9 +9,9 @@ each row from artifacts and never reads it. The round began on 2026-12-30 on
 | A0 | Start the round | code and tests committed | recorded with the others on the last code |
 | A1 | Models that fit the computer | code and tests committed | the live proof (a second model reviews, one task merged) is open |
 | A2 | A model server on another machine | code and tests committed | live with a second container as the machine: two tasks merged, one across a cut of seven minutes |
-| A3 | Machines in the cloud for bigger models | OPEN | |
+| A3 | Machines in the cloud for bigger models | code and tests committed | against stand-ins; no real cloud |
 | A4 | While the lanes work | done | B, C and D said READY, G handed over part one |
-| A5 | Integrate | under way | merged: G (070c5fd), C (c806228), D (38cc4b6), B (1e7675b); the joined documents and the version are open |
+| A5 | Integrate | under way | merged: G (070c5fd), C (c806228), D (38cc4b6), B (1e7675b); the joined documents and version 4.5.0 are in; open: lane B's second round (`feature/packs-real`), the conformance run |
 | A6 | Record on the final code | OPEN | |
 | A7 | Close | OPEN | |
 
@@ -31,10 +31,10 @@ each row from artifacts and never reads it. The round began on 2026-12-30 on
 
 | row | title | status | note |
 |---|---|---|---|
-| A5a | The server bounds the bot | OPEN | after `origin/feature/stack` is merged (Forgejo 15); what 4.4.0 allows was tried on Forgejo 11 (D-113) |
-| A5b | An agent container cannot read what it does not need | OPEN | after `origin/feature/stack` is merged; the hosted keys are lane B's (`hosted-<provider>`), the GitHub token lane C's (`github`) |
-| A5c | The engine writes only in its clone | OPEN | lane A's own, from D-114: aider names the guidance by a path outside the clone, a model that copies it loses its edit; on a host an empty file is left there |
-| A5d | `make start` takes no address from the user's shell | OPEN | A-1 of lane G, the gravest: `DATABASE_URL` of the user's own project gets the swarm's tables; `NATS_URL`, `OPENBAO_ADDR`, `APICURIO_URL`, `FORGEJO_URL` likewise; with a test |
+| A5a | The server bounds the bot | code and tests committed | proven live before the freeze, recorded after it |
+| A5b | An agent container cannot read what it does not need | code and tests committed | proven live before the freeze, recorded after it |
+| A5c | The engine writes only in its clone | code and tests committed | with aider's own program |
+| A5d | `make start` takes no address from the user's shell | code and tests committed | and a live start with a stranger's addresses in the shell |
 
 All four come before A6: they are recorded on the final code.
 

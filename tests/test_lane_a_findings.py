@@ -230,3 +230,40 @@ asyncio.run(main())
     done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=os.environ | {"HEALTH_PORT": "18097"},
                           text=True, capture_output=True, timeout=30)  # fmt: skip
     assert done.stdout == "stopped\n" and "Traceback" not in done.stderr, done.stderr
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="no node here")
+@pytest.mark.parametrize("name", ["package-lock.json", "npm-shrinkwrap.json"])
+def test_a_lockfile_that_lists_no_package_has_a_cache_too(tmp_path, name):
+    """Found by the trial of the long walkthrough: `npm ci` makes no node_modules then, and every
+    task of the repository was red with `no dependency cache for package-lock.json`. An install
+    that left out what the lockfile lists is still no cache."""
+    text = open(os.path.join(ROOT, "deploy/Containerfile.target")).read()
+    run = text.split("COPY deploy/target/deps/ /opt/swarm-deps/\n")[1].split("\n\n")[0]
+    run = re.sub(r"(?m)^ *#.*\n", "", run).removeprefix("RUN ").replace("\\\n", "")
+    run = run.replace("/opt/swarm-deps", f"{tmp_path}/deps").replace("/out", f"{tmp_path}/out")
+    locks = {
+        "none": '{"lockfileVersion": 3, "packages": {"": {"name": "x"}}}',
+        "none-1": '{"lockfileVersion": 1}',
+        "some": '{"packages": {"": {}, "node_modules/ms": {"version": "2.1.3"}}}',
+        "left-out": '{"packages": {"": {}, "packages/a": {"dependencies": {"ms": "2"}}}}',
+        "left-out-1": '{"lockfileVersion": 1, "dependencies": {"ms": {"version": "2.1.3"}}}',
+        "not-json": "{",
+        "pnpm": "",
+        "python": "",
+    }
+    for key, lock in locks.items():
+        (tmp_path / "deps" / key).mkdir(parents=True)
+        kind = {"python": "uv", "pnpm": "pnpm"}.get(key, "npm")
+        (tmp_path / "deps" / key / "kind").write_text(kind + "\n")
+        (tmp_path / "deps" / key / name).write_text(lock)
+    (tmp_path / "bin").mkdir()
+    for tool in ("npm", "pnpm", "corepack"):
+        one = tmp_path / "bin" / tool
+        one.write_text("#!/bin/sh\ncase $PWD in *some) mkdir -p node_modules/ms ;; esac\n")
+        one.chmod(0o755)
+    env = {"PATH": f"{tmp_path}/bin:{os.environ['PATH']}"}
+    subprocess.run(["sh", "-c", run], env=env, check=True, capture_output=True)
+    assert sorted(os.listdir(tmp_path / "out")) == ["none", "none-1", "some"]
+    assert os.listdir(tmp_path / "out/none/node_modules") == []
+    assert os.listdir(tmp_path / "out/some/node_modules") == ["ms"]
