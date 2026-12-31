@@ -502,15 +502,33 @@ def noop_fallback_on() -> bool:
     return os.environ.get("REPAIR_NOOP_FALLBACK", "1") != "0"
 
 
+# A5c (D-114): aider edits no path outside its clone, and the model is told so.
+AIDER_INSIDE = os.path.join(os.path.dirname(AIDER_NOOP), "aider_inside.py")
+
+
+def _aider_python() -> str:
+    """The interpreter beside `aider`, or nothing (another engine, a stand-in)."""
+    if ENGINE != "aider" or ENGINE_CMD:
+        return ""
+    python = os.path.join(os.path.dirname(os.path.realpath(shutil.which("aider") or "")), "python")
+    return python if os.path.exists(python) else ""
+
+
+def inside_cmd(message: str) -> list[str]:
+    """The engine command; aider through agent/engines/aider_inside.py.
+    AIDER_PATHS_INSIDE=0: the command before A5c, aider itself."""
+    cmd, python = engine_cmd(message), _aider_python()
+    if not python or os.environ.get("AIDER_PATHS_INSIDE", "1") == "0":
+        return cmd
+    return [python, "-P", AIDER_INSIDE, *cmd[1:]]
+
+
 def noop_fallback_cmd(message: str) -> list[str]:
     """The engine command after a repair that changed nothing. aider: whole files,
     through agent/engines/aider_noop.py with the interpreter beside `aider`; any
     other engine (or no such interpreter): the same command, the prompt differs."""
-    cmd = engine_cmd(message)
-    if ENGINE != "aider" or ENGINE_CMD:
-        return cmd
-    python = os.path.join(os.path.dirname(os.path.realpath(shutil.which("aider") or "")), "python")
-    if not os.path.exists(python):
+    cmd, python = engine_cmd(message), _aider_python()
+    if not python:
         return cmd
     whole = (["--editor-edit-format", "editor-whole"] if "--architect" in cmd
              else ["--edit-format", "whole"])  # fmt: skip
@@ -2013,7 +2031,7 @@ async def run_sandboxed_aider(
             noop = False  # P3: the last repair changed nothing
             for cycle in range(MAX_REPAIR_CYCLES + 1):
                 _heartbeat(workdir)
-                cmd = noop_fallback_cmd(f"{prompt}\n\n{NOOP_NOTE}") if noop else engine_cmd(prompt)
+                cmd = noop_fallback_cmd(f"{prompt}\n\n{NOOP_NOTE}") if noop else inside_cmd(prompt)
                 tree = await tree_snapshot(repo, env) if cycle and noop_fallback_on() else None
                 # Q16 (C35): a sealed engine's failed run (OpenHands' 124 at its wall
                 # time) is charged what it spent before it fails the task as before
@@ -2317,6 +2335,9 @@ _LANE_GATE_ENV = {
     "GIT_TERMINAL_PROMPT",
     "GIT_NO_REPLACE_OBJECTS",  # Q16 (C08): build_env's, kept for the lane's git and gate
     "SWARM_CANON",  # lane D: 0 leaves the canon's stage out of this gate too
+    # the gate's own settings, for the container that agent/sealed_gate.py starts (lane G, A-6)
+    "QUALITY_FAST_CHECK", "QUALITY_CHECKS", "QUALITY_CHECK_TIMEOUT_S", "SWARM_CHECKS_PROFILE",
+    "SWARM_DEPS_Q16",
 }  # fmt: skip
 
 
