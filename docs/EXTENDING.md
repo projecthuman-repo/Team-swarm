@@ -184,7 +184,9 @@ A container beside the swarm's own.
 
 - **The data:** three settings that begin with the piece's name in capitals:
   `<NAME>_API_URL`, the server; `<NAME>_HOMES`, pairs of `<owner/name in the swarm>=<name there>`;
-  and any of its own. Its token is at `secret/data/swarm/<name>`.
+  and any of its own. Its token is at `secret/data/swarm/<name>`. A row for the service in
+  `scripts/openbao_access.sh` (`WHO`) lets it read that and no other; it gets its own token of
+  OpenBao's with `env_file: [{ path: .secrets/openbao/<row>.env, required: false }]`.
 - **The adapter:** a module in `ingest/`. It turns what it finds into the shape that
   `ingest.forgejo_issue_sync.ingest` takes: `number`, `title`, `body`, `labels` and an `ext_id` that no
   other source has (`<name>:<home>#<number>`). For each home it calls `ingest(issues, "<owner>/<name>")`

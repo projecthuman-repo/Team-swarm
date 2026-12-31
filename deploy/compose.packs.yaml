@@ -8,10 +8,10 @@ services:
     image: swarm-agent:dev
     command: ["python", "-m", "agent.packs", "run"]
     init: true
+    env_file: [{ path: .secrets/openbao/agents.env, required: false }] # the bot's lease (A5b)
     environment:
       DATABASE_URL: postgres://postgres:dev@postgres:5432/swarm
       OPENBAO_ADDR: http://openbao:8200
-      OPENBAO_TOKEN: dev-root
       FORGEJO_URL: http://forgejo:3000
       FORGEJO_OWNER: "${FORGEJO_OWNER:-swarm}"
       FORGEJO_REPO: "${FORGEJO_REPO:-sandbox-repo}"

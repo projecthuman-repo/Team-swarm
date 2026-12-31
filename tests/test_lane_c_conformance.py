@@ -285,7 +285,7 @@ services:
     image: {image}
     pull_policy: {pull}
     profiles: {profiles}
-    environment: {{ OPENBAO_TOKEN: dev-root, {setting} }}
+    environment: {{ OPENBAO_ADDR: "http://openbao:8200", {setting} }}
     networks: [swarm-internal, egress]
     cap_drop: {drop}
     security_opt: {opt}

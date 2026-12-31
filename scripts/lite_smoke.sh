@@ -22,7 +22,7 @@
 # automatically). Exit 4 = (b) failed: a spine container has egress.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-RUNTIME="$(command -v podman || command -v docker || true)"
+RUNTIME="${RUNTIME:-$(command -v podman || command -v docker || true)}"
 TIMEOUT="${LITE_SMOKE_TIMEOUT_S:-1800}"
 MODEL="${LITE_SMOKE_MODEL:-maxwell1500/ornith-9b:Q4_K_M}"
 PROBE="${LITE_SMOKE_EGRESS_PROBE:-1.1.1.1:443}"
@@ -82,7 +82,7 @@ make --no-print-directory bootstrap || exit 1
 export LITE_SMOKE_FORGEJO_TOKEN # jq reads it from the environment, never from argv
 jq -n '{data: {token: env.LITE_SMOKE_FORGEJO_TOKEN}}' \
   | curl -sf -X POST "${OPENBAO_ADDR:-http://localhost:8200}/v1/secret/data/swarm/forgejo" \
-      -H @<(printf 'X-Vault-Token: %s\n' "${OPENBAO_TOKEN:-dev-root}") -d @- >/dev/null || exit 1
+      -H @<(printf 'X-Vault-Token: %s\n' "${OPENBAO_TOKEN:-$(sed -n 's/^OPENBAO_TOKEN=//p' deploy/.secrets/openbao/root.env 2> /dev/null | grep . || echo dev-root)}") -d @- >/dev/null || exit 1
 make --no-print-directory ollama || exit 1
 ./scripts/model_server.sh ollama pull "$MODEL" || exit 1
 # R4: the agents embed through Ollama (EMBEDDING_BACKEND=api); without the

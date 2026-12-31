@@ -868,7 +868,7 @@ def rendered(*files, env=None):
 def test_compose_passes_no_key_of_a_provider():
     plain, routed = rendered(), rendered("compose.routes.yaml")
     more = set(routed["litellm"]["environment"]) - set(plain["litellm"]["environment"])
-    assert more == {"HOSTED_ROUTES", "HOSTED_ROUTE_CAPS", "OPENBAO_ADDR", "OPENBAO_TOKEN",
+    assert more - {"OPENBAO_TOKEN"} == {"HOSTED_ROUTES", "HOSTED_ROUTE_CAPS", "OPENBAO_ADDR",
                     "ROUTES_LEDGER_URL"}  # fmt: skip
     assert routed["litellm"]["environment"]["HOSTED_ROUTE_CAPS"] == ""
     for services in (plain, routed):  # and nothing else in the swarm changes

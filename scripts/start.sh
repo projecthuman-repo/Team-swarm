@@ -24,6 +24,7 @@ ME=start
 # shellcheck source=scripts/product_lib.sh
 . scripts/product_lib.sh
 mkdir -p "$LOGS"
+own_addresses
 
 # a model server on another machine (A2): the way there first, so that it can be measured
 if [ "$(chosen MODEL_SERVER)" = remote ] && [ -n "$RUNTIME" ] && "$RUNTIME" info > /dev/null 2>&1; then
@@ -170,6 +171,7 @@ measure_model "$mode"
 
 # --- the local check, the relay and the agents ------------------------------------------------------
 logged gates ./scripts/forgejo_gates.sh
+logged bounds ./scripts/forgejo_gates.sh bounds # A5a: also where a repository is not served now
 repos_start # lane C: the further repositories' images and local checks
 logged swarm make --no-print-directory swarm
 for name in relay agent-backend agent-frontend agent-review agent-triage; do
@@ -182,5 +184,6 @@ repos_wait # lane C
 for role in backend frontend review triage; do # lane B: the agents of the api tier
   ! running "api-agent-$role" || { ./scripts/api_tier.sh renew || exit 1; break; }
 done
+opt_ins # the secret store may have been made anew, with other tokens (A5b)
 echo
 ./scripts/status.sh

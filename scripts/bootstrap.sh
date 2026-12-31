@@ -14,9 +14,10 @@ DRY_RUN=0
 
 DATABASE_URL="${DATABASE_URL:-postgres://postgres:dev@localhost:5432/swarm}"
 OPENBAO_ADDR="${OPENBAO_ADDR:-http://localhost:8200}"
-OPENBAO_TOKEN="${OPENBAO_TOKEN:-dev-root}"
+[ "${OPENBAO_TOKEN:-}" != dev-root ] || unset OPENBAO_TOKEN # of 4.4
+OPENBAO_TOKEN="${OPENBAO_TOKEN:-$(sed -n 's/^OPENBAO_TOKEN=//p' deploy/.secrets/openbao/root.env 2> /dev/null | grep . || echo dev-root)}"
 APICURIO_URL="${APICURIO_URL:-http://localhost:8081}"
-RUNTIME="$(command -v podman || command -v docker || true)"
+RUNTIME="${RUNTIME:-$(command -v podman || command -v docker || true)}"
 
 container() { # $1 = compose service name: its running container — by compose's label, as
   # a name may match a stranger's (P1); by name where the runtime gives no label
@@ -111,6 +112,11 @@ UPDATE tasks SET status = 'failed', updated_at = now(),
     AND NOT EXISTS (SELECT FROM outbox
                     WHERE published_at IS NULL OR published_at > now() - interval '10 minutes');
 E
+fi
+
+if [ "$OPENBAO_TOKEN" = "$(sed -n 's/^OPENBAO_TOKEN=//p' deploy/.secrets/openbao/root.env 2> /dev/null | grep . || echo dev-root)" ] && [ -s deploy/.secrets/openbao/root.env ]; then
+  echo "==> who may read what in OpenBao"
+  OPENBAO_TOKEN="$OPENBAO_TOKEN" ./scripts/openbao_access.sh apply
 fi
 
 echo "==> seeding OpenBao dev secrets (placeholders only where none is stored yet)"

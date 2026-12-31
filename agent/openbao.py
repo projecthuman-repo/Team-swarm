@@ -17,7 +17,23 @@ import urllib.parse
 import requests
 
 OPENBAO_ADDR = os.environ.get("OPENBAO_ADDR", "http://localhost:8200")
-OPENBAO_TOKEN = os.environ.get("OPENBAO_TOKEN", "dev-root")
+
+
+def _token() -> str:
+    """OPENBAO_TOKEN; else, for a command on a developer's machine, the one `make up` made
+    for those (scripts/openbao_access.sh, A5b). No image has that file."""
+    given = os.environ.get("OPENBAO_TOKEN")
+    if given and given != "dev-root":  # 4.4's .env.example had that one
+        return given
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        with open(os.path.join(here, "deploy", ".secrets", "openbao", "host.env")) as f:
+            return f.read().strip().removeprefix("OPENBAO_TOKEN=")
+    except OSError:
+        return "dev-root"  # a store somebody started with the token everybody knows
+
+
+OPENBAO_TOKEN = _token()
 INJECTED_DIR = os.environ.get("OPENBAO_INJECTED_DIR", "/bao/secrets")
 
 

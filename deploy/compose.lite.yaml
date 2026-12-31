@@ -52,7 +52,8 @@ services:
 
   openbao:
     image: openbao/openbao:2.5.0@sha256:d24890f589bc57658a43c18faab2afc4fbedaadad3806d5a638e1adaed2dff8d
-    command: server -dev -dev-root-token-id=dev-root -dev-listen-address=0.0.0.0:8200
+    command: server -dev -dev-listen-address=0.0.0.0:8200
+    env_file: [{ path: .secrets/openbao/server.env, required: false }] # A5b, as in compose.yaml
     environment:
       BAO_ADDR: http://127.0.0.1:8200
     networks: [swarm-internal]

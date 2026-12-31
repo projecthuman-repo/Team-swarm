@@ -490,7 +490,11 @@ class TestSwarmService:
         files = service.get("env_file") or []
         for one in files if isinstance(files, list) else [files]:
             path = os.path.normpath(one["path"] if isinstance(one, dict) else one)
-            assert path.startswith(".local/"), f"its environment is read from {path}"
+            # its own token of OpenBao's (scripts/openbao_access.sh, A5b): never the store's root
+            # token, nor one of this machine's own commands
+            its = re.fullmatch(r"\.secrets/openbao/(\w+)\.env", path)
+            token = its and its.group(1) not in ("root", "server", "engine", "lane", "host")
+            assert path.startswith(".local/") or token, f"its environment is read from {path}"
         assert not conformance.TOKEN.search(str(service)), "a token is written into it"
 
     def test_its_image_is_built_here_or_locked(self, piece, service):

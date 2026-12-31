@@ -1,7 +1,14 @@
 # Overnight Agent Swarm v4.0 — Tier A developer entry points.
 # `make quickstart` = up + bootstrap.
 
+# `make cloud-model up|status|down` (docs/CLOUD.md): up, status and down are words of that
+# command then. The targets of those names do not exist for it, so that none can run
+FOR_CLOUD := $(filter cloud-model,$(MAKECMDGOALS))
+
+# Podman where both are installed; RUNTIME=docker, on the line or in the shell, is the other
+ifeq ($(RUNTIME),)
 RUNTIME := $(shell command -v podman || command -v docker)
+endif
 COMPOSE := $(RUNTIME) compose -f deploy/compose.yaml
 COMPOSE_LITE := $(RUNTIME) compose -f deploy/compose.lite.yaml
 # HOSTPORTS=1 (review R5): also attach the port-publishing spine services to
@@ -57,7 +64,7 @@ ifneq ($(AGENT_IMAGE),)
 COMPOSE += -f deploy/compose.agent-image.yaml
 endif
 
-.PHONY: help doctor start add-repo task status results stop quickstart up down bootstrap swarm forgejo chat vllm qdrant \
+.PHONY: openbao-keys help doctor start add-repo task status results stop quickstart up down bootstrap swarm forgejo chat vllm qdrant \
         observability openobserve headroom litellm strix codex-engine \
         relay relay-cdc agent graph crew verify-diff codex-review \
         codex-audit agents-md-check escalation ingest inject qualify dlq dlq-replay \
@@ -85,7 +92,7 @@ start: ## everything up from nothing; safe to repeat
 ifneq ($(origin NAME),command line)
 unexport NAME
 endif
-add-repo: ## a copy of a repository for the swarm: SRC=<a checkout, or a public URL> [NAME=]; again = switch to it
+add-repo: ## a copy of a repository for the swarm: SRC=<a checkout, or an address> [NAME=]; each further one is served beside it
 	@./scripts/add_repo.sh
 
 # the user's own words: make expands nothing in them
@@ -94,8 +101,10 @@ export TITLE
 task: ## give the swarm a task: TITLE="…" [BODY=<file>] [ROLE=backend] [LABELS="…"]
 	@./scripts/task.sh
 
+ifeq ($(FOR_CLOUD),)
 status: ## tasks, pull requests, what needs a human [TASK=<id>]
 	@./scripts/status.sh
+endif
 
 results: ## the merged work, as the branch swarm-integration in your own checkout
 	@./scripts/results.sh
@@ -106,14 +115,20 @@ stop: ## everything down, the data kept
 # --- everything else ----------------------------------------------------------------
 quickstart: up bootstrap ## start infra and bootstrap everything
 
-up: ## start the Tier A spine (nats, postgres, apicurio, valkey, seaweedfs, openbao, ollama); HOSTPORTS=1 for host-reachable ports
+ifeq ($(FOR_CLOUD),)
+openbao-keys: # each reader of the secret store has a token of its own (A5b)
+	@[ ! -x scripts/openbao_access.sh ] || ./scripts/openbao_access.sh keys
+	@chmod a+r db/schema.sql deploy/model_forward.py 2> /dev/null || true # a checkout made under umask 077: containers read these two
+
+up: openbao-keys ## start the Tier A spine (nats, postgres, apicurio, valkey, seaweedfs, openbao, ollama); HOSTPORTS=1 for host-reachable ports
 	$(HOSTPORTS_NET)
 	$(COMPOSE) up -d
 
 down:
 	$(COMPOSE) down
+endif
 
-up-lite: ## lite spine: nats, postgres+pgvector, valkey, openbao (no apicurio/seaweedfs/ollama); HOSTPORTS=1 for host-reachable ports
+up-lite: openbao-keys ## lite spine: nats, postgres+pgvector, valkey, openbao (no apicurio/seaweedfs/ollama); HOSTPORTS=1 for host-reachable ports
 	$(HOSTPORTS_NET)
 	$(COMPOSE_LITE) up -d
 
@@ -205,7 +220,7 @@ relay-cdc: ## CDC relay option: tail logical replication instead of polling
 # an agent on the host names the window under the same switch as one in a container
 ONE_WINDOW = OLLAMA_CONTEXT_LENGTH='$(if $(filter 1,$(MODEL_ONE_WINDOW)),$(OLLAMA_CONTEXT_LENGTH))'
 agent: ## run one agent worker on the host (AGENT_ROLE=backend|frontend|review|triage)
-	$(ONE_WINDOW) AGENT_ROLE=$(or $(ROLE),backend) python -m agent.agent_worker
+	AIDER_SHOW_MODEL_WARNINGS=false $(ONE_WINDOW) AGENT_ROLE=$(or $(ROLE),backend) python -m agent.agent_worker
 
 graph: ## LangGraph orchestration option (HIL=1 to pause before work)
 	$(ONE_WINDOW) AGENT_ROLE=$(or $(ROLE),backend) python -m agent.orchestrator_langgraph

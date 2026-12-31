@@ -25,7 +25,7 @@ ADMIN="${FORGEJO_ADMIN_USER:-swarm-admin}"
 BAO="${OPENBAO_ADDR:-http://localhost:8200}/v1/secret/data/swarm/forgejo"
 SECRETS=deploy/.secrets
 SEED=deploy/forgejo/sandbox-repo
-RUNTIME="$(command -v podman || command -v docker || true)"
+RUNTIME="${RUNTIME:-$(command -v podman || command -v docker || true)}"
 [ -n "$RUNTIME" ] || { echo "forgejo-provision: neither podman nor docker found" >&2; exit 1; }
 say() { echo "forgejo-provision: $*"; }
 # shellcheck source=scripts/jq.sh
@@ -223,7 +223,7 @@ if [ "$(api "$root" GET "$repo/collaborators/$FORGEJO_BOT_USER/permission" 2> /d
 fi
 
 # --- 4. the bot's token in OpenBao ----------------------------------------------------------
-bao() { printf 'X-Vault-Token: %s\n' "${OPENBAO_TOKEN:-dev-root}"; }
+bao() { printf 'X-Vault-Token: %s\n' "${OPENBAO_TOKEN:-$(sed -n 's/^OPENBAO_TOKEN=//p' deploy/.secrets/openbao/root.env 2> /dev/null | grep . || echo dev-root)}"; }
 bot="$SECRETS/$FORGEJO_BOT_USER.token"
 if ! cmp -s <(curl -sf "$BAO" -H @<(bao) | jq -r '.data.data.token') "$bot"; then
   jq -Rnc '{data: {token: input}}' < "$bot" | curl -sSf -X POST "$BAO" -H @<(bao) -d @- > /dev/null

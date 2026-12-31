@@ -11,14 +11,14 @@ services:
     environment:
       DATABASE_URL: postgres://postgres:dev@postgres:5432/swarm
       OPENBAO_ADDR: http://openbao:8200
-      OPENBAO_TOKEN: dev-root
       FORGEJO_URL: http://forgejo:3000
       SWARM_HARD_ENGINE: ${SWARM_HARD_ENGINE:-} # lane B: the engine of a swarm-hard issue
       GITHUB_POLL_S: ${GITHUB_POLL_S:-60}
       HTTPS_PROXY: ${GITHUB_PROXY:-}
       NO_PROXY: postgres,openbao,forgejo
     # which repositories, their homes, the server: written by scripts/github_issues.sh
-    env_file: [{ path: .local/github.env, required: false }]
+    # the second one: a token that reads GitHub's and the bot's (A5b)
+    env_file: [{ path: .local/github.env, required: false }, { path: .secrets/openbao/github.env, required: false }]
     depends_on:
       postgres:
         condition: service_healthy
