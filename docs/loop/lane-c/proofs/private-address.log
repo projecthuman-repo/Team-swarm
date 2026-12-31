@@ -26,21 +26,21 @@ its checks (.swarm/checks.toml on integration, proposed by the swarm: read it):
   | [[fast]]
   | run = ["ruff", "check", "--force-exclude"]
   | files = ["**/*.py"]
-  | 
+  |
   | [[full]]
   | run = ["ruff", "check", "."]
-  | 
+  |
   | [[full]]
   | run = ["pytest", "-q"]
   | ok = [0, 5]
-  | 
+  |
   | [tests]
   | paths = ["tests/**", "test/**", "**/test_*.py", "**/*_test.py"]
   | run = ["pytest", "-q"]
-  | 
+  |
   | [protected]
   | paths = [".forgejo/**", ".github/**"]
-  | 
+  |
   | [toolchain]
   | python = "3.12"
 the swarm starts from GREEN: these checks pass on integration as it is

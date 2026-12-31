@@ -14,21 +14,21 @@ its checks (.swarm/checks.toml on integration, proposed by the swarm: read it):
   | [[fast]]
   | run = ["ruff", "check", "--force-exclude"]
   | files = ["**/*.py"]
-  | 
+  |
   | [[full]]
   | run = ["ruff", "check", "."]
-  | 
+  |
   | [[full]]
   | run = ["pytest", "-q"]
   | ok = [0, 5]
-  | 
+  |
   | [tests]
   | paths = ["tests/**", "test/**", "**/test_*.py", "**/*_test.py"]
   | run = ["pytest", "-q"]
-  | 
+  |
   | [protected]
   | paths = [".forgejo/**", ".github/**"]
-  | 
+  |
   | [toolchain]
   | python = "3.12"
 the swarm starts from GREEN: these checks pass on integration as it is
@@ -47,21 +47,21 @@ its checks (.swarm/checks.toml on integration, proposed by the swarm: read it):
   | [[fast]]
   | run = ["ruff", "check", "--force-exclude"]
   | files = ["**/*.py"]
-  | 
+  |
   | [[full]]
   | run = ["ruff", "check", "."]
-  | 
+  |
   | [[full]]
   | run = ["pytest", "-q"]
   | ok = [0, 5]
-  | 
+  |
   | [tests]
   | paths = ["tests/**", "test/**", "**/test_*.py", "**/*_test.py"]
   | run = ["pytest", "-q"]
-  | 
+  |
   | [protected]
   | paths = [".forgejo/**", ".github/**"]
-  | 
+  |
   | [toolchain]
   | python = "3.12"
 the swarm starts from GREEN: these checks pass on integration as it is
@@ -89,15 +89,15 @@ watch: make status TASK=b634dabb
 task      0502f39b-d03b-4e75-ba37-373c67ec7687  (backend, swarm/lane-c-alpha)
 title     Add evenness.py with a function is_even and its tests
 state     merged, 5 s ago; given 17 min ago
-pull      #2 
+pull      #2
           http://localhost:3000/swarm/lane-c-alpha/pulls/2
 change    2 file(s), 12 line(s)
 gate      first try green (fast 0 s, full 1 s), 0 repair(s)
 the gate's last words
   | $ ruff check .
   | All checks passed!
-  | 
-  | 
+  |
+  |
   | $ pytest -q
   | ..                                                                       [100%]
   | 2 passed in 0.01s
@@ -105,15 +105,15 @@ the gate's last words
 task      b634dabb-06e0-4707-9c40-8c2b8e565782  (backend, swarm/lane-c-beta)
 title     Add halving.py with a function half and its tests
 state     merged, 10 min ago; given 17 min ago
-pull      #2 
+pull      #2
           http://localhost:3000/swarm/lane-c-beta/pulls/2
 change    2 file(s), 19 line(s)
 gate      first try green (fast 0 s, full 1 s), 0 repair(s)
 the gate's last words
   | $ ruff check .
   | All checks passed!
-  | 
-  | 
+  |
+  |
   | $ pytest -q
   | .....                                                                    [100%]
   | 5 passed in 0.02s

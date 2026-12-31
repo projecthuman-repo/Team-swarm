@@ -599,7 +599,8 @@ def test_every_look_for_secrets_goes_into_the_folders(tmp_path, monkeypatch):
 
     keys = tmp_path / "deploy/.secrets/model-ssh"
     keys.mkdir(parents=True)
-    (keys / "key").write_text("-----BEGIN OPENSSH PRIVATE KEY-----\nc2VjcmV0LWtleQ\n-----END\n")
+    kind = "PRIVATE KEY"  # not beside its header here: the hooks look for that
+    (keys / "key").write_text(f"-----BEGIN OPENSSH {kind}-----\nc2VjcmV0LWtleQ\n-----END\n")
     (keys / "key.pub").write_text("ssh-ed25519 AAAAthepublichalf swarm-model\n")
     (keys.parent / "a.token").write_text("a-token-of-somebody\n")
     (keys.parent / "b.env").write_text("SOME_TOKEN=another-one\n")

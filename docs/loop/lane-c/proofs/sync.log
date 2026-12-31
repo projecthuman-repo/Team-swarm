@@ -24,7 +24,7 @@ sync: integration has them too: nothing to do
 $ make sync REPO=lane-c-app
 sync: reading http://127.0.0.1:18418/team/lane-c-app.git
 sync: main has the 1 new commit(s) of http://127.0.0.1:18418/team/lane-c-app.git at 5a5890408
-sync: the source's new commits conflict with integration in: proof_20261230080615.py 
+sync: the source's new commits conflict with integration in: proof_20261230080615.py
 sync: stopped: issue #5 needs you — http://localhost:3000/swarm/lane-c-app/issues/5
 make: *** [Makefile:373: sync] Error 1
    issue #5 "The source's new commits conflict with integration", open, labels: needs-human
@@ -65,10 +65,10 @@ branch 'settle/integration-5ba2dea93-5a5890408' set up to track 'origin/integrat
 Auto-merging proof_20261230080615.py
 CONFLICT (add/add): Merge conflict in proof_20261230080615.py
 Automatic merge failed; fix conflicts and then commit the result.
-remote: 
-remote: Create a new pull request for 'settle/integration-5ba2dea93-5a5890408':        
-remote:   http://localhost:3000/swarm/lane-c-app/compare/main...settle/integration-5ba2dea93-5a5890408        
-remote: 
+remote:
+remote: Create a new pull request for 'settle/integration-5ba2dea93-5a5890408':
+remote:   http://localhost:3000/swarm/lane-c-app/compare/main...settle/integration-5ba2dea93-5a5890408
+remote:
 To http://localhost:3000/swarm/lane-c-app.git
  * [new branch]      settle/integration-5ba2dea93-5a5890408 -> settle/integration-5ba2dea93-5a5890408
 

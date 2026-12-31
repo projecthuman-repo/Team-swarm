@@ -9,15 +9,15 @@ watch: make status TASK=82583f7e
 task      82583f7e-1181-462c-bf7a-590f32a67972  (backend, swarm/lane-c-app)
 title     Add evenness.py with a function is_even and its tests
 state     merged, 14 s ago; given 15 min ago
-pull      #8 
+pull      #8
           http://localhost:3000/swarm/lane-c-app/pulls/8
 change    2 file(s), 20 line(s)
 gate      first try green (fast 0 s, full 1 s), 0 repair(s)
 the gate's last words
   | $ ruff check .
   | All checks passed!
-  | 
-  | 
+  |
+  |
   | $ pytest -q
   | .......                                                                  [100%]
   | 7 passed in 0.02s
