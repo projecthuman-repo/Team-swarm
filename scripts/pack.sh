@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The commands of prompt packs (lane B; docs/PACKS.md): `pack.sh <command>` for
-#   check     make pack-check FILE=<pack> [REPO=<checkout>]
-#   start     make pack FILE=<pack> [FROM=] [TO=] [ENGINE=] [MODEL=] [REPO=<name>]
+#   check     make pack-check FILE=<pack> [REPO=<checkout>] [STRICT=1]
+#   start     make pack FILE=<pack> [FROM=] [TO=] [ENGINE=] [MODEL=] [REPO=<name>] [STRICT=1]
 #   continue  make pack-continue PACK=<name> [ANYWAY=1]
 #   status    make pack-status [PACK=<name>]
 #   write     make pack-write SPEC=<plan or brief> [REPO=<checkout>] [OUT=] [ENGINE=]
@@ -203,7 +203,7 @@ case "$command" in
 esac
 case "$command" in
   check)
-    pack_files 'usage: make pack-check FILE=<pack, several of one program, or their directory> [REPO=<checkout>]'
+    pack_files 'usage: make pack-check FILE=<pack, several of one program, or their directory> [REPO=<checkout>] [STRICT=1]'
     have_image
     PACK_FILES="$(names)"
     export PACK_FILES
@@ -213,26 +213,27 @@ case "$command" in
       export PACK_REPO_NAME
       { pack_archive; repo_archive "$REPO"; } > "$TMP/in" || exit 1
       "$RUNTIME" run --rm -i --network none --cap-drop ALL --security-opt no-new-privileges=true \
-        -e PACK_FILES -e PACK_REPO_NAME "$AGENT_TAG" python -m agent.packs check < "$TMP/in"
+        -e PACK_FILES -e PACK_REPO_NAME -e "STRICT=${STRICT:-}" "$AGENT_TAG" python -m agent.packs check < "$TMP/in"
     else
       pack_archive > "$TMP/in" || exit 1
-      IN_ENV=(-e PACK_FILES -e "FORGEJO_BASE_BRANCH=$(base_branch)")
+      IN_ENV=(-e PACK_FILES -e "STRICT=${STRICT:-}" -e "FORGEJO_BASE_BRANCH=$(base_branch)")
       if running openbao && running forgejo; then
         in_image "$AGENT_TAG" python -m agent.packs check --active < "$TMP/in"
       else
         echo "$ME: the swarm is not running and there is no REPO=<checkout>: IDs are looked up nowhere" >&2
         "$RUNTIME" run --rm -i --network none --cap-drop ALL --security-opt no-new-privileges=true \
-          -e PACK_FILES "$AGENT_TAG" python -m agent.packs check < "$TMP/in"
+          -e PACK_FILES -e "STRICT=${STRICT:-}" "$AGENT_TAG" python -m agent.packs check < "$TMP/in"
       fi
     fi
     ;;
   start)
-    pack_files 'usage: make pack FILE=<pack, several of one program, or their directory> [FROM=<prompt>] [TO=<prompt>] [ENGINE=local|claude|codex] [MODEL=] [REPO=<owner/name>]'
+    pack_files 'usage: make pack FILE=<pack, several of one program, or their directory> [FROM=<prompt>] [TO=<prompt>] [ENGINE=local|claude|codex] [MODEL=] [REPO=<owner/name>] [STRICT=1]'
     need_started
     PACK_FILES="$(names)"
     export PACK_FILES
     pack_archive > "$TMP/in" || exit 1
-    IN_ENV=(-e PACK_FILES -e "AIDER_MODEL=$(agents_model)" -e "FORGEJO_BASE_BRANCH=$(base_branch)")
+    IN_ENV=(-e PACK_FILES -e "STRICT=${STRICT:-}" -e "AIDER_MODEL=$(agents_model)"
+      -e "FORGEJO_BASE_BRANCH=$(base_branch)")
     in_image "$AGENT_TAG" python -m agent.packs start "--repo-name=${REPO:-}" "--from=${FROM:-}" \
       "--to=${TO:-}" "--engine=${ENGINE_GIVEN:-}" "--model=$MODEL_TYPED" < "$TMP/in" || exit 1
     runner_or_say
