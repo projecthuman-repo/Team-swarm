@@ -139,6 +139,7 @@ def read(pack: Pack) -> dict[str, Value]:
     pack.headed = bool(span)
     for i in span:
         pack.lines[i] = ""
+    pack.header |= set(span)
     return found
 
 
