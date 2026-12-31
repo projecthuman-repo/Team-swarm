@@ -38,6 +38,7 @@ from ingest.engine_route import ENGINES, HOSTED, LOCAL, engine_named
 from . import check, forms, header, markdown, program
 from .model import ID, Pack, id_key
 from .registry import Repository, _is_pack, words
+from .runner import parsed
 
 ROUNDS = 3
 MOST_PROMPTS = 12
@@ -868,10 +869,7 @@ async def _given(repository: str) -> list[Pack]:
             "ORDER BY pack_id", repository.rsplit("/", 1)[-1])  # fmt: skip
     finally:
         await conn.close()
-    packs = [forms.read(r["path"] or f"{r['name']}.md", r["text"]) for r in rows]
-    for pack, row in zip(packs, rows, strict=True):
-        pack.name = row["name"]
-    return packs
+    return [parsed(row) for row in rows]
 
 
 def _plan(name: str, data: bytes) -> str:
