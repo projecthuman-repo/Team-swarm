@@ -34,7 +34,18 @@ from .forge import Forge, Unreachable, work_on
 from .model import Pack, Prompt
 from .registry import Repository
 from .release import Changed
-from .runner import ALIVE, DATABASE_URL, look, of_program, parsed, prompts_of, tally, unchanged
+from .runner import (
+    ALIVE,
+    DATABASE_URL,
+    given,
+    kept,
+    look,
+    of_program,
+    parsed,
+    prompts_of,
+    tally,
+    unchanged,
+)
 from .status import ACTIVE, waits_for
 
 DEFAULT_ROLE = "backend"
@@ -53,6 +64,7 @@ class Typed:
     engine: str = ""
     model: str = ""
     repository: str = ""
+    strict: bool = True  # STRICT=1; without it `make pack` takes a pack with notes
 
 
 def agents_model() -> str:
@@ -541,14 +553,14 @@ async def start(files, repository: Repository, typed: Typed, conn, forge) -> int
     for path, data in files:
         if b"\0" in data:  # the database holds no such text
             raise Refused(f"{path} holds a NUL byte: no text, or not in UTF-8")
-    packs = check.read_all(files)
+    packs = check.read_all(files, typed.strict)
     texts = {path: data.decode(errors="replace") for path, data in files}
-    given = {p.name.lower() for p in packs}
+    names = {p.name.lower() for p in packs}
     programs = {p.program for p in packs}
     if len(packs) > 1:
         if typed.first or typed.last:
             raise Refused("FROM= and TO= go with one pack")
-        if len(given) < len(packs):
+        if len(names) < len(packs):
             raise Refused("two of the packs have the same name")
         if len(programs) > 1 or not all(programs):
             named_ = ", ".join(f"{p.path}: {p.program or 'none'}" for p in packs)
@@ -557,8 +569,8 @@ async def start(files, repository: Repository, typed: Typed, conn, forge) -> int
                           "itself, when the one before is done")  # fmt: skip
     rows = [r for r in await conn.fetch(
         "SELECT * FROM packs WHERE repo=$1 AND program = ANY($2::text[]) AND program <> ''",
-        forge.repo, list(programs)) if r["name"].lower() not in given]  # fmt: skip
-    repository.without([*texts.values(), *(r["text"] for r in rows)])
+        forge.repo, list(programs)) if r["name"].lower() not in names]  # fmt: skip
+    repository.without([*texts.values(), *(given(r["text"])[0] for r in rows)])
     before = [parsed(r) for r in rows]
     program.check(program.in_order(before), repository)
     known = {(p.name, x.message) for p in before for x in p.problems}
@@ -576,6 +588,7 @@ async def start(files, repository: Repository, typed: Typed, conn, forge) -> int
     for pack in packs:
         for note in pack.notes:
             print(f"note: {note}")
+    texts = {pack.path: kept(texts[pack.path], pack) for pack in packs}
     seen = {pack.name.lower(): await _red(conn, forge, pack, typed) for pack in packs}
     for line in await write(conn, forge.repo, packs, texts, typed, seen):
         print(line)
@@ -753,7 +766,7 @@ def main(argv: list[str]) -> int:
     if not files or repository is None:
         print("pack: no pack given", file=sys.stderr)
         return 2
-    typed = Typed(args.first, args.last, engine, args.model, args.repo_name)
+    typed = Typed(args.first, args.last, engine, args.model, args.repo_name, check.is_strict())
     forge = Forge(lease_secret("forgejo"))
     return asyncio.run(_connected(lambda conn: start(files, repository, typed, conn, forge)))
 
