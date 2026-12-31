@@ -13,7 +13,10 @@ from dataclasses import dataclass
 from ingest.engine_route import ENGINES, engine_named, model_fits
 
 from . import header as yaml_header
+from . import headings as search
+from . import layouts, outline, written
 from .acceptance import acceptance, constraints, ids_in, listed, reads_label
+from .chapters import for_people
 from .markdown import (
     ITEM,
     PLAIN_LABEL,
@@ -96,12 +99,25 @@ class Form:
     reads: Callable[[Pack, dict], None]
 
 
+_PHASE = re.compile(
+    r"^\W{0,6}(?:phase|part|pack|stage|sprint|milestone|epic|wave|chapter|"
+    r"track)\s+(?:\d[\w.]*|[A-Z]|[IVX]+|one|two|three|four|five|six)(?!\w)",
+    re.I,
+)
+_FOR_PEOPLE = re.compile(
+    r"^(?:gap audit|(?:table of )?contents|closing notes?|change ?log|usage|"
+    r"how to (?:run|use)\b.*|(?:running|using|about) (?:this|the) .*)$"
+)
+
+
 # --- the file, whatever its form ----------------------------------------------------
 
 
-def read(path: str, text: str) -> Pack:
-    """The pack in `text`; what cannot be read is in its problems, with the line."""
-    pack = Pack(path=path, form="", lines=text.removeprefix("\ufeff").splitlines())
+def read(path: str, text: str, strict: bool = True) -> Pack:
+    """The pack in `text`; what cannot be read is in its problems, with the line. `strict` is
+    STRICT=1, the switch of the commands: what an older pack may lack is refused."""
+    pack = Pack(path=path, form="", lines=text.removeprefix("\ufeff").splitlines(), strict=strict)
+    pack.raw = list(pack.lines)
     if not text.strip():
         pack.problem(0, "the file is empty")
         return pack
@@ -115,6 +131,9 @@ def read(path: str, text: str) -> Pack:
     if unclosed is not None:
         pack.problem(unclosed + 1, "this comment (<!--) is never closed: everything below it "
                                    "would be left out")  # fmt: skip
+    if found := _as_written(pack):
+        return _read_written(pack, found)
+    named_ = search.find(pack.lines).marks
     head = yaml_header.read(pack)
     tool = _design_tool(pack, head)
     if tool:
@@ -141,6 +160,108 @@ def read(path: str, text: str) -> Pack:
         )
     form.reads(pack, head)
     _check_prompts(pack, head)
+    if form.name == "plain":
+        _no_phases(pack)
+        _none_unread(pack, bool(named_))
+    if len(named_) != len(pack.prompts) and named_ and not pack.problems:
+        shown = ", ".join(m.number for m in named_[:5]) + (", …" if len(named_) > 5 else "")
+        pack.problem(named_[0].at + 1, f"{len(named_)} headings name a prompt ({shown}) and "
+                     f"{len(pack.prompts)} prompts were read: which are they? (without `form:` "
+                     "these headings are the prompts)")  # fmt: skip
+    return pack
+
+
+def _no_phases(pack: Pack) -> None:
+    """In a plain pack every `##` is a prompt. A phase is none, nor is a note for people: such
+    a file has its prompts elsewhere."""
+    for prompt in pack.prompts:
+        what = ("a phase or a part" if _PHASE.match(prompt.title) else
+                "a note for people" if _FOR_PEOPLE.search(words(prompt.title))
+                or not pack.strict and for_people(prompt.title) else "")  # fmt: skip
+        if what:
+            pack.problem(prompt.line, f"“{prompt.title}” reads like {what}, and that is no prompt: "
+                                      "name the prompts by headings (## Prompt 1 — …)")  # fmt: skip
+
+
+def _none_unread(pack: Pack, named_: bool) -> None:
+    """No heading names a prompt in a way that is understood, but something speaks of one."""
+    if (at := search.in_fences(pack.lines)) is not None:
+        pack.problem(at + 1, "the headings of the prompts stand in a fenced block: take them out "
+                             "of it, or no prompt is found")  # fmt: skip
+    for h in headings(pack.lines) if not named_ else ():
+        if search.says_prompt(h.title):
+            pack.problem(h.at + 1, f"“{h.title}” speaks of a prompt and it is not clear which one "
+                                   "begins here (## Prompt 3 — …)")  # fmt: skip
+
+
+# --- packs as they were written before this program -----------------------------------------
+
+
+def _as_written(pack: Pack) -> outline.Found | None:
+    """The prompts that headings name, when the pack is not in this program's own chained form
+    (a header at the very top, prompts counted 1, 2, 3 on one level), and its header does not
+    say its `form:`."""
+    lines = list(pack.lines)
+    span = yaml_header.find(lines)
+    own = "\n".join(lines[span[0].start : span[0].stop]) if span else ""
+    for i in span[1] if span else ():
+        lines[i] = ""
+    if re.search(r"(?m)^form[ \t]*:", own):
+        return None
+    found = search.find(outline.underlined(outline.mended(lines)[0]), own)
+    found.title = own
+    if not found.marks or (span and _is_own(pack, span[1], own, found)):
+        return None
+    return found
+
+
+def _is_own(pack: Pack, span: range, own: str, found: outline.Found) -> bool:
+    """This program's own chained form: its header at the very top, its prompts counted 1, 2, 3
+    on one level, with the sections it asks for."""
+    top = next(i for i, line in enumerate(pack.lines) if line.strip())
+    name = re.search(r"(?m)^pack[ \t]*:[ \t]*[\"']?(.*?)[\"']?[ \t]*(?:#.*)?$", own)
+    if not re.search(r"(?m)^(?:pack|program|number|engine|adrs|invariants|gates)[ \t]*:", own):
+        return False  # author, date: whatever else stands at the top of a file
+    if span.start != top or (name and (not name[1] or re.fullmatch(r"[\d.]+", name[1]))):
+        return False
+    heads = headings(pack.lines)
+    title = outline.title_of(heads)
+    said = [(h, m) for h in heads if h is not title and (m := _PROMPT.match(h.title))]
+    if len({h.level for h, _ in said}) != 1 or [(h.at, m[1]) for h, m in said] != [
+        (m.at, re.sub(r"^P(?=\d)", "", m.number, flags=re.I)) for m in found.marks
+    ]:
+        return False
+    first = found.marks[0]
+    below = pack.lines[first.at + 1 :]
+    if any((h := heading(line)) and h[0] > first.level and named(h[1], CHAINED) for line in below):
+        return True  # in a fence too: a prompt may stand in one
+    return bool(re.search(r"(?m)^program[ \t]*:", own)) and not outline.like_a_prompt(below)
+
+
+def _read_written(pack: Pack, found: outline.Found) -> Pack:
+    text = list(pack.lines)
+    pack.lines, mended = outline.mended(pack.lines)
+    pack.lines = outline.underlined(pack.lines)
+    for first, last in mended:
+        pack.note(first + 1, "this block holds blocks with as many backticks: it is read as one, "
+                             f"up to line {last + 1}")  # fmt: skip
+    tool = _design_tool(pack, {})
+    if tool:
+        pack.form = "design tool"
+        pack.problem(tool[1], f"written for a design tool ({tool[0]}): that is no code work, the "
+                              "swarm does not run it (if it is code work, say `engine: local`, "
+                              "`claude` or `codex` in the header)")  # fmt: skip
+        return pack
+    written.read(pack, found.marks[0].at)
+    at = {m.at for m in found.marks}
+    if found.kind != "bold" and len([h for h in headings(pack.lines) if h.at in at]) < len(at):
+        found = search.find(pack.lines, found.title)  # half a fence in the header hides them
+    if not found.marks:
+        at = open_fence(pack.lines)
+        pack.form = layouts.FORM
+        pack.problem((at or 0) + 1, "this fence is never closed, and prompts stand below it")
+        return pack
+    layouts.read(pack, text, found)
     return pack
 
 
@@ -188,10 +309,10 @@ def slug(text: str) -> str:
 def _header(pack: Pack, head: dict) -> None:
     """What the header says about the whole pack."""
     text = {key: value.text().strip() for key, value in head.items()}
-    number = text.get("number", "") or (text.get("name", "") if text.get("name", "").isdigit()
+    number = text.get("number", "") or (text.get("name", "") if text.get("name", "").isdecimal()
                                         else "")  # fmt: skip
     if number:
-        if number.isdigit():
+        if number.isdecimal():
             pack.number = int(number)
         else:
             line = head["number"].line
@@ -199,7 +320,7 @@ def _header(pack: Pack, head: dict) -> None:
     pack.program, pack.title = slug(text.get("program", "")), text.get("title", "")
     stem = re.sub(r"\.[^.]*$", "", pack.path.replace("\\", "/").rsplit("/", 1)[-1])
     name = text.get("name", "")
-    if name.isdigit():
+    if name.isdecimal():
         name = f"{pack.program or slug(stem)}-{name}"
     pack.name = slug(name or stem)
     if "engine" in head:
@@ -250,7 +371,7 @@ def _check_prompts(pack: Pack, head: dict) -> None:
     if not pack.prompts and not pack.problems:
         pack.problem(0, "no prompt found")
     count = head["prompts"].value if "prompts" in head else ""
-    if not isinstance(count, str) or count.strip().isdigit():
+    if not isinstance(count, str) or count.strip().isdecimal():
         said = int(count) if isinstance(count, str) else len(count)
         if said != len(pack.prompts):
             pack.problem(head["prompts"].line, f"the header says {said} prompts, "

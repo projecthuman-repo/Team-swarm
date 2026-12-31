@@ -19,6 +19,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 
 import asyncpg
 import requests
@@ -38,9 +39,32 @@ LOCK = 0x7061636B  # "pack": the advisory lock of the one that advances packs
 ALIVE = ("pending", "claimed", "escalated")  # a task that may still open a pull request
 
 
+# the last line of a text that was taken in without STRICT=1: how it is to be read again, and
+# which IDs nobody had defined then. One that is not here and is defined no more is gone
+_LENIENT = re.compile(r"\n<!-- make pack without STRICT=1\. Defined nowhere: ([^\n]*) -->\n\Z")
+
+
+def kept(text: str, pack: Pack) -> str:
+    """What the table holds of a pack: its file, and how it was read."""
+    if pack.strict:
+        return text
+    names = ", ".join(sorted(set(pack.undefined))) or "none"
+    return f"{text}\n<!-- make pack without STRICT=1. Defined nowhere: {names} -->\n"
+
+
+def given(kept_text: str) -> tuple[str, list[str] | None]:
+    """(the file's text, the IDs nobody had defined; None: it was read with STRICT=1)"""
+    m = _LENIENT.search(kept_text)
+    if not m:
+        return kept_text, None
+    return kept_text[: m.start()], [] if m[1] == "none" else m[1].split(", ")
+
+
 def parsed(row) -> Pack:
-    pack = forms.read(row["path"] or f"{row['name']}.md", row["text"])
+    text, undefined = given(row["text"])
+    pack = forms.read(row["path"] or f"{row['name']}.md", text, strict=undefined is None)
     pack.name = row["name"]
+    pack.undefined = undefined or []
     return pack
 
 
