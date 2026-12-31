@@ -13,7 +13,7 @@ import sys
 
 from ingest.engine_route import LOCAL
 
-from . import forms, program
+from . import forms, layouts, program
 from .model import Pack, id_key
 from .registry import Repository, unpacked
 
@@ -36,6 +36,8 @@ def read_all(files: list[tuple[str, bytes]]) -> list[Pack]:
 def report(pack: Pack, repository: Repository | None, more: tuple[Pack, ...] = ()) -> list[str]:
     """What was found in one pack."""
     head = f"{pack.path}  {pack.form} pack"
+    if pack.form == layouts.FORM:
+        head += f" ({layouts.layout_of(pack)})"
     if pack.name:
         head += f" `{pack.name}`"
     if pack.program:
@@ -45,6 +47,8 @@ def report(pack: Pack, repository: Repository | None, more: tuple[Pack, ...] = (
     out = [f"{head}: {len(pack.prompts)} prompt{'' if len(pack.prompts) == 1 else 's'}"]
     if pack.title:
         out.append(f"  {pack.title}")
+    if pack.prompts:
+        out.append(f"  {layouts.told(pack)}")
     assigned = {id_key(n): p for p in (*more, pack) for n in (*p.adrs, *p.invariants)}
     for name, (title, line) in {**pack.adrs, **pack.invariants}.items():
         out.append(f"  assigns {name}{f' — {title}' if title else ''} (line {line})")
