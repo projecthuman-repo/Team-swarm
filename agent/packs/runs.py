@@ -60,6 +60,7 @@ _SETS = {"cd", "export", "source", ".", "set", "pushd", "popd", "unset", "alias"
 # --- the words around a command -----------------------------------------------------------------
 
 _NO = r"(?:do\s+not|don[’']?t|never|must\s+not|may\s+not|can\s?not|should\s+not)"
+_NOBODY = r"\b(?:nobody|no\s+one|none\s+of\s+you)\b[^.;]*$"
 _RUNS = r"(?:run|call|use|execute|type|start|launch|invoke)"
 # "Do not skip `pytest`", "never commit without `ruff check`": it is to be run
 _NOT_THAT = re.compile(
@@ -117,7 +118,7 @@ def _before(said: str) -> str | None:
         return None
     if _NOT_THAT.search(said):
         return ""
-    return None if _FORBIDS.search(said) else _hand(said)
+    return None if _FORBIDS.search(said) or re.search(_NOBODY, said, re.I) else _hand(said)
 
 
 def _above(said: str) -> str | None:
@@ -171,7 +172,7 @@ def commands(part: Part, verifies: bool) -> Iterable[tuple[Named, str]]:
             above = [(d, said) for d, said in above if d < deep or d < 0 and item or d == -2]
             goes_on = ""
         told = _all_say(*(_above(said) for _, said in above))
-        whole = f"{goes_on} {text}".strip()
+        whole = f"{goes_on} {text}".strip()[-600:]
         if told is not None:
             for command, its in _in_a_line(text, goes_on, line.at, verifies):
                 yield command, told or its
@@ -206,8 +207,13 @@ def _in_a_line(text: str, goes_on: str, at: int, verifies: bool) -> Iterable[tup
     for bare in cells:
         bare = re.sub(r"^(?:(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)?(?:[$]\s+)?", "", bare)
         bare = re.split(r"\s+(?:—|–|->|→|passes|is (?:green|clean))(?:\s|$)", bare)[0]
-        if _program(bare) in TOOLS - SHELL and shell.typed(bare):
-            yield Named(bare, at), _hand(text)
+        run = re.match(r"(?:then|now|please)?\s*(?:run|execute)\b:?\s+(.+)", bare, re.I)
+        # Run pytest tests/test_a.py and ruff check quay.
+        pieces = re.split(r"\s*,\s*(?:and\s+)?(?:then\s+)?|\s+(?:and\s+then|and|then)\s+",
+                          run[1].rstrip(".")) if run else [bare]  # fmt: skip
+        for one in pieces:
+            if _program(one) in TOOLS - SHELL and shell.typed(one):
+                yield Named(one, at), _hand(text)
 
 
 def _blocks(lines: list[Line]) -> Iterable[tuple[str | None, list[Line]]]:

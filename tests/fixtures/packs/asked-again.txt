@@ -1040,3 +1040,11 @@ python scripts/wipe.py --all
 ### Acceptance
 - `python -m lock open --boat 99` fails with "no such boat".
 --- {"runs": []}
+
+=== bare-run-in-a-sentence (task)
+**Verification:** Run pytest tests/test_berth.py and ruff check quay.
+--- {"runs": ["pytest tests/test_berth.py", "ruff check quay"]}
+
+=== nobody-has-to-run (task)
+**Acceptance.** Nobody has to run `make deploy` or `python scripts/wipe.py` any more; `pytest tests/test_berth.py` passes.
+--- {"runs": ["pytest tests/test_berth.py"], "commands": ["pytest tests/test_berth.py"]}
