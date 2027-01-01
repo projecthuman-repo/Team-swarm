@@ -19,6 +19,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 
 import asyncpg
 import requests
@@ -26,7 +27,7 @@ import requests
 from agent import repos
 from ingest import engine_route
 
-from . import checklist, forms
+from . import checklist, forms, known
 from .forge import Forge, Unreachable, active, work_on
 from .model import Pack
 from .release import Changed, TooLong, Unresolved, let_go, release
@@ -38,9 +39,38 @@ LOCK = 0x7061636B  # "pack": the advisory lock of the one that advances packs
 ALIVE = ("pending", "claimed", "escalated")  # a task that may still open a pull request
 
 
+# the last line of a text in the table: whether it was read with STRICT=1, and which IDs of the
+# pack the repository defined then. One of these that it defines no more is gone, and stops the
+# prompt; of any other the task says that nothing defines it
+_TAKEN = re.compile(r"\n<!-- make pack (with|without) STRICT=1\. The repository defined: "
+                    r"([^\n]*) -->\n\Z")  # fmt: skip
+
+
+def kept(text: str, pack: Pack) -> str:
+    """What the table holds of a pack: its file, and how it was read. A pack in one of the
+    forms here that was read with STRICT=1 is its file alone, unless that ends like this."""
+    if pack.strict and pack.form != known.WRITTEN and not _TAKEN.search(text):
+        return text
+    names = ", ".join(sorted(pack.defined or ())) or "none of them"
+    how = "with" if pack.strict else "without"
+    return f"{text}\n<!-- make pack {how} STRICT=1. The repository defined: {names} -->\n"
+
+
+def given(kept_text: str) -> tuple[str, bool, set[str] | None]:
+    """(the file's text, whether it was read with STRICT=1, the IDs the repository defined
+    then; None: every one)"""
+    m = _TAKEN.search(kept_text)
+    if not m:
+        return kept_text, True, None
+    names = set() if m[2] == "none of them" else set(m[2].split(", "))
+    return kept_text[: m.start()], m[1] == "with", names
+
+
 def parsed(row) -> Pack:
-    pack = forms.read(row["path"] or f"{row['name']}.md", row["text"])
+    text, strict, defined = given(row["text"])
+    pack = forms.read(row["path"] or f"{row['name']}.md", text, strict=strict)
     pack.name = row["name"]
+    pack.defined = defined
     return pack
 
 

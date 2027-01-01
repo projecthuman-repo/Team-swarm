@@ -21,7 +21,8 @@ override MODEL := $(value MODEL)
 override SPEC := $(value SPEC)
 override OUT := $(value OUT)
 override PROVIDER := $(value PROVIDER)
-export FILE REPO FROM TO MODEL ANYWAY PACK_GIVEN ENGINE_GIVEN SPEC OUT PROVIDER
+override STRICT := $(value STRICT)
+export FILE REPO FROM TO MODEL ANYWAY PACK_GIVEN ENGINE_GIVEN SPEC OUT PROVIDER STRICT
 endif
 
 # B3: the switch, and what a gate's name means to the agents, reach the local check
@@ -37,10 +38,10 @@ endif
 lane-b-check: ## decide every row of lane B's charter from artifacts (READY, OWNER <n> or OPEN <n>)
 	@./scripts/lane_b_check.sh
 
-pack-check: ## read prompt packs without running them: FILE=<pack or directory> [REPO=<checkout> their IDs are looked up in]
+pack-check: ## read prompt packs without running them: FILE=<pack or directory> [REPO=<checkout> their IDs are looked up in] [STRICT=1]
 	@./scripts/pack.sh check
 
-pack: ## run a prompt pack, one pull request after the other: FILE=<pack or directory> [FROM=] [TO=] [ENGINE=] [MODEL=] [REPO=]
+pack: ## run a prompt pack, one pull request after the other: FILE=<pack or directory> [FROM=] [TO=] [ENGINE=] [MODEL=] [REPO=] [STRICT=1]
 	@./scripts/pack.sh start
 
 pack-continue: ## past the STOP gate, the red prompt or the TO= of a pack: PACK=<name>
