@@ -299,6 +299,7 @@ async def stop_red(conn, forge: Forge, row, line, why: str, pull: int | None) ->
             else []
         ),
         f"- not released: {after} more prompt{'' if after == 1 else 's'}",
+        *_stops_of(row, line),
         "",
         "What goes on from here, typed by a person:",
         "",
@@ -324,6 +325,16 @@ async def stop_red(conn, forge: Forge, row, line, why: str, pull: int | None) ->
         forge.close_issue(issue, "The pack was changed at this moment, and goes on.")
         raise
     return f"red at prompt {number} ({why}): issue #{issue}"
+
+
+def _stops_of(row, line) -> list[str]:
+    """The conditions on which the prompt itself wants to end, for the person who is asked."""
+    pack = parsed(row)
+    at = line["position"] - 1
+    stops = pack.prompts[at].stops if at < len(pack.prompts) else []
+    if not stops:
+        return []
+    return ["", "The prompt says when to stop:", "", *(f"- {s.name}" for s in stops)]
 
 
 async def _stopped(conn, row, line, why: str, pull: int | None, issue: int) -> None:

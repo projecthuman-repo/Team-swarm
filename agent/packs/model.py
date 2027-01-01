@@ -60,6 +60,11 @@ class Prompt:
     accept: list[tuple[int, str]] = field(default_factory=list)  # what is read as its acceptance
     shared: str = ""  # what its phase says before its first prompt
     phase: str = ""  # the headings above it, without the pack's title
+    # what an older pack says in its own words (agent.packs.parts)
+    files: list[Named] = field(default_factory=list)  # that may be touched
+    stops: list[Named] = field(default_factory=list)  # when to stop, and a person is asked
+    commands: list[Named] = field(default_factory=list)  # that verify it
+    done: list[int] = field(default_factory=list)  # the lines where its acceptance begins
 
     def digest(self) -> str:
         """Changes with what the prompt says, and with nothing else of its file: not with its

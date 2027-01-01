@@ -20,7 +20,8 @@ from swarm.v1 import task_pb2  # noqa: E402
 from agent import repos  # noqa: E402
 from ingest import engine_route  # noqa: E402
 
-from . import known  # noqa: E402
+from . import asked, known, verify  # noqa: E402
+from .acceptance import is_test  # noqa: E402
 from .forge import LABEL, Forge  # noqa: E402
 from .markdown import plain  # noqa: E402
 from .model import Pack, Prompt, id_key  # noqa: E402
@@ -116,11 +117,14 @@ def fair(rules: list[tuple[str, str]]) -> list[tuple[str, str]]:
 
 
 def body(pack: Pack, prompt: Prompt, bound: list[tuple[str, str]], tests_change: list[str],
-         undefined: str = "") -> str:  # fmt: skip
+         undefined: str = "", repository: Repository | None = None) -> str:  # fmt: skip
     """The text of the issue and of the task. `undefined`: what known.told says of it."""
     parts = []
+    older = asked.is_written(pack)
     if pack.context:
         parts.append(f"## For every prompt of this pack\n\n{pack.context}")
+    if older and (shared := asked.shared(prompt)):
+        parts.append(shared)
     parts.append(f"## Prompt {prompt.number} — {prompt.title}\n\n{prompt.text}")
     if bound:
         parts.append("## The rules that bind this change\n\n" + "\n\n".join(
@@ -131,13 +135,18 @@ def body(pack: Pack, prompt: Prompt, bound: list[tuple[str, str]], tests_change:
     if prompt.tests:
         named.append("These tests exist under exactly these names afterwards, and pass:\n"
                      + "\n".join(f"- `{t.name}`" for t in prompt.tests))  # fmt: skip
-    if prompt.gates:
+    if older:
+        named += asked.held_to(pack, prompt, repository)
+    elif prompt.gates:
         named.append("These checks are green: " + ", ".join(f"`{g.name}`" for g in prompt.gates))
     if tests_change:
         named.append(f"They go into files that exist ({', '.join(tests_change)}): add to them, and "
                      "leave the tests that are there as they are.")  # fmt: skip
     if named:
         parts.append("## What the change is held to\n\n" + "\n\n".join(named))
+    if older:
+        parts += [one for one in (asked.when_to_stop(prompt),
+                                  f"## What the swarm does itself\n\n{asked.OURS}") if one]
     at = [p.number for p in pack.prompts].index(prompt.number) + 1
     parts.append(f"_Prompt {prompt.number} of the pack `{pack.name}`, {at} of {len(pack.prompts)}. "
                  "Only this prompt: the others have tasks of their own._")  # fmt: skip
@@ -150,7 +159,8 @@ def grown_test_files(prompt: Prompt, forge: Forge) -> list[str]:
     if os.environ.get("PACK_TESTS_CHANGE", "1") == "0":
         return []
     texts: dict[str, str | None] = {}
-    grown = []
+    # an older pack says itself which test files may change
+    grown = [f.name for f in prompt.files if is_test(f.name) and forge.text(f.name) is not None]
     for test in prompt.tests:
         m = re.match(r"^(\S+?\.\w+)(?:::| > | › )(.+)$", test.name)
         if not m:
@@ -239,7 +249,8 @@ async def release(conn, forge: Forge, row, line, pack: Pack, packs: list[Pack],
     grown = grown_test_files(prompt, forge)
     text = body(pack, prompt, bound, grown,
                 known.told(pack, prompt, packs, repository)
-                if pack.form == known.WRITTEN or not pack.strict else "")  # fmt: skip
+                if pack.form == known.WRITTEN or not pack.strict else "",
+                repository)  # fmt: skip
     if (size := len(text.encode())) > MAX_BODY:
         raise TooLong(f"its text is {size} bytes long with the pack's: a task holds {MAX_BODY}")
     title = f"{prompt.title} ({pack.name}, prompt {prompt.number})"
@@ -261,6 +272,10 @@ async def release(conn, forge: Forge, row, line, pack: Pack, packs: list[Pack],
             pack=pack.name, prompt=prompt.number, repository=row["repo"],
             tests=[t.name for t in prompt.tests], gates=[g.name for g in prompt.gates],
             allow_missing_gates=pack.allow_missing_gates))  # fmt: skip
+    if asked.is_written(pack):  # its own commands are the gate's last stage
+        task.verify_cmd = verify.script(verify.of(prompt, repository))
+        absent = verify.gates_absent(prompt.gates, pack, repository)
+        task.pack.allow_missing_gates.extend(dict.fromkeys(g.name for g in absent))
     repos.stamp(task, row["repo"])  # lane C: its repository's own queue
     subject = engine_route.routed(repos.subject(line["role"], "", task.queue), task)
     try:

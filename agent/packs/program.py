@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import replace
 
-from . import again, documents, known, leftover, migrations
+from . import again, documents, known, leftover, migrations, verify
 from .acceptance import ids_in
 from .model import Named, Pack, id_key
 from .registry import OVER, SETTINGS, Repository, Rule, is_decision, own_of, words
@@ -43,8 +43,11 @@ def check(packs: list[Pack], repository: Repository | None, every: bool = False)
     for pack in readable:
         if every or pack.form == known.WRITTEN:
             known.look(pack, readable, repository, absent)
-        leftover.look(pack, repository)
-        again.look(pack)
+        if pack.form == known.WRITTEN:  # its task holds its whole text, and a reviewer reads it
+            verify.look(pack, repository)
+        else:
+            leftover.look(pack, repository)
+            again.look(pack)
         if repository:
             again.registries(pack, repository, every)
 

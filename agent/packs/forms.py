@@ -14,7 +14,7 @@ from ingest.engine_route import ENGINES, engine_named, model_fits
 
 from . import header as yaml_header
 from . import headings as search
-from . import layouts, outline, written
+from . import layouts, outline, parts, written
 from .acceptance import acceptance, constraints, ids_in, listed, reads_label
 from .chapters import for_people, holds_the_prompts
 from .markdown import (
@@ -264,6 +264,8 @@ def _read_written(pack: Pack, found: outline.Found) -> Pack:
         pack.problem((at or 0) + 1, "this fence is never closed, and prompts stand below it")
         return pack
     layouts.read(pack, text, found)
+    for prompt in pack.prompts:
+        parts.read(pack, prompt)
     return pack
 
 

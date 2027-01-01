@@ -1,6 +1,8 @@
 """Packs as people have written them, run (lane B, second round). Needs Postgres."""
 
-from test_lane_b_packs_run import forge, pack_text, swarm  # noqa: F401
+from test_lane_b_packs_run import forge, pack_text, swarm, task_pb2  # noqa: F401
+
+from agent.packs import verify
 
 
 async def test_a_dependency_is_found_by_its_number_in_the_program(swarm, capsys):  # noqa: F811
@@ -12,3 +14,105 @@ async def test_a_dependency_is_found_by_its_number_in_the_program(swarm, capsys)
     lone = pack_text("third", n=1, first=9, head="program: ledger\nnumber: 9\ndepends_on: 07\n")
     await swarm.pack(lone)
     assert "third depends on ledger-07, which was not run here" in capsys.readouterr().out
+
+
+# --- a pack in layout 4 (row B11) -----------------------------------------------------------------
+
+BOATS = """# Tern night boat — build pack
+
+Everything here is standard library only.
+
+## P1.1 — Boat repository
+
+**Context for Claude Code.** The harbour has berths.
+
+**Your task.** Write `boats/repository.py`. Then commit on a branch and open a pull request.
+
+**Files you may create or modify.**
+- `boats/repository.py`
+- `tests/test_boats.py`
+
+**Definition of done.** `tests/test_boats.py` passes.
+
+**Verification.** `pytest tests/test_boats.py` and `make lint` are green.
+
+**Stop and ask if.** The harbour already has a class for boats.
+
+## P1.2 — Boat service
+
+**Your task.** Write `boats/service.py`.
+
+**Definition of done.** `launch` refuses a boat without a name. CI gates: `full`, `lending-check`.
+
+## P2.1 — The light
+
+**Your task.** `boats/light.py` switches the light on.
+
+**Definition of done.** `tests/test_light.py` passes.
+"""
+
+
+def payload(line):
+    return task_pb2.Task.FromString(line["payload"])
+
+
+async def test_an_older_pack_runs_prompt_by_prompt(swarm, capsys, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(verify.shutil, "which", lambda name: name if name == "pytest" else None)
+    assert await swarm.pack(BOATS, strict=False) == 0
+    said = capsys.readouterr().out
+    assert "p0: 3 prompts to run" in said
+    assert "there is no `make` in the image the agents work in" in said
+    await swarm.tick()
+    line = await swarm.out()
+    task = payload(line)
+    assert (line["number"], task.pack.prompt) == ("P1.1", "P1.1")
+    assert list(task.pack.tests) == ["tests/test_boats.py"]
+    assert task.verify_cmd == "pytest tests/test_boats.py"
+    for part in (
+        "Everything here is standard library only.",
+        "Then commit on a branch and open a pull request.",
+        "- `make lint`: there is no `make`",
+        "do none of it, only change the files",
+        "## When to stop",
+        "Touch only these files:\n- `boats/repository.py`\n- `tests/test_boats.py`",
+    ):
+        assert part in task.title
+    assert task.title.partition("\n\n")[2] in swarm.fake.issues[line["issue"]]["body"]
+    await swarm.merges()
+    line = await swarm.out()
+    task = payload(line)
+    assert (line["number"], list(task.pack.tests), task.verify_cmd) == ("P1.2", [], "")
+    # it is no check here: the pull request says so, and nothing waits for it
+    assert list(task.pack.gates) == ["full", "lending-check"]
+    assert list(task.pack.allow_missing_gates) == ["lending-check"]
+    await swarm.merges()
+    assert (await swarm.out())["number"] == "P2.1"
+    await swarm.merges()
+    assert await swarm.state("p0") == ("gate", "merged merged merged")
+
+
+async def test_a_condition_to_stop_that_is_met_ends_with_an_issue_for_a_person(swarm):  # noqa: F811
+    await swarm.pack(BOATS, strict=False)
+    await swarm.tick()
+    line = await swarm.out()
+    await swarm.conn.execute(  # as the worker writes down SWARM_BLOCKED.md
+        "UPDATE tasks SET status='failed', blocked=true, failure_reason="
+        "'blocked: The harbour already has a class for boats: harbour/boat.py' WHERE task_id=$1",
+        line["task_id"],
+    )
+    await swarm.tick()
+    assert await swarm.state("p0") == ("red", "red waiting waiting")
+    (issue,) = swarm.fake.open_issues("needs-human")
+    assert issue["title"] == "Pack p0: prompt P1.1 is red"
+    assert "was declined: blocked: The harbour already has a class" in issue["body"]
+    assert "The prompt says when to stop:\n\n- The harbour already has a class" in issue["body"]
+    assert await swarm.tasks() == 1
+
+
+async def test_a_test_file_the_prompt_may_change_can_be_changed(swarm):  # noqa: F811
+    swarm.fake.files["tests/test_boats.py"] = "def test_old(): pass\n"
+    await swarm.pack(BOATS, strict=False)
+    await swarm.tick()
+    line = await swarm.out()
+    assert "swarm-tests-change" in line["labels"]
+    assert "They go into files that exist (tests/test_boats.py)" in payload(line).title

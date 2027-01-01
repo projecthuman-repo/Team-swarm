@@ -13,8 +13,8 @@ import sys
 
 from ingest.engine_route import LOCAL
 
-from . import forms, known, layouts, program
-from .model import Pack, id_key
+from . import asked, forms, known, layouts, program, verify
+from .model import Pack, Prompt, id_key
 from .registry import Repository, unpacked
 
 REPO = "@repo/"  # the prefix of the repository's files in the archive on standard input
@@ -63,8 +63,13 @@ def report(pack: Pack, repository: Repository | None, more: tuple[Pack, ...] = (
                       if pack.allow_missing_gates else ""))  # fmt: skip
     for prompt in pack.prompts:
         out.append(f"  {prompt.number:<4} {prompt.title}  (line {prompt.line})")
-        rows = [("tests", ", ".join(t.name for t in prompt.tests) or "none named"),
+        older = asked.is_written(pack)
+        none = "none named" + (f": judged by {asked.judged_by(pack, prompt, repository)}"
+                               if older else "")  # fmt: skip
+        rows = [("tests", ", ".join(t.name for t in prompt.tests) or none),
                 ("gates", ", ".join(g.name for g in prompt.gates) or "none named")]  # fmt: skip
+        if older:
+            rows += _asked(prompt, repository)
         if prompt.constraints:
             where = []
             for c in prompt.constraints:
@@ -88,6 +93,21 @@ def report(pack: Pack, repository: Repository | None, more: tuple[Pack, ...] = (
     if pack.stop:
         out.append(f"  STOP gate  line {pack.stop.line}")
     return out
+
+
+def _asked(prompt: Prompt, repository: Repository | None) -> list[tuple[str, str]]:
+    """What else an older pack's prompt asks for, and who looks at it."""
+    rows = []
+    for one in verify.of(prompt, repository):
+        first = one.command.name.strip().splitlines()[0]
+        what = (f"not run: {one.why}" if one.why else f"is {one.by} here" if one.by else
+                "the gate runs it" + (f" as {one.runs}" if one.runs != one.command.name else ""))
+        rows.append(("verify", f"{first} — {what}"))
+    if prompt.files:
+        rows.append(("files", ", ".join(f.name for f in prompt.files)))
+    if prompt.stops:
+        rows.append(("stops", "; ".join(s.name for s in prompt.stops)))
+    return rows
 
 
 def elsewhere(packs: list[Pack], repository: Repository) -> None:
