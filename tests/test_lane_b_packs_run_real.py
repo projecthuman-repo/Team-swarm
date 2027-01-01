@@ -142,7 +142,8 @@ async def held(swarm, capsys):  # noqa: F811
     """-> the issue a person gets, when the first prompt is merged."""
     assert await swarm.pack(LIGHT, strict=False) == 0
     said = capsys.readouterr().out
-    assert f"p0: runs up to prompt P1.2, and is held before it: prompt P1.2 needs you: {WHY}" in said
+    held = f"and is held before it: prompt P1.2 needs you: {WHY}"
+    assert f"p0: runs up to prompt P1.2, {held}" in said
     await swarm.tick()
     await swarm.merges()
     assert await swarm.state("p0") == ("held", "merged waiting waiting")
@@ -183,8 +184,8 @@ async def test_a_person_gives_the_prompt_to_an_agent_all_the_same(swarm, capsys)
     assert not swarm.fake.open_issues("needs-human")
     # and once it has run, it is not asked again: red, it starts again as any other
     line = await swarm.out()
-    await swarm.conn.execute("UPDATE tasks SET status='failed', failure_reason='no' WHERE task_id=$1",
-                             line["task_id"])  # fmt: skip
+    failed = "UPDATE tasks SET status='failed', failure_reason='no' WHERE task_id=$1"
+    await swarm.conn.execute(failed, line["task_id"])
     await swarm.tick()
     await swarm.go_on("p0")
     await swarm.tick()
@@ -200,7 +201,8 @@ async def test_another_text_lets_it_go_on(swarm, capsys):  # noqa: F811
 
 
 async def test_the_first_prompt_may_need_a_person(swarm, capsys):  # noqa: F811
-    first = LIGHT.replace("Write `boats/repository.py`.", "Create a new GitHub repository for boats.")
+    work = "Create a new GitHub repository for boats."
+    first = LIGHT.replace("Write `boats/repository.py`.", work)
     await swarm.pack(first, strict=False)
     await swarm.tick()
     assert await swarm.state("p0") == ("held", "waiting waiting waiting")

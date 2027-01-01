@@ -15,7 +15,7 @@ import sys
 from agent import repos
 from ingest.engine_route import LOCAL
 
-from . import asked, forms, known, layouts, program, verdict, verify
+from . import asked, forms, from_pdf, known, layouts, program, verdict, verify
 from .model import Pack, Prompt, id_key
 from .registry import Repository, unpacked
 
@@ -33,6 +33,12 @@ def read_all(files: list[tuple[str, bytes]], strict: bool = True) -> list[Pack]:
     """Every pack, in the program's order."""
     packs = []
     for path, data in files:
+        if from_pdf.is_pdf(data):
+            pack = Pack(path=path, form="")
+            pack.problem(0, "a PDF is never run as it is. This writes a Markdown pack beside "
+                            f"it, to be read and compared: make pack-import FILE={path}")  # fmt: skip
+            packs.append(pack)
+            continue
         try:
             packs.append(forms.read(path, data.decode(), strict))
         except UnicodeDecodeError:
