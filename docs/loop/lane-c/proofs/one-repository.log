@@ -22,21 +22,21 @@ its checks (.swarm/checks.toml on integration, proposed by the swarm: read it):
   | [[fast]]
   | run = ["ruff", "check", "--force-exclude"]
   | files = ["**/*.py"]
-  | 
+  |
   | [[full]]
   | run = ["ruff", "check", "."]
-  | 
+  |
   | [[full]]
   | run = ["pytest", "-q"]
   | ok = [0, 5]
-  | 
+  |
   | [tests]
   | paths = ["tests/**", "test/**", "**/test_*.py", "**/*_test.py"]
   | run = ["pytest", "-q"]
-  | 
+  |
   | [protected]
   | paths = [".forgejo/**", ".github/**"]
-  | 
+  |
   | [toolchain]
   | python = "3.12"
 the swarm starts from GREEN: these checks pass on integration as it is
@@ -49,15 +49,15 @@ watch: make status TASK=47b7d82d
 task      47b7d82d-84c4-41ce-98de-05613f23fa82  (backend, swarm/lane-c-one)
 title     Add evenness.py with a function is_even and its tests
 state     merged, 21 s ago; given 28 min ago
-pull      #2 
+pull      #2
           http://localhost:3000/swarm/lane-c-one/pulls/2
 change    2 file(s), 19 line(s)
 gate      first try green (fast 0 s, full 1 s), 0 repair(s)
 the gate's last words
   | $ ruff check .
   | All checks passed!
-  | 
-  | 
+  |
+  |
   | $ pytest -q
   | .....                                                                    [100%]
   | 5 passed in 0.01s
@@ -80,5 +80,5 @@ $ scripts/product_proofs.sh red
 status says:   #4    feature/proof-red-20261230085353                    red in full: pytest -q
 
 $ scripts/product_proofs.sh main
-remote: Forgejo: Not allowed to push to protected branch main        
+remote: Forgejo: Not allowed to push to protected branch main
 PROOF: PASS

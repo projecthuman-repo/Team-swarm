@@ -431,8 +431,8 @@ def test_what_has_stopped_by_itself_counts_no_more(cloud, ends, counts):
         f"kind=codespace\nunit=cores\ntype=x\nbegun={int(time.time()) - 5 * 86400}\nhours=2\nmodel=m\nidle=30\nends={ends}\nrate=8000000\n"
     )
     said = re.search(r"([0-9.]+) core hours", cloud.cloud("status"))
-    # by the clock: a second on a busy machine is a few thousandths of a core hour
-    assert said and abs(float(said[1]) - float(counts)) < 0.1, said
+    # by the clock, and a minute that has begun counts: two of them on a busy machine
+    assert said and 0 <= float(said[1]) - float(counts) < 0.3, said
 
 
 def test_one_word_and_no_second(cloud):

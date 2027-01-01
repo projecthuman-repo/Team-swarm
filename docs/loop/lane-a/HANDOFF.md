@@ -1,8 +1,8 @@
 LANE-A: OPEN
 
-**Where the open rows stand** (2026-12-31T18:36Z). A0 to A5d are committed on
+**Where the open rows stand** (2027-01-01T13:48Z). A0 to A5d are committed on
 `feature/phc-fit`, one commit a row. Work in progress goes to `feature/phc-fit-wip` at least once an
-hour. Before the freeze: a trial of the long walkthrough, and lane B's second round.
+hour. The long walkthrough was tried and passed. The freeze waits for lane B's second round alone.
 
 | row | started | state |
 |---|---|---|

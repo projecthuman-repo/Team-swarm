@@ -49,10 +49,15 @@ def store(bao, tmp_path, monkeypatch):
         (fake / name).chmod(0o755)
     monkeypatch.setenv("PATH", f"{fake}:{os.environ['PATH']}")
     monkeypatch.setenv("OPENBAO_ADDR", bao.url)
+    # LA-12: a swarm that runs in this checkout has a root token of its own on disk, and a
+    # token from the shell is not used (LA-11): the script runs in a tree without secrets
+    tree = tmp_path / "tree"
+    shutil.copytree(os.path.join(ROOT, "scripts"), tree / "scripts")
+    (tree / "deploy").mkdir()
 
     def run(provider="openai", file=None, trace=False, **kw):
         env = {**os.environ, "PROVIDER": provider, **({"FILE": str(file)} if file else {})}
-        command = ["bash", *(["-x"] if trace else []), os.path.join(ROOT, "scripts/hosted_key.sh")]
+        command = ["bash", *(["-x"] if trace else []), str(tree / "scripts/hosted_key.sh")]
         given = {"stdin": subprocess.DEVNULL, "capture_output": True, "text": True}
         done = subprocess.run(command, env=env, **{**given, **kw})
         return done.returncode, (done.stdout or "") + (done.stderr or "")
