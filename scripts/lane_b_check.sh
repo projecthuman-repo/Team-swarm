@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # `make lane-b-check` (lane B of the PHC-fit round, row B0): decides every row
-# B0-B7 of docs/loop/lane-b/CHARTER.md from artifacts — files, recorded results,
+# B0-B7 of docs/loop/lane-b/CHARTER.md, and B8-B14 of CHARTER-2.md, from artifacts — files, recorded results,
 # git — and never from what docs/loop/lane-b/STATE.md says about a row.
 #
 # One line per row — ok, open or owner, with the reason — then exactly one of
@@ -8,14 +8,16 @@
 #   LANE-B: OWNER <n>   nothing left to do here, <n> rows wait  exit 3
 #   LANE-B: OPEN <n>    <n> rows have work left here            exit 1
 # That line is the last on standard output, and the first line of
-# docs/loop/lane-b/HANDOFF.md must be the same: B7 stays open until it is
-# (`scripts/lane_b_check.sh --handoff` writes it there).
+# docs/loop/lane-b/HANDOFF.md must be the same: the last row stays open until it is
+# (`scripts/lane_b_check.sh --handoff` writes it there). In the second round its second line
+# is `second round`, and B14 is the last row. Either of the two, that line or CHARTER-2.md,
+# means that the second round is decided: leaving one away hides no row.
 #
 # What it reads, all in docs/loop/lane-b/:
 #   evidence.tsv    one row per check ("B2 …"), written by scripts/finish_record.sh:
 #     name, result, commit, …; a result counts only while no code has changed since
 #   blocked.tsv     what cannot be done here: key, kind, argument, reason; the kinds of
-#     scripts/finish_lib.sh. Keys: B2:merge, B2:red, B4:live, B6:live
+#     scripts/finish_lib.sh. Keys: B2:merge, B2:red, B4:live, B6:live, B11:live
 #   OWNER_STOP.md   the owner's action for every key that is blocked
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -30,6 +32,7 @@ HANDOFF="$LOOP/HANDOFF.md"
 EXTENSIONS="conventions/extensions.d/lane-b.toml"
 # the post, byte for byte
 CHARTER_SHA256="4c2323ada0a252089cbf1d5b35d9ce2b251281ca45bd00534969a48d95d38236"
+CHARTER_2_SHA256="6a7381d0813d1068b977d00d83c7264c5fa89233473c8bc40e55b48e88885fb6"
 
 # the product round's notion of code: only documents and reports are not
 CODE=("${PRODUCT_CODE[@]}")
@@ -123,21 +126,73 @@ done
 shown "B7 ci-local"
 shown "B7 postgres suite"
 
+second_round() { [ -e "$LOOP/CHARTER-2.md" ] || [ "$(sed -n 2p "$HANDOFF" 2>/dev/null)" = "second round" ]; }
 verdict() { # $1 = open rows, $2 = rows that wait
   if [ "$1" -gt 0 ]; then echo "LANE-B: OPEN $1"
   elif [ "$2" -gt 0 ]; then echo "LANE-B: OWNER $2"
   else echo "LANE-B: READY"; fi
 }
-# what the last line is once HANDOFF.md begins with it
-if [ ${#TODO[@]} -gt 0 ]; then due="$(verdict $((n_open + 1)) "$n_owner")"; else due="$(verdict "$n_open" "$n_owner")"; fi
-if [ "${1:-}" = --handoff ]; then
-  { printf '%s\n' "$due"; sed '1{/^LANE-B: /d;}' "$HANDOFF" 2>/dev/null; } > "$HANDOFF.new" && mv "$HANDOFF.new" "$HANDOFF"
+handed_over() { # the last thing of the last row; $1 = --handoff: the handoff is made to begin so
+  local due # what the last line is once HANDOFF.md begins with it
+  if [ ${#TODO[@]} -gt 0 ]; then due="$(verdict $((n_open + 1)) "$n_owner")"; else due="$(verdict "$n_open" "$n_owner")"; fi
+  if [ "${1:-}" = --handoff ]; then
+    { printf '%s\n' "$due"; sed '1{/^LANE-B: /d;}' "$HANDOFF" 2>/dev/null; } > "$HANDOFF.new" && mv "$HANDOFF.new" "$HANDOFF"
+  fi
+  [ "$(head -1 "$HANDOFF" 2>/dev/null)" = "$due" ] || todo "$HANDOFF does not begin with \"$due\""
+  # last, and not part of the line that is due: a commit and a push of what is here end both
+  [ -z "$(git status --porcelain)" ] || todo "the working tree has uncommitted changes"
+  [ "$(git rev-parse HEAD)" = "$(git rev-parse -q --verify "origin/$(git branch --show-current)")" ] \
+    || todo "the last commit is not pushed"
+}
+
+if second_round; then
+  close_row
+
+  row B8
+  there tests/test_lane_b_packs_real.py tests/fixtures/packs/written/phases.md \
+    tests/fixtures/packs/written/fenced-capitals.md tests/fixtures/packs/written/compact.md
+  shown "B8 tests"
+  close_row
+
+  row B9
+  shown "B9 tests"
+  close_row
+
+  row B10
+  shown "B10 tests"
+  close_row
+
+  row B11
+  there "$LOOP/proofs/older-4.md"
+  shown "B11 tests"
+  shown "B11 three prompts of an older pack merge in order" B11:live
+  close_row
+
+  row B12
+  there tests/fixtures/packs/verdict/expected.txt
+  shown "B12 tests"
+  close_row
+
+  row B13
+  target pack-import
+  shown "B13 tests"
+  close_row
+
+  row B14
+  there "$LOOP/CHARTER-2.md"
+  [ "$(sha256sum "$LOOP/CHARTER-2.md" 2>/dev/null | cut -d' ' -f1)" = "$CHARTER_2_SHA256" ] \
+    || todo "CHARTER-2.md is not the post, unchanged"
+  for word in 'STRICT=1' 'needs you' 'ready, with notes' 'make pack-import'; do
+    for doc in docs/PACKS.md conventions/packs.md; do
+      says "$doc" "$word" || todo "$doc does not say: $word"
+    done
+  done
+  for word in '1 chained' '2 phases' '3 fenced' '4 bold leads' '5 compact' '6 PDF'; do
+    says conventions/packs.md "^| $word" || todo "conventions/packs.md does not describe the layout: $word"
+  done
+  [ "$(sed -n 2p "$HANDOFF" 2>/dev/null)" = "second round" ] || todo "the second line of $HANDOFF is not: second round"
 fi
-[ "$(head -1 "$HANDOFF" 2>/dev/null)" = "$due" ] || todo "$HANDOFF does not begin with \"$due\""
-# last, and not part of the line that is due: a commit and a push of what is here end both
-[ -z "$(git status --porcelain)" ] || todo "the working tree has uncommitted changes"
-[ "$(git rev-parse HEAD)" = "$(git rev-parse -q --verify "origin/$(git branch --show-current)")" ] \
-  || todo "the last commit is not pushed"
+handed_over "${1:-}"
 close_row
 
 last="$(verdict "$n_open" "$n_owner")"

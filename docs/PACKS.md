@@ -5,14 +5,17 @@ request into `integration`, and the next one starts when the one before it is me
 read packs you have, run them, and write one from a plan.
 
 How a pack is written — the four forms, exact test names, constraints by ID — is in
-[`conventions/packs.md`](../conventions/packs.md). An example of each form is in
-`tests/fixtures/packs/`. Packs for a design tool (Claude Design, Figma, Lovable) are refused: that is
+[`conventions/packs.md`](../conventions/packs.md). Packs you wrote before this swarm are read too, in
+the layouts that are listed there: with a header or without, prompts below phases, prompts in a block to
+be pasted, parts as bold leads, one paragraph with “Done when”. An example of each is in
+`tests/fixtures/packs/` and `tests/fixtures/packs/written/`. Packs for a design tool (Claude Design, Figma, Lovable) are refused: that is
 no code work.
 
 ## The whole path
 
 ```bash
 make pack-write SPEC=../ledger.md       # drafts ledger-1.md from a plan, if you have no pack yet
+make pack-import FILE=../ledger-1.pdf   # a pack that is a PDF becomes Markdown first
 make pack-check FILE=../ledger-1.md     # reads it, starts nothing
 make pack FILE=../ledger-1.md           # runs it, one pull request after the other
 make pack-status                        # where it stands
@@ -22,21 +25,40 @@ make pack-continue PACK=ledger-1        # past its STOP gate: a person types thi
 The swarm runs (`make start`) and serves your repository (`make add-repo`). Where it serves several, `REPO=`
 says which one a pack is for; without it, it is the one a command named last.
 
-## `make pack-check FILE= [REPO=]`
+## `make pack-check FILE= [REPO=] [STRICT=1]`
 
-Prints what a pack holds and everything that cannot be read, one problem a line with its place, and
-fails when there is one:
+Prints what a pack holds, whether an agent can do each prompt, and everything that cannot be read, one
+problem a line with its place. It fails when there is one:
 
 ```
 p/ledger-1.md  chained pack `ledger-1`, program ledger, number 1: 3 prompts
   1    The ledger table  (line 19)
+         ready
          tests  tests/test_ledger.py::test_post_writes_one_entry
          gates  lint, unit
          bound  INV-001 (docs/invariants.md:3), ADR-0002 (p/ledger-1.md)
          runs   engine local, model the engine’s own, repository swarm/app
 p/ledger-1.md:31: constraint INV-404 resolves to nothing: …
+verdicts: 2 ready, 0 ready with notes, 1 needs you
 pack-check: 1 pack, 3 prompts, 1 problem
 ```
+
+- **The verdict** is `ready`, `ready, with notes`, or `needs you` with its reason in plain words:
+
+  | reason | what to do |
+  |---|---|
+  | the repository it names is not registered | `make add-repo`, or take the name out |
+  | it creates a repository | create it yourself, and register it with `make add-repo` |
+  | it needs a cloud account, a live cluster, a live environment, hardware or the network | do it yourself, then go on with `make pack-continue PACK=<name> ANYWAY=1`. Where only one sentence of the prompt needs you, take the sentence out |
+  | it is work in a design tool | do it there |
+
+  It is read from the words of the prompt, and can be wrong. `make pack … FROM=<prompt>` runs the
+  prompt whatever its verdict is.
+- **The last line** counts the three. A pack in a house form has them on the line before the last.
+- **A directory of packs** gives one line for each pack, with the prompts that need you and why, and the
+  totals. More than three packs give nothing else: check one alone to see all of it.
+- **`STRICT=1`** makes a problem of what is otherwise a note: a house form that is not kept to the
+  letter, an ID that is defined nowhere, a document that is missing.
 
 - `FILE=` is a pack, several of one program in quotes, or their directory. Several are checked together:
   an ADR number is assigned once, the gate list only grows, migration numbers rise.
@@ -45,7 +67,8 @@ pack-check: 1 pack, 3 prompts, 1 problem
 
 ## `make pack FILE= [FROM=] [TO=] [ENGINE=] [MODEL=] [REPO=]`
 
-Checks the pack the same way; one with a problem starts nothing. Then the pack runner, a service of its
+Checks the pack the same way; one with a problem starts nothing. What is ready runs, and the pack stops
+before the first prompt that needs you, with an issue that says why. Then the pack runner, a service of its
 own (`deploy/compose.packs.yaml`), goes through it:
 
 1. The first prompt becomes an issue (label `pack`) and a task. The task carries the text above the
@@ -102,6 +125,8 @@ closed or went somewhere else, or its checks are red. Nothing after it goes out.
 | `make pack-continue PACK=ledger-1` | its pull request, if you merged it or put it right, is taken as it is now. Else the prompt starts again as a new task, and the old pull request and issue are closed |
 | `make pack FILE=../ledger-1.md FROM=2` | prompt 2 starts again with the text the file has now; with `ENGINE=` on another engine. To begin with a smaller prompt you put before it, name that one |
 | `make pack-continue PACK=ledger-1 ANYWAY=1` | the pack goes on without the prompt. `FROM=3` does the same. Its pull request is closed; if somebody has merged it by then, the prompt counts as merged |
+| `make pack-continue PACK=ledger-1 ANYWAY=1` at a prompt that needs you | you have done it: the pack goes on with the next one |
+| `make pack FILE=../ledger-1.md FROM=2` at a prompt that needs you | an agent does it after all. That holds for the text it has now: with another text the question is asked again |
 | `make dlq-replay TASK=<id>` (or `SEQ=`) | the same task runs once more; type `make pack-continue` then. It is refused when the prompt has started again or was left out |
 
 While a prompt is red, a file that has another text for it, or a new prompt to run before it, is refused
@@ -179,6 +204,17 @@ three rounds: take the line out of `adrs:`, and the comment at the end with it.
 A small model needs a window that holds the question and the answer. Ollama cuts what is longer without
 telling who asked, so the command compares what was read with the window the model was loaded with: when it
 was too small, it says so and names `OLLAMA_CONTEXT_LENGTH`.
+
+## `make pack-import FILE= [OUT=]`
+
+Writes a Markdown pack beside a PDF, or beside each PDF of a directory. It starts nothing and overwrites
+nothing. Headings, lists and code are restored from how they look on the page. Where that may have gone
+wrong the text has a comment, `<!-- compare with page 3: … -->`, and the command says how many there are.
+Compare them with the PDF, then `make pack-check FILE=<the .md>`. `make pack` and `make pack-check` refuse
+the PDF itself and name this command.
+
+What a print has cut off at the edge of the page is lost; the original file is always better. A PDF that
+is a scan, or is locked with a password, is refused.
 
 ## Where it is kept
 

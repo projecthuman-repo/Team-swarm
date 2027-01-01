@@ -5,11 +5,22 @@ A pack is one Markdown file of numbered prompts. One prompt is one task and one 
 FILE=<pack>` reads a pack and starts nothing; `make pack FILE=<pack>` reads it the same way first and
 starts nothing that has a problem. Running packs: `docs/PACKS.md`.
 
+Four forms are written for this swarm. Packs that people wrote before it, in whatever layout, are read
+too: see “Packs as they have been written”.
+
 What cannot be read is a problem with its line, never a guess: the command names it and fails. What
 looks like something the reader knows — an engine, a test, a gate, an ID, a header — and stands
 where it is not read is a problem when it would change what a prompt does, else a note, which stops
 nothing. A line of more than 10,000 characters and a fence that nothing closes are problems. What
 stands between `<!--` and `-->` is not read, not even a prompt; a note says so.
+
+## `STRICT=1`
+
+`make pack-check` and `make pack` read a pack the way it was meant: where a house form is not kept to
+the letter, an ID is defined nowhere, or a document is missing that the pack leans on, they write a
+note with its line and go on. With `STRICT=1` each of these is a problem, and a pack with a problem
+does not start. What `make pack-write` drafts is always held to the strict reading. What could change
+which prompts there are, or what one of them is, is a problem either way.
 
 ## The forms
 
@@ -120,6 +131,86 @@ under a later first-level heading to the prompts below it. One that is no task (
 `## Acceptance`, `## STOP gate`, a checklist) is a problem. The sections `Acceptance` and
 `Constraints` in a prompt are read as above; the ADRs and invariants its text names elsewhere bind
 it as well. A prompt without `### Acceptance` is a note.
+
+## Packs as they have been written
+
+What is none of the four forms and has headings that name prompts is read line by line
+(`agent/packs/layouts.py`). `make pack-check` calls it `written pack`. Every layout below is read, and
+they may be mixed in one file:
+
+| layout | how it looks | what is taken from it |
+|---|---|---|
+| 1 chained | the title, a header in a block below it (nested, flat, valid YAML or not), `## Prompt 04-A — …`, a checklist, `**STOP — …**` | number, title, what it depends on, paths, IDs, gates; exact tests and gates of each prompt |
+| 1 in a plan | `### Pack L9-00 — …` in a late chapter of a development plan, its sections one level above it | the prompts; the chapters of the plan are for people |
+| 2 phases | `## PHASE 1`, `# Part A`, `# Pack 2` over prompts one level below, up to several packs in a file | what a phase says before its first prompt goes to the prompts of that phase |
+| 3 fenced | the prompt is one block to be pasted: prose, or parts in capitals (`TASK:`, `SCOPE LOCK`, `VERIFY`) | the parts of the block; a file in a block is content |
+| 4 bold leads | `**Your task.**`, `**Build:**`, `**Definition of done.**`, `**Stop and ask if.**` | each part by its name |
+| 5 compact | one paragraph and `**Done when:** …; …` | the tests and commands it names |
+| 6 PDF | any of them, printed | nothing directly: `make pack-import` writes Markdown first |
+
+- **Prompts** are the headings outside fenced blocks that name one, by the word or by a number, on
+  whatever level. A number is kept whole with its letters and prefix (`04-A`, `P9.1`, `PROMPT-L01`),
+  and prompts run in the order of the file. Where the numbers leave a hole, name one twice, or a
+  heading could be a prompt and is not taken, the check says so.
+- **Every line that is not empty has one place:** header, shared text, a prompt, the checklist, notes
+  for people. The check prints how many lines went where.
+- **Shared text** is what stands above the prompts and is no note for people, what a phase says before
+  its first prompt, and a chapter that says it is for every prompt, wherever it stands. An audit, how
+  to run the pack, a glossary, an appendix are for people and in no task.
+- **The task** of a prompt is its full text, unchanged, with the shared text that applies to it. Five
+  things are taken from it and said once more in words every engine understands:
+  - the files that may be touched. They are an order to the agent and to the reviewer; no gate
+    compares them with the change;
+  - the exact tests and CI gates, in all wordings of the real packs, also one paragraph ("Tests in
+    `tests/a.py`: `test_b`, `test_c`. CI gates green: `lint`."). Behind such a lead a name need not
+    begin with `test_`;
+  - the commands that verify it (below);
+  - the definition of done, for the reviewer;
+  - the conditions to stop.
+- **A prompt that names no test** is judged by the repository's own gates and by the reviewer against
+  its definition of done, and the check says so. A section that a layout never had is no problem.
+- **What the swarm does itself wins** over the words of the pack: branches, commits, pushes, pull
+  requests and sessions. The task says so in one sentence, and such commands are not run.
+- **A condition to stop that is met** ends the prompt: the agent writes `SWARM_BLOCKED.md`, and the
+  prompt becomes an issue for a person. A wish to be asked that names no condition ("Ask me before you
+  rename anything.") stays in the text and ends nothing by itself.
+- **The header** is read by what it says: YAML first, then line by line. A key nobody uses and a line
+  nobody understands are notes with their line.
+- **IDs** are known from the repository, from the pack's own header, or from an earlier pack of the
+  same series. Of one that is known nowhere the task says that it is defined nowhere, and that its
+  meaning must not be made up.
+
+### Commands that verify a prompt
+
+Those in a part that verifies (`Verification`, `Definition of done`, `Acceptance`, `VERIFY`), in back
+ticks or in a block of a shell's language, run as the last stage of the agents' gate. They run in the
+agents' image, without a network, after the repository's own checks. Not run, and named with the
+reason in the check and in the task:
+
+- one whose tool the image does not have, or that needs the network;
+- one that only the reviewer or a person can judge: by hand, after the merge, optional, meant to fail;
+- one that ends well whatever it finds (`pytest || true`), or that never ends (a server, `--watch`);
+- one in a definition of done that all prompts share, unless it says that it is for each prompt: the
+  first prompt of a pack cannot meet what is true at its end.
+
+Never silently: a green gate without the command is said to be that. The local check that guards a
+pull request runs the repository's checks and the named tests, and not these commands.
+
+## Verdicts
+
+The check says of every prompt whether an agent can do it (`agent/packs/verdict.py`):
+
+| verdict | |
+|---|---|
+| `ready` | it can |
+| `ready, with notes` | it can, and somebody should read what is said of it: a command nobody runs, an ID nobody defines, something left for after the merge |
+| `needs you` | it cannot, and the reason stands beside it |
+
+It needs you when the repository it names is not registered (`make add-repo`), when it creates a
+repository, when it needs a cloud account, a live cluster or environment, hardware or the network, or
+when it is work in a design tool. What counts is what the prompt tells its reader to do. To write a
+workflow that deploys something is work on files, and so is what a later prompt or a person is to do.
+It is read from English sentences. A prompt in another language is a note, not a verdict.
 
 ## Refused: packs for a design tool
 
@@ -271,6 +362,16 @@ command says so. They are read in the order of `number:`.
   has run, or its own migration needs another number.
 
 A pack for another repository than the one its IDs were looked up in is a note.
+
+A directory of packs of several programs is read program by program, and each pack gets one line.
+
+## A pack as a PDF
+
+A PDF is never run as it is. `make pack-import FILE=<pdf>` writes a Markdown pack beside it, with
+headings, lists and code restored from how they look: the size of a heading, the font of code, the
+mark before an item. Each place that may have gone wrong gets a comment, `<!-- compare with page 3: … -->`.
+What a print has cut off is not in the file, and nobody can restore it. A scan holds pictures and no
+text, and is refused.
 
 ## Another form
 

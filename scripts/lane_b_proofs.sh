@@ -2,10 +2,11 @@
 # The live proofs of lane B (docs/loop/lane-b/CHARTER.md), on the active repository of the
 # running swarm. Run through scripts/finish_record.sh:
 #   lane_b_proofs.sh merge   B2: a pack of three prompts merges three pull requests in order
+#   lane_b_proofs.sh older   B11: the same with a pack as people wrote them before, in bold leads
 #   lane_b_proofs.sh red     B2: a pack whose second prompt cannot be met stops there
 #   lane_b_proofs.sh draft   B4: the local model writes a pack from a plan; pack-check reads it
 #   lane_b_proofs.sh route   B6: make litellm, and the local model answers through it
-# `merge` and `red` leave commits, issues and packs behind: for a repository of trials that
+# `merge`, `older` and `red` leave commits, issues and packs behind: for a repository of trials that
 # no proof has touched (make add-repo SRC=<a copy> NAME=<new name> for another try).
 # PROOF_HOURS (6) is how long a pack may take: a model on the processor is slow.
 set -uo pipefail
@@ -76,6 +77,27 @@ merge() {
   echo "the completion checklist is met; the pack stands at its STOP gate"
 }
 
+verified() { # $1 = position: what the task has to verify it with, and the files that were changed
+  local cmd
+  cmd="$(sql "SELECT encode(payload, 'base64') FROM tasks WHERE task_id='$(field "$1" task_id)'" | tr -d '\n' \
+    | "$RUNTIME" run --rm -i --network none --entrypoint python "$AGENT_TAG" -c '
+import base64, sys
+from agent.packs.release import task_pb2
+print(task_pb2.Task.FromString(base64.b64decode(sys.stdin.read())).verify_cmd)')" || fail "the task of prompt $1 cannot be read"
+  grep -q pytest <<< "$cmd" || fail "the gate of prompt $1 has no command of the pack: $cmd"
+  printf '%s\n' "  the last stage of its gate:" "$cmd" | sed '2,$s/^/    /'
+  at "/pulls/$(field "$1" pr_number)/files" '.[] | "  changed: \(.filename)"'
+}
+
+older() {
+  run older-4
+  [ "$STATUS" = gate ] || fail "the pack is $STATUS: $(prompts)"
+  for i in 1 2 3; do
+    merged "$i"
+    verified "$i"
+  done
+}
+
 red() {
   local issue
   run sample-red
@@ -118,6 +140,6 @@ route() {
 }
 
 case "${1:-}" in
-  merge | red | draft | route) "$1" ;;
-  *) die "usage: lane_b_proofs.sh merge|red|draft|route" ;;
+  merge | older | red | draft | route) "$1" ;;
+  *) die "usage: lane_b_proofs.sh merge|older|red|draft|route" ;;
 esac
