@@ -1,8 +1,9 @@
 """`make pack-check`: what a pack holds, and everything about it that cannot be read.
 
 Prints the prompts in order — each with its line, its named tests and gates, what binds
-it, its engine, model and repository — then the problems, one a line, as
-`<file>:<line>: <what>`. The last line sums up. Exit 0: every pack can be run.
+it, its engine, model and repository, and whether an agent can do it — then the problems,
+one a line, as `<file>:<line>: <what>`. Several packs get a line each, and more than a few
+nothing else. The last line sums up. Exit 0: every pack can be run, as far as it is ready.
 """
 
 from __future__ import annotations
@@ -11,12 +12,15 @@ import argparse
 import os
 import sys
 
+from agent import repos
 from ingest.engine_route import LOCAL
 
-from . import asked, forms, known, layouts, program, verify
+from . import asked, forms, known, layouts, program, verdict, verify
 from .model import Pack, Prompt, id_key
 from .registry import Repository, unpacked
 
+HOUSE = {form.name for form in forms.FORMS}  # the forms of conventions/packs.md
+FEW = 3  # more packs than these are not shown one prompt after the other
 REPO = "@repo/"  # the prefix of the repository's files in the archive on standard input
 
 
@@ -38,7 +42,8 @@ def read_all(files: list[tuple[str, bytes]], strict: bool = True) -> list[Pack]:
     return program.in_order(packs)
 
 
-def report(pack: Pack, repository: Repository | None, more: tuple[Pack, ...] = ()) -> list[str]:
+def report(pack: Pack, repository: Repository | None, more: tuple[Pack, ...] = (),
+           verdicts: list[verdict.Verdict] | None = None) -> list[str]:  # fmt: skip
     """What was found in one pack."""
     head = f"{pack.path}  {pack.form} pack"
     if pack.form == layouts.FORM:
@@ -61,8 +66,10 @@ def report(pack: Pack, repository: Repository | None, more: tuple[Pack, ...] = (
         out.append("  gates   " + ", ".join(g.name for g in pack.gates)
                    + (f"; may be missing: {', '.join(pack.allow_missing_gates)}"
                       if pack.allow_missing_gates else ""))  # fmt: skip
-    for prompt in pack.prompts:
+    for prompt, said in zip(pack.prompts, verdicts or [None] * len(pack.prompts), strict=True):
         out.append(f"  {prompt.number:<4} {prompt.title}  (line {prompt.line})")
+        if said:
+            out.append(f"         {said}")
         older = asked.is_written(pack)
         none = "none named" + (f": judged by {asked.judged_by(pack, prompt, repository)}"
                                if older else "")  # fmt: skip
@@ -124,6 +131,29 @@ def elsewhere(packs: list[Pack], repository: Repository) -> None:
             pack.note(0, f"it is for {name}, and its IDs were looked up in {repository.name}")
 
 
+def judged(packs: list[Pack], repository: Repository | None,
+           here: str = "") -> list[list[verdict.Verdict]]:  # fmt: skip
+    """The verdict of each prompt, pack by pack."""
+    return [[verdict.of(pack, p, packs, repository, here) for p in pack.prompts] for pack in packs]
+
+
+def _in_a_line(pack: Pack, verdicts: list[verdict.Verdict]) -> str:
+    """One pack of several: how many of its prompts are ready, and which need somebody."""
+    count = f"{len(pack.prompts)} prompt{'' if len(pack.prompts) == 1 else 's'}"
+    if pack.problems:
+        first = min(pack.problems, key=lambda p: p.line)
+        many = f"{len(pack.problems)} problem{'' if len(pack.problems) == 1 else 's'}"
+        where = f"line {first.line}: " if first.line else ""
+        return f"{pack.path}: {count}, refused: {many}, {where}{first.message}"
+    why: dict[str, list[str]] = {}
+    for prompt, said in zip(pack.prompts, verdicts, strict=True):
+        if said.kind == verdict.PERSON:
+            why.setdefault("; ".join(said.why), []).append(prompt.number)
+    said = "; ".join(f"{', '.join(n) if len(n) < len(pack.prompts) or len(n) == 1 else 'each'}: {w}"
+                     for w, n in why.items())  # fmt: skip
+    return f"{pack.path}: {count}: {verdict.counted(verdicts)}" + (f" ({said})" if said else "")
+
+
 def summary(packs: list[Pack]) -> str:
     prompts, problems = sum(len(p.prompts) for p in packs), sum(len(p.problems) for p in packs)
 
@@ -134,16 +164,25 @@ def summary(packs: list[Pack]) -> str:
             f"{count(problems, 'problem') if problems else 'no problem'}")  # fmt: skip
 
 
-def show(packs: list[Pack], repository: Repository | None) -> int:
-    for i, pack in enumerate(packs):
-        print("\n".join(report(pack, repository, tuple(packs[:i]))))
-    for pack in packs:
-        for note in pack.notes:
-            print(f"note: {note}")
-    for pack in packs:
-        for problem in sorted(pack.problems, key=lambda p: p.line):
-            print(problem)
-    print(summary(packs))
+def show(packs: list[Pack], repository: Repository | None, here: str = "") -> int:
+    verdicts = judged(packs, repository, here)
+    if len(packs) <= FEW:
+        for i, pack in enumerate(packs):
+            print("\n".join(report(pack, repository, tuple(packs[:i]), verdicts[i])))
+        for pack in packs:
+            for note in pack.notes:
+                print(f"note: {note}")
+        for pack in packs:
+            for problem in sorted(pack.problems, key=lambda p: p.line):
+                print(problem)
+    if len(packs) > 1:
+        for pack, said in zip(packs, verdicts, strict=True):
+            print(_in_a_line(pack, said))
+    counts = verdict.counted(v for said in verdicts for v in said)
+    if all(p.form in HOUSE for p in packs):
+        print(f"verdicts: {counts}\n{summary(packs)}")
+    else:
+        print(f"{summary(packs)}: {counts}")
     return 1 if any(p.problems for p in packs) else 0
 
 
@@ -191,5 +230,5 @@ def main(argv: list[str]) -> int:
     if repository:
         repository.without(data.decode(errors="replace") for _, data in files)
         elsewhere(packs, repository)
-    program.check(packs, repository, every=True)
-    return show(packs, repository)
+    packs = program.check_each(packs, repository)
+    return show(packs, repository, repos.mine())

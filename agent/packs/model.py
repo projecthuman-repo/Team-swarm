@@ -115,6 +115,8 @@ class Pack:
     strict: bool = True  # STRICT=1: what an older pack may lack is a problem, no note
     # of the IDs it names, those the repository defined when it was given; None: all of them
     defined: set[str] | None = None
+    placed: bool = False  # a person typed REPO=: it runs there, whatever it names
+    makes_repository: bool = False  # its header says that its repository is yet to be made
     headed: bool = False  # it has a header, which is blank in `lines`
     unused: list[tuple[int, str, str]] = field(default_factory=list)  # its (line, key, value)
     says: list[str] = field(default_factory=list)  # what the header says to every prompt

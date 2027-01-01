@@ -146,7 +146,7 @@ class Forge:
     def sweep(self, pack: str, keep: Iterable[int | None], comment: str) -> None:
         """Closes every issue about this pack but `keep`: an issue whose answer was lost, or
         that a run made just before it was cut short, is in no table."""
-        about = re.compile(rf"^<!-- pack(?:-red|-gate)?:{re.escape(pack)}/", re.M)
+        about = re.compile(rf"^<!-- pack(?:-red|-gate|-held)?:{re.escape(pack)}/", re.M)
         for number, text in self._ours():
             if about.search(text) and number not in keep:
                 self._close("issues", number, comment)

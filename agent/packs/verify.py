@@ -138,6 +138,10 @@ def settle(pack: Pack, repository: Repository | None) -> None:
                                       f"{what} looked for with `test_` before it")  # fmt: skip
 
 
+def runners_of(repository: Repository | None) -> list[test_runners.Runner]:
+    return _runners(profile_of(repository))
+
+
 def _runners(profile: Profile) -> list[test_runners.Runner]:
     """What runs the tests there, as the gate finds it (agent/acceptance.py)."""
     runs = [profile.tests_run, *(check.run for check in profile.full)]

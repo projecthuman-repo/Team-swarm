@@ -29,7 +29,7 @@ from agent import repos
 from agent.openbao import lease_secret
 from ingest.engine_route import LOCAL, engine_named, model_fits
 
-from . import check, checklist, forms, program
+from . import check, checklist, forms, program, verdict
 from .forge import Forge, Unreachable, work_on
 from .model import Pack, Prompt
 from .registry import Repository
@@ -38,8 +38,10 @@ from .runner import (
     ALIVE,
     DATABASE_URL,
     given,
+    held_for,
     kept,
     look,
+    needs_you,
     of_program,
     parsed,
     prompts_of,
@@ -105,32 +107,29 @@ def position(pack: Pack, number: str, what: str) -> int:
 
 
 def for_this_repository(packs: list[Pack], typed: str, here: str) -> None:
-    """One repository at a time: the active one. An owner on another host may differ."""
+    """One repository at a time: the active one. An owner on another host may differ. A pack
+    of which some prompts are for another one runs up to these, and is held there."""
 
-    def same(name: str) -> bool:
-        return name.rsplit("/", 1)[-1].lower() == here.rsplit("/", 1)[-1].lower()
-
-    if typed and not same(typed):
+    if typed and not verdict.same(typed, here):
         raise Refused(f"REPO={typed}: the active repository is {here} (make add-repo changes it)")
     for pack in packs if not typed else []:
-        for name in (pack.repository, *(p.repository for p in pack.prompts)):
-            if name and not same(name):
-                its = next((r for r in repos.served() if r.rsplit("/", 1)[-1].lower()
-                            == name.rsplit("/", 1)[-1].lower()), "")  # fmt: skip
-                raise Refused(f"{pack.path} is for {name}, the active repository is {here}: "
-                              + (f"REPO={its} to run it there" if its else "make add-repo")
-                              + f", or REPO={here} to run it here")  # fmt: skip
+        names = [p.repository or pack.repository for p in pack.prompts]
+        if all(name and not verdict.same(name, here) for name in names):
+            its = verdict.registered(names[0])
+            raise Refused(f"{pack.path} is for {names[0]}, the active repository is {here}: "
+                          + (f"REPO={its} to run it there" if its else "make add-repo")
+                          + f", or REPO={here} to run it here")  # fmt: skip
 
 
 async def _locked(conn) -> None:
     await conn.execute("LOCK TABLE packs IN SHARE ROW EXCLUSIVE MODE")
 
 
-async def write(
-    conn, repo: str, packs: list[Pack], texts: dict[str, str], typed: Typed, seen: dict
-) -> list[str]:
+async def write(conn, repo: str, packs: list[Pack], texts: dict[str, str], typed: Typed,
+                seen: dict, asks: dict | None = None) -> list[str]:  # fmt: skip
     """The rows of `packs`; -> what changed. Raises Refused, and then nothing did. `seen`:
-    pack -> its red prompt, whose task was looked at."""
+    pack -> its red prompt, whose task was looked at. `asks`: pack -> place of a prompt that
+    needs a person -> why."""
     said: list[str] = []
     given = [pack.name.lower() for pack in packs]
     places = {(pack.program, pack.number) for pack in packs if pack.number is not None}
@@ -148,7 +147,8 @@ async def write(
                 said += await _new(conn, repo, pack, texts[pack.path], typed)
             else:
                 said += await _again(conn, row, pack, texts[pack.path], typed,
-                                     seen.get(pack.name.lower()))  # fmt: skip
+                                     seen.get(pack.name.lower()),
+                                     (asks or {}).get(pack.name.lower()))  # fmt: skip
         for pack in packs:  # each may have changed what the others wait for
             row = await named(conn, repo, pack.name)
             said += [await _go(conn, row)] if row["status"] == "waiting" else []
@@ -213,6 +213,8 @@ async def _new(conn, repo: str, pack: Pack, text: str, typed: Typed) -> list[str
     for i, prompt in enumerate(pack.prompts, 1):
         values, left = _row(pack, prompt, typed.engine, typed.model,
                             "waiting" if i >= first else "skipped")  # fmt: skip
+        if typed.first and i == first:
+            values["reason"] = verdict.NAMED
         await _put(conn, row["pack_id"], i, values)
         said += [f"{pack.name}: {left}"] if left else []
     before = [r["number"] for r in await of_program(conn, row) if r["pack_id"] != row["pack_id"]]
@@ -292,7 +294,8 @@ def found_again(old: list, pack: Pack) -> dict[int, Any]:
     return found
 
 
-async def _again(conn, row, pack: Pack, text: str, typed: Typed, seen=None) -> list[str]:
+async def _again(conn, row, pack: Pack, text: str, typed: Typed, seen=None,
+                 asks: dict[int, str] | None = None) -> list[str]:  # fmt: skip
     """The same pack once more: up to the last prompt that is out nothing changes, what comes
     after it follows the file."""
     name, status = row["name"], row["status"]
@@ -304,6 +307,8 @@ async def _again(conn, row, pack: Pack, text: str, typed: Typed, seen=None) -> l
     first, out = _from(pack, old, place, typed)
     engine, model = _typed(row, pack, typed)
     want, changes = _follow(pack, now, out, first, _begins(old, place), engine, model)
+    if first:
+        want[first]["reason"] = verdict.NAMED
     if red and first:  # it starts again, or is left out
         if seen is None or seen["tries"] != red["tries"]:
             raise Changed(f"prompt {red['number']} of {name} was changed at this moment")
@@ -345,12 +350,18 @@ async def _again(conn, row, pack: Pack, text: str, typed: Typed, seen=None) -> l
         return [f"{name}: {line}" for line in said]
     after = next((at for at, values in want.items() if values["status"] == "waiting"), 0)
     held = until is not None and after > until
+    asked = after in (asks or {}) and want[after].get("reason") != verdict.NAMED and (
+        not want[after]["tries"])  # fmt: skip
+    stays = bool(asked and status == "held" and (row["reason"] or "").startswith(
+        held_for(want[after]["number"])))  # fmt: skip
     looked_at = [[(i.name, checklist.names_of(i.name, p)) for i in p.checklist]
                  + [p.allow_missing_gates] for p in (parsed(row), pack)]  # fmt: skip
     if ((red and first) or status == "gate" and (after or looked_at[0] != looked_at[1])
-            or status == "held" and not held):  # fmt: skip
+            or status == "held" and not held and not stays):  # fmt: skip
         await _goes_on(conn, row)
         said += [] if held else ["goes on"]
+    if stays and asks:
+        said.append(f"it stays held: {held_for(want[after]['number'])} {asks[after]}")
     if held and said and not said_until:
         said.append(f"TO= holds it {_after(pack, until or 0)}")
     said = said or [f"nothing changed; it is {_stands(status)}"]
@@ -593,14 +604,39 @@ async def start(files, repository: Repository, typed: Typed, conn, forge) -> int
         print("pack: nothing was started")
         return 1
     for_this_repository(packs, typed.repository, forge.repo)
+    asks = {}
     for pack in packs:
+        names = {pack.repository, *(p.repository for p in pack.prompts)} - {""}
+        pack.placed = bool(typed.repository) and (pack.makes_repository or any(
+            not verdict.same(name, forge.repo) for name in names))  # fmt: skip
+        why = {at: verdict.person_for(pack, p, repository, forge.repo)
+               for at, p in enumerate(pack.prompts, 1)}  # fmt: skip
+        asks[pack.name.lower()] = {at: "; ".join(said) for at, said in why.items() if said}
         for note in pack.notes:
             print(f"note: {note}")
     texts = {pack.path: kept(texts[pack.path], pack) for pack in packs}
     seen = {pack.name.lower(): await _red(conn, forge, pack, typed) for pack in packs}
-    for line in await write(conn, forge.repo, packs, texts, typed, seen):
+    for line in await write(conn, forge.repo, packs, texts, typed, seen, asks):
         print(line)
+    for pack in packs:
+        for line in await _stops(conn, forge.repo, pack, asks[pack.name.lower()]):
+            print(line)
     return 0
+
+
+async def _stops(conn, repo: str, pack: Pack, asks: dict[int, str]) -> list[str]:
+    """Where a pack that runs now will wait for a person."""
+    row = await named(conn, repo, pack.name)
+    if not asks or row is None or row["status"] not in ("running", "waiting"):
+        return []
+    waiting = [p for p in await prompts_of(conn, row["pack_id"]) if p["status"] == "waiting"]
+    ahead = [p for p in waiting if p["position"] in asks and not p["tries"]
+             and p["reason"] != verdict.NAMED]  # fmt: skip
+    if not ahead:
+        return []
+    more = f" (and {len(ahead) - 1} more further on)" if len(ahead) > 1 else ""
+    return [f"{pack.name}: runs up to prompt {ahead[0]['number']}, and is held before it: "
+            f"{held_for(ahead[0]['number'])} {asks[ahead[0]['position']]}{more}"]  # fmt: skip
 
 
 async def _red(conn, forge, pack: Pack, typed: Typed):
@@ -646,7 +682,7 @@ async def go_on(conn, forge, name: str, anyway: bool = False, ask=None) -> int:
     elif status == "running":
         said = f"{name} is running: {row['reason'] or ''}"
     elif status == "held":
-        said = await _written(conn, row, None, lambda: _lifted(conn, row))
+        said = await _past_held(conn, forge, row, anyway)
     elif status == "red":
         said = await _past_red(conn, forge, row, anyway)
     elif status == "gate":
@@ -663,6 +699,30 @@ async def _written(conn, row, line, change):
         await _locked(conn)
         await unchanged(conn, row, line)
         return await change()
+
+
+async def _past_held(conn, forge, row, anyway: bool) -> str:
+    """Past a TO=, or a prompt that an agent cannot do: when it can by now, or behind it."""
+    lines = await prompts_of(conn, row["pack_id"])
+    line = next((p for p in lines if p["status"] == "waiting"), None)
+    if line is None or not (row["reason"] or "").startswith(held_for(line["number"])):
+        return await _written(conn, row, None, lambda: _lifted(conn, row))
+    if not anyway and (why := needs_you(parsed(row), line, forge)):
+        raise Refused(
+            f"{row['name']}: prompt {line['number']} needs you still: {why}\n  ANYWAY=1 goes on "
+            f"behind it, when you have done its work yourself; make pack FILE=<the pack> "
+            f"FROM={line['number']} gives it to an agent all the same")  # fmt: skip
+
+    async def change() -> str:
+        if anyway:
+            await conn.execute(
+                "UPDATE pack_prompts SET status='skipped', reason='done by a person' "
+                "WHERE pack_id=$1 AND position=$2", row["pack_id"], line["position"])  # fmt: skip
+        await _goes_on(conn, row)
+        said = f"behind prompt {line['number']}" if anyway else f"with prompt {line['number']}"
+        return f"{row['name']}: goes on {said}"
+
+    return await _written(conn, row, line, change)
 
 
 async def _lifted(conn, row) -> str:

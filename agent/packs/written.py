@@ -779,4 +779,6 @@ def _repository(pack: Pack, node: Node) -> None:
         pack.repository = name
     elif node.count != "open" and (text or items):
         said = text or ", ".join(items)
+        pack.makes_repository = bool(re.match(r"\W*(?:a\s+)?(?:new|to be (?:created|made)|none yet|"
+                                              r"created by this pack)\b", said, re.I))  # fmt: skip
         pack.note(node.line, f"the header names no one repository: “{said[:80]}”")

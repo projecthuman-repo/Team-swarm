@@ -27,9 +27,10 @@ import requests
 from agent import repos
 from ingest import engine_route
 
-from . import checklist, forms, known
+from . import checklist, forms, known, verdict
 from .forge import Forge, Unreachable, active, work_on
 from .model import Pack
+from .registry import Repository
 from .release import Changed, TooLong, Unresolved, let_go, release
 
 log = logging.getLogger("pack-runner")
@@ -42,18 +43,25 @@ ALIVE = ("pending", "claimed", "escalated")  # a task that may still open a pull
 # the last line of a text in the table: whether it was read with STRICT=1, and which IDs of the
 # pack the repository defined then. One of these that it defines no more is gone, and stops the
 # prompt; of any other the task says that nothing defines it
-_TAKEN = re.compile(r"\n<!-- make pack (with|without) STRICT=1\. The repository defined: "
-                    r"([^\n]*) -->\n\Z")  # fmt: skip
+_TAKEN = re.compile(r"\n<!-- make pack (with|without) STRICT=1( and with REPO=)?\. The repository "
+                    r"defined: ([^\n]*) -->\n\Z")  # fmt: skip
 
 
 def kept(text: str, pack: Pack) -> str:
     """What the table holds of a pack: its file, and how it was read. A pack in one of the
     forms here that was read with STRICT=1 is its file alone, unless that ends like this."""
-    if pack.strict and pack.form != known.WRITTEN and not _TAKEN.search(text):
+    if pack.strict and not pack.placed and pack.form != known.WRITTEN and not _TAKEN.search(text):
         return text
     names = ", ".join(sorted(pack.defined or ())) or "none of them"
     how = "with" if pack.strict else "without"
-    return f"{text}\n<!-- make pack {how} STRICT=1. The repository defined: {names} -->\n"
+    how += " STRICT=1" + (" and with REPO=" if pack.placed else "")
+    return f"{text}\n<!-- make pack {how}. The repository defined: {names} -->\n"
+
+
+def placed(kept_text: str) -> bool:
+    """Whether somebody typed the repository the pack runs in: what it names itself is past."""
+    m = _TAKEN.search(kept_text)
+    return bool(m and m[2])
 
 
 def given(kept_text: str) -> tuple[str, bool, set[str] | None]:
@@ -62,7 +70,7 @@ def given(kept_text: str) -> tuple[str, bool, set[str] | None]:
     m = _TAKEN.search(kept_text)
     if not m:
         return kept_text, True, None
-    names = set() if m[2] == "none of them" else set(m[2].split(", "))
+    names = set() if m[3] == "none of them" else set(m[3].split(", "))
     return kept_text[: m.start()], m[1] == "with", names
 
 
@@ -70,7 +78,7 @@ def parsed(row) -> Pack:
     text, strict, defined = given(row["text"])
     pack = forms.read(row["path"] or f"{row['name']}.md", text, strict=strict)
     pack.name = row["name"]
-    pack.defined = defined
+    pack.defined, pack.placed = defined, placed(row["text"])
     return pack
 
 
@@ -229,6 +237,8 @@ async def step(conn, forge: Forge, pack_id: int, ask=None) -> str:
         await conn.execute("UPDATE packs SET base_sha=$2 WHERE pack_id=$1", pack_id, forge.tip())
     packs = [parsed(r) for r in await of_program(conn, row)]
     pack = next(p for p in packs if p.name == row["name"])
+    if why := needs_you(pack, after, forge):
+        return await _asks(conn, forge, row, after, why)
     try:
         issue, task = await release(
             conn, forge, row, after, pack, packs, forge.snapshot(), unchanged
@@ -238,6 +248,49 @@ async def step(conn, forge: Forge, pack_id: int, ask=None) -> str:
     await _waits(conn, pack_id, f"prompt {after['number']}: waits for its turn")
     lane = f", engine {after['engine']}" if after["engine"] else ""
     return f"prompt {after['number']} is out: issue #{issue}, task {task[:8]}{lane}"
+
+
+def needs_you(pack: Pack, line, forge: Forge, repository: Repository | None = None) -> str:
+    """Why an agent cannot do the prompt in `line`. One that has run before, or that a person
+    named with FROM=, is not asked again."""
+    if line["tries"] or line["reason"] == verdict.NAMED:
+        return ""
+    prompt = pack.prompts[line["position"] - 1]
+    return "; ".join(verdict.person_for(pack, prompt, repository or forge.snapshot(), forge.repo))
+
+
+async def _asks(conn, forge: Forge, row, line, why: str) -> str:
+    """The pack is held before a prompt that an agent cannot do, and a person gets an issue."""
+    name, number = row["name"], line["number"]
+    text = [
+        f"The pack `{name}` is held before prompt {number}, “{line['title']}”: {why}.",
+        "",
+        "What goes on from here, typed by a person:",
+        "",
+        f"- `make pack-continue PACK={name}`: when what was missing is there, goes on with the "
+        "prompt;",
+        f"- `make pack-continue PACK={name} ANYWAY=1`: when you have done its work yourself, goes "
+        "on behind it;",
+        f"- `make pack FILE=<the pack> FROM={number}`: gives it to an agent all the same.",
+    ]
+    mark = f"<!-- pack-held:{name}/{number} -->"
+    issue = forge.needs_human(mark, f"Pack {name}: prompt {number} needs you", "\n".join(text))
+    forge.sweep(name, [issue], f"Nothing of the pack is out: it is held, see #{issue}.")
+    try:
+        async with conn.transaction():
+            await unchanged(conn, row, line)
+            await conn.execute(
+                "UPDATE packs SET status='held', reason=$2, issue=$3, updated_at=now() "
+                "WHERE pack_id=$1", row["pack_id"], f"{held_for(number)} {why}", issue)  # fmt: skip
+    except Changed:
+        forge.close_issue(issue, "The pack was changed at this moment, and goes on.")
+        raise
+    return f"held before prompt {number}, which needs you: {why}"
+
+
+def held_for(number: str) -> str:
+    """How `packs.reason` begins where a pack is held for a person, and not by a TO=."""
+    return f"prompt {number} needs you:"
 
 
 async def _left(conn, forge: Forge, row, line) -> str:

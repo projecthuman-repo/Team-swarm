@@ -53,6 +53,24 @@ def check(packs: list[Pack], repository: Repository | None, every: bool = False)
             again.registries(pack, repository, every)
 
 
+def check_each(packs: list[Pack], repository: Repository | None) -> list[Pack]:
+    """The packs of a directory, which may belong to several programs: each program by itself,
+    one after the other. What a pack runs by is its name, and that is one pack's everywhere."""
+    programs = list(dict.fromkeys(p.program for p in packs))
+    if len([name for name in programs if name]) < 2:
+        check(packs, repository, every=True)
+        return packs
+    beside = [in_order([p for p in packs if p.program == name]) for name in programs]
+    for its in beside:
+        check(its, repository, every=True)
+    names: dict[str, Pack] = {}
+    for pack in (pack for its in beside for pack in its):
+        other = names.setdefault(pack.name, pack)
+        if other.program != pack.program:
+            pack.problem(0, f"pack `{pack.name}` is also {other.path}")
+    return [pack for its in beside for pack in its]
+
+
 def _numbers(packs: list[Pack]) -> None:
     names: dict[str, Pack] = {}
     places: dict[tuple[str, int], Pack] = {}
