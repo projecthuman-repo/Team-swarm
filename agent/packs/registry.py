@@ -44,6 +44,10 @@ from .model import ID, id_key
 
 SETTINGS = ".swarm/packs.toml"
 THEN = ("*.md", "docs/**", "doc/**", "conventions/**", "architecture/**")
+# where a rule may be written down too: read, and what one of the others says goes first
+LATER = tuple(f"{at}/**" for at in (
+    "spec", "specs", ".specify", "requirements", "design", "designs", "rfc", "rfcs", "rules",
+    "policies", "governance", "product", "planning")) + ("**/docs/**",)  # fmt: skip
 MARKDOWN = (".md", ".mdx", ".markdown", ".txt", ".adoc", ".rst")
 DATA = (".yaml", ".yml", ".toml", ".json")
 TEXT = MARKDOWN + DATA
@@ -53,8 +57,8 @@ MAX_TEXT = 6_000  # of one rule, with the task
 RIVALS = 20  # so many texts for one ID are compared with each other
 # where a definition stands, the best first: named in the settings (an own file, or in any
 # other), an own file in a registry of the ID's kind, elsewhere in one, in another document,
-# in the own file of another ID
-NAMED_OWN, NAMED, OWN, REGISTRY, DOCUMENT, MENTION = range(6)
+# in one of LATER, in the own file of another ID
+NAMED_OWN, NAMED, OWN, REGISTRY, DOCUMENT, FURTHER, MENTION = range(7)
 # and in what form: the ID's own file, a heading with a title, any other
 FILE, HEADING, LINE = range(3)
 # a definition; one that counts only in a registry; one in the own file of another ID
@@ -86,7 +90,9 @@ _CHANGES = re.compile(r"(?:^|/)(?:change-?log|release[-_ ]?notes)(?:[-_.]?v?\d[^
 _LOG = re.compile(
     r"(?:^|/)(?:(?:change-?log|release[-_ ]?notes|releases?[-_ ]?v?\d)[^/]*"
     r"|changes|history|news|releases)(?:\.\w+$|/)", re.I)  # fmt: skip
-_PACK = re.compile(r"^\s{0,3}pack(?:_id)?\s*:", re.M)
+_PACK = re.compile(
+    r"^\s{0,3}pack(?:_id)?\s*:|^#\s[^\n]*\b(?:prompt|swarm|build)\s+pack\b", re.M | re.I
+)
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _YEAR = re.compile(r"(?:19|20)\d\d(?:[-_]\D.*)?$")
 _ADR_NAME = re.compile(r"^(?:(adr)[-_ ]?)?0*((?:(?:19|20)\d\d-)?\d{1,5})(?:[-_ .](.*))?$", re.I)
@@ -358,7 +364,7 @@ class Repository:
         if any(at.search(path) for at in (_ADR_PLACE, _INV_PLACE)) or (
                 _NAMED.search(path) and not _COVERAGE.search(path)):  # fmt: skip
             return 1
-        return 2 if checks_profile.matches(path.lower(), list(THEN)) else 3
+        return 2 if checks_profile.matches(path.lower(), [*THEN, *LATER]) else 3
 
     def _translates(self, path: str) -> bool:
         """Whether a file is there that this one is the translation of: no second rule."""
@@ -414,6 +420,8 @@ class Repository:
                     at = DOCUMENT
                 if weight == ASIDE or (weight == LOOSE and at == DOCUMENT):
                     at = MENTION
+                elif at == DOCUMENT and not checks_profile.matches(path.lower(), list(THEN)):
+                    at = FURTHER
                 found.setdefault(id_key(rule.id), []).append((at, form, rule))
                 here.add(id_key(rule.id))
             if place < 2 and all(form > FILE for form, _, _ in defined):
@@ -425,7 +433,8 @@ class Repository:
 
     def _sure(self, bound: tuple[int, Rule], unread: list[tuple[int, str, str]]) -> Rule:
         """A rule with the better places that hold its ID and were not understood."""
-        kind, rule = bound[0] // 2, bound[1]  # 0: named, 1: a registry of its kind, 2: elsewhere
+        # 0: named, 1: a registry of its kind, 2: elsewhere
+        kind, rule = min(bound[0] // 2, 2), bound[1]
         whole = words(" ".join(rule.says))
         left = [at for place, at, says in unread if place < kind and words(says) not in whole]
         left += self._unreadable(rule.id, kind)
@@ -456,6 +465,24 @@ class Repository:
             for i, line in enumerate((path.rpartition("/")[2], *text.splitlines())):
                 for name in dict.fromkeys(ID.findall(line[:MAX_LINE])):  # 0: the file's name
                     found.setdefault(id_key(name), []).append((place, f"{path}:{max(i, 1)}"))
+        return found
+
+
+    def lines_with(self, name: str) -> list[str]:
+        """Where a name stands that is no ID by its form: INV-004a."""
+        at = re.compile(rf"(?<![\w-]){re.escape(name)}(?![\w-])")
+        return [f"{path}:{i}" for _, path, text in sorted(self._texts(), key=lambda t: t[:2])
+                if name in text
+                for i, line in enumerate(text.splitlines(), 1) if at.search(line)]  # fmt: skip
+
+    @cached_property
+    def titles(self) -> list[str]:
+        """The first heading of every document that is read here."""
+        found = []
+        for _, path, text in self._texts():
+            if path.lower().endswith(MARKDOWN) and (
+                    m := re.search(r"^#[ \t]+(\S.*)$", text[:4000], re.M)):  # fmt: skip
+                found.append(m[1].strip())
         return found
 
 
