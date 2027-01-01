@@ -52,7 +52,8 @@ _NEXT = re.compile(
 )
 # **STOP:** if the table exists, ask the owner: the prompt's own
 _OWN_STOP = re.compile(r"^\W*(?:if|when|where|whenever|should|unless|in case|as soon as|"
-                       r"once)\b|\b(?:any|every|nobody|never|whoever|anything)\b",
+                       r"once)\b|^\W*and\s+(?:[\w’']+\s+){1,5}(?:if|when|whenever|unless)\b(?!.*\b(?:"
+                       r"packs?|phases?)\b)|\b(?:any|every|nobody|never|whoever|anything)\b",
                        re.I)  # fmt: skip
 # it names what may not begin yet
 _BEFORE_WHAT = re.compile(

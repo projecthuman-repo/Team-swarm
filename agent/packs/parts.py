@@ -2,12 +2,13 @@
 
 A prompt of an older pack has headings, bold leads (`**Your task.** …`), labels, or parts in
 capitals, often in one fenced block that is to be pasted. Here it is divided at these, and of
-its parts four things are taken where they are there:
+its parts five things are taken where they are there:
 
-    files     that may be touched
+    files     that may be touched (places.py)
     stops     the conditions on which the work ends and a person is asked
-    tests     and gates its acceptance names, as in every other pack
-    commands  that verify it, to be compared with the repository's own checks
+    tests     and gates its acceptance names, as in every other pack (named.py, acceptance.py)
+    commands  that verify it, to be compared with the repository's own checks (runs.py)
+    done      the lines where it says when it is done
 
 A part that is not there is no problem, and what a part says that nobody can check by a
 machine stays in the task's text: the reviewer reads it.
@@ -16,224 +17,309 @@ machine stays in the task's text: the reviewer reads it.
 from __future__ import annotations
 
 import re
-import shlex
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from . import named
-from .acceptance import RUNNERS, acceptance, in_command, is_test, short
-from .markdown import BRACKETS, CODE, ITEM, fences, heading, plain, words
+from . import named, places, runs
+from .acceptance import acceptance, in_command, is_test, short
+from .blocks import Line, said_by
+from .markdown import ITEM, heading, plain, words
 from .model import Named, Pack, Prompt
-from .outline import PARTS, mended
+from .outline import PARTS
 
-_FILES = re.compile(
-    r"^(?:files?|paths?|allowed (?:files?|paths?)|scope lock|repo paths(?: touched)?|"
-    r"file scope|write scope|files? in scope)$|"
-    r"\bfiles? (?:(?:that )?(?:you|it|this|the)\b.*\b)?(?:may|can|touched|allowed|to "
-    r"(?:touch|create|"
-    r"modify|edit|change|write|add|update))|\b(?:touch|edit|modify|change|write to|create) only\b|"
-    r"\bonly (?:touch|edit|modify|change|write|create)\b|\bfiles? (?:created|modified|changed)\b"
+# --- what the name of a part says it holds ------------------------------------------------------
+
+# words that only join the others: `Acceptance & verification commands that must pass`
+_FILL = frozenset(
+    "the a an all of for in by to on and or is are be must should will have has that this these "
+    "those your you we it its every each list lists name names exact exactly named new added add "
+    "write written required criteria criterion conditions condition definition means looks like "
+    "when if green pass passes passing plan checklist commands command section final minimum how "
+    "know before declaring complete completion merge merging finish finishing step steps quality "
+    "unit integration e2e regression contract local locally self with prompt ship still stay stays "
+    "what counts as only these following run running exist exists work first".split()
 )
-_NOT_FILES = re.compile(r"\b(?:not|never|forbidden|off limits|out of scope|read)\b")
+_ACCEPTS = frozenset(
+    "acceptance accept accepted done dod gate gates test tests testing success exit "
+    "ci checks".split()
+)
+_VERIFIES = frozenset(
+    "verify verifies verified verifying verification validate validation prove proof check "
+    "self-check".split()
+)
+_FILES = frozenset("file files path paths touch touches touched modify modified".split())
+_FILL_FILES = frozenset(
+    "the a only you we it may can will should could or and be to in of for that this these prompt "
+    "allowed change changes changed create creates created creating edit edits edited write writes "
+    "written update updated add added new modify modified touch touched expected scope lock repo "
+    "repository list affected involved yours code main relevant here".split()
+)
+# what stands there is not touched, whatever part it is in
+_CLOSED = re.compile(
+    r"^(?:do not|don t|never|must not|you must not|may not|not to be)\b|\b(?:forbidden|off limits|"
+    r"hands off|out of scope|not in scope|read only|leave alone|untouched|(?:must|may|do|should|"
+    r"can) not|never|"
+    r"non goals?)\b")  # fmt: skip
+_ONLY_READ = re.compile(r"\b(?:existing|unchanged|reference|read)\b")
+# "Do not edit anything outside": and then what may be edited
+_OUTSIDE = re.compile(r"^(?:do not|don t|never|touch|change|edit|no)\b.*\b(?:outside|outside of|"
+                      r"except|"
+                      r"beyond|nothing but)$")  # fmt: skip
 _STOPS = re.compile(
-    r"^(?:hard )?stop(?:ping)?(?: (?:conditions?|criteria|rules?|and ask.*|if.*|when.*))$|"
-    r"^(?:ask|escalate|halt|pause|abort)(?: (?:me|a person|a human|the owner|first))? (?:if|"
-    r"when)\b|"
-    r"^when to (?:stop|ask)\b"
-)
-_ACCEPTS = re.compile(
-    r"^(?:the )?(?:acceptance|definition of done|dod|done|exit (?:criteria|gate)|success criteria)"
-    r"(?: (?:criteria|tests?|when|means|if|checks?|gates?|looks like))*$|^(?:named |exact |new )?"
-    r"tests?(?: (?:to (?:write|add|pass)|names?|that must pass))*$|^(?:ci )?gates?$|"
-    r"^this (?:prompt )?is done when$"
-)
-_VERIFIES = re.compile(r"^(?:self )?(?:verif\w+|validation|validate|check your work|proof)\b")
-_ENDS_LIST = re.compile(r"^\s*(?:#|`{3,}|~{3,})")
-_LEAD = re.compile(r"^\s*(?:[-*+]\s+)?(\*\*|__)(?P<name>[^*_].{0,78}?)\1\s*(?P<mark>[:.—–-]*)\s*"
-                   r"(?P<rest>.*)$")  # fmt: skip
-_CAPITALS = re.compile(r"^\s{0,3}(?P<name>[A-Z][A-Z0-9 /&'’-]{2,48}[A-Z0-9])\s*(?:\([^()]*\)\s*)?"
-                       r"(?::\s*(?P<rest>.*)|\s*)$")  # fmt: skip
-_LABEL = re.compile(r"^\s{0,3}(?:[-*+]\s+)?(?P<name>[A-Z][\w "
-                    r"/'’,-]{2,72}?)\s*(?:\([^()]{0,60}\)\s*)?"
-                    r":(?:\s+(?P<rest>\S.*))?$")  # fmt: skip
-_PASTED = {"", "text", "txt", "prompt", "markdown", "md", "plaintext", "claude"}
-_SHELL = {"", "bash", "sh", "shell", "console", "zsh", "shell-session", "terminal", "powershell"}
-_PATH = re.compile(
-    r"(?<![\w/.@-])(?:\.{0,2}/)?(?:[\w@.*{}\[\]<>…-]+/)+(?:[\w@.*{}\[\]<>…-]+)?"
-    r"|(?<![\w/.@-])[\w@*{}\[\]<>-]*[\w@*\]}>]\.[A-Za-z][A-Za-z0-9]{0,8}(?![\w/(])"
-    r"|(?<![\w/.-])(?:Makefile|Dockerfile|Containerfile|Justfile|\.gitignore|\.env\.example)\b"
-)
-# what else a command line begins with; a word of these is a program wherever it stands
-TOOLS = RUNNERS | {
-    "ruff", "mypy", "black", "isort", "eslint", "prettier", "tsc", "biome", "shellcheck",
-    "pre-commit", "bandit", "semgrep", "gitleaks", "trivy", "syft", "grype", "cosign", "actionlint",
-    "hadolint", "yamllint", "markdownlint", "vale", "sqlfluff", "squawk", "psql", "sqlite3",
-    "alembic", "atlas", "flyway", "dbt", "buf", "protoc", "openapi-generator", "spectral",
-    "docker", "docker-compose", "podman", "kubectl", "helm", "kustomize", "kind", "k3d", "minikube",
-    "tilt", "skaffold", "argocd", "flux", "istioctl", "terraform", "tofu", "terragrunt", "pulumi",
-    "ansible-playbook", "packer", "vault", "bao", "conftest", "opa", "kyverno", "aws", "gcloud",
-    "az", "gh", "glab", "flyctl", "fly", "vercel", "netlify", "wrangler", "supabase", "firebase",
-    "heroku", "curl", "wget", "http", "nats", "redis-cli", "kafka-topics", "k6", "locust", "wrk",
-    "ollama", "nvidia-smi", "xcodebuild", "xcrun", "adb", "fastlane", "expo", "eas", "storybook",
-    "lighthouse", "cypress", "just", "task", "rake", "rubocop", "golangci-lint", "gofmt",
-    "govulncheck",
-    "rustfmt", "rustup", "clippy-driver", "java", "javac", "kotlinc", "swiftlint", "swiftformat",
-    "dvc", "mlflow", "papermill", "jupyter", "ffmpeg", "git", "test", "grep", "rg", "diff", "cat",
-    "ls", "find", "jq", "yq", "awk", "sed", "export", "cd", "source", "echo", "printf", "wc",
-    "head",
-    "tail", "tree", "stat", "du", "sha256sum", "true", "false", "set", "mkdir", "rm", "cp", "mv",
-}  # fmt: skip
-# these are in every image or in the shell itself, and prove nothing by themselves
-SHELL = {
-    "cd", "export", "source", "echo", "printf", "true", "false", "set", "mkdir", "rm", "cp", "mv",
-    "test", "[", "ls", "cat", "wc", "head", "tail", "find", "grep", "diff", "awk", "sed", "stat",
-    "du", "sha256sum", "sort", "uniq", "tr", "cut", "xargs", "tee", "env", "time", "timeout",
-    "sleep",
-    "bash", "sh", ".",
-}  # fmt: skip
+    r"^(?:hard |the )?(?:stop|stops|stopping|halt|pause|abort)(?: (?:work|here|the work|"
+    r"conditions?|"
+    r"criteria|rules?|points?|signs?|immediately|at once))*(?: and (?:ask|report|escalate|tell|"
+    r"wait|"
+    r"raise|say|confirm|check|come)\b.*| (?:if|when|whenever|before|as soon as|unless|on|"
+    r"only)\b.*)?$|"
+    r"^(?:ask|escalate|report|tell|confirm|check|come back|check back)\b.*\b(?:if|when|whenever|"
+    r"unless)\b|^escalations?$|^(?:ask|escalate)(?: (?:me|us|first|a person|a human|the owner|"
+    r"to))*$|"
+    r"^(?:when|if) (?:to (?:stop|ask|escalate|halt|pause)|in doubt|(?:you (?:are|get) )?(?:blocked|"
+    r"stuck)|(?:something|anything) is (?:unclear|missing))\b")  # fmt: skip
+# the end of the work, and no reason to leave it: "stop when the pull request is open"
+_ENDS = re.compile(
+    r"\b(?:after|once|when|until|as soon as)\b.{0,60}\b(?:pr|pull request|merged?|checklist|prompt|"
+    r"work|task|you|all tests|everything|acceptance|branch)\b.{0,30}\b(?:open(?:ed)?|merged|done|"
+    r"finished|complete[ds]?|green|ready|up|pushed|reviewed|approved|met|"
+    r"pass(?:es)?)\b", re.I)  # fmt: skip
+# with one of these beside it a list of tests is no list of tests alone
+_WIDER = {"acceptance", "done", "verification", "criteria", "commands", "run", "dod", "verify"}
+_WHOLE = re.compile(r"\b(?:packs?|phases?|whole|overall|series|epic|milestone|release)\b")
 
 
-@dataclass
-class Line:
-    at: int  # from 1
-    text: str
-    code: str | None = None  # the language of the block it stands in; None: it stands in none
+def _only(said: list[str], keys: frozenset[str], fill: frozenset[str]) -> bool:
+    return any(w in keys for w in said) and all(w in keys or w in fill for w in said)
+
+
+def kinds_of(name: str) -> frozenset[str]:
+    """What a part with this name holds: files, stops, accepts, verifies."""
+    found, said = set(), name.split()
+    if _OUTSIDE.search(name):
+        return frozenset({"files"})
+    if _STOPS.search(name) and not _ENDS.search(name):
+        return frozenset({"stops"})
+    if _CLOSED.search(name) or len(said) > 12:
+        return frozenset()
+    if re.match(
+        r"^(?:you |we |it |this prompt )?(?:may|can) (?:only )?(?:touch|change|edit|"
+        r"create|modify|"
+        r"write)\b(?: (?:or|and|only|touch|change|edit|create|modify|write|these|"
+        r"files?))*$",
+        name,
+    ):
+        found.add("files")
+    if name in ("in scope", "files in scope"):
+        found.add("files")
+    if _only(said, _FILES, _FILL_FILES) and (len(said) > 1 or name in ("files", "paths")) and (
+            not _ONLY_READ.search(name)):  # fmt: skip
+        found.add("files")
+    if name == "scope lock":
+        found.add("files")
+    if _only(said, _VERIFIES, _FILL | _ACCEPTS) or name in _RUN or _BY_RUNNING.search(name):
+        found |= {"accepts", "verifies"}
+    elif _only(said, _ACCEPTS, _FILL) or re.match(r"^(?:ship|done|accepted|merge)\b.*\b(?:when|"
+                                                  r"if)\b|"
+                                                  r"^how .*\bjudged?\b|"
+                                                  r"^judged by\b", name):  # fmt: skip
+        found.add("accepts")
+    return frozenset(found)
+
+
+_RUN = {"run", "commands", "commands to run", "run these", "run these commands", "run and pass",
+        "check your work", "run before you finish", "before you finish", "must pass"}  # fmt: skip
+_BY_RUNNING = re.compile(r"^(?:verif\w+|check|validate|test|prove)\b.*\b(?:by running|with)$")
+
+
+# --- where a part begins ------------------------------------------------------------------------
 
 
 @dataclass
 class Part:
     name: str  # in plain words: acceptance criteria
     at: int = 0
-    kinds: frozenset[str] = frozenset()  # files, stops, accepts, verifies
+    kinds: frozenset[str] = frozenset()
     known: bool = False
-    by: str = ""  # heading, lead, capitals, label
+    by: str = ""  # heading, capitals, lead, label
+    rank: float = 9.0
+    item: int = -1  # its indentation, where it is an item of a list
     lines: list[Line] = field(default_factory=list)
 
 
-def kinds_of(name: str) -> frozenset[str]:
-    """What a part with this name holds."""
-    found = set()
-    if _FILES.search(name) and not _NOT_FILES.search(name):
-        found.add("files")
-    if _STOPS.search(name):
-        found.add("stops")
-    if _ACCEPTS.search(name):
-        found.add("accepts")
-    if _VERIFIES.search(name):
-        found |= {"accepts", "verifies"}
-    return frozenset(found)
+_LEADS_ON = re.compile(r" (?:if|when|only|by running|with)$")
+_QUOTE = r"^(?P<lead>\s*(?:>\s?)*(?:(?:[-*+]|\d{1,2}[.)])\s+(?:\[[ xX]\]\s+)?)?)"
+_LEAD = re.compile(_QUOTE + r"(?P<m>\*\*|__)(?P<name>[^*_\s](?:(?!(?P=m)).){0,118}?)(?P=m)\s*"
+                   r"(?:\([^()]{0,80}\)\s*)?(?P<mark>[:.—–-]*)\s*(?P<rest>.*)$")  # fmt: skip
+_SLANTED = re.compile(_QUOTE + r"(?P<m>[*_])(?P<name>[A-Z][\w &/'’-]{2,50})(?:(?P=m)\s*(?P<mark>:)|"
+                      r"(?P<inner>[:.])(?P=m))\s*(?P<rest>.*)$")  # fmt: skip
+_CAPITALS = re.compile(r"^\s{0,3}(?:>\s?)*(?P<name>[A-Z][A-Z0-9 /&'’-]{2,48}[A-Z0-9])\s*"
+                       r"(?:\([^()]*\)\s*)?(?P<mark>[:—–-]?)(?:\s+(?P<rest>.*)|\s*)$")  # fmt: skip
+_LABEL = re.compile(_QUOTE + r"(?P<name>[A-Z][\w /'’,&-]{2,72}?)\s*(?:\([^()]{0,60}\)\s*)?"
+                    r":(?:\s+(?P<rest>\S.*))?$")  # fmt: skip
+_BARE = re.compile(_QUOTE + r"(?P<name>(?:Done|Stop|STOP|Ship|Accepted|Ask|Escalate|"
+                            r"Halt)(?: and \w+)? "
+                   r"(?:when|if)|Only (?:touch|change|edit|modify)|(?:Touch|Change|Edit|"
+                   r"Modify) only)"
+                   r"\s+(?P<rest>\S.*)$")  # fmt: skip
+# in the middle of a paragraph, as the one paragraph of a compact prompt has them
+_WITHIN = re.compile(r"(?<=[.;:!?)”\"`])\s+(?=(?:\*\*|__)[A-Z][^*_]{1,60}(?:\*\*|__))|"
+                     r"(?<=[.;!?)`])\s+(?=(?:Done "
+                     r"when|Stop if|STOP if|Acceptance|Definition of done|Verify(?: with)?|Files)\b"
+                     r"(?: [a-z`]|:))")  # fmt: skip
 
 
-def said_by(lines: list[str], first: int) -> list[Line]:
-    """The lines of a prompt as they speak: a block that is to be pasted is opened, any other
-    is code. `first`: the number of the first line."""
-    shown = mended(lines)[0]
-    blocks = {a: b for a, b in fences(shown)}
-    found: list[Line] = []
-    i = 0
-    while i < len(lines):
-        if i not in blocks:
-            found.append(Line(first + i, lines[i]))
-            i += 1
-            continue
-        end = blocks[i]
-        lang = re.sub(r"^[\s>*+-]*[`~]{3,}\s*", "", lines[i]).split(" ")[0].strip("{}. ").lower()
-        inner = shown[i + 1 : end]
-        if lang in _PASTED and _speaks(inner, lines):
-            found.append(Line(first + i, ""))
-            found += said_by(lines[i + 1 : end], first + i + 1)
-        else:
-            found += [Line(first + n, lines[n], lang) for n in range(i + 1, end)]
-        found.append(Line(first + end, ""))
-        i = end + 1
-    return found
-
-
-def _speaks(inner: list[str], whole: list[str]) -> bool:
-    """Whether a block is the prompt itself: it has parts of one, or most of the text."""
-    said = [line for line in inner if line.strip()]
-    named = [p for p in map(_begins, inner) if p and p[0].known]
-    return len(named) > 1 or (
-        len(said) * 2 >= sum(1 for line in whole if line.strip()) and
-        sum(len(line.split()) > 4 for line in said) * 2 >= len(said)
-    )  # fmt: skip
+def _named(name: str) -> tuple[str, frozenset[str], bool]:
+    """(the name in plain words, what it holds, whether it is the name of a part)."""
+    said = words(re.sub(r"^\W*\d{1,3}(?:\.\d+)*[.)]?\s+|\([^()]*\)", " ", plain(name)))
+    kinds = kinds_of(said)
+    return said, kinds, bool(kinds) or said in PARTS or bool(_CLOSED.search(said))
 
 
 def _begins(line: str) -> tuple[Part, str] | None:
     """(the part that begins in this line, what else stands in it)."""
     if h := heading(line):
-        name = words(re.sub(r"^\W*\d{1,3}(?:\.\d+)*[.)]?\s+", "", plain(h[1])))
-        return Part(name, 0, kinds_of(name), name in PARTS, "heading"), ""
-    if m := _LEAD.match(line):
-        name = words(m["name"])
-        known = name in PARTS or bool(kinds_of(name))
-        ended = m["mark"].strip("—–-") or m["name"].rstrip()[-1:] in ".:?" or not m["rest"]
-        if name and (ended or (known and m["mark"])):
-            return Part(name, 0, kinds_of(name), known, "lead"), m["rest"]
-    if m := _CAPITALS.match(line):
-        name = words(m["name"])
-        known = name in PARTS or bool(kinds_of(name))
-        if known or m["rest"] is None or len(name.split()) < 4:
-            return Part(name, 0, kinds_of(name), known, "capitals"), m["rest"] or ""
-    if m := _LABEL.match(line):
-        name = words(m["name"])
-        known = name in PARTS or bool(kinds_of(name))
-        if known or not m["rest"]:
-            return Part(name, 0, kinds_of(name), known, "label"), m["rest"] or ""
+        name, kinds, known = _named(h[1])
+        return Part(name, 0, kinds, known, "heading", h[0] / 10), ""
+    for pattern, by, rank in ((_LEAD, "lead", 3.0), (_SLANTED, "lead", 3.2),
+                              (_CAPITALS, "capitals", 1.0),
+                              (_BARE, "label", 4.0), (_LABEL, "label", 4.0)):  # fmt: skip
+        if not (m := pattern.match(line)):
+            continue
+        name, kinds, known = _named(m["name"])
+        rest = m["rest"] or ""
+        mark = (m.groupdict().get("mark") or m.groupdict().get("inner") or "").strip("—–-")
+        ended = bool(mark) or m["name"].rstrip()[-1:] in ".:?!" or not rest
+        if pattern is _LEAD:
+            good = ended or known and (m["mark"] or "files" in kinds or _LEADS_ON.search(name))
+        elif pattern is _CAPITALS:
+            size = len(name.split())
+            good = known or not rest and size < 5 or bool(mark) and size < 4
+            good = good and (bool(m["mark"]) or not rest)
+            rank = 1.5 if m["mark"] else rank
+        else:
+            good = known or not rest and pattern is _LABEL
+        if not name or not good:
+            continue
+        deep = -1
+        if (lead := m.groupdict().get("lead") or "").strip(" >\t"):
+            deep = len(lead) - len(lead.lstrip())
+            if not known:
+                return None  # 1. **Berths.** Write the list: an item of the part it is in
+        if "stops" in kinds and re.search(r"\b(?:if|when|whenever|before|unless)\b \w", name):
+            # **STOP if the quay is flooded.**
+            rest = f"{plain(m['name']).rstrip(' .:')}{'' if not rest else ': '}{rest}"
+        return Part(name, 0, kinds, known, by, rank + (deep >= 0) / 2, deep), rest
     return None
 
 
-_RANK = {"heading": 0, "capitals": 1, "lead": 2, "label": 3}
+def _split(lines: Iterable[Line]) -> Iterable[Line]:
+    """**Build.** … **Done when:** … in one line: a line for each part."""
+    for line in lines:
+        cuts, text = [0], line.text
+        for m in _WITHIN.finditer(text) if line.code is None and len(text) <= 20_000 else ():
+            in_ticks = text.count("`", 0, m.start()) % 2
+            if not in_ticks and (begun := _begins(text[m.end() :])) and begun[0].known:
+                cuts.append(m.end())
+        for start, stop in zip(cuts, [*cuts[1:], len(line.text)], strict=True):
+            yield Line(line.at, line.text[start:stop], line.code) if len(cuts) > 1 else line
 
 
 def parts_of(pack: Pack, prompt: Prompt) -> list[Part]:
     """A prompt divided at its headings, leads and labels; the first part has no name."""
-    lines = pack.lines[prompt.span.start : prompt.span.stop]
-    found = [Part("", prompt.span.start + 1)]
-    above: Part | None = None  # the last one of a higher rank that is known
-    for line in said_by(lines, prompt.span.start + 1):
-        begun = _begins(line.text) if line.code is None and line.text.strip() else None
+    return divided(pack.lines[prompt.span.start : prompt.span.stop], prompt.span.start + 1)
+
+
+def _unquoted(text: list[str]) -> list[str]:
+    """A quote that holds a code block is read like the text around it."""
+    found, n = list(text), 0
+    while n < len(text):
+        end = n
+        while end < len(text) and re.match(r" {0,3}>", text[end]):
+            end += 1
+        if end > n:
+            plain_ = [re.sub(r"^ {0,3}> ?", "", line) for line in text[n:end]]
+            if any(re.match(r" {0,3}(?:```|~~~)", line) for line in plain_):
+                found[n:end] = plain_
+        n = max(end, n + 1)
+    return found
+
+
+def divided(text: list[str], first: int) -> list[Part]:
+    found = [Part("", first)]
+    above: list[Part] = []  # the parts it is in
+    gap = False
+    for line in _split(said_by(_unquoted(text), first)):
+        speaks = line.code is None and bool(line.text.strip())
+        begun = _begins(line.text) if speaks else None
+        now = found[-1]
         if begun is None:
+            if speaks and now.item >= 0 and _leaves(now, line.text, gap):
+                while above and above[-1].item >= 0:
+                    above.pop()
+                outer = above[-1] if above else Part("")  # - Tests: `a`, and then the next item
+                found.append(
+                    Part(outer.name, line.at, outer.kinds, outer.known, outer.by, outer.rank)
+                )
             found[-1].lines.append(line)
+            gap = line.code is None and not speaks
             continue
+        gap = False
         part, rest = begun
+        if part.by == "label" and part.kinds == {"accepts"} and "accepts" in now.kinds:
+            now.lines.append(line)  # Tests: … in an acceptance is read there (named.py)
+            continue
         part.at = line.at
-        if above and _RANK[part.by] <= _RANK[above.by]:
-            above = None
+        while above and above[-1].rank >= part.rank:
+            above.pop()
         if not part.known and above:  # **Unit.** below ### Acceptance criteria
-            part.kinds = above.kinds
-        elif part.kinds and (above is None or _RANK[part.by] < _RANK[above.by]):
-            above = part
-        elif part.known and not part.kinds and part.by != "label":
-            above = None
-        if part.by in ("lead", "label") and not part.known and not part.kinds and (
-                part.by == "label"):  # fmt: skip
-            above = None
+            part.kinds = above[-1].kinds
+        above.append(part)
         if rest.strip():
             part.lines.append(Line(line.at, rest))
         found.append(part)
     return found
 
 
-# --- what is taken from them -------------------------------------------------------------------
+def _leaves(part: Part, text: str, gap: bool) -> bool:
+    """Whether a line is no more of the item that a part is."""
+    if not any(line.text.strip() for line in part.lines):
+        part.item = -1  # - **Files:** and then the list, as deep as the label
+        return False
+    deep = len(text) - len(text.lstrip(" >"))
+    return deep <= part.item and (bool(ITEM.match(text)) or gap)
+
+
+# --- what is taken from them --------------------------------------------------------------------
 
 
 def read(pack: Pack, prompt: Prompt) -> None:
     """The parts of an older pack's prompt, into the prompt. What is unclear is a doubt."""
     parts = parts_of(pack, prompt)
-    prompt.files = _once(n for p in parts if "files" in p.kinds for n in _files(p))
-    prompt.stops = [s for p in parts if "stops" in p.kinds for s in _sentences(p)]
+    prompt.files = _once(n for p in parts if "files" in p.kinds
+                         for n in places.files(p.lines, p.by == "heading"))  # fmt: skip
     prompt.repository = prompt.repository or _repository(parts)
     accepts = [p for p in parts if "accepts" in p.kinds]
-    prompt.done = [p.at for p in accepts if "verifies" not in p.kinds]
-    prompt.commands = _once(c for p in accepts for c in _commands(p))
+    shared = [p for p in _shared(pack, prompt) if not _WHOLE.search(p.name)]
+    for_all = [p for p in shared if "accepts" in p.kinds]
+    prompt.stops = _stops([*parts, *shared])
+    done = [p for p in [*accepts, *for_all] if "verifies" not in p.kinds]
+    prompt.done = list(dict.fromkeys(p.at for p in done))
+    prompt.commands, prompt.left = [], {}
+    for part in [*accepts, *(p for p in for_all if "verifies" in p.kinds)]:
+        for command, why in runs.commands(part, "verifies" in part.kinds):
+            prompt.commands.append(command)
+            if why:
+                prompt.left[command.name] = why
+    prompt.commands = _once(prompt.commands)
     shadow = Pack(path=pack.path, form=pack.form, gates=pack.gates)
     tests: list[Named] = []
     gates: list[Named] = []
     for part in accepts:
         lines = [(line.at - 1, line.text) for line in part.lines if line.code is None]
-        what = "tests" if re.match(r"(?:(?:named|exact|new) )?tests?\b", part.name) else ""
-        if re.search(r"\bgates?$", part.name) and "exit" not in part.name:
+        said = set(part.name.split())
+        what = "tests" if said & {"test", "tests"} and not said & _WIDER else ""
+        of_gates = said & {"gate", "gates", "ci"} or said >= {"required", "checks"}
+        if of_gates and not said & (_WIDER | {"exit", "test", "tests"}):
             what = "gates"
         found = named.take(lines, what, [g.name for g in pack.gates])
         t, g = acceptance(found.rest, shadow)
@@ -249,67 +335,27 @@ def read(pack: Pack, prompt: Prompt) -> None:
     for problem in shadow.problems:
         pack.doubt(problem.line, f"prompt {prompt.number}: {problem.message}")
     pack.notes += shadow.notes
+    there = {t.name for t in prompt.tests}
     for command in prompt.commands:
-        there = {t.name for t in prompt.tests}
-        prompt.tests += [Named(name, command.line) for name in in_command(command.name)
-                         if is_test(name) and name not in there]  # fmt: skip
+        if command.name not in prompt.left:
+            prompt.tests += [Named(name, command.line) for name in in_command(command.name)
+                             if is_test(name) and name not in there]  # fmt: skip
+            there = {t.name for t in prompt.tests}
+
+
+def _shared(pack: Pack, prompt: Prompt) -> list[Part]:
+    """The parts of the text that goes to this prompt and to others."""
+    told = {line.strip() for text in (pack.context, prompt.shared) for line in text.splitlines()}
+    found: list[Part] = []
+    for span in pack.shared:
+        lines = pack.lines[span.start : span.stop]
+        if any(line.strip() and line.strip() in told for line in lines):
+            found += divided(lines, span.start + 1)
+    return found
 
 
 def _once(names: Iterable[Named]) -> list[Named]:
     return list({n.name: n for n in reversed(list(names))}.values())[::-1]
-
-
-def _of_the_list(part: Part) -> list[Line]:
-    """The lines that belong to a part: below a label only its list, not the text after it."""
-    if part.by not in ("label", "lead"):
-        return part.lines
-    kept: list[Line] = []
-    listed = gap = False
-    for line in part.lines:
-        if not line.text.strip():
-            gap = True
-            continue
-        item = bool(ITEM.match(line.text)) or line.code is not None
-        if listed and gap and not item and not line.text[:1].isspace():
-            break
-        listed = listed or item
-        gap = False
-        kept.append(line)
-    return kept
-
-
-def _files(part: Part) -> Iterable[Named]:
-    for line in _of_the_list(part):
-        text = line.text
-        if re.search(r"\b(?:not|never|except|outside|nothing else)\b", text) and "`" not in text:
-            continue
-        spans = [m[2].strip() for m in CODE.finditer(text)]
-        named = [s for s in spans if _PATH.fullmatch(s)]
-        if not named:
-            m = ITEM.match(text)
-            bare = BRACKETS.sub(" ", m[1] if m else text)
-            named = [n.rstrip(".,;") for n in _PATH.findall(re.split(r"\s[—–]\s", bare)[0])]
-        elif cut := re.search(r"\b(?:not|never|except|but not)\b", text):
-            named = [s for s in named if text.find(s) < cut.start()]
-        yield from (Named(n, line.at) for n in named if n and not n.startswith("http"))
-
-
-def _sentences(part: Part) -> list[Named]:
-    """The items of a list, or the paragraphs of a text."""
-    found: list[Named] = []
-    fresh = True
-    for line in _of_the_list(part) if part.by == "label" else part.lines:
-        text = line.text.strip()
-        if not text or line.code is not None or re.fullmatch(r"[-*_=]{3,}", text):
-            fresh = True
-            continue
-        item = ITEM.match(line.text)
-        if item and len(line.text) - len(line.text.lstrip()) < 2 or fresh:
-            found.append(Named(item[1].strip() if item else text, line.at))
-        else:
-            found[-1] = Named(f"{found[-1].name} {text}", found[-1].line)
-        fresh = False
-    return [f for f in found if re.search(r"\w", f.name) and words(f.name) not in ("none", "n a")]
 
 
 def _repository(parts: list[Part]) -> str:
@@ -318,133 +364,107 @@ def _repository(parts: list[Part]) -> str:
         if part.name in ("repo", "repository", "target repo", "target repository") and part.lines:
             text = plain(part.lines[0].text).split(" (")[0].strip().rstrip(".")
             m = re.fullmatch(r"(?:https?://[^/\s]+/|git@[^:\s]+:)?([\w.-]+(?:/[\w.-]+)?)", text)
-            if m:
+            if m and not re.match(
+                r"(?i)(?:this|the|our|same|n/a|none|tbd|existing|current|"
+                r"single|new|"
+                r"mono-?repo(?:sitory)?)\b",
+                m[1],
+            ):
                 return re.sub(r"\.git$", "", m[1])
     return ""
 
 
-def _commands(part: Part) -> Iterable[Named]:
-    """Command lines: those of a block in a shell's language, what is marked as one in the text,
-    and in a part that verifies a bare line that begins with a program."""
-    for lang, lines in _blocks(part):
-        if lang is not None:
-            if lang in _SHELL:
-                yield from _of_a_block(lines, lang)
-            continue
-        line = lines[0]
-        text = line.text.strip()
-        spans = [m[2].strip() for m in CODE.finditer(line.text)]
-        found = [s for s in spans if _is_command(s, "verifies" in part.kinds)]
-        yield from (Named(s, line.at) for s in found)
-        if not spans and "verifies" in part.kinds:
-            bare = re.sub(r"^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?|^[$]\s+", "", text)
-            if " " in bare and _program(bare) in TOOLS - SHELL and not re.search(r"[.!?]$", bare):
-                yield Named(re.split(r"\s+(?:—|–|->|→|passes|is (?:green|clean))(?:\s|$)", bare)[0],
-                            line.at)  # fmt: skip
+# --- when to stop -------------------------------------------------------------------------------
+
+_PERSON = (r"(?:me|us|a (?:person|human|maintainer|reviewer)|the (?:owner|author|team|lead|"
+           r"operator|"
+           r"user|maintainers?)|somebody|someone|[A-Z]\w+)")  # fmt: skip
+# a sentence that says so in a part with another name
+_SAYS_STOP = re.compile(
+    rf"\bSTOP\b|\b(?:[Ss]top|[Hh]alt|[Pp]ause)\b(?:\s+(?:work|here|at once|immediately))?\s*(?:,|"
+    rf"and|—|–|-|then)"
+    rf"\s*(?:ask|report|tell|confirm|escalate|wait|say|raise)\b|\b(?:[Aa]sk|[Ee]scalate to|"
+    rf"[Cc]heck with|"
+    rf"[Cc]onfirm with|[Rr]eport to|[Tt]ell)\s+{_PERSON}\b")  # fmt: skip
+_WHEN = re.compile(
+    r"\b(?:if|when|whenever|unless|as soon as|in case|should)\b|"
+    r"\bSTOP before\b",
+    re.I,
+)
+_SENTENCE = re.compile(r"(?<=[.!?])[*_\"”)]*\s+(?=[\"“(*_`A-Z])")
 
 
-def _blocks(part: Part) -> Iterable[tuple[str | None, list[Line]]]:
-    """The lines of each code block together, any other line by itself."""
-    held: list[Line] = []
+def _stops(parts: list[Part]) -> list[Named]:
+    found: list[Named] = []
+    for part in parts:
+        if "stops" in part.kinds:
+            found += _conditions(part)
+        elif part.kinds - {"files"} or not _CLOSED.match(part.name):
+            found += _said_to_stop(part)
+    kept: dict[str, Named] = {}
+    for one in found:
+        key = words(one.name)
+        says = re.search(r"\w", one.name) and key not in ("none", "n a", "")
+        if says and not _ENDS.search(one.name):
+            kept.setdefault(key, one)
+    return list(kept.values())
+
+
+def _conditions(part: Part) -> list[Named]:
+    """The items of a list with what stands below each, the rows of a table, or the paragraphs
+    of a text. Below a label or a lead only its list, or its first paragraph."""
+    found: list[Named] = []
+    fresh, listed, rows = True, False, 0
     for line in part.lines:
-        if held and (line.code != held[-1].code or line.at != held[-1].at + 1):
-            yield held[0].code, held
-            held = []
-        if line.code is None:
-            yield None, [line]
-        else:
-            held.append(line)
-    if held:
-        yield held[0].code, held
-
-
-# a line that goes on below: a here-document, a loop, a function
-_LONG = re.compile(r"<<-?\s*['\"]?\w|^\s*(?:for|while|until|if|case|function)\s|[{(]\s*$")
-_SETS = {"cd", "export", "source", ".", "set", "pushd", "unset", "alias"}
-
-
-def _of_a_block(lines: list[Line], lang: str) -> Iterable[Named]:
-    """The commands of a block, one a line; what only sets the place or the environment goes
-    before each that follows it. Of a session with prompts, only what was typed."""
-    typed = [n for n in lines if re.match(r"^\s*[$%]\s+\S", n.text)]
-    lines = typed or lines
-    said = [n for n in lines if n.text.strip() and not n.text.lstrip().startswith("#")]
-    if any(_LONG.search(n.text) for n in said):
-        if lang:
-            yield Named("\n".join(n.text for n in lines).strip("\n"), said[0].at)
-        return
-    held, before = "", []
-    for line in said:
-        text = re.sub(r"^[$%]\s+", "", line.text.strip())
-        text = f"{held} {text}".strip()
-        if text.endswith("\\"):
-            held = text[:-1].strip()
+        text = re.sub(r"^\s*>\s?", "", line.text)
+        if line.code is not None or not text.strip() or re.fullmatch(r"\s*[-*_=]{3,}\s*", text):
+            fresh = True
             continue
-        held = ""
-        text = re.sub(r"\s+#\s.*$", "", text)
-        steps = steps_of(text)
-        if steps and all(argv[0] in _SETS for argv in steps) or not steps:
-            if "activate" not in text:  # the image has its own environment
-                before.append(text)
-        elif lang or _program(text) in TOOLS:
-            yield Named(" && ".join([*before, text]), line.at)
-
-
-def _program(text: str) -> str:
-    """The first word of a command that is one: without what it sets before."""
-    try:
-        argv = shlex.split(text)
-    except ValueError:
-        argv = text.split()
-    while argv and re.match(r"^[A-Za-z_]\w*=", argv[0]):
-        argv = argv[1:]
-    return argv[0].rsplit("/", 1)[-1] if argv else ""
-
-
-def _is_command(text: str, verifies: bool) -> bool:
-    program = _program(text)
-    if is_test(text) or not program:
-        return False
-    if program in TOOLS - SHELL:
-        return " " in text or verifies
-    return bool(re.match(r"^(?:\./|scripts?/|bin/)[\w./-]+(?:\s|$)", text)) and (
-        " " in text or verifies)  # fmt: skip
-
-
-# words of the shell itself: what follows is the command
-_WORDS = {"!", "do", "then", "else", "elif", "if", "while", "until", "time", "{", "}"}
-_NO_STEP = {"for", "case", "esac", "done", "fi", "select", "function"}
-_HERE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n\s*\2(?=\n|$)", re.S)
-
-
-def steps_of(command: str) -> list[list[str]]:
-    """The programs a command line runs, each with its arguments: `cd api && DB=x pytest -q` is
-    [[cd, api], [pytest, -q]]."""
-    text = _HERE.sub(r"\3", command).replace("\\\n", " ").replace("\n", " ; ")
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    try:
-        parts = list(lexer)
-    except ValueError:
-        parts = text.split()
-    found: list[list[str]] = [[]]
-    for word in parts:
-        if re.fullmatch(r"[;&|()]+", word):
-            found.append([])
+        item = ITEM.match(text)
+        deep = len(text) - len(text.lstrip())
+        if text.lstrip()[0] == "|":
+            cells = [c.strip() for c in text.strip().strip("|").split("|")]
+            rows += 1
+            if rows > 2 and any(cells):
+                found.append(Named(" — ".join(c for c in cells if c), line.at))
+            fresh = True
+            continue
+        if part.by != "heading" and fresh and found and not item and deep < 2:
+            break
+        if item and deep < 2:
+            listed = True
+            found.append(Named(item[1].strip(), line.at))
+        elif fresh and not (listed and deep >= 2) or not found:
+            if listed and part.by != "heading":
+                break
+            found.append(Named(item[1].strip() if item else text.strip(), line.at))
         else:
-            found[-1].append(word)
-    out = []
-    for argv in found:
-        while argv and (argv[0] in _WORDS or re.match(r"^[A-Za-z_]\w*=", argv[0])):
-            argv = argv[1:]
-        cut = next((i for i, word in enumerate(argv) if re.fullmatch(r"[<>&]+", word)), len(argv))
-        argv = argv[:cut]  # `> out.txt`
-        if argv and re.fullmatch(r"\d", argv[-1]) and cut:
-            argv = argv[:-1] if len(argv) > 1 else argv  # 2>&1
-        if argv and argv[0] not in _NO_STEP:
-            out.append(argv)
-    return out
+            joined = "; " if item and not re.search(r"[:,;—–]$", found[-1].name) else " "
+            more = item[1].strip() if item else text.strip()
+            found[-1] = Named(f"{found[-1].name}{joined}{more}", found[-1].line)
+        fresh = False
+    lead = [f for f in found if re.search(r":[*_]*$", f.name)]  # "Any of these:" opens the list
+    return [f for f in found if f not in lead or len(found) == len(lead)]
 
 
-__all__ = ["Part", "SHELL", "kinds_of", "parts_of", "read", "short", "steps_of"]
+def _said_to_stop(part: Part) -> Iterable[Named]:
+    text, at = "", 0
+    units: list[tuple[str, int]] = []
+    for line in part.lines:
+        if line.code is not None or not line.text.strip() or ITEM.match(line.text):
+            units.append((text, at))
+            text, at = "", 0
+            if line.code is not None or not line.text.strip():
+                continue
+        m = ITEM.match(line.text)
+        text = f"{text} {m[1] if m else line.text.strip()}".strip()
+        at = at or line.at
+    for said, where in [*units, (text, at)]:
+        for one in _SENTENCE.split(said):
+            if _SAYS_STOP.search(one) and _WHEN.search(one) and not re.search(
+                    r"\b(?:not|never|no need to|without)\s+(?:to\s+)?(?:stop|STOP|ask|halt|"
+                    r"pause)", one):  # fmt: skip
+                yield Named(one.strip(" *_"), where)
+
+
+__all__ = ["Line", "Part", "kinds_of", "parts_of", "read", "short"]

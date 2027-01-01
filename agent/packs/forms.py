@@ -288,8 +288,38 @@ def _read_written(pack: Pack, found: outline.Found) -> Pack:
         return pack
     layouts.read(pack, text, found)
     for prompt in pack.prompts:
+        _set_above(pack, prompt)
         parts.read(pack, prompt)
     return pack
+
+
+_MODEL_ID = re.compile(r"[\w.:/-]*\d[\w.:/-]*")
+
+
+def _set_above(pack: Pack, prompt: Prompt) -> None:
+    """`Engine: codex` right under the heading of a prompt: only what surely names one, for an
+    older pack can have an engine of its own (`Engine: V8`)."""
+    for i in range(prompt.line, prompt.span.stop):
+        line = " ".join(pack.lines[i].split())
+        if not line:
+            continue
+        found = [m for m in map(_SETTING.match, re.split(r" [|·] ", line)) if m]
+        if not found:
+            return
+        for m in found:
+            key, value = SETTINGS[m[1].lower()], _value_of(m)
+            if key == "engine" and not prompt.engine and engine_named(value):
+                prompt.engine = engine_named(value) or ""
+            elif key == "role" and not prompt.role and value.lower() in ROLES:
+                prompt.role = value.lower()
+            elif key == "model" and not prompt.model and _MODEL_ID.fullmatch(value):
+                prompt.model = value
+            else:
+                continue
+            pack.settings.add(i)
+    if prompt.model and not model_fits(pack.engine_of(prompt), pack.model_of(prompt)):
+        pack.problem(prompt.line, f"prompt {prompt.number}: engine {pack.engine_of(prompt)} does "
+                                  f"not run `{pack.model_of(prompt)}`")  # fmt: skip
 
 
 def _design_tool(pack: Pack, head: dict) -> tuple[str, int] | None:

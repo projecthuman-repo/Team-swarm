@@ -27,7 +27,7 @@ _REMARK = r"(?:\s*\([^()]*\))?"
 _RUN = rf"{_T}{_REMARK}(?:{_SEP}{_T}{_REMARK})*"
 _OF = (r"(?:(?:all|of|the|these|exact|named|new|required|following|unit|integration|regression|"
        r"contract|e2e|end-to-end|acceptance|smoke|property|functional|existing|ci|merge|quality|"
-       r"blocking|cumulative|full|other)[\s-]+)*")  # fmt: skip
+       r"blocking|cumulative|full|other)[\s-]+){0,6}")  # fmt: skip
 _FILES = rf"(?:the\s+)?(?:files?\s+|modules?\s+)?(?P<files>{_T}(?:{_SEP}{_T})*)"
 _ARE = (r"(?:\s*(?:,|—|–|-)?\s*(?:(?:must|have\s+to|has\s+to|to|all|both|still|that|are|is|be|"
         r"stays?|remains?)\s+)*")  # fmt: skip
@@ -38,7 +38,8 @@ _LISTED = (rf"(?P<run>{_RUN})(?:\s*[,(—–-]?\s*(?:both|all|each|tests?)?\s*(?
            rf"(?P<at>{_T})\)?)?")  # fmt: skip
 # "Test `a` passes", "Tests in `tests/test_a.py`: `b`, `c`", "Named tests (exact): `a`"
 _TESTS = re.compile(
-    rf"(?<![\w-]){_OF}tests?(?:\s+(?:names?|named|called|cases?|functions?|ids?))?{_REMARK}"
+    rf"(?<![\w-]){_OF}tests?(?:,?\s+(?:names?|named|called|cases?|functions?|ids?)"
+    rf"(?:\s+exactly)?)?{_REMARK}"
     rf"(?:\s+(?:in|from|of|under|at)\s+{_FILES})?{_GREEN}?{_REMARK}(?:{_COLON}|\s+[*_]*)"
     rf"{_LISTED}",
     re.I)  # fmt: skip
@@ -46,13 +47,38 @@ _TESTS = re.compile(
 _TESTS_IN = re.compile(
     rf"(?P<run>{_RUN})\s*,?\s*(?:\(\s*)?(?:tests?\s+)?(?:in|from)\s+{_FILES}\s*\)?", re.I
 )
-_PASS = re.compile(rf"(?P<run>{_RUN}){_PASSES}\b", re.I)
+# "`x` passes", and not "`x` passes validation"
+_PASS = re.compile(
+    rf"(?P<run>{_RUN}){_PASSES}\b(?=\s*(?:$|[.,;:()|—–*\n]|and\b|again\b|too\b|"
+    rf"locally\b|"
+    r"without\b|(?:in|on|by)\s+(?:ci|main|a\s+clean|the\s+(?:pipeline|"
+    r"branch))\b))",
+    re.I,
+)
+_CLEAN = re.compile(rf"(?P<run>{_RUN}){_ARE}(?:clean|quiet|silent))\b", re.I)  # `ruff` is clean
+# "the old test `x` is deleted", "do not change the test `x`"
+_GONE = re.compile(r"\s*(?:is|are|was|were|gets?)\s+(?:\w+\s+)?(?:deleted|removed|dropped|gone|"
+                   r"retired|"
+                   r"not\s+(?:touched|changed|edited))\b", re.I)  # fmt: skip
+_LEFT_ALONE = re.compile(
+    r"\b(?:not|never|don[’']t)\s+(?:change|touch|edit|modify|delete|remove|"
+    r"rename|"
+    r"skip|weaken)\b[^.;:]*$|\b(?:delete|remove|drop|"
+    r"retire)s?\b[^.;:]*$",
+    re.I,
+)
+_HELPER = re.compile(r"\b(?:helpers?|fixtures?|factory|function|import|use|uses|using|call|calls)\b"
+                     r"[^.;:]*$", re.I)  # fmt: skip
 _GATE = r"(?:ci[\s-]+)?(?:gates?|checks?|stages?|jobs?|pipeline|ci)"
 _GATES = re.compile(
     rf"(?<![\w-])(?:{_OF}{_GATE}(?:\s+(?:list|stack|names?))?{_REMARK}{_GREEN}?"
-    r"|green(?:\s+in\s+ci)?)"
-    rf"{_REMARK}[*_]*\s*(?::|—|–)\s*[*_]*\s*(?P<names>[^\n]*(?:\n(?!\n)[^\n]*)*)",
-    re.I)  # fmt: skip
+    r"|(?:(?<=^)|(?<=\n)|(?<=^[-*+] )|(?<=\n[-*+] )|(?<=\ball ))green(?:\s+in\s+ci)?)"
+    rf"{_REMARK}[*_]*\s*(?::|—|–)\s*[*_]*\s*", re.I)  # fmt: skip
+_A_GATE = re.compile(
+    r"\bci\b|\bgates?\b|\bpipeline\b|\bgreen\b|\bpass|\brequired\b|"
+    r"\bquality\b",
+    re.I,
+)
 _GATES_BEFORE = re.compile(rf"(?<![\w-]){_OF}(?:ci[\s-]+)?gates?\s+(?P<run>{_RUN}){_GREEN}?", re.I)
 _GATES_AFTER = re.compile(
     rf"(?P<run>{_RUN})\s+(?:(?:becomes?|is\s+now|is|are)\s+(?:an?\s+)?)?(?:\w+\s+)?{_GATE}\b"
@@ -63,13 +89,17 @@ _ALL = re.compile(r"^(?:all|every one|all of (?:them|the header)|as in the heade
 # names that no pack has to explain
 _COMMON = re.compile(
     r"lint|format|fmt|build|tests?|units?|unit-tests?|integration|e2e|smoke|coverage|security|sast|"
-    r"type-?check|types|contracts?|docs|[\w-]+-(?:gate|check|lint|scan|tests?)", re.I)  # fmt: skip
-_COLUMN = re.compile(r"^\s*\|\s*[*_]*(?:(?P<tests>(?:exact\s+|named\s+)?tests?(?:\s+names?)?)|"
-                     r"(?:ci\s+)?(?:gate|check)s?)[*_]*\s*\|", re.I)  # fmt: skip
+    r"type-?check|types|contracts?|docs|[\w-]+-(?:gate|check|lint|scan|tests?)|ruff|mypy|pytest|"
+    r"eslint|prettier|tsc|vitest|jest|black|isort|flake8|clippy|semgrep|bandit|gitleaks|trivy|"
+    r"playwright|typecheck", re.I)  # fmt: skip
+_NO_NAME = re.compile(r"none|n/?a|nothing|no|all|tbd|unchanged", re.I)
+_COLUMN = re.compile(r"[*_]*(?:(?P<tests>(?:exact\s+|named\s+)?tests?(?:\s+names?)?)|"
+                     r"(?:ci\s+)?(?:gate|check)s?)[*_]*", re.I)  # fmt: skip
 _SLUG = re.compile(r"[A-Za-z][\w/-]*")
 # a line that is a label and no more opens a list: `**Tests (exact names):**`
 _LABEL = re.compile(
-    rf"^\s*(?:[-*+]\s+)?[*_]*{_OF}(?:(?P<tests>tests?(?:\s+(?:names?|cases?|functions?))?"
+    rf"^\s*(?:[-*+]\s+)?[*_]*(?:(?:add|write|with|keep|"
+    rf"run)\s+)?{_OF}(?:(?P<tests>tests?(?:\s+(?:names?|cases?|functions?))?"
     rf"(?:\s+in\s+{_FILES})?)|(?P<gates>{_GATE}(?:\s+(?:list|stack|names?))?))"
     rf"{_GREEN}?{_REMARK}\s*[*_]*\s*:?\s*[*_]*\s*$", re.I)  # fmt: skip
 _SNAKE = re.compile(r"(?<![\w`/.:-])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![\w/(]|\.\w|::)")
@@ -120,6 +150,7 @@ class _Held:
 
     def __init__(self, text: str, snake: bool) -> None:
         self.names: list[tuple[str, str]] = []  # (the name, as it is written)
+        text = re.sub("[\ue000\ue001]", " ", text)
         text = CODE.sub(lambda m: self._take(m[2].strip(), m[0]), text)
         text = re.sub(r"[^\s,;()`\ue000\ue001]+", self._bare, text)
         self.text = _SNAKE.sub(lambda m: self._take(m[0], m[0]), text) if snake else text
@@ -135,6 +166,10 @@ class _Held:
 
     def of(self, text: str) -> list[str]:
         return [self.names[int(i)][0] for i in re.findall("\ue000(\\d+)\ue001", text)]
+
+    def of_all(self, text: str) -> str:
+        """A text with its names in it, without their marks."""
+        return re.sub("\ue000(\\d+)\ue001", lambda m: self.names[int(m[1])][0], text)
 
     def written(self, text: str) -> str:
         return re.sub("\ue000(\\d+)\ue001", lambda m: self.names[int(m[1])][1], text)
@@ -165,10 +200,20 @@ def _as_test(name: str, file: str, sure: bool) -> str:
 
 
 def _as_gate(name: str) -> str:
+    if _NO_NAME.fullmatch(name):
+        return ""
     if is_test(name) or _command(name) or _FILE.search(name) or not re.fullmatch(
             r"[A-Za-z][\w.:/-]*(?: [\w:-]+){0,3}", name):  # fmt: skip
         return ""
     return name
+
+
+# - Test: a boat cannot moor twice
+_PROSE = re.compile(
+    r"(\s*(?:[-*+]\s+)?[*_]*)tests?\s*:[*_]*\s+(?=(?:an?|the|no|every|each|"
+    r"it)\s)",
+    re.I,
+)
 
 
 def take(lines: list[tuple[int, str]], mode: str, gates: list[str]) -> Found:
@@ -176,6 +221,7 @@ def take(lines: list[tuple[int, str]], mode: str, gates: list[str]) -> Found:
     them. `gates`: those of the pack's header."""
     found = Found()
     known = {g.lower() for g in gates}
+    column = 0  # of a table: where its tests or gates stand
     under, file, deep = mode, "", -2  # the list a label has opened, and how deep the label stands
     for unit in _units(lines):
         text = unit.text
@@ -184,12 +230,19 @@ def take(lines: list[tuple[int, str]], mode: str, gates: list[str]) -> Found:
             continue
         row = text.lstrip()[0] == "|"
         item = unit.indent >= 0 or row
-        if row and (column := _COLUMN.match(text)):
-            under, file, deep = "tests" if column["tests"] else "gates", "", -1
+        cells = [c.strip() for c in text.strip().strip("|").split("|")] if row else []
+        heads = ((i, m) for i, c in enumerate(cells) if (m := _COLUMN.fullmatch(c)))
+        if row and not (column and under) and (head := next(heads, None)):
+            column, under, file, deep = head[0], "tests" if head[1]["tests"] else "gates", "", -1
             found.rest.append((unit.numbers[0], ""))
             continue
+        if row and under and 0 < column < len(cells):  # | moors once | `boat_moors_once` |
+            text = unit.text = f"| {cells[column]} |"
         if under and not mode and (not item or unit.indent < deep):
             under = ""
+        if _PROSE.match(text) and "`" not in text and not re.search(r"\w_\w|::", text):
+            found.rest += zip(unit.numbers, _PROSE.sub(r"\1", text).split("\n"), strict=True)
+            continue
         held = _Held(text, snake=bool(under == "tests" or re.search(r"\btests?\b", text, re.I)))
         if label := _LABEL.match(held.text):
             under = "tests" if label["tests"] else "gates"
@@ -230,7 +283,11 @@ def _read(held: _Held, unit: _Unit, found: Found, under: str, file: str, known: 
         start = re.match(r"^\s*(?:\||[-*+]|\d{1,3}[.)])?\s*(?:\[[ xX]\]\s+)?[*_]*", text)
         m = re.compile(_LISTED).match(text, start.end() if start else 0)
         of = held.of(m["at"])[0] if m and m["at"] else file
-        if under == "tests" and m and tests(held.of(m["run"]), of, True, m.start()):
+        one = _ONE_FILE.match(text, start.end() if start else 0)  # `tests/test_a.py`: `b`, `c`
+        if under == "tests" and one and is_test(held.of(one["files"])[0]) and tests(
+                held.of(one["run"]), held.of(one["files"])[0], True, one.start()):  # fmt: skip
+            blank(one)
+        elif under == "tests" and m and tests(held.of(m["run"]), of, True, m.start()):
             blank(m)
         elif under == "gates":
             whole = re.compile(r"[^\n]*(?:\n[^\n]*)*").match(text, start.end() if start else 0)
@@ -238,28 +295,42 @@ def _read(held: _Held, unit: _Unit, found: Found, under: str, file: str, known: 
                 blank(whole)
     for m in list(_TESTS.finditer(text)):
         behind, before = text[m.end() : m.end() + 60], text[m.start() : m.start("run")]
+        if re.fullmatch(r"(?:\W*\n?)*test\s+[*_]*", before, re.I) and re.match(
+                r"\s+(?:with|against|using|on)\b", behind):  # fmt: skip
+            continue  # Test `berth_number` with null and 99: a verb
+        if _GONE.match(behind) or _LEFT_ALONE.search(text[max(m.start() - 120, 0) : m.end("run")]):
+            blank(m)
+            continue
         sure = bool(one_file(m) or _GREEN_NOW.match(behind)
                     or re.search(r"[:—–(]\s*[*_]*\s*$", before))  # fmt: skip
         if tests(held.of(m["run"]), one_file(m), sure, m.start("run")):
             blank(m)
     for m in list(_TESTS_IN.finditer(text)):
+        if _HELPER.search(text[max(m.start() - 120, 0) : m.start()]) and not _GREEN_NOW.match(
+                text[m.end() : m.end() + 60]):  # fmt: skip
+            blank(m)
+            continue
         if one_file(m) and tests(held.of(m["run"]), one_file(m), True, m.start()):
             blank(m)
-    while m := _GATES.search(text):
-        names = _ENDS.split(m["names"])[0]
-        if _gates(names, m.start("names"), held, found, known, header, line):
-            end = m.start("names") + len(names)
+    pos = 0
+    while m := _GATES.search(text, pos):
+        pos, names = m.end(), _ENDS.split(text[m.end() : m.end() + LONGEST])[0]
+        sure = bool(_A_GATE.search(m[0]))
+        if _gates(names, m.end(), held, found, known, header, line, sure):
+            end = pos = m.end() + len(names)
             text = text[: m.start()] + re.sub(r"[^\n]", " ", text[m.start() : end]) + text[end:]
-        else:  # a sentence, no list
-            text = text[: m.start()] + text[m.start() :].replace(":", "\ue002", 1).replace(
-                "—", "\ue003", 1).replace("–", "\ue004", 1)  # fmt: skip
-    text = text.replace("\ue002", ":").replace("\ue003", "—").replace("\ue004", "–")
     for pattern in (_GATES_BEFORE, _GATES_AFTER):
         for m in list(pattern.finditer(text)):
+            if _GONE.match(text[m.end() : m.end() + 60]):
+                blank(m)
+                continue
             good = [n for name in held.of(m["run"]) if (n := _as_gate(name))]
             if good:
                 found.gates += [Named(n, line(m.start("run"))) for n in good]
                 blank(m)
+    for m in _CLEAN.finditer(text):
+        found.gates += [Named(name, line(m.start())) for name in held.of(m["run"])
+                        if name.lower() in known or _COMMON.fullmatch(name)]  # fmt: skip
     for m in list(_PASS.finditer(text)):
         for name in held.of(m["run"]):
             if name.lower() in known or _COMMON.fullmatch(name):
@@ -270,23 +341,41 @@ def _read(held: _Held, unit: _Unit, found: Found, under: str, file: str, known: 
     return text
 
 
+LONGEST = 2000  # characters that a list of gates may have
+_ONE_FILE = re.compile(rf"(?P<files>{_T})\s*(?::|—|–|\s-\s|\()\s*(?P<run>{_RUN})", re.I)
 _GREEN_NOW = re.compile(rf"{_REMARK}{_GREEN}\b|\s+(?:covers?|proves?|shows?|in\s+ci)\b", re.I)
 
 
+def _pieces(text: str) -> list[str]:
+    """What a list without marks names: `ruff, mypy / pytest and unit`."""
+    plain = re.sub(r"\([^()]*\)|[*_](?!\w)|(?<!\w)[*_]", " ", text).strip(" .\n")
+    found = [p.strip() for p in re.split(r"\s*[,;+&·\n]\s*(?:and\s+)?|\s+and\s+|\s+/\s+", plain)]
+    return [re.sub(r"\s+(?:(?:are|is|all|stay)\s+)*(?:green|pass(?:es)?)$", "", p)
+            for p in found if p]  # fmt: skip
+
+
 def _gates(text: str, at: int, held: _Held, found: Found, known: set[str], header: list[str],
-           line) -> bool:  # fmt: skip
-    """The gates of a list: in backticks, else word by word. -> whether it is one"""
-    if spans := list(re.finditer(_T, text)):
-        good = [(n, m.start()) for m in spans if (n := _as_gate(held.of(m[0])[0]))]
+           line, sure: bool = True) -> bool:  # fmt: skip
+    """The gates of a list: in backticks, else word by word. -> whether it is one. `sure`: the
+    word before it is no "checks" or "stages" alone, which a product has, too."""
+    spans = list(re.finditer(_T, text))
+    if spans and len(pieces := _pieces(held.of_all(text))) > len(spans) and all(
+            p.lower() in known or _SLUG.fullmatch(p) for p in pieces):  # fmt: skip
+        text, spans = held.of_all(text), []  # ruff, pytest and `berth-check`
+    if spans:
+        good = [(n, m.start()) for m in spans if (n := _as_gate(held.of(m[0])[0]))
+                and (sure or n.lower() in known or _COMMON.fullmatch(n))]  # fmt: skip
         found.gates += [Named(n, line(at + where)) for n, where in good]
         return bool(good)
     plain = re.sub(r"\([^()]*\)|[*_]", " ", text).strip(" .\n")
     if _ALL.match(plain) and header:
         found.gates += [Named(n, line(at)) for n in header]
         return True
-    pieces = [p.strip() for p in re.split(r"\s*[,;+&\n]\s*(?:and\s+)?|\s+and\s+", plain)]
-    pieces = [re.sub(r"\s+(?:(?:are|is|all|stay)\s+)*(?:green|pass(?:es)?)$", "", p)
-              for p in pieces if p]  # fmt: skip
+    pieces = _pieces(text)
+    if not sure and not all(p.lower() in known or _COMMON.fullmatch(p) for p in pieces):
+        return False
+    if _NO_NAME.fullmatch(plain):
+        return False
     good = [p for p in pieces if p.lower() in known or _SLUG.fullmatch(p)
             or len(pieces) > 1 and re.fullmatch(r"[A-Za-z][\w/-]* [\w/-]+", p)]  # fmt: skip
     if not pieces or len(good) < len(pieces) or (

@@ -109,11 +109,17 @@ WORDINGS = [  # the text, its tests, its gates, its commands
 def test_an_acceptance_in_every_wording(text, tests, gates, commands, lead, strict):
     if lead.endswith("** ") and text[0] in "-1|*":
         lead = lead.strip() + "\n\n"
-    head = f"{TICKS}yaml\npack: 04\ngate-stack-at-close: [LINTX, UNITX]\n{TICKS}\n\n" * ("LINTX" in gates)
+    head = f"{TICKS}yaml\npack: 04\ngate-stack-at-close: [LINTX, UNITX]\n{TICKS}\n\n" * (
+        "LINTX" in gates
+    )
     pack = forms.read("a.md", f"# Tern — Prompt Pack\n\n{head}## Prompt 1 — Ropes\n\n**Context.** A rope.\n\n"
                               f"**Your task.** Write `a.py`.\n\n{lead}{text}\n", strict)  # fmt: skip
     prompt = pack.prompts[0]
-    assert (names(prompt.tests), names(prompt.gates), names(prompt.commands)) == (tests, gates, commands)
+    assert (names(prompt.tests), names(prompt.gates), names(prompt.commands)) == (
+        tests,
+        gates,
+        commands,
+    )
     assert not (strict and pack.problems)
 
 
@@ -190,7 +196,9 @@ def test_what_is_wrong_in_this_programs_own_form_stays_refused():
     text = like_ours(acceptance="Tests:\n- `tests/test_a.py::test_*`\n\nCI gates: `lint`")
     pack = forms.read("a.md", text, strict=False)
     assert pack.form == "chained"
-    assert "`tests/test_a.py::test_*` is not an exact test name" in [p.message for p in pack.problems]
+    assert "`tests/test_a.py::test_*` is not an exact test name" in [
+        p.message for p in pack.problems
+    ]
     # and a header that only a pack of before has is no header of ours
     older = forms.read("a.md", like_ours(more="invariants-in-scope: [TRN-001]\n"), strict=False)
     assert older.form == "written" and not older.problems
@@ -388,7 +396,7 @@ def test_a_command_the_image_can_run_is_run(command, runs):
         ("kubectl get pods", "there is no `kubectl`"),
         ("curl -f localhost:8080/health", "there is no `curl`"),
         ("cd web && pnpm lint", "there is no `pnpm`"),
-        ("uv run alembic upgrade head", "there is no `uv`"),
+        ("uv run alembic upgrade head", "it needs a database"),
         ("pip install -e .", "it fetches from the network"),
         ("npm ci", "it fetches from the network"),
         ("python manage.py runserver", "it does not end by itself"),

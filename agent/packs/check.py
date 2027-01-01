@@ -100,8 +100,13 @@ def _asked(prompt: Prompt, repository: Repository | None) -> list[tuple[str, str
     rows = []
     for one in verify.of(prompt, repository):
         first = one.command.name.strip().splitlines()[0]
-        what = (f"not run: {one.why}" if one.why else f"is {one.by} here" if one.by else
-                "the gate runs it" + (f" as {one.runs}" if one.runs != one.command.name else ""))
+        what = (
+            f"not run: {one.why}"
+            if one.why
+            else f"is {one.by} here"
+            if one.by
+            else "the gate runs it" + (f" as {one.runs}" if one.runs != one.command.name else "")
+        )
         rows.append(("verify", f"{first} — {what}"))
     if prompt.files:
         rows.append(("files", ", ".join(f.name for f in prompt.files)))

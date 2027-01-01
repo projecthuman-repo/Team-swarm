@@ -15,7 +15,12 @@ _NAME = re.compile(r"^\s*(?:[-*+]\s+)?(?:\*\*|__)?"
                    r"([A-Za-z][\w &/'’-]{1,40}?)(?<=\w)(?:\s*\([^()]{0,60}\))?"
                    r"\s*(?:[:.]?(?:\*\*|__)|:|$)")  # fmt: skip
 # "Write this into docs/night.md:": what the block below holds is a file
-_A_FILE = re.compile(r"\.\w{1,5}[`*_\"”)]{0,3}(?:\s[^:.]{0,60})?:[*_\s]*$")
+_A_FILE = re.compile(r"\.\w{1,5}[`*_\"”)]{0,3}(?:\s[^:.]{0,60})?:[*_\s]*$|"
+                     r"\b(?:this|the|a|new|"
+                     r"following)\s+file\b[^:.]{0,60}:[*_\s]*$", re.I)  # fmt: skip
+# lines that somebody types, and no sentence
+_TYPED = re.compile(r"\s*(?:#.*|(?:\$\s+|\./)?[a-z][\w./-]*(?:\s.*[^.\s]\s*)?)$")
+_OPTION = re.compile(r"\s--?[a-z]|\s[\w.-]+/|^\s*(?:\$|\./)")
 
 
 @dataclass
@@ -42,6 +47,9 @@ def speaks(inner: list[str], whole: list[str], above: str = "") -> bool:
     """Whether a block is the prompt itself: it has parts of one, or most of the text."""
     said = [line for line in inner if line.strip()]
     if _A_FILE.search(above):
+        return False
+    if said and all(map(_TYPED.match, said)) and sum(
+            bool(_OPTION.search(line)) for line in said) * 2 >= len(said):  # fmt: skip
         return False
     count = [len(line.split()) for line in said]
     return sum(map(part_named, said)) > 1 or bool(said) and part_named(said[0]) or (

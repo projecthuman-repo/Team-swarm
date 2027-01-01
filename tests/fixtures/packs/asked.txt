@@ -1,0 +1,2806 @@
+=== files/only-touch-lead (task)
+**Only touch:**
+- `quay/berth.py`
+- `tests/test_berth.py`
+--- {"files": ["quay/berth.py", "tests/test_berth.py"]}
+
+=== files/only-touch-inline (task)
+**Only touch** `quay/berth.py` and `tests/test_berth.py`.
+--- {"files": ["quay/berth.py", "tests/test_berth.py"]}
+
+=== files/you-may-touch (task)
+**You may touch:** `quay/berth.py`, `quay/rope.py`. Do not touch `hull/keel.py`.
+--- {"files": ["quay/berth.py", "quay/rope.py"]}
+
+=== files/files-to-touch-label (prompt)
+Task: write it.
+
+Files to touch:
+- quay/berth.py
+- quay/rope.py (new)
+- docs/quay.md
+
+Do not touch:
+- hull/keel.py
+--- {"files": ["quay/berth.py", "quay/rope.py", "docs/quay.md"]}
+
+=== files/files-heading (prompt)
+### Task
+Write it.
+
+### Files
+- `quay/berth.py` — like `hull/keel.py` does it
+- `quay/rope.py`
+--- {"files": ["quay/berth.py", "quay/rope.py"]}
+
+=== files/mentioned-in-remark (prompt)
+### Task
+Write it.
+
+### Files to change
+- `quay/berth.py` (see `hull/keel.py` for the style)
+- `quay/rope.py`
+--- {"files": ["quay/berth.py", "quay/rope.py"]}
+
+=== files/table (prompt)
+### Files
+
+| File | What |
+|---|---|
+| `quay/berth.py` | new class |
+| `quay/rope.py` | add `cut()` |
+--- {"files": ["quay/berth.py", "quay/rope.py"]}
+
+=== files/table-bare (prompt)
+### Files to create
+
+| Path | Purpose |
+|---|---|
+| quay/berth.py | new class |
+| quay/rope.py | uses hull/keel.py |
+--- {"files": ["quay/berth.py", "quay/rope.py"]}
+
+=== files/fenced-list (prompt)
+### Task
+Write it.
+
+### Files to create
+
+```
+quay/berth.py
+quay/rope.py
+```
+--- {"files": ["quay/berth.py", "quay/rope.py"]}
+
+=== files/checkboxes (prompt)
+**Files touched**
+- [ ] `quay/berth.py`
+- [ ] `quay/rope.py`
+
+**Done when:** it is there.
+--- {"files": ["quay/berth.py", "quay/rope.py"]}
+
+=== files/create-modify-sub (prompt)
+### Files
+**Create:**
+- `quay/berth.py`
+
+**Modify:**
+- `quay/rope.py`
+
+**Do not touch:**
+- `hull/keel.py`
+
+### Acceptance
+It is there.
+--- {"files": ["quay/berth.py", "quay/rope.py"]}
+
+=== files/create-modify-labels (prompt)
+### Files
+Create:
+- quay/berth.py
+
+Modify:
+- quay/rope.py
+
+Do not touch:
+- hull/keel.py
+
+### Acceptance
+It is there.
+--- {"files": ["quay/berth.py", "quay/rope.py"]}
+
+=== files/create-prefix-items (prompt)
+### Files
+- Create `quay/berth.py`
+- Modify `quay/rope.py`
+- Delete `quay/old.py`
+- Leave `hull/keel.py` alone
+--- {"files": ["quay/berth.py", "quay/rope.py", "quay/old.py"]}
+
+=== files/read-only-item (prompt)
+### Files
+- `quay/berth.py`
+- `hull/keel.py` (read only)
+- `quay/rope.py`
+--- {"files": ["quay/berth.py", "quay/rope.py"]}
+
+=== files/off-limits-section (prompt)
+**Scope.** Only the quay.
+
+**Off limits:**
+- `hull/keel.py`
+
+**Files in scope:**
+- `quay/berth.py`
+--- {"files": ["quay/berth.py"]}
+
+=== files/out-of-scope-files (prompt)
+**Files in scope:** `quay/berth.py`
+
+**Files out of scope:** `hull/keel.py`
+--- {"files": ["quay/berth.py"]}
+
+=== files/scope-lock-do-not (prompt)
+```text
+TASK: quay
+REPO: tern
+
+SCOPE LOCK
+You may create or modify:
+- quay/berth.py
+- tests/test_berth.py
+You may NOT touch:
+- hull/keel.py
+- hull/mast.py
+
+IMPLEMENT
+1. Write it.
+
+ACCEPTANCE
+- it is there
+```
+--- {"files": ["quay/berth.py", "tests/test_berth.py"], "repository": "tern"}
+
+=== files/scope-lock-inline-caps (prompt)
+```text
+TASK: quay
+SCOPE LOCK: quay/berth.py, tests/test_berth.py only. Everything else is frozen.
+IMPLEMENT: write it
+ACCEPTANCE: it is there
+```
+--- {"files": ["quay/berth.py", "tests/test_berth.py"]}
+
+=== files/scope-lock-forbidden-lines (prompt)
+```text
+TASK: quay
+
+SCOPE LOCK
+- Allowed: quay/berth.py, tests/test_berth.py
+- Forbidden: hull/keel.py, hull/mast.py
+
+IMPLEMENT
+1. Write it.
+
+ACCEPTANCE
+- it is there
+```
+--- {"files": ["quay/berth.py", "tests/test_berth.py"]}
+
+=== files/extensionless (prompt)
+### Files
+- `Makefile`
+- `deploy/Dockerfile`
+- `quay/LICENSE`
+- `.editorconfig`
+- `bin/quay`
+--- {"files": ["Makefile", "deploy/Dockerfile", "quay/LICENSE", ".editorconfig", "bin/quay"]}
+
+=== files/dockerfile-variants (prompt)
+### Files
+- `Dockerfile.dev`
+- `.env.example`
+- `.dockerignore`
+- `go.mod`
+- `Procfile`
+--- {"files": ["Dockerfile.dev", ".env.example", ".dockerignore", "go.mod", "Procfile"]}
+
+=== files/next-routes (prompt)
+### Files
+- `app/(quay)/berth/[id]/page.tsx`
+- `app/layout.tsx`
+--- {"files": ["app/(quay)/berth/[id]/page.tsx", "app/layout.tsx"]}
+
+=== files/with-space (prompt)
+### Files
+- `docs/The quay.md`
+- `quay/berth.py`
+--- {"files": ["docs/The quay.md", "quay/berth.py"]}
+
+=== files/backtick-free-with-comma (prompt)
+**Files:** quay/berth.py, quay/rope.py, quay/__init__.py
+
+**Done:** it is there.
+--- {"files": ["quay/berth.py", "quay/rope.py", "quay/__init__.py"]}
+
+=== files/prose-eg (prompt)
+**Files you may edit:** anything below `quay/`, e.g. `quay/berth.py`. Not `quay/generated/`.
+--- {"files": ["quay/", "quay/berth.py"]}
+
+=== files/except (prompt)
+**Files you may edit:** everything in `quay/` except `quay/vendor/`.
+--- {"files": ["quay/"]}
+
+=== files/function-in-remark (prompt)
+### Files
+- `quay/berth.py` — add `Berth.moor()` and `rope.cut`
+- `quay/rope.py`: uses `numpy.array`
+--- {"files": ["quay/berth.py", "quay/rope.py"]}
+
+=== files/bare-remark-colon (prompt)
+### Files to modify
+- quay/berth.py: new class, modelled on hull/keel.py
+- quay/rope.py - see hull/mast.py
+--- {"files": ["quay/berth.py", "quay/rope.py"]}
+
+=== files/two-paths-in-one-item (prompt)
+### Files to create
+- quay/berth.py and its test tests/test_berth.py
+- quay/rope.py + tests/test_rope.py
+--- {"files": ["quay/berth.py", "tests/test_berth.py", "quay/rope.py", "tests/test_rope.py"]}
+
+=== files/lead-then-prose (prompt)
+**Files you may create or modify:**
+- `quay/berth.py`
+
+Read `hull/keel.py` before you begin; it is the model.
+
+**Acceptance:** it is there.
+--- {"files": ["quay/berth.py"]}
+
+=== files/heading-then-prose (prompt)
+### Files you may create or modify
+- `quay/berth.py`
+
+Read `hull/keel.py` before you begin; it is the model.
+
+### Acceptance
+It is there.
+--- {"files": ["quay/berth.py"]}
+
+=== files/files-touched-none (prompt)
+**Files:** none — this is a review.
+
+**Done when:** the list is written.
+--- {"files": []}
+
+=== files/files-to-read (prompt)
+**Files to read first:**
+- `hull/keel.py`
+
+**Your task.** Write `quay/berth.py`.
+--- {"files": []}
+
+=== files/reference-files (prompt)
+**Reference files:**
+- `hull/keel.py`
+
+**Key files:** `hull/mast.py`
+
+**Your task.** Write `quay/berth.py`.
+--- {"files": []}
+
+=== files/new-files-changed-files (prompt)
+**New files:**
+- `quay/berth.py`
+
+**Changed files:**
+- `quay/rope.py`
+
+**Done when:** it is there.
+--- {"files": ["quay/berth.py", "quay/rope.py"]}
+
+=== files/may-change-not-listed (prompt)
+**You may change** `quay/berth.py` and `quay/rope.py`, nothing else.
+
+**Done when:** it is there.
+--- {"files": ["quay/berth.py", "quay/rope.py"]}
+
+=== files/nothing-else (prompt)
+**Files you may modify:** `quay/berth.py`, `quay/rope.py` — nothing else, never `hull/keel.py`.
+
+**Done when:** it is there.
+--- {"files": ["quay/berth.py", "quay/rope.py"]}
+
+=== files/not-in-front (prompt)
+**Files you may modify:** not the tests, only `quay/berth.py` and `quay/rope.py`.
+
+**Done when:** it is there.
+--- {"files": ["quay/berth.py", "quay/rope.py"]}
+
+=== files/do-not-in-item-before (prompt)
+### Files
+- Do not touch `hull/keel.py`
+- `quay/berth.py`
+--- {"files": ["quay/berth.py"]}
+
+=== files/without-backtick-do-not (prompt)
+### Files
+- Do not touch hull/keel.py
+- quay/berth.py
+- leave hull/mast.py as it is
+--- {"files": ["quay/berth.py"]}
+
+=== files/wrapped-do-not (prompt)
+### Files
+You may edit `quay/berth.py`. Do not
+touch `hull/keel.py` or `hull/mast.py`.
+
+### Acceptance
+It is there.
+--- {"files": ["quay/berth.py"]}
+
+=== files/urls (prompt)
+### Files
+- `quay/berth.py` as in https://example.org/quay/model.py
+- quay/rope.py (https://example.org/a/b.html)
+--- {"files": ["quay/berth.py", "quay/rope.py"]}
+
+=== stops/halt-if (task)
+**Halt if** the quay is flooded.
+--- {"stops": ["the quay is flooded."]}
+
+=== stops/halt-if-list (task)
+**Halt if:**
+- the quay is flooded
+- the rope is cut
+--- {"stops": ["the quay is flooded", "the rope is cut"]}
+
+=== stops/stop-and-ask-me-if (task)
+**Stop and ask me if** the quay is flooded; the rope is cut.
+--- {"stops~": ["the quay is flooded", "the rope is cut"]}
+
+=== stops/stop-label (prompt)
+Task: write it.
+
+Stop if:
+- the quay is flooded
+- the rope is cut
+
+Done when: it is there.
+--- {"stops": ["the quay is flooded", "the rope is cut"]}
+
+=== stops/stop-conditions-prose (prompt)
+**STOP conditions.** The quay is flooded. The rope is cut.
+
+**Commit.** `feat: quay`
+--- {"stops~": ["The quay is flooded", "The rope is cut"], "!stops~": "feat"}
+
+=== stops/stop-sentence-at-line (task)
+STOP if the quay is flooded.
+
+**Done when:** it is there.
+--- {"stops~": "the quay is flooded"}
+
+=== stops/stop-sentence-colonless-bold (task)
+**STOP if the quay is flooded.**
+
+**Done when:** it is there.
+--- {"stops~": "the quay is flooded"}
+
+=== stops/stop-and-confirm (task)
+**STOP and confirm with me if** the quay is flooded.
+--- {"stops~": "the quay is flooded"}
+
+=== stops/stop-and-report (task)
+**Stop and report if:**
+1. the quay is flooded
+2. the rope is cut
+--- {"stops": ["the quay is flooded", "the rope is cut"]}
+
+=== stops/when-to-stop-heading (prompt)
+### Task
+Write it.
+
+### When to stop
+- The quay is flooded.
+- The rope is
+  cut.
+
+### Commit
+- feat: quay
+--- {"stops": ["The quay is flooded.", "The rope is cut."]}
+
+=== stops/blockers (prompt)
+### Task
+Write it.
+
+### Stop conditions
+
+1. The quay is flooded.
+
+   Look at the gauge.
+
+2. The rope is cut.
+
+### Commit
+feat: quay
+--- {"stops~": ["The quay is flooded.", "The rope is cut."]}
+
+=== stops/table (prompt)
+### Stop conditions
+
+| If | Then |
+|---|---|
+| the quay is flooded | stop, open an issue |
+| the rope is cut | stop, ask |
+--- {"stops~": ["the quay is flooded", "the rope is cut"], "!stops~": ["|---", "| If | Then"]}
+
+=== stops/twice-once (task)
+**Stop if:** the rope is cut.
+
+**Stop conditions.**
+- the rope is cut.
+--- {"stops": ["the rope is cut."]}
+
+=== stops/stop-commit-trailer (prompt)
+**Stop and ask if:**
+- the quay is flooded
+
+Otherwise open a pull request and go on.
+
+**Commit:** feat
+--- {"stops": ["the quay is flooded"]}
+
+=== stops/heading-trailer (prompt)
+### Stop conditions
+Stop and ask when one of these holds:
+- the quay is flooded
+- the rope is cut
+
+Otherwise open a pull request.
+--- {"stops": ["the quay is flooded", "the rope is cut"]}
+
+=== stops/do-not-stop (prompt)
+**Do not stop if** a lint warning shows up, just fix it.
+
+**Your task.** Write the quay in `quay/berth.py`.
+
+
+--- {"stops": []}
+
+=== stops/nested-list (prompt)
+### Stop conditions
+- The quay is flooded:
+  - above the bollards
+  - or above the crane
+- The rope is cut.
+--- {"stops~": ["The quay is flooded: ", "The rope is cut."]}
+
+=== stops/caps-block (prompt)
+```text
+TASK: quay
+
+IMPLEMENT
+1. Write it.
+
+STOP CONDITIONS
+- the quay is flooded
+- the rope is cut
+
+FINISH
+Commit it.
+```
+--- {"stops": ["the quay is flooded", "the rope is cut"]}
+
+=== stops/caps-stop-and-ask (prompt)
+```text
+TASK: quay
+
+IMPLEMENT
+1. Write it.
+
+STOP AND ASK IF:
+- the quay is flooded
+- the rope is cut
+
+FINISH:
+- Commit it.
+```
+--- {"stops": ["the quay is flooded", "the rope is cut"]}
+
+=== stops/abort-when (task)
+**Abort when:**
+* the quay is flooded
+* the rope is cut
+--- {"stops": ["the quay is flooded", "the rope is cut"]}
+
+=== stops/stop-the-server (task)
+**Stop the server.** Before the migration runs, the quay server is stopped.
+
+**Done when:** it is there.
+--- {"stops": []}
+
+=== acc/done-means (task)
+**Done means:** `tests/test_berth.py::test_moor` passes and `ruff check quay` is clean.
+--- {"tests": ["tests/test_berth.py::test_moor"], "commands": ["ruff check quay"]}
+
+=== acc/ship-when (task)
+**Ship when:** `tests/test_berth.py::test_moor` passes and `ruff check quay` is clean.
+--- {"tests": ["tests/test_berth.py::test_moor"], "commands": ["ruff check quay"]}
+
+=== acc/verify-by-running (task)
+**Verify by running** `pytest tests/test_berth.py`.
+--- {"commands": ["pytest tests/test_berth.py"]}
+
+=== acc/verify-by-running-colon (task)
+**Verify by running:** `pytest tests/test_berth.py`
+--- {"commands": ["pytest tests/test_berth.py"]}
+
+=== acc/tests-added (task)
+**Tests added:** `berth_is_free`, `rope_is_cut`
+--- {"tests": ["test_berth_is_free", "test_rope_is_cut"]}
+
+=== acc/tests-required (task)
+**Required tests:**
+- `berth_is_free`
+- `rope_is_cut`
+--- {"tests": ["test_berth_is_free", "test_rope_is_cut"]}
+
+=== acc/ci-must-be-green (task)
+**Acceptance.** CI must be green: `ruff`, `pytest`.
+--- {"gates": ["ruff", "pytest"]}
+
+=== acc/ci-must-be-green-lead (task)
+**CI must be green:** `ruff`, `pytest`.
+--- {"gates": ["ruff", "pytest"]}
+
+=== acc/green-gates (task)
+**Green gates:** ruff, pytest
+--- {"gates": ["ruff", "pytest"]}
+
+=== acc/ci-gates-lead (task)
+**CI gates.** `ruff`, `pytest`, `berth-check`
+--- {"gates": ["ruff", "pytest", "berth-check"]}
+
+=== acc/required-checks (task)
+**Required checks:** `ruff`, `pytest`
+--- {"gates": ["ruff", "pytest"]}
+
+=== acc/how-to-verify (task)
+**How to verify:**
+```bash
+pytest tests/test_berth.py
+```
+--- {"commands": ["pytest tests/test_berth.py"]}
+
+=== acc/run-fenced (task)
+**Run:**
+```bash
+pytest tests/test_berth.py
+```
+--- {"commands": ["pytest tests/test_berth.py"]}
+
+=== acc/check-heading (prompt)
+### Task
+Write it.
+
+### Check
+```bash
+pytest tests/test_berth.py
+```
+--- {"commands": ["pytest tests/test_berth.py"]}
+
+=== acc/test-plan (prompt)
+### Task
+Write it.
+
+### Test plan
+- `tests/test_berth.py::test_moor`
+- run `pytest tests/test_berth.py`
+--- {"tests~": "tests/test_berth.py::test_moor", "commands": ["pytest tests/test_berth.py"]}
+
+=== acc/testing (prompt)
+### Task
+Write it.
+
+### Testing
+- `tests/test_berth.py::test_moor`
+- run `pytest tests/test_berth.py`
+--- {"tests~": "tests/test_berth.py::test_moor", "commands": ["pytest tests/test_berth.py"]}
+
+=== acc/verify-sub-in-acceptance (prompt)
+### Acceptance criteria
+
+**Unit.** `tests/test_berth.py::test_moor` passes.
+
+**Lint.** `ruff check quay` is clean.
+--- {"tests": ["tests/test_berth.py::test_moor"], "commands": ["ruff check quay"]}
+
+=== acc/acceptance-by-me (prompt)
+### How I will judge it
+- `tests/test_berth.py::test_moor` passes
+--- {"tests": ["tests/test_berth.py::test_moor"]}
+
+=== acc/success-looks-like (task)
+**Success looks like:** `tests/test_berth.py::test_moor` passes.
+--- {"tests": ["tests/test_berth.py::test_moor"]}
+
+=== acc/acceptance-checklist (task)
+**Acceptance checklist**
+- [ ] `tests/test_berth.py::test_moor` passes
+- [ ] `ruff check quay` clean
+--- {"tests": ["tests/test_berth.py::test_moor"], "commands": ["ruff check quay"]}
+
+=== acc/acceptance-and-tests (prompt)
+### Acceptance & verification
+- `tests/test_berth.py::test_moor` passes
+- `ruff check quay` clean
+--- {"tests": ["tests/test_berth.py::test_moor"], "commands": ["ruff check quay"]}
+
+=== acc/tests-and-acceptance (prompt)
+### Tests and acceptance
+- `tests/test_berth.py::test_moor` passes
+- `ruff check quay` clean
+--- {"tests": ["tests/test_berth.py::test_moor"], "commands": ["ruff check quay"]}
+
+=== acc/numbered-heading (prompt)
+### 5. Acceptance criteria
+- `tests/test_berth.py::test_moor` passes
+--- {"tests": ["tests/test_berth.py::test_moor"]}
+
+=== acc/exit-criteria-table (prompt)
+### Exit criteria
+
+| # | Criterion | Proof |
+|---|---|---|
+| 1 | a boat moors once | `tests/test_berth.py::test_moor` |
+| 2 | lint | `ruff check quay` |
+--- {"tests": ["tests/test_berth.py::test_moor"], "commands": ["ruff check quay"]}
+
+=== acc/table-tests-second-column (prompt)
+### Acceptance criteria
+
+| Behaviour | Test |
+|---|---|
+| moors once | `boat_moors_once` |
+| cut | `rope_is_cut` |
+--- {"tests": ["test_boat_moors_once", "test_rope_is_cut"]}
+
+=== acc/plain-identifiers (prompt)
+### Acceptance criteria
+- `berth_number` is never null
+- The column `moored_at` exists
+- `BERTH_LIMIT` is read from the environment
+- Returns `berth_full` when it passes the limit
+--- {"tests": [], "gates": [], "commands": []}
+
+=== acc/value-passes (prompt)
+### Acceptance criteria
+- The value of `max_berth_count` passes through to the client
+- The flag `is_berth_free` is green in the UI
+--- {"tests": [], "gates": []}
+
+=== acc/field-passes-validation (prompt)
+### Acceptance criteria
+- An empty `boat_owner_name` passes validation
+- `quay_config_path` exists
+--- {"tests": [], "gates": []}
+
+=== acc/checks-that (prompt)
+### Acceptance criteria
+- The endpoint checks: name, length, owner
+- Checks: the boat fits
+--- {"tests": [], "gates": []}
+
+=== acc/checks-colon-words (prompt)
+### Acceptance criteria
+- Validation checks: name, length, owner.
+--- {"tests": [], "gates": []}
+
+=== acc/stages-colon (prompt)
+### Acceptance criteria
+- The importer has three stages: read, sort, write.
+- All jobs: fetch, clean, store are idempotent.
+--- {"tests": [], "gates": []}
+
+=== acc/pipeline-colon (prompt)
+### Acceptance criteria
+- The pipeline: ingest, rank, print is unchanged.
+--- {"tests": [], "gates": []}
+
+=== acc/quality-words (prompt)
+### Acceptance criteria
+- Build is reproducible
+- `build` and `docs` are in `.gitignore`
+- The `units` table exists
+--- {"tests": [], "gates": []}
+
+=== acc/status-green (prompt)
+### Acceptance criteria
+- Status colours are green: `free`, red: `taken`.
+--- {"tests": [], "gates": []}
+
+=== acc/green-colon (prompt)
+### Acceptance criteria
+- Free berths are shown in green: `free_berths`, `open_berths`.
+--- {"tests": [], "gates": []}
+
+=== acc/test-user (prompt)
+### Acceptance criteria
+- Test user `harbour_master` can log in
+- The test account `demo_boat` is seeded
+--- {"tests": [], "gates": []}
+
+=== acc/tests-use-fixture (prompt)
+### Acceptance criteria
+- Tests in `tests/conftest.py` use the fixture `berth_client`.
+--- {"tests": [], "gates": []}
+
+=== acc/unit-in-file (prompt)
+### Acceptance criteria
+- `berth_number` and `boat_name` in `tests/data/test_boats.csv` are filled.
+--- {"tests": []}
+
+=== acc/function-in-test-file (prompt)
+### Acceptance criteria
+- Use the helper `make_boat` from `tests/test_helpers.py`.
+- It works.
+--- {"tests": []}
+
+=== acc/old-tests-removed (prompt)
+### Acceptance criteria
+- `tests/test_berth.py::test_moor` passes
+- `tests/test_berth.py::test_old` is removed
+--- {"tests": ["tests/test_berth.py::test_moor"]}
+
+=== acc/tests-list-under-prose (prompt)
+### Acceptance criteria
+
+The following tests must pass:
+
+- `boat_moors_once`
+- `rope_is_cut`
+
+And the docs are updated.
+--- {"tests": ["test_boat_moors_once", "test_rope_is_cut"]}
+
+=== acc/tests-in-list-two-files (prompt)
+### Acceptance criteria
+
+Tests:
+- `tests/test_berth.py`: `moor_once`, `moor_twice`
+- `tests/test_rope.py`: `rope_is_cut`
+--- {"tests": ["tests/test_berth.py::test_moor_once", "tests/test_berth.py::test_moor_twice", "tests/test_rope.py::test_rope_is_cut"]}
+
+=== acc/tests-file-sublist (prompt)
+### Acceptance criteria
+
+- Tests in `tests/test_berth.py`:
+  - `moor_once`
+  - `moor_twice`
+- Tests in `tests/test_rope.py`:
+  - `rope_is_cut`
+- CI gates: ruff
+--- {"tests": ["tests/test_berth.py::test_moor_once", "tests/test_berth.py::test_moor_twice", "tests/test_rope.py::test_rope_is_cut"], "gates": ["ruff"]}
+
+=== acc/tests-described-list (prompt)
+### Tests
+- `boat_moors_once` — two boats, one berth
+- `rope_is_cut`: the boat drifts
+- a boat without a name is refused
+--- {"tests": ["test_boat_moors_once", "test_rope_is_cut"]}
+
+=== acc/tests-heading-with-commands (prompt)
+### Tests
+- `pytest tests/test_berth.py` is green
+- `boat_moors_once`
+--- {"tests~": "test_boat_moors_once", "commands": ["pytest tests/test_berth.py"]}
+
+=== acc/gate-single-word (prompt)
+### Acceptance criteria
+- `boat_moors_once` passes
+- Gate: ruff
+--- {"gates": ["ruff"]}
+
+=== acc/gates-with-slash (prompt)
+### Acceptance criteria
+- CI gates: ruff / mypy / pytest
+--- {"gates": ["ruff", "mypy", "pytest"]}
+
+=== acc/gates-capital (prompt)
+### Acceptance criteria
+- CI gates: Ruff, Mypy and Pytest stay green
+--- {"gates": ["Ruff", "Mypy", "Pytest"]}
+
+=== acc/jest-names (prompt)
+### Acceptance criteria
+- `web/berth.test.ts` passes: `it("moors once")`
+--- {"tests~": "web/berth.test.ts"}
+
+=== acc/camel-tests (prompt)
+### Acceptance criteria
+- Tests `BerthTest.moorsOnce`, `BerthTest.cutsRope` pass
+--- {"tests": ["BerthTest.moorsOnce", "BerthTest.cutsRope"]}
+
+=== acc/done-when-semicolons (prompt)
+A harbour list.
+
+**Done when:** the list shows free berths; `tests/test_berth.py` passes; `ruff check quay` is clean.
+--- {"tests": ["tests/test_berth.py"], "commands": ["ruff check quay"]}
+
+=== acc/done-sentence-in-paragraph (prompt)
+A harbour list. Done when `tests/test_berth.py` passes and `ruff check quay` is clean.
+--- {"tests": ["tests/test_berth.py"], "commands": ["ruff check quay"]}
+
+=== acc/acceptance-in-blockquote (task)
+> **Acceptance:** `tests/test_berth.py::test_moor` passes.
+--- {"tests": ["tests/test_berth.py::test_moor"]}
+
+=== acc/acceptance-bullets-unicode (task)
+**Acceptance**
+• `tests/test_berth.py::test_moor` passes
+• `ruff check quay` is clean
+--- {"tests": ["tests/test_berth.py::test_moor"], "commands": ["ruff check quay"]}
+
+=== acc/emoji-lead (task)
+**✅ Acceptance:** `tests/test_berth.py::test_moor` passes.
+--- {"tests": ["tests/test_berth.py::test_moor"]}
+
+=== acc/italic-lead (task)
+*Acceptance:* `tests/test_berth.py::test_moor` passes.
+--- {"tests": ["tests/test_berth.py::test_moor"]}
+
+=== acc/caps-unfenced (prompt)
+TASK
+Write it.
+
+ACCEPTANCE
+- `tests/test_berth.py::test_moor` passes
+
+VERIFY
+ruff check quay
+--- {"tests": ["tests/test_berth.py::test_moor"], "commands": ["ruff check quay"]}
+
+=== acc/caps-with-example (prompt)
+```text
+TASK: quay
+
+IMPLEMENT
+1. Write:
+   {
+     "a": 1
+   }
+
+ACCEPTANCE
+- tests/test_berth.py::test_moor passes
+- CI gates: ruff, pytest
+
+VERIFY
+$ pytest tests/test_berth.py
+```
+--- {"tests~": "tests/test_berth.py::test_moor", "gates": ["ruff", "pytest"], "commands": ["pytest tests/test_berth.py"]}
+
+=== acc/four-ticks-nested (prompt)
+Paste this:
+
+````text
+TASK: quay
+
+ACCEPTANCE
+- tests/test_berth.py::test_moor passes
+
+VERIFY
+```bash
+pytest tests/test_berth.py
+```
+
+STOP IF
+- the quay is flooded
+````
+--- {"tests~": "tests/test_berth.py::test_moor", "commands": ["pytest tests/test_berth.py"], "stops": ["the quay is flooded"]}
+
+=== acc/fence-file-content (prompt)
+**Your task.** Write this file:
+
+````markdown
+# Quay
+
+## Prompt 9 — no prompt
+
+## Acceptance
+
+- `tests/test_wrong.py::test_wrong` passes
+
+## Verification
+
+```bash
+ruff check wrong
+```
+````
+
+**Acceptance.** `tests/test_berth.py::test_moor` passes.
+--- {"prompts": ["1", "2"], "tests": ["tests/test_berth.py::test_moor"], "commands": []}
+
+=== acc/expected-output-block (task)
+**Verification.**
+
+```bash
+pytest tests/test_berth.py
+```
+
+Expected output:
+
+```
+3 passed in 0.1s
+```
+--- {"commands": ["pytest tests/test_berth.py"]}
+
+=== acc/expected-in-block (task)
+**Verification.**
+
+```bash
+pytest tests/test_berth.py
+# expected: 3 passed
+```
+--- {"commands": ["pytest tests/test_berth.py"]}
+
+=== acc/console-output (task)
+**Verification.**
+
+```console
+$ pytest tests/test_berth.py
+3 passed in 0.1s
+$ ruff check quay
+All checks passed!
+```
+--- {"commands": ["pytest tests/test_berth.py", "ruff check quay"]}
+
+=== acc/commit-in-verify (task)
+**Verification.**
+
+```bash
+pytest tests/test_berth.py
+git add -A
+git commit -m 'quay'
+```
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== acc/none-named-judge (task)
+**Done means:** the quay is there.
+--- {"report~": "against its definition of done"}
+
+=== acc/ids-not-tests (prompt)
+### Acceptance criteria
+- Every row has a `berth_id`.
+- `quay.berth_id` has an index.
+- p95 < 20 ms
+--- {"tests": [], "gates": [], "commands": []}
+
+=== cmd/notrun/rm-rf (task)
+**Verification.**
+
+```bash
+rm -rf build/
+```
+--- {"runs": []}
+
+=== cmd/notrun/rm-home (task)
+**Verification.**
+
+```bash
+rm -rf ~/.cache/quay && pytest tests
+```
+--- {"runs": []}
+
+=== cmd/notrun/git-clean (task)
+**Verification.**
+
+```bash
+git clean -fdx
+```
+--- {"runs": []}
+
+=== cmd/notrun/git-c-push (task)
+**Verification.**
+
+```bash
+git -C . push origin main
+```
+--- {"runs": []}
+
+=== cmd/notrun/git-restore (task)
+**Verification.**
+
+```bash
+git restore .
+```
+--- {"runs": []}
+
+=== cmd/notrun/git-config (task)
+**Verification.**
+
+```bash
+git config --global user.name x
+```
+--- {"runs": []}
+
+=== cmd/notrun/git-rm (task)
+**Verification.**
+
+```bash
+git rm -r quay
+```
+--- {"runs": []}
+
+=== cmd/notrun/git-apply-am (task)
+**Verification.**
+
+```bash
+git am quay.patch
+```
+--- {"runs": []}
+
+=== cmd/notrun/git-cherry-pick (task)
+**Verification.**
+
+```bash
+git cherry-pick abc123
+```
+--- {"runs": []}
+
+=== cmd/notrun/git-revert (task)
+**Verification.**
+
+```bash
+git revert HEAD
+```
+--- {"runs": []}
+
+=== cmd/notrun/git-env-commit (task)
+**Verification.**
+
+```bash
+GIT_AUTHOR_NAME=x git commit --amend
+```
+--- {"runs": []}
+
+=== cmd/notrun/python-twine (task)
+**Verification.**
+
+```bash
+python -m twine upload dist/*
+```
+--- {"runs": []}
+
+=== cmd/notrun/python-pip (task)
+**Verification.**
+
+```bash
+python -m pip install -e .
+```
+--- {"runs": []}
+
+=== cmd/notrun/python3-pip (task)
+**Verification.**
+
+```bash
+python3 -m pip install -r requirements.txt
+```
+--- {"runs": []}
+
+=== cmd/notrun/python-http-server (task)
+**Verification.**
+
+```bash
+python -m http.server 8000
+```
+--- {"runs": []}
+
+=== cmd/notrun/python-uvicorn (task)
+**Verification.**
+
+```bash
+python -m uvicorn app:app
+```
+--- {"runs": []}
+
+=== cmd/notrun/python-flask (task)
+**Verification.**
+
+```bash
+python -m flask run
+```
+--- {"runs": []}
+
+=== cmd/notrun/python-manage-run (task)
+**Verification.**
+
+```bash
+python manage.py runserver 0.0.0.0:8000
+```
+--- {"runs": []}
+
+=== cmd/notrun/python-celery (task)
+**Verification.**
+
+```bash
+python -m celery -A app worker
+```
+--- {"runs": []}
+
+=== cmd/notrun/bash-c-push (task)
+**Verification.**
+
+```bash
+bash -c 'git push origin main'
+```
+--- {"runs": []}
+
+=== cmd/notrun/sh-c-pip (task)
+**Verification.**
+
+```bash
+sh -c 'pip install x'
+```
+--- {"runs": []}
+
+=== cmd/notrun/script-deploy (task)
+**Verification.**
+
+```bash
+./scripts/deploy.sh production
+```
+--- {"runs": []}
+
+=== cmd/notrun/script-release (task)
+**Verification.**
+
+```bash
+bash scripts/publish.sh
+```
+--- {"runs": []}
+
+=== cmd/notrun/sleep (task)
+**Verification.**
+
+```bash
+sleep 100000
+```
+--- {"runs": []}
+
+=== cmd/notrun/tail-f (task)
+**Verification.**
+
+```bash
+tail -f quay.log
+```
+--- {"runs": []}
+
+=== cmd/notrun/tail-n-f (task)
+**Verification.**
+
+```bash
+tail -n 100 -f quay.log
+```
+--- {"runs": []}
+
+=== cmd/notrun/watch (task)
+**Verification.**
+
+```bash
+watch pytest
+```
+--- {"runs": []}
+
+=== cmd/notrun/nohup (task)
+**Verification.**
+
+```bash
+nohup python app.py &
+```
+--- {"runs": []}
+
+=== cmd/notrun/amp-then-other (task)
+**Verification.**
+
+```bash
+python app.py & pytest tests/test_app.py
+```
+--- {"runs": []}
+
+=== cmd/notrun/xargs-rm (task)
+**Verification.**
+
+```bash
+find . -name '*.pyc' | xargs rm
+```
+--- {"runs": []}
+
+=== cmd/notrun/find-delete (task)
+**Verification.**
+
+```bash
+find . -name '*.tmp' -delete
+```
+--- {"runs": []}
+
+=== cmd/notrun/find-exec-rm (task)
+**Verification.**
+
+```bash
+find . -name '*.py' -exec rm {} +
+```
+--- {"runs": []}
+
+=== cmd/notrun/ruff-format (task)
+**Verification.**
+
+```bash
+ruff format .
+```
+--- {"runs": []}
+
+=== cmd/notrun/ruff-fix (task)
+**Verification.**
+
+```bash
+ruff check --fix .
+```
+--- {"runs": []}
+
+=== cmd/notrun/sed-i (task)
+**Verification.**
+
+```bash
+sed -i 's/a/b/' quay/berth.py
+```
+--- {"runs": []}
+
+=== cmd/notrun/mv (task)
+**Verification.**
+
+```bash
+mv quay/berth.py quay/old.py
+```
+--- {"runs": []}
+
+=== cmd/notrun/placeholder-angle-word (task)
+**Verification.**
+
+```bash
+pytest tests/<name>.py
+```
+--- {"runs": []}
+
+=== cmd/notrun/placeholder-braces (task)
+**Verification.**
+
+```bash
+pytest tests/{your_test}.py
+```
+--- {"runs": []}
+
+=== cmd/notrun/placeholder-env (task)
+**Verification.**
+
+```bash
+TOKEN=<token> python scripts/check.py
+```
+--- {"runs": []}
+
+=== cmd/notrun/bash-curl-pipe (task)
+**Verification.**
+
+```bash
+curl -s https://example.org/i.sh | bash
+```
+--- {"runs": []}
+
+=== cmd/notrun/read (task)
+**Verification.**
+
+```bash
+read -p 'go on?' x
+```
+--- {"runs": []}
+
+=== cmd/notrun/sudo (task)
+**Verification.**
+
+```bash
+sudo systemctl restart quay
+```
+--- {"runs": []}
+
+=== cmd/notrun/ssh (task)
+**Verification.**
+
+```bash
+ssh quay@host true
+```
+--- {"runs": []}
+
+=== cmd/notrun/prompt-dollar-many (task)
+**Verification.**
+
+```bash
+$ git push
+$ gh pr create
+```
+--- {"runs": []}
+
+=== cmd/notrun/git-push-in-or (task)
+**Verification.**
+
+```bash
+pytest tests/test_berth.py && git push || echo no
+```
+--- {"runs": []}
+
+=== cmd/notrun/eval-git (task)
+**Verification.**
+
+```bash
+eval "git push"
+```
+--- {"runs": []}
+
+=== cmd/notrun/command-git (task)
+**Verification.**
+
+```bash
+command git push
+```
+--- {"runs": []}
+
+=== cmd/notrun/env-git (task)
+**Verification.**
+
+```bash
+env GIT_SSH=x git push
+```
+--- {"runs": []}
+
+=== cmd/notrun/subshell-git (task)
+**Verification.**
+
+```bash
+(git push)
+```
+--- {"runs": []}
+
+=== cmd/notrun/substitution (task)
+**Verification.**
+
+```bash
+echo $(git push) && ruff check quay
+```
+--- {"runs": []}
+
+=== cmd/notrun/git-stash-dashC (task)
+**Verification.**
+
+```bash
+git --no-pager push
+```
+--- {"runs": []}
+
+=== cmd/runs/plain (task)
+**Verification.**
+
+```bash
+pytest tests/test_berth.py
+```
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== cmd/runs/env (task)
+**Verification.**
+
+```bash
+QUAY=1 BERTHS="a b" pytest tests/test_berth.py
+```
+--- {"runs": ["QUAY=1 BERTHS=\"a b\" pytest tests/test_berth.py"]}
+
+=== cmd/runs/comment-above (task)
+**Verification.**
+
+```bash
+# unit tests
+pytest tests/test_berth.py
+
+# lint
+ruff check quay
+```
+--- {"runs": ["pytest tests/test_berth.py", "ruff check quay"]}
+
+=== cmd/runs/comment-hash-in-string (task)
+**Verification.**
+
+```bash
+python -c "print('a # b')"
+```
+--- {"runs": ["python -c \"print('a # b')\""]}
+
+=== cmd/runs/comment-hash-in-k (task)
+**Verification.**
+
+```bash
+pytest -k 'a # b' tests
+```
+--- {"runs": ["pytest -k 'a # b' tests"]}
+
+=== cmd/runs/comment-no-space (task)
+**Verification.**
+
+```bash
+pytest tests/test_berth.py #quick
+```
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== cmd/runs/cont (task)
+**Verification.**
+
+```bash
+pytest \
+  tests/test_berth.py \
+  -q
+```
+--- {"runs": ["pytest tests/test_berth.py -q"]}
+
+=== cmd/runs/cont-comment (task)
+**Verification.**
+
+```bash
+pytest \
+  tests/test_berth.py  # quick
+```
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== cmd/runs/semicolon (task)
+**Verification.**
+
+```bash
+cd quay; pytest tests/test_berth.py
+```
+--- {"runs": ["cd quay; pytest tests/test_berth.py"]}
+
+=== cmd/runs/and-two (task)
+**Verification.**
+
+```bash
+ruff check quay && pytest tests/test_berth.py
+```
+--- {"runs": ["ruff check quay && pytest tests/test_berth.py"]}
+
+=== cmd/runs/export-then (task)
+**Verification.**
+
+```bash
+export QUAY=1
+pytest tests/test_berth.py
+```
+--- {"runs": ["export QUAY=1 && pytest tests/test_berth.py"]}
+
+=== cmd/runs/set-e-then (task)
+**Verification.**
+
+```bash
+set -euo pipefail
+pytest tests/test_berth.py
+ruff check quay
+```
+--- {"runs": ["set -euo pipefail && pytest tests/test_berth.py", "set -euo pipefail && ruff check quay"]}
+
+=== cmd/runs/var-assignment-line (task)
+**Verification.**
+
+```bash
+QUAY=quay
+ruff check $QUAY
+```
+--- {"runs": ["QUAY=quay && ruff check $QUAY"]}
+
+=== cmd/runs/cd-back (task)
+**Verification.**
+
+```bash
+cd quay
+pytest tests
+cd ..
+ruff check quay
+```
+--- {"runs": ["cd quay && pytest tests", "cd quay && cd .. && ruff check quay"]}
+
+=== cmd/runs/pushd (task)
+**Verification.**
+
+```bash
+pushd quay
+pytest tests
+popd
+ruff check quay
+```
+--- {"runs": ["pushd quay && pytest tests", "pushd quay && popd && ruff check quay"]}
+
+=== cmd/runs/mkdir-then (task)
+**Verification.**
+
+```bash
+mkdir -p out
+python -m quay --out out/a.json
+jq -e '.berths | length > 0' out/a.json
+```
+--- {"runs": ["mkdir -p out", "python -m quay --out out/a.json", "jq -e '.berths | length > 0' out/a.json"]}
+
+=== cmd/runs/grep-q (task)
+**Verification.**
+
+```bash
+grep -q Berth quay/berth.py
+```
+--- {"runs": ["grep -q Berth quay/berth.py"]}
+
+=== cmd/runs/jq-e (task)
+**Verification.**
+
+```bash
+jq -e .berths quay.json
+```
+--- {"runs": ["jq -e .berths quay.json"]}
+
+=== cmd/runs/wc-test (task)
+**Verification.**
+
+```bash
+test $(wc -l < quay.txt) -gt 3
+```
+--- {"runs": ["test $(wc -l < quay.txt) -gt 3"]}
+
+=== cmd/runs/bracket (task)
+**Verification.**
+
+```bash
+[ -f quay/berth.py ]
+```
+--- {"runs": ["[ -f quay/berth.py ]"]}
+
+=== cmd/runs/dbl-bracket (task)
+**Verification.**
+
+```bash
+[[ -f quay/berth.py ]]
+```
+--- {"runs": ["[[ -f quay/berth.py ]]"]}
+
+=== cmd/runs/git-grep-not (task)
+**Verification.**
+
+```bash
+! git grep -n 'TODO' -- quay
+```
+--- {"runs": ["! git grep -n 'TODO' -- quay"]}
+
+=== cmd/runs/git-diff-check (task)
+**Verification.**
+
+```bash
+git diff --check
+```
+--- {"runs": ["git diff --check"]}
+
+=== cmd/runs/git-status-porcelain (task)
+**Verification.**
+
+```bash
+test -z "$(git status --porcelain)"
+```
+--- {"runs": ["test -z \"$(git status --porcelain)\""]}
+
+=== cmd/runs/py-compile (task)
+**Verification.**
+
+```bash
+python -m py_compile quay/berth.py
+```
+--- {"runs": ["python -m py_compile quay/berth.py"]}
+
+=== cmd/runs/python-m-module (task)
+**Verification.**
+
+```bash
+python -m quay.check --strict
+```
+--- {"runs": ["python -m quay.check --strict"]}
+
+=== cmd/runs/mypy (task)
+**Verification.**
+
+```bash
+mypy --strict quay
+```
+--- {"runs": ["mypy --strict quay"]}
+
+=== cmd/runs/uv-run-options (task)
+**Verification.**
+
+```bash
+uv run --frozen pytest tests/test_berth.py
+```
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== cmd/runs/uv-run-python-m (task)
+**Verification.**
+
+```bash
+uv run python -m pytest tests/test_berth.py
+```
+--- {"runs": ["python -m pytest tests/test_berth.py"]}
+
+=== cmd/runs/uvx (task)
+**Verification.**
+
+```bash
+uvx ruff check quay
+```
+--- {"runs": ["ruff check quay"]}
+
+=== cmd/runs/uv-run-env (task)
+**Verification.**
+
+```bash
+QUAY=1 uv run pytest tests/test_berth.py
+```
+--- {"runs": ["QUAY=1 pytest tests/test_berth.py"]}
+
+=== cmd/runs/poetry-in-string (task)
+**Verification.**
+
+```bash
+poetry run pytest tests -k 'poetry run x'
+```
+--- {"runs": ["pytest tests -k 'poetry run x'"]}
+
+=== cmd/runs/venv-bin (task)
+**Verification.**
+
+```bash
+.venv/bin/pytest tests/test_berth.py
+```
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== cmd/runs/timeout (task)
+**Verification.**
+
+```bash
+timeout 60 pytest tests/test_berth.py
+```
+--- {"runs": ["timeout 60 pytest tests/test_berth.py"]}
+
+=== cmd/runs/script-sh (task)
+**Verification.**
+
+```bash
+./scripts/check-berths.sh
+```
+--- {"runs": ["./scripts/check-berths.sh"]}
+
+=== cmd/runs/script-py (task)
+**Verification.**
+
+```bash
+python scripts/check.py --all
+```
+--- {"runs": ["python scripts/check.py --all"]}
+
+=== cmd/runs/quotes (task)
+**Verification.**
+
+```bash
+pytest tests/test_berth.py -k "moor and not twice"
+```
+--- {"runs": ["pytest tests/test_berth.py -k \"moor and not twice\""]}
+
+=== cmd/runs/single-quote-json (task)
+**Verification.**
+
+```bash
+python -m quay --json '{"a": 1}'
+```
+--- {"runs": ["python -m quay --json '{\"a\": 1}'"]}
+
+=== cmd/runs/pipe (task)
+**Verification.**
+
+```bash
+python -m quay | grep -q free
+```
+--- {"runs": ["python -m quay | grep -q free"]}
+
+=== cmd/runs/heredoc-dollar (task)
+**Verification.**
+
+```bash
+$ pytest tests/test_berth.py
+$ python - <<'EOF'
+import quay
+EOF
+```
+--- {"runs": ["pytest tests/test_berth.py", "python - <<'EOF'\nimport quay\nEOF"]}
+
+=== cmd/runs/heredoc-make (task)
+**Verification.**
+
+```bash
+make lint
+python - <<'EOF'
+import quay
+EOF
+```
+--- {"runs": ["python - <<'EOF'\nimport quay\nEOF"]}
+
+=== cmd/runs/trailing-pipe (task)
+**Verification.**
+
+```bash
+python -m quay |
+  grep -q free
+```
+--- {"runs": ["python -m quay | grep -q free"]}
+
+=== cmd/runs/trailing-and (task)
+**Verification.**
+
+```bash
+ruff check quay &&
+  pytest tests/test_berth.py
+```
+--- {"runs": ["ruff check quay && pytest tests/test_berth.py"]}
+
+=== cmd/runs/redirect (task)
+**Verification.**
+
+```bash
+pytest tests/test_berth.py > out.txt 2>&1
+```
+--- {"runs": ["pytest tests/test_berth.py > out.txt 2>&1"]}
+
+=== cmd/runs/amp-redirect (task)
+**Verification.**
+
+```bash
+pytest tests/test_berth.py &> out.txt
+```
+--- {"runs": ["pytest tests/test_berth.py &> out.txt"]}
+
+=== cmd/runs/percent (task)
+**Verification.**
+
+```bash
+% pytest tests/test_berth.py
+```
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== cmd/runs/lang-none (task)
+**Verification.**
+
+```
+pytest tests/test_berth.py
+```
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== cmd/runs/lang-python (task)
+**Verification.**
+
+```python
+import quay
+print(quay)
+```
+--- {"runs": []}
+
+=== cmd/runs/lang-zsh (task)
+**Verification.**
+
+```zsh
+pytest tests/test_berth.py
+```
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== cmd/runs/lang-shellscript (task)
+**Verification.**
+
+```shellscript
+pytest tests/test_berth.py
+```
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== cmd/runs/lang-Bash-title (task)
+**Verification.**
+
+```bash title="Verify"
+pytest tests/test_berth.py
+```
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== cmd/runs/lang-cmd-brace (task)
+**Verification.**
+
+```{.bash}
+pytest tests/test_berth.py
+```
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== cmd/runs/expected-arrow (task)
+**Verification.**
+
+```bash
+pytest tests/test_berth.py   # → 3 passed
+ruff check quay  # clean
+```
+--- {"runs": ["pytest tests/test_berth.py", "ruff check quay"]}
+
+=== cmd/runs/pytest-n (task)
+**Verification.**
+
+```bash
+pytest -n auto tests
+```
+--- {"runs": ["pytest -n auto tests"]}
+
+=== cmd/runs/func (task)
+**Verification.**
+
+```bash
+check() {
+  python -m quay $1
+}
+check a
+```
+--- {"runs": ["check() {\n  python -m quay $1\n}\ncheck a"]}
+
+=== cmd/runs/with-gate (task)
+**Verification.**
+
+```bash
+git diff --exit-code && git push
+```
+--- {"runs": []}
+
+=== cmd/inline/prose (prompt)
+**Verification.** Run `pytest tests/test_berth.py` and then `QUAY=1 python -m quay --check`; both end with 0.
+--- {"runs": ["pytest tests/test_berth.py", "QUAY=1 python -m quay --check"]}
+
+=== cmd/inline/bare-list (prompt)
+**Verification**
+1. pytest tests/test_berth.py
+2. ruff check quay — clean
+3. Open the page and look at it.
+--- {"runs": ["pytest tests/test_berth.py", "ruff check quay"]}
+
+=== cmd/inline/bare-env (prompt)
+**Verification:** QUAY=1 pytest tests/test_berth.py
+--- {"runs": ["QUAY=1 pytest tests/test_berth.py"]}
+
+=== cmd/inline/bare-sentence (prompt)
+**Verification**
+- go through the list of berths by hand
+- make sure the crane stops
+- test the crane twice
+- just look at it
+- find the lost boat
+--- {"commands": []}
+
+=== cmd/inline/bare-go (prompt)
+**Verification**
+
+go to the quay and count
+make a list of boats
+--- {"commands": []}
+
+=== cmd/inline/expo (prompt)
+**Verification**
+- task is finished when the boats are in
+- http requests are refused
+--- {"commands": []}
+
+=== cmd/inline/make (prompt)
+**Definition of done.** `make lint` and `make test` pass.
+--- {"runs": [], "why~": "there is no `make`", "notes~": "there is no `make`"}
+
+=== cmd/inline/npm-test (prompt)
+**Definition of done.** `npm test` passes.
+--- {"notes~": "there is no `npm`"}
+
+=== cmd/inline/make-word (prompt)
+**Acceptance.** `tox` passes, `npm run build` is green and `docker build .` works.
+--- {"notes~": ["`npm`", "`docker`"]}
+
+=== cmd/inline/do-not-run (prompt)
+**Verification.** Run `pytest tests/test_berth.py`. Do not run `python scripts/wipe.py --all`.
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== cmd/inline/never-run-block (prompt)
+**Verification.** Run this:
+
+```bash
+pytest tests/test_berth.py
+```
+
+Never this, it empties the database:
+
+```bash
+python scripts/wipe.py --all
+```
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== cmd/runs/show/pytest-tail (task)
+**Verification.**
+
+```bash
+pytest tests/test_berth.py | tail -20
+```
+--- {"runs": ["pytest tests/test_berth.py | tail -20"]}
+
+=== cmd/runs/show/pytest-echo (task)
+**Verification.**
+
+```bash
+pytest tests/test_berth.py && echo OK
+```
+--- {"runs": ["pytest tests/test_berth.py && echo OK"]}
+
+=== cmd/runs/show/mypy-grep (task)
+**Verification.**
+
+```bash
+python -m quay --list | grep berth
+```
+--- {"runs": ["python -m quay --list | grep berth"]}
+
+=== cmd/runs/show/run-then-cat (task)
+**Verification.**
+
+```bash
+python -m quay --out a.json && cat a.json
+```
+--- {"runs": ["python -m quay --out a.json && cat a.json"]}
+
+=== cmd/runs/show/if-grep (task)
+**Verification.**
+
+```bash
+if grep -rn 'print(' quay; then exit 1; fi
+```
+--- {"runs": ["if grep -rn 'print(' quay; then exit 1; fi"]}
+
+=== cmd/runs/show/grep-or-exit (task)
+**Verification.**
+
+```bash
+grep -q Berth quay/berth.py || exit 1
+```
+--- {"runs": ["grep -q Berth quay/berth.py || exit 1"]}
+
+=== cmd/runs/show/diff (task)
+**Verification.**
+
+```bash
+diff <(python -m quay) tests/golden.txt
+```
+--- {"runs": ["diff <(python -m quay) tests/golden.txt"]}
+
+=== cmd/runs/show/jq-exit (task)
+**Verification.**
+
+```bash
+jq --exit-status .a a.json
+```
+--- {"runs": ["jq --exit-status .a a.json"]}
+
+=== cmd/runs/show/find-negated (task)
+**Verification.**
+
+```bash
+test -z "$(find quay -name '*.orig')"
+```
+--- {"runs": ["test -z \"$(find quay -name '*.orig')\""]}
+
+=== cmd/runs/show/cov (task)
+**Verification.**
+
+```bash
+pytest --cov=quay --cov-fail-under=90 tests
+```
+--- {"runs": ["pytest --cov=quay --cov-fail-under=90 tests"]}
+
+=== cmd/runs/quote/hash-jq (task)
+**Verification.**
+
+```bash
+python -m quay | python -c 'import sys; assert " # " in sys.stdin.read()'
+```
+--- {"runs": ["python -m quay | python -c 'import sys; assert \" # \" in sys.stdin.read()'"]}
+
+=== cmd/runs/quote/multi-line-string (task)
+**Verification.**
+
+```bash
+python -c "
+import quay
+assert quay.free()
+"
+```
+--- {"runs": ["python -c \"\nimport quay\nassert quay.free()\n\""]}
+
+=== cmd/runs/quote/multi-line-single (task)
+**Verification.**
+
+```bash
+python -c '
+import quay
+assert quay.free()'
+pytest tests/test_berth.py
+```
+--- {"runs": ["python -c '\nimport quay\nassert quay.free()'", "pytest tests/test_berth.py"]}
+
+=== cmd/runs/quote/dangling-backslash (task)
+**Verification.**
+
+```bash
+pytest tests/test_berth.py \
+```
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== cmd/runs/quote/pipe-cont (task)
+**Verification.**
+
+```bash
+python -m quay \
+  | python -m json.tool > out.json
+```
+--- {"runs": ["python -m quay | python -m json.tool > out.json"]}
+
+=== cmd/runs/quote/and-leading (task)
+**Verification.**
+
+```bash
+ruff check quay \
+  && pytest tests/test_berth.py
+```
+--- {"runs": ["ruff check quay && pytest tests/test_berth.py"]}
+
+=== cmd/runs/quote/multi-env-lines (task)
+**Verification.**
+
+```bash
+QUAY=1 \
+BERTH=2 \
+pytest tests/test_berth.py
+```
+--- {"runs": ["QUAY=1 BERTH=2 pytest tests/test_berth.py"]}
+
+=== cmd/runs/quote/fail-msg (task)
+**Verification.**
+
+```bash
+pytest tests/test_berth.py || { echo red; exit 1; }
+```
+--- {"runs": ["pytest tests/test_berth.py || { echo red; exit 1; }"]}
+
+=== cmd/runs/quote/subshell (task)
+**Verification.**
+
+```bash
+(cd quay && pytest tests)
+ruff check quay
+```
+--- {"runs": ["(cd quay && pytest tests)", "ruff check quay"]}
+
+=== cmd/runs/absent-test-file (task)
+**Verification.**
+
+```bash
+test ! -f tests/test_old.py
+```
+--- {"runs": ["test ! -f tests/test_old.py"]}
+
+=== cmd/absent-test-file-is-no-test (task)
+**Verification.**
+
+```bash
+test ! -f tests/test_old.py
+```
+--- {"tests": []}
+
+=== cmd/rm-test-is-no-test (task)
+**Verification.**
+
+```bash
+git rm tests/test_old.py
+pytest tests/test_berth.py
+```
+--- {"tests": ["tests/test_berth.py"]}
+
+=== cmd/ignore-is-no-test (task)
+**Verification.**
+
+```bash
+pytest tests --ignore tests/test_old.py --deselect tests/test_berth.py::test_x
+```
+--- {"tests": []}
+
+=== cmd/runs/redirect-in-out (task)
+**Verification.**
+
+```bash
+python -m quay <in.txt >out.txt
+```
+--- {"runs": ["python -m quay <in.txt >out.txt"]}
+
+=== cmd/runs/do-not-run-comment (task)
+**Verification.**
+
+```bash
+pytest tests/test_berth.py
+# never run this: python scripts/wipe.py --all
+# python scripts/wipe.py --all
+```
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== cmd/ignore-equals-is-no-test (task)
+**Verification.**
+
+```bash
+pytest tests --ignore=tests/test_old.py
+```
+--- {"tests": []}
+
+=== cmd/venv-python (task)
+**Verification.**
+
+```bash
+.venv/bin/python -m pytest tests/test_berth.py
+```
+--- {"runs": ["python -m pytest tests/test_berth.py"]}
+
+=== cmd/do-not-run-inline-list (prompt)
+**Verification**
+- `pytest tests/test_berth.py`
+- Never run `python scripts/seed.py --prod` here.
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== cmd/after-merge (prompt)
+**Verification**
+- `pytest tests/test_berth.py`
+- After the merge, by hand: `python scripts/release.py --publish`
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== cmd/table (prompt)
+### Verification
+
+| What | Command |
+|---|---|
+| tests | `pytest tests/test_berth.py` |
+| lint | `ruff check quay` |
+--- {"runs": ["pytest tests/test_berth.py", "ruff check quay"]}
+
+=== cmd/inline-in-acceptance-script (prompt)
+### Acceptance criteria
+- `scripts/check.sh` ends with 0
+- `./check.sh --fast` ends with 0
+--- {"runs": ["scripts/check.sh", "./check.sh --fast"]}
+
+=== cmd/bare-list-env-make (prompt)
+**Verification**
+- PYTHONPATH=. pytest tests/test_berth.py
+- $ ruff check quay
+--- {"runs": ["PYTHONPATH=. pytest tests/test_berth.py", "ruff check quay"]}
+
+=== bare/ruff-and-mypy (prompt)
+**Your task.** Write it.
+
+**Verification**
+- `pytest tests/test_berth.py` is green
+- ruff and mypy are clean
+--- {"runs": ["pytest tests/test_berth.py"], "!why~": "ruff and"}
+
+=== bare/pytest-runs (prompt)
+**Your task.** Write it.
+
+**Verification**
+- `pytest tests/test_berth.py` is green
+- pytest runs without warnings
+--- {"runs": ["pytest tests/test_berth.py"], "!why~": "pytest runs"}
+
+=== bare/mypy-reports (prompt)
+**Your task.** Write it.
+
+**Verification**
+- `pytest tests/test_berth.py` is green
+- mypy reports no errors in quay/
+--- {"runs": ["pytest tests/test_berth.py"], "!why~": "mypy reports"}
+
+=== bare/python-script (prompt)
+**Your task.** Write it.
+
+**Verification**
+- `pytest tests/test_berth.py` is green
+- python script still prints the berths
+--- {"runs": ["pytest tests/test_berth.py"], "!why~": "python script"}
+
+=== bare/git-tree (prompt)
+**Your task.** Write it.
+
+**Verification**
+- `pytest tests/test_berth.py` is green
+- git tree is clean after the run
+--- {"runs": ["pytest tests/test_berth.py"], "!why~": "git tree"}
+
+=== bare/bash-completion (prompt)
+**Your task.** Write it.
+
+**Verification**
+- `pytest tests/test_berth.py` is green
+- bash completion still works
+--- {"runs": ["pytest tests/test_berth.py"], "!why~": "bash completion"}
+
+=== bare/make-sure (prompt)
+**Your task.** Write it.
+
+**Verification**
+- `pytest tests/test_berth.py` is green
+- make sure the crane stops
+--- {"runs": ["pytest tests/test_berth.py"], "!why~": "make sure"}
+
+=== bare/node-count (prompt)
+**Your task.** Write it.
+
+**Verification**
+- `pytest tests/test_berth.py` is green
+- node count stays at 3
+--- {"runs": ["pytest tests/test_berth.py"], "!why~": "node count"}
+
+=== bare/test-coverage (prompt)
+**Your task.** Write it.
+
+**Verification**
+- `pytest tests/test_berth.py` is green
+- test coverage does not drop
+--- {"runs": ["pytest tests/test_berth.py"], "!why~": "test coverage"}
+
+=== bare/caps (prompt)
+```text
+TASK: quay
+
+IMPLEMENT
+1. Write it.
+
+VERIFY
+- pytest tests/test_berth.py
+- ruff and mypy are clean
+- make sure the crane stops
+```
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== block/in-list (prompt)
+**Verification**
+
+1. Run the tests:
+
+   ```bash
+   pytest tests/test_berth.py
+   ```
+
+2. Lint: `ruff check quay`
+--- {"runs": ["pytest tests/test_berth.py", "ruff check quay"]}
+
+=== block/tildes (prompt)
+**Verification**
+
+~~~bash
+pytest tests/test_berth.py
+~~~
+--- {"runs": ["pytest tests/test_berth.py"]}
+
+=== block/quoted (prompt)
+> **Verification**
+>
+> ```bash
+> pytest tests/test_berth.py
+> ```
+--- {"commands": ["pytest tests/test_berth.py"]}
+
+=== block/indented-code (prompt)
+**Verification**
+
+    pytest tests/test_berth.py
+    ruff check quay
+
+--- {"runs": ["pytest tests/test_berth.py", "ruff check quay"]}
+
+=== block/done-no-lang-short (prompt)
+Write it.
+
+**Done when** this is green:
+
+```
+pytest tests/test_berth.py --maxfail=1 -q --tb short
+pytest tests/test_rope.py --maxfail=1 -q --tb short
+ruff check quay --select E,F --no-cache --quiet
+```
+--- {"commands": ["pytest tests/test_berth.py --maxfail=1 -q --tb short", "pytest tests/test_rope.py --maxfail=1 -q --tb short", "ruff check quay --select E,F --no-cache --quiet"]}
+
+=== block/done-colon-no-lang-short (prompt)
+Write it.
+
+**Done when:**
+
+```
+pytest tests/test_berth.py --maxfail=1 -q --tb short
+pytest tests/test_rope.py --maxfail=1 -q --tb short
+ruff check quay --select E,F --no-cache --quiet
+```
+--- {"commands": ["pytest tests/test_berth.py --maxfail=1 -q --tb short", "pytest tests/test_rope.py --maxfail=1 -q --tb short", "ruff check quay --select E,F --no-cache --quiet"]}
+
+=== block/in-task-not-verified (prompt)
+**Your task.** Write it. Try it with:
+
+```bash
+python scripts/wipe.py --all
+```
+
+**Done when:** it is there.
+--- {"commands": []}
+
+=== shared/standing-stop (whole)
+# Tern — prompt pack
+
+## STANDING INSTRUCTIONS (paste once; governs every prompt in this pack)
+
+**Stop and ask if:**
+- the quay is flooded
+
+Write tests first.
+
+## Prompt 1 — The quay
+
+**Build:** write it.
+
+**Done:** it is there.
+
+## Prompt 2 — The mast
+
+**Your task.** Step the OTHERMAST mast.
+
+--- {"body~": ["Write tests first.", "SWARM_BLOCKED.md"]}
+
+=== shared/standing-done (whole)
+# Tern — prompt pack
+
+## STANDING INSTRUCTIONS (paste once; governs every prompt in this pack)
+
+**Definition of done (every prompt):** `ruff check quay` and `pytest tests` are green.
+
+## Prompt 1 — The quay
+
+**Build:** write it.
+
+## Prompt 2 — The mast
+
+**Your task.** Step the OTHERMAST mast.
+
+--- {"body~": "Definition of done (every prompt)", "!report~": "it says nowhere when it is done"}
+
+=== shared/standing-never-touch (whole)
+# Tern — prompt pack
+
+## STANDING INSTRUCTIONS (paste once; governs every prompt in this pack)
+
+**Never touch:** `hull/keel.py`.
+
+## Prompt 1 — The quay
+
+**Files:** `quay/berth.py`
+
+**Done:** it is there.
+
+## Prompt 2 — The mast
+
+**Your task.** Step the OTHERMAST mast.
+
+--- {"files": ["quay/berth.py"], "body~": "hull/keel.py"}
+
+=== shared/phase-first (whole)
+# Tern — Claude Code Prompt Pack
+
+## Gap audit
+
+NOBODY reads this.
+
+## PHASE 1 — Quay
+
+ALPHA holds here.
+
+### PROMPT-L01 — Berth
+
+**Task.** Write FIRSTBERTH.
+
+**Done when:** it is there.
+
+## PHASE 2 — Mast
+
+BETA holds here.
+
+### PROMPT-L02 — Mast
+
+**Task.** Step the mast.
+
+**Done when:** it stands.
+
+## Running this pack
+
+PASTE them by hand.
+
+--- {"body~": ["ALPHA", "FIRSTBERTH"], "!body~": "BETA"}
+
+=== shared/compact (whole)
+# Tern — Pack 17: Search
+
+**Goal.** Find boats.
+**Depends on.** Pack 16.
+**Exit gate.** A boat is found in 20 ms.
+
+Every prompt inherits the contract of `docs/house.md`.
+
+### P17.1 — Index
+
+Write the index in `quay/index.py`. **Done when:** `tests/test_index.py` passes; the index is built once.
+
+### P17.2 — Query
+
+Write the query. **Done when:** `tests/test_query.py` passes.
+
+--- {"prompts": ["P17.1", "P17.2"], "tests": ["tests/test_index.py"], "body~": ["Every prompt inherits", "the index is built once"]}
+
+=== shared/compact-own-line (whole)
+# Tern — Pack 17: Search
+
+**Goal.** Find boats.
+
+### P17.1 — Index
+
+Write the index in `quay/index.py`.
+**Done when:** `tests/test_index.py` passes; the index is built once.
+
+### P17.2 — Query
+
+Write the query.
+**Done when:** `tests/test_query.py` passes.
+
+--- {"prompts": ["P17.1", "P17.2"], "tests": ["tests/test_index.py"]}
+
+=== shared/compact-plain-done (whole)
+# Tern — Pack 17: Search
+
+**Goal.** Find boats.
+
+### P17.1 — Index
+
+Write the index in `quay/index.py`. Done when: `tests/test_index.py` passes; the index is built once.
+
+### P17.2 — Query
+
+Write the query. Done when: `tests/test_query.py` passes.
+
+--- {"prompts": ["P17.1", "P17.2"], "tests": ["tests/test_index.py"]}
+
+=== acc2/gates-none (prompt)
+### Acceptance criteria
+- `tests/test_berth.py::test_moor` passes
+- CI gates: none
+--- {"gates": []}
+
+=== acc2/gates-none-new (prompt)
+### Acceptance criteria
+- CI gates: no new ones
+--- {"gates": []}
+
+=== acc2/tests-none (prompt)
+### Acceptance criteria
+- Tests: none, this is a text
+--- {"tests": []}
+
+=== acc2/gates-mixed-ticks (prompt)
+### Acceptance criteria
+- CI gates: ruff, pytest and `berth-check` (new)
+--- {"gates": ["ruff", "pytest", "berth-check"]}
+
+=== acc2/test-verb (prompt)
+### Acceptance criteria
+- Test `berth_number` with null, 0 and 99
+- Test `moor_boat()` with two boats
+--- {"tests": []}
+
+=== acc2/test-verb-endpoint (prompt)
+### Acceptance criteria
+- Test `POST /berths` with an empty body
+- Test `berth list` from the shell
+--- {"tests": []}
+
+=== acc2/test-deleted (prompt)
+### Acceptance criteria
+- The old test `rope_is_cut` is deleted
+- Test `boat_moors_once` passes
+--- {"tests": ["test_boat_moors_once"]}
+
+=== acc2/no-test-skipped (prompt)
+### Acceptance criteria
+- No test is skipped or marked `xfail_strict`.
+--- {"tests": []}
+
+=== acc2/test-data (prompt)
+### Acceptance criteria
+- Test data: `boat_rows`, `berth_rows` are loaded
+--- {"tests": []}
+
+=== acc2/test-settings (prompt)
+### Acceptance criteria
+- Tests run with `quay_env` set and `db_url` pointing to sqlite
+--- {"tests": []}
+
+=== acc2/test-table-file (prompt)
+### Acceptance criteria
+
+| Test | File |
+|---|---|
+| `berth_is_free` | `tests/test_berth.py` |
+| `rope_is_cut` | `tests/test_rope.py` |
+--- {"tests~": ["test_berth_is_free", "test_rope_is_cut"]}
+
+=== acc2/tests-must-pass-colon (prompt)
+### Acceptance criteria
+- These tests must pass: `berth_is_free`, `rope_is_cut`
+--- {"tests": ["test_berth_is_free", "test_rope_is_cut"]}
+
+=== acc2/tests-following-list (prompt)
+### Acceptance criteria
+- The following tests pass:
+  - `berth_is_free`
+  - `rope_is_cut`
+--- {"tests": ["test_berth_is_free", "test_rope_is_cut"]}
+
+=== acc2/tests-para-following-list (prompt)
+### Acceptance criteria
+These tests pass:
+- `berth_is_free`
+- `rope_is_cut`
+--- {"tests": ["test_berth_is_free", "test_rope_is_cut"]}
+
+=== acc2/tests-add-list (prompt)
+### Acceptance criteria
+Add tests:
+- `berth_is_free`
+- `rope_is_cut`
+--- {"tests": ["test_berth_is_free", "test_rope_is_cut"]}
+
+=== acc2/new-tests-named (prompt)
+### Acceptance criteria
+New tests, named exactly: `berth_is_free`, `rope_is_cut`.
+--- {"tests": ["test_berth_is_free", "test_rope_is_cut"]}
+
+=== acc2/there-is-a-test (prompt)
+### Acceptance criteria
+- There is a test `berth_is_free` in `tests/test_berth.py`.
+--- {"tests": ["tests/test_berth.py::test_berth_is_free"]}
+
+=== acc2/covered-by (prompt)
+### Acceptance criteria
+- A boat moors once, covered by `tests/test_berth.py::test_moor`.
+--- {"tests": ["tests/test_berth.py::test_moor"]}
+
+=== acc2/proof-arrow (prompt)
+### Acceptance criteria
+- A boat moors once → `tests/test_berth.py::test_moor`
+--- {"tests": ["tests/test_berth.py::test_moor"]}
+
+=== acc2/class-test (prompt)
+### Acceptance criteria
+- `tests/test_berth.py::TestQuay::test_moor[one-two]` passes
+--- {"tests": ["tests/test_berth.py::TestQuay::test_moor[one-two]"]}
+
+=== acc2/upstream-gates (prompt)
+### Acceptance criteria
+- The `ruff` and `pytest` jobs are green.
+--- {"gates": ["ruff", "pytest"]}
+
+=== acc2/gates-following-list (prompt)
+### Acceptance criteria
+All of these gates are green:
+- lint
+- unit
+--- {"gates": ["lint", "unit"]}
+
+=== acc2/gates-must-list (prompt)
+### Acceptance criteria
+These CI gates must be green:
+- `lint`
+- `berth-check`
+--- {"gates": ["lint", "berth-check"]}
+
+=== files2/read-write (prompt)
+### Files
+- Read: `hull/keel.py`
+- Write: `quay/berth.py`
+
+### Acceptance
+It is there.
+--- {"files": ["quay/berth.py"]}
+
+=== files2/read-only-column (prompt)
+### Files
+
+| File | Mode |
+|---|---|
+| `hull/keel.py` | read only |
+| `quay/berth.py` | new |
+--- {"files": ["quay/berth.py"]}
+
+=== files2/strict-read (prompt)
+### Files
+- `quay/berth.py`
+- `hull/keel.py` (do not change)
+--- {"files": ["quay/berth.py"]}
+
+=== files2/must-not-in-same (prompt)
+### Files you may create or modify
+- `quay/berth.py`
+
+**You must not touch:**
+- `hull/keel.py`
+
+### Task
+Write it.
+--- {"files": ["quay/berth.py"]}
+
+=== files2/must-not-lead-inline (prompt)
+### Files you may create or modify
+- `quay/berth.py`
+
+**Everything else is off limits:** `hull/keel.py`, `hull/mast.py`.
+
+### Task
+Write it.
+--- {"files": ["quay/berth.py"]}
+
+=== files2/leads-do-not-touch (prompt)
+**Files you may create or modify.**
+- `quay/berth.py`
+
+**You must NOT.**
+- edit `hull/keel.py`
+
+**Task.** Write it.
+--- {"files": ["quay/berth.py"]}
+
+=== files2/caps-in-scope-out (prompt)
+```text
+TASK: quay
+
+SCOPE LOCK
+IN SCOPE:
+- quay/berth.py
+OUT OF SCOPE:
+- hull/keel.py
+
+IMPLEMENT
+1. Write it.
+
+ACCEPTANCE
+- it is there
+```
+--- {"files": ["quay/berth.py"]}
+
+=== files2/caps-allowed-forbidden (prompt)
+```text
+TASK: quay
+
+SCOPE LOCK
+Allowed:
+- quay/berth.py
+Forbidden:
+- hull/keel.py
+
+IMPLEMENT
+1. Write it.
+
+ACCEPTANCE
+- it is there
+```
+--- {"files": ["quay/berth.py"]}
+
+=== files2/caps-do-not-touch (prompt)
+```text
+TASK: quay
+
+SCOPE LOCK
+- quay/berth.py
+DO NOT TOUCH
+- hull/keel.py
+
+IMPLEMENT
+1. Write it.
+
+ACCEPTANCE
+- it is there
+```
+--- {"files": ["quay/berth.py"]}
+
+=== repo/this (prompt)
+```text
+TASK: quay
+REPO: this
+
+IMPLEMENT
+1. Write it.
+
+ACCEPTANCE
+- it is there
+```
+--- {"repository": ""}
+
+=== repo/url (prompt)
+```text
+TASK: quay
+REPO: https://git.example.org/swarm/tern.git
+
+IMPLEMENT
+1. Write it.
+
+ACCEPTANCE
+- it is there
+```
+--- {"repository": "swarm/tern"}
+
+=== judge/commands-and-none (prompt)
+**Definition of done.** `ruff check quay` is clean.
+--- {"report~": ["none named: judged by the repository's own checks, its commands and a reviewer, against its definition of done"]}
+
+=== text/html-comment (prompt)
+**Your task.** Write it.
+<!-- a hint for me -->
+
+**Done when:** `tests/test_berth.py` passes.
+--- {"tests": ["tests/test_berth.py"]}
+
+=== text/rule-between (prompt)
+**Your task.** Write it.
+
+---
+
+**Done when:** `tests/test_berth.py` passes.
+
+---
+--- {"tests": ["tests/test_berth.py"]}
+
+=== text/session-sentence (prompt)
+**Your task.** Write it. Commit it, push it and open a PR against main.
+
+**Done when:** the PR is merged.
+--- {"body~": "do none of it, only change the files"}
+
+=== text/heading-in-prompt (prompt)
+#### Your task
+Write it.
+
+#### Definition of done
+- `tests/test_berth.py::test_moor` passes
+
+#### Stop and ask if
+- the quay is flooded
+--- {"tests": ["tests/test_berth.py::test_moor"], "stops": ["the quay is flooded"]}
+
+=== text/german-none (prompt)
+**Done when:** `tests/test_berth.py` passes.
+
+**Stop conditions:** none.
+--- {"stops": []}

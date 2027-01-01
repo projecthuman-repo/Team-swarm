@@ -19,9 +19,10 @@ from agent import checks_profile, named_gates, test_runners, toolchain
 from agent.checks_profile import Profile
 from agent.commands import program, unwrapped
 
+from . import shell
 from .model import Named, Pack, Prompt
-from .parts import SHELL, steps_of
 from .registry import Repository
+from .runs import SHELL
 
 # what every repository without a profile is checked with (agent/sandbox.py)
 FAST, CHECKS = "ruff check --force-exclude", "ruff check .;pytest -q"
@@ -30,23 +31,58 @@ _OURS = re.compile(
     r"^(?:git (?:add|commit|push|pull|fetch|checkout|switch|branch|merge|rebase|tag|stash|reset"
     r"|remote|clone|worktree)|gh|glab|tea)(?: |$)"
 )
+_READS = re.compile(
+    r"^git (?:status|diff|log|show|grep|rev-parse|rev-list|ls-files|ls-tree|check-ignore|describe|"
+    r"blame|cat-file|merge-base|check-attr|version|help|--version|shortlog|name-rev)(?: |$)"
+)
 _FETCHES = re.compile(
     r"^(?:pip3?|npm|pnpm|yarn|bun|uv|poetry|pdm|cargo|go|gem|bundle|apt|apt-get|brew|playwright)"
-    r" (?:pip )?(?:install|ci|i|add|sync|get|update|upgrade|mod download|fetch)(?: |$)"
+    r" (?:-\S+ )*(?:pip |mod )?(?:install|ci|i|add|sync|get|update|upgrade|download|fetch)(?: |$)"
+    r"|^(?:curl|wget) \S*(?:https?://)?(?!\S*(?:localhost|127\.0))[\w-]+(?:\.[\w-]+)+/?"
+    r"|^git (?:submodule|lfs)(?: |$)"
 )
 _STAYS = re.compile(
-    r"(?: )(?:runserver|http\.server|--watch|--reload)(?: |$)|^tail -[fF]|^watch "
+    r" (?:\S*/)?(?:runserver|http\.server|serve|server\.py|dev\.(?:sh|py)|watch\.sh|--watch|"
+    r"--reload|--looponfail|-f --looponfail)(?= |$)|^tail (?:.* )?-[fF]|^watch "
+    r"|^(?:\S*/)?(?:dev|serve|start|watch)(?:\.sh)?$"
     r"|^(?:npm|pnpm|yarn|bun|make|just|task) (?:run )?(?:dev|start|serve|watch|preview|up|run)$"
     r"|^(?:uvicorn|gunicorn|hypercorn|celery|streamlit|jupyter)(?: |$)"
-    r"|^(?:flask|fastapi) (?:run|dev)"
+    r"|^(?:flask|fastapi) (?:run|dev)|^sleep (?:infinity|\d{3,})"
 )
+_ASKS = re.compile(
+    r"^(?:python[\d.]*|node|bash|sh|zsh|psql|sqlite3|ipython|irb)$|^(?:bash|sh) -[il]+$"
+    r"|^python[\d.]* (?:-i|-m pdb)(?: |$)| --pdb(?: |$)|^(?:vim?|nano|less|more|read)(?: |$)"
+)
+_PUBLISHES = re.compile(
+    r"^(?:twine|npm publish|pnpm publish|yarn publish|cargo publish|docker push|helm push|"
+    r"vercel|netlify|wrangler|flyctl|fly|heroku|firebase)(?: |$)| -m twine(?: |$)"
+    r"|^(?:\S*/)?[\w-]*(?:deploy|publish|release|rollout|promote|push(?!d\b)|"
+    r"upload)\w*(?:\.\w+)?(?: |$)"
+    r"|^(?:make|just|task|npm run|pnpm|yarn|(?:bash|sh|python[\d.]*) \S*?)[ /]"
+    r"(?:deploy|publish|release|rollout|promote|upload)[\w-]*(?:\.\w+)?(?: |$)"
+)
+_REMOVES = re.compile(r"^(?:rm|rmdir|mv|shred|dd|truncate|unlink)(?: |$)|^find .* -delete(?: |$)")
+_REWRITES = re.compile(
+    r"^ruff format(?!.* --(?:check|diff))|^ruff .*--(?:unsafe-)?fix|^ruff .*--add-noqa"
+    r"|^(?:black|isort)(?!.* (?:--check(?:-only)?|--diff|-c)(?: |$)) |^(?:prettier|biome) .*--write"
+    r"|^eslint .*--fix|^gofmt .*-w|^sed (?:\S+ )*-i"
+)
+_DATABASE = re.compile(r"(?:^|/)manage\.py (?:migrate|flush|loaddata)| manage\.py migrate"
+                       r"|^alembic (?:upgrade|downgrade)")  # fmt: skip
 # these show something, and end the same way whatever they show
 _SHOWS = re.compile(
-    r"^(?:grep|rg|find|ls|cat|head|tail|wc|tree|jq|yq|awk|sed|echo|printf|stat|du|sha256sum"
-    r"|git (?:status|log|show|grep|diff(?! --(?:exit-code|quiet|check))))(?: |$)"
+    r"^(?:grep|rg|find|ls|cat|head|tail|wc|tree|jq|yq|awk|sed|echo|printf|stat|du|sha256sum|sort"
+    r"|uniq|cut|tr|tee|date|cd|export|set|source|git)(?: |$)"
+)
+# and with these they say whether it is so
+_SAYS = re.compile(
+    r"^(?:grep|rg) (?:-\S+ )*-(?:[a-zA-Z]*q|-quiet)|^(?:jq|yq) (?:-\S+ )*-(?:[a-z]*e|-exit-status)"
+    r"|^git diff .*--(?:exit-code|quiet|check)|^git check-ignore|^(?:test|\[|\[\[|diff|cmp|"
+    r"exit)(?: |$)"
 )
 _ENDS_ALL_THE_SAME = re.compile(r"--(?:check|version|help|dry-run|collect-only)\b")
-_OPEN = re.compile(r"<[A-Za-z][^<>|]*>|…|\.\.\.(?!\S)|\bTBD\b")
+_OPEN = re.compile(r"<[A-Za-z](?:[^<>|]*[^<>|\s])?>|…|\.\.\.(?!\S)|\bTBD\b|\bpath/to/|\bYOUR_|"
+                   r"(?<!\$)\{(?:your|the|name|file|path|module|test)\w*\}", re.I)  # fmt: skip
 _PYTHON = {"pytest", "unittest"}
 _PYTEST = ("pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini")
 # `name`, `tests/test_a.py::name`, `tests/test_a.py::TestShelf::name`, each with [cases]
@@ -129,65 +165,156 @@ def of(prompt: Prompt, repository: Repository | None) -> list[Judged]:
         return []
     profile = profile_of(repository)
     tools = _tools(profile)
-    judged = [_one(command, repository, profile, tools) for command in prompt.commands]
+    judged = [_one(command, repository, profile, tools, prompt.left.get(command.name, ""))
+              for command in prompt.commands]  # fmt: skip
     return [one for one in judged if one]
 
 
 def _one(command: Named, repository: Repository | None, profile: Profile,
-         tools: set[str]) -> Judged | None:  # fmt: skip
+         tools: set[str], left: str = "") -> Judged | None:  # fmt: skip
     text = command.name
-    steps = steps_of(text)
-    said = [" ".join([program(argv[0]), *argv[1:]]) for argv in steps]
-    said = [s for s in said if s.split(" ")[0] not in SHELL or s.split(" ")[0] in ("bash", "sh")]
-    if any(map(_OURS.match, said)):
-        rest = [s for s in said if not _OURS.match(s)]
+    found = shell.statements(text)
+    steps = [step for one in found for step in one.steps if step.argv]
+    if not steps or not all(one.whole for one in found):
+        return Judged(command, why="it is no whole command")
+    said = [_said(step) for step in steps]
+    ours = [bool(_OURS.match(s)) for s in said]
+    if any(ours):
+        rest = [s for s, o in zip(said, ours, strict=True) if not o and _program(s) not in SHELL]
         return Judged(command, why="that is the swarm's own work") if rest else None
-    if _OPEN.search(text) or "$ARGUMENTS" in text:
+    if left:
+        return Judged(command, why=left)
+    if _OPEN.search(_without_documents(text)) or "$ARGUMENTS" in text:
         return Judged(command, why="it is no exact command")
-    if by := _covered(steps, profile):
+    if by := _covered(found, profile):
         return Judged(command, by=by)
-    for step, argv in zip(said, [a for a in steps if _counts(a)], strict=False):
-        inner = " ".join(unwrapped(argv))
-        if _FETCHES.search(step) or _FETCHES.search(inner):
-            return Judged(command, why="it fetches from the network, which an agent does not have")
-        if not _ENDS_ALL_THE_SAME.search(step) and (
-                _STAYS.search(step) or _STAYS.search(inner)):  # fmt: skip
-            return Judged(command, why="it does not end by itself")
-    if re.search(r"(?<![&>])&\s*(?:$|\n)", text):
+    if why := next(filter(None, map(_never, steps, said)), ""):
+        return Judged(command, why=why)
+    if any(s.after == "&" for s in steps) and len(steps) == 1:
         return Judged(command, why="it goes on in the background")
-    ends = " ".join([program(steps[-1][0]), *steps[-1][1:]]) if steps else ""
-    if _SHOWS.search(ends) and not re.search(r"(?:^|\s)!\s|\bexit\b|\btest\b|\[ ", text):
+    if any(s.after == "&" for s in steps):
+        return Judged(command, why="it needs what goes on in the background")
+    if re.search(r"\|\|\s*(?:true|:)\s*(?:$|[;\n)])", text):
+        return Judged(command, why="it ends well whatever it finds")
+    runs = _in_this_image(text, found, repository, tools)
+    if isinstance(runs, Judged):
+        return Judged(command, why=runs.why, lacks=runs.lacks)
+    if not _can_fail(steps, said):
         return Judged(command, why="it only shows something, and a person has to read it")
-    runs = text
-    for argv in steps:
-        name = argv[0]
-        if name in SHELL or program(name) in SHELL or _there(name, repository, tools):
-            continue
-        inside = unwrapped(argv)
-        venv = re.match(rf"^{_VENVS}(?= [\w./])", " ".join(argv))
-        if venv and inside and _there(inside[0], repository, tools):
-            runs = re.sub(rf"(?<![\w-]){re.escape(venv[0])} ", "", runs)
-            continue
-        return Judged(command, why=f"there is no `{program(name)}` in the image the agents work in",
-                      lacks=program(name))  # fmt: skip
     return Judged(command, runs=runs)
 
 
-def _counts(argv: list[str]) -> bool:
-    return program(argv[0]) not in SHELL or program(argv[0]) in ("bash", "sh")
+def _said(step: shell.Step) -> str:
+    """A step as one line: the program's name and its arguments."""
+    argv = list(step.argv)
+    if program(argv[0]) == "git":  # git -C . --no-pager push
+        while len(argv) > 1 and argv[1].startswith("-") and argv[1] not in ("--version", "--help"):
+            del argv[1 : 3 if argv[1] in ("-C", "-c", "--git-dir", "--work-tree") else 2]
+    name = argv[0] if "/" in argv[0] and not argv[0].startswith(".venv") else program(argv[0])
+    return " ".join([name.removeprefix("./"), *argv[1:]])
 
 
-def _covered(steps: list[list[str]], profile: Profile) -> str:
+def _never(step: shell.Step, said: str) -> str:
+    """Why nobody runs a step, whatever the image has."""
+    inner = " ".join(unwrapped(step.argv))
+    both = [said, inner] if inner else [said]
+    if said.startswith("git ") and not _READS.match(said) and not _FETCHES.match(said):
+        return "it changes the repository itself"
+    if any(map(_FETCHES.search, both)):
+        return "it fetches from the network, which an agent does not have"
+    if any(map(_ENDS_ALL_THE_SAME.search, both)):
+        return ""
+    for pattern, why in (
+        (_PUBLISHES, "it publishes or deploys"),
+        (_REMOVES, "it removes or moves files"),
+        (_REWRITES, "it rewrites the files, and does not check them"),
+        (_DATABASE, "it needs a database that runs"),
+        (_STAYS, "it does not end by itself"),
+    ):
+        if any(map(pattern.search, both)):
+            return why
+    if _ASKS.search(said) and step.before not in ("|", "|&") and not step.fed:
+        return "it waits for what a person types"
+    return ""
+
+
+def _without_documents(text: str) -> str:
+    """A command without what its here-documents and its quotes hold: `<T>` is code there."""
+    for token in reversed(shell.tokens(text)):
+        if token.kind == "end" or re.search(r"['\"]", token.text):
+            text = f"{text[: token.start]}\n{text[token.stop :]}"
+    return text
+
+
+def _can_fail(steps: list[shell.Step], said: list[str]) -> bool:
+    """Whether a command says by how it ends whether all is well."""
+    top = [(step, s) for step, s in zip(steps, said, strict=True) if step.written]
+    if not all(_SHOWS.search(s) for _, s in top):
+        return any(
+            _program(s) not in SHELL or _started(step) or _SAYS.search(s) or _sets_up(s)
+            or s.split(" ")[0] in ("bash", "sh") for step, s in top)  # fmt: skip
+    return any(step.before in ("!", "if", "while", "until") or step.after == "||" or _SAYS.search(s)
+               for step, s in top)  # fmt: skip
+
+
+def _started(step: shell.Step) -> bool:
+    """`timeout 60 pytest`: what the shell's own word starts is a program."""
+    inner = unwrapped(step.argv)
+    return bool(inner) and program(inner[0]) not in SHELL
+
+
+def _sets_up(said: str) -> bool:
+    return said.split(" ")[0] in ("mkdir", "touch", "cp")
+
+
+def _program(said: str) -> str:
+    return program(said.split(" ")[0])
+
+
+def _in_this_image(text: str, found: list[shell.Statement], repository: Repository | None,
+                   tools: set[str]) -> str | Judged:  # fmt: skip
+    """The command as it runs here: without `uv run` and without `| head`. Or the tool that is
+    not there."""
+    own = {one.steps[0].argv[0] for one in found if one.defines and one.steps
+           and one.steps[0].argv}  # its functions  # fmt: skip
+    cuts: list[tuple[int, int]] = []
+    for one in shell.statements(text):
+        for step in one.steps:
+            if not step.argv or step.argv[0] in own:
+                continue
+            name = step.argv[0]
+            if program(name) in SHELL:
+                continue
+            place = shell.without_starter(step) if step.written else None
+            inside = unwrapped(step.argv)
+            if place and inside and _there(inside[0], repository, tools):
+                cuts.append(place)
+            elif not _there(name, repository, tools):
+                lacks = program(name)
+                why = f"there is no `{lacks}` in the image the agents work in"
+                return Judged(Named("", 0), lacks=lacks, why=why)
+    for start, stop in sorted(set(cuts), reverse=True):
+        text = text[:start] + text[stop:]
+    # `| head` ends before the program does, and then it is red for that
+    return re.sub(r"\s*\|\s*head(?:\s+-(?:n\s*)?\d+)?\s*$", "", text)
+
+
+def _covered(found: list[shell.Statement], profile: Profile) -> str:
     """The checks of the repository that a command is, word by word or by its name there."""
-    found = []
-    for argv in (a for a in steps if program(a[0]) not in SHELL):
-        if len(argv) == 1 and argv[0] in checks_profile.STAGES:
-            return ""
-        checks = named_gates.resolve(shlex.join(argv), profile)
-        if not checks:
-            return ""
-        found += [named_gates.shown(c) for _, c in checks]
-    return ", ".join(dict.fromkeys(found))
+    checks_ = []
+    for one in found:
+        for step in one.steps:
+            plain = step.written and not step.sets and not step.redirects and step.before in (
+                "", "&&", ";") and step.after in ("", "&&", ";")  # fmt: skip
+            if not plain or program(step.argv[0]) in SHELL:
+                return ""
+            if len(step.argv) == 1 and step.argv[0] in checks_profile.STAGES:
+                return ""
+            checks = named_gates.resolve(shlex.join(step.argv), profile)
+            if not checks:
+                return ""
+            checks_ += [named_gates.shown(c) for _, c in checks]
+    return ", ".join(dict.fromkeys(checks_))
 
 
 def _there(name: str, repository: Repository | None, tools: set[str]) -> bool:
@@ -199,14 +326,25 @@ def _there(name: str, repository: Repository | None, tools: set[str]) -> bool:
 
 def script(judged: Iterable[Judged]) -> str:
     """The one command that runs all that can run: what the gate takes (`verify_cmd`). Every
-    line is shown before it runs, and the first that fails ends it."""
+    line is shown before it runs, and the first that fails ends it: `a && b` and `! a` in the
+    middle of a script do not do that by themselves, so each has a shell of its own."""
     lines = [one.runs for one in judged if one.runs]
     if not lines:
         return ""
     if len(lines) == 1 and _plain(lines[0]):
         return lines[0]
-    alone = [x if _plain(x) else f"({x}\n)" for x in lines]  # a `cd` holds for its command only
-    return shlex.join(["bash", "-exo", "pipefail", "-c", "\n".join(alone)])
+    return shlex.join(["bash", "-exo", "pipefail", "-c", "\n".join(map(_alone, lines))])
+
+
+def _alone(run: str) -> str:
+    """One command of the script. What several lines have in common, a variable or a place,
+    stays theirs, and each of them has to end well."""
+    if _plain(run):
+        return run
+    parts = [one.text for one in shell.statements(run, semicolons=True)]
+    if len(parts) > 1:
+        run = "\n[ $? -eq 0 ]\n".join(parts)
+    return f"({run}\n)"
 
 
 def _plain(line: str) -> bool:

@@ -175,10 +175,13 @@ def in_command(text: str) -> list[str]:
     except ValueError:
         return []
     found, runs = [], False
-    for word in argv:
+    for before, word in zip(["", *argv], argv, strict=False):
         name = word.rsplit("/", 1)[-1]
         if word in ("&&", "||", ";", "|") or name in READERS:
             runs = False
+        elif re.match(r"--?(?:ignore|deselect|exclude|skip)\b", before if word[:1] != "-" and (
+                "=" not in before) else word):  # fmt: skip
+            continue  # what is not run
         elif runs:  # -Dtest=LedgerTest, FullyQualifiedName~LedgerTests
             found += [w for w in (word, re.split("[=~]", word)[-1]) if is_test(w)][:1]
         else:

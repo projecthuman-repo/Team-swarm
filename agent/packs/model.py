@@ -64,6 +64,7 @@ class Prompt:
     files: list[Named] = field(default_factory=list)  # that may be touched
     stops: list[Named] = field(default_factory=list)  # when to stop, and a person is asked
     commands: list[Named] = field(default_factory=list)  # that verify it
+    left: dict[str, str] = field(default_factory=dict)  # those nobody runs here, and why
     done: list[int] = field(default_factory=list)  # the lines where its acceptance begins
 
     def digest(self) -> str:

@@ -145,8 +145,14 @@ def body(pack: Pack, prompt: Prompt, bound: list[tuple[str, str]], tests_change:
     if named:
         parts.append("## What the change is held to\n\n" + "\n\n".join(named))
     if older:
-        parts += [one for one in (asked.when_to_stop(prompt),
-                                  f"## What the swarm does itself\n\n{asked.OURS}") if one]
+        parts += [
+            one
+            for one in (
+                asked.when_to_stop(prompt),
+                f"## What the swarm does itself\n\n{asked.OURS}",
+            )
+            if one
+        ]
     at = [p.number for p in pack.prompts].index(prompt.number) + 1
     parts.append(f"_Prompt {prompt.number} of the pack `{pack.name}`, {at} of {len(pack.prompts)}. "
                  "Only this prompt: the others have tasks of their own._")  # fmt: skip
