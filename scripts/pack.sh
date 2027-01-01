@@ -4,6 +4,7 @@
 #   start     make pack FILE=<pack> [FROM=] [TO=] [ENGINE=] [MODEL=] [REPO=<name>] [STRICT=1]
 #   continue  make pack-continue PACK=<name> [ANYWAY=1]
 #   status    make pack-status [PACK=<name>]
+#   import    make pack-import FILE=<pdf or directory> [OUT=<file or directory>]
 #   write     make pack-write SPEC=<plan or brief> [REPO=<checkout>] [OUT=] [ENGINE=]
 #   runner    the pack runner up, if a pack needs it (make start)
 #   runner-down  stopped, for make stop and while make add-repo switches
@@ -24,7 +25,8 @@ trap 'rm -rf "$TMP"' EXIT
 
 # FILE= : one pack, a directory of them, or several separated by spaces or line breaks
 # -> FILES. A link counts as what it points to; a broken one is an error, not left out.
-# A README or an index.md in a directory is about the packs and is none.
+# A README or an index.md in a directory is about the packs and is none. A PDF in it is one
+# that waits for make pack-import, unless its Markdown is there already.
 pack_files() {
   local name words
   FILES=()
@@ -36,10 +38,13 @@ pack_files() {
         case "${name##*/}" in
           [Rr][Ee][Aa][Dd][Mm][Ee]* | [Ii][Nn][Dd][Ee][Xx].*)
             echo "$ME: $name is left out: no pack by its name (FILE=<the file> reads it)" >&2 ;;
+          *.[Pp][Dd][Ff])
+            if [ -e "${name%.*}.md" ]; then echo "$ME: $name is left out: ${name%.*}.md is beside it" >&2
+            else FILES+=("$name"); fi ;;
           *) FILES+=("$name") ;;
         esac
       done \
-        < <(find -L "${name%/}/" -maxdepth 1 \( -type f -o -type l \) \( -iname '*.md' -o -iname '*.markdown' \) ! -name '.*' | LC_ALL=C sort)
+        < <(find -L "${name%/}/" -maxdepth 1 \( -type f -o -type l \) \( -iname '*.md' -o -iname '*.markdown' -o -iname '*.pdf' \) ! -name '.*' | LC_ALL=C sort)
     elif [ -f "$name" ] && [ -r "$name" ]; then FILES+=("$name")
     else die "FILE=$name: no such file"; fi
   done
@@ -213,7 +218,8 @@ case "$command" in
       export PACK_REPO_NAME
       { pack_archive; repo_archive "$REPO"; } > "$TMP/in" || exit 1
       "$RUNTIME" run --rm -i --network none --cap-drop ALL --security-opt no-new-privileges=true \
-        -e PACK_FILES -e PACK_REPO_NAME -e "STRICT=${STRICT:-}" "$AGENT_TAG" python -m agent.packs check < "$TMP/in"
+        -e PACK_FILES -e PACK_REPO_NAME -e "STRICT=${STRICT:-}" -e "SWARM_REPOS=$(repos_map)" \
+        "$AGENT_TAG" python -m agent.packs check < "$TMP/in"
     else
       pack_archive > "$TMP/in" || exit 1
       IN_ENV=(-e PACK_FILES -e "STRICT=${STRICT:-}" -e "FORGEJO_BASE_BRANCH=$(base_branch)")
@@ -222,7 +228,8 @@ case "$command" in
       else
         echo "$ME: the swarm is not running and there is no REPO=<checkout>: IDs are looked up nowhere" >&2
         "$RUNTIME" run --rm -i --network none --cap-drop ALL --security-opt no-new-privileges=true \
-          -e PACK_FILES -e "STRICT=${STRICT:-}" "$AGENT_TAG" python -m agent.packs check < "$TMP/in"
+          -e PACK_FILES -e "STRICT=${STRICT:-}" -e "SWARM_REPOS=$(repos_map)" \
+          "$AGENT_TAG" python -m agent.packs check < "$TMP/in"
       fi
     fi
     ;;
@@ -313,6 +320,52 @@ case "$command" in
       "This one names itself $name too: keep one of them" >&2
     echo "$OUT"
     if [ $code = 0 ]; then echo "read it, then: make pack FILE=$OUT" >&2; fi
+    exit $code
+    ;;
+  import)
+    usage='usage: make pack-import FILE=<a PDF, or a directory of them> [OUT=<file or directory>]'
+    [ -n "${FILE:-}" ] || die "$usage"
+    FILES=()
+    if [ -d "$FILE" ]; then
+      while IFS= read -r name; do FILES+=("$name"); done \
+        < <(find -L "${FILE%/}/" -maxdepth 1 -type f -iname '*.pdf' ! -name '.*' | LC_ALL=C sort)
+      [ ${#FILES[@]} -gt 0 ] || die "FILE=$FILE: no PDF in it"
+      [ -z "${OUT:-}" ] || [ -d "$OUT" ] || die "OUT=$OUT is no directory, and there are ${#FILES[@]} PDFs"
+    elif [ -f "$FILE" ] && [ -r "$FILE" ]; then FILES=("$FILE")
+    else die "FILE=$FILE: no such file"; fi
+    have_image
+    code=0
+    for name in "${FILES[@]}"; do
+      case "$name" in *.[Pp][Dd][Ff]) to="${name%.*}.md" ;; *) to="$name.md" ;; esac
+      if [ -d "${OUT:-}" ]; then to="${OUT%/}/${to##*/}"; elif [ -n "${OUT:-}" ]; then to="$OUT"; fi
+      case "$to" in -*) to="./$to" ;; esac
+      if [ -e "$to" ] || [ -L "$to" ]; then
+        echo "$ME: $to is there already, and nothing is written over: remove it, or OUT=<another name>" >&2
+        code=2
+        continue
+      fi
+      PACK_FILES="$name"
+      export PACK_FILES
+      "$RUNTIME" run --rm -i --network none --cap-drop ALL --security-opt no-new-privileges=true \
+        -e PACK_FILES "$AGENT_TAG" python -m agent.packs import < "$name" > "$TMP/pack.md"
+      one=$?
+      if [ $one -gt 1 ] || [ ! -s "$TMP/pack.md" ]; then
+        code=2
+        continue
+      fi
+      # noclobber: one that came meanwhile stays
+      if ! (set -C && cat "$TMP/pack.md" > "$to") 2> /dev/null; then
+        echo "$ME: $to cannot be written, or came meanwhile" >&2
+        code=2
+        continue
+      fi
+      echo "$to"
+      if [ $one = 0 ]; then echo "compare it with the PDF, then: make pack-check FILE=$to" >&2
+      else
+        echo "$ME: no prompt is found in $to: compare it with the PDF, and make pack-check FILE=$to says more" >&2
+        [ $code -ne 0 ] || code=1
+      fi
+    done
     exit $code
     ;;
   runner) if runner_wanted; then runner_up; fi ;;
