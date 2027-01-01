@@ -71,13 +71,15 @@ def said_by(lines: list[str], first: int) -> list[Line]:
             i += 1
             continue
         end, lang = blocks[i], language(lines[i])
+        closed = end > i and re.match(r"[\s>]*(?:`{3,}|~{3,})\s*$", lines[end])
+        stop = end if closed else end + 1  # one that never closes goes to the last line
         above = next((x for x in reversed(lines[:i]) if x.strip()), "")
         if lang in PASTED and speaks(shown[i + 1 : end], lines, above):
             found.append(Line(first + i, ""))
-            found += said_by(lines[i + 1 : end], first + i + 1)
+            found += said_by(lines[i + 1 : stop], first + i + 1)
         else:
-            found += [Line(first + n, lines[n], lang) for n in range(i + 1, end)]
-        if end > i:
+            found += [Line(first + n, lines[n], lang) for n in range(i + 1, stop)]
+        if end > i and stop == end:
             found.append(Line(first + end, ""))
         i = end + 1
     return sorted(found, key=lambda line: line.at)

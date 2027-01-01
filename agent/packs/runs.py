@@ -12,6 +12,8 @@ from collections.abc import Iterable
 from textwrap import dedent
 from typing import TYPE_CHECKING
 
+from agent.commands import unwrapped
+
 from . import shell
 from .acceptance import RUNNERS, is_test
 from .blocks import Line
@@ -55,60 +57,157 @@ SHELL = {
     ":", "eval", "let", "break", "continue", "kill",
 }  # fmt: skip
 _SETS = {"cd", "export", "source", ".", "set", "pushd", "popd", "unset", "alias", "shopt"}
+# --- the words around a command -----------------------------------------------------------------
+
+_NO = r"(?:do\s+not|don[’']?t|never|must\s+not|may\s+not|can\s?not|should\s+not)"
+_RUNS = r"(?:run|call|use|execute|type|start|launch|invoke)"
+# "Do not skip `pytest`", "never commit without `ruff check`": it is to be run
+_NOT_THAT = re.compile(
+    rf"\b{_NO}\s+(?:\w+\s+)?(?:skip|forget|omit|miss|leave|merge|commit|push|finish|stop|end|close|"
+    r"open|proceed|continue|go|declare|claim|consider|call|mark|hand|report|say|assume)\b"
+    r"(?!\s*$)", re.I)  # fmt: skip
+# right before the command
 _FORBIDS = re.compile(
-    r"\b(?:do\s+not|don[’']?t|never|must\s+not|may\s+not|cannot|no\s+need\s+to|without|"
-    r"instead\s+of|rather\s+than|not)\s+(?:\w+\s+){0,2}$|"
-    r"\b(?:do\s+not|don[’']?t|never|must\s+not|may\s+not)\s+(?:run|call|use|execute|type|start)\b"
-    r"[^.;]*$", re.I)  # fmt: skip
+    rf"\b(?:{_NO}|no\s+need\s+(?:to|for)|without|instead\s+of|rather\s+than|not|avoid|skip|omit|"
+    r"refrain\s+from|leave\s+out)\s+(?:\w+\s+){0,2}$|"
+    rf"\b{_NO}\s+{_RUNS}\b[^.;]*$|\bunder\s+no\s+circumstances\b[^.;]*$", re.I)  # fmt: skip
+# the sentence above a list or a block that means what is below it
+_BELOW = (r"(?:\s+(?:any\s+of\s+|all\s+of\s+|one\s+of\s+)?(?:this|these|it|them|that|the\s+"
+          r"(?:following|next|commands?|block|script|lines?)|anything|what|here|yet|now|on|in|before|"
+          r"until|after|unless|by|from)\b[^.;]*)?[\s.:]*$")  # fmt: skip
+_FORBIDS_BELOW = re.compile(
+    rf"\b(?:{_NO}|no\s+need\s+to)\s+{_RUNS}{_BELOW}|^\W*(?:never|avoid|skip|forbidden|not)\W*$|"
+    r"\bunder\s+no\s+circumstances\b|\b(?:is|are|must|may|should)\s+(?:not|never)\s+(?:to\s+)?be\s+"
+    r"(?:run|executed|used|called|typed|started)\b", re.I)  # fmt: skip
+_POINTS_BELOW = re.compile(r":[*_]*$|\b(?:this|these|it|them|the\s+following|below|next)\b", re.I)
+# behind it
+_FORBIDDEN = re.compile(
+    r"^[^.;]{0,60}?\b(?:(?:must|may|should|can|is|are)\s*(?:not|n[’']t|never)\s+(?:to\s+)?(?:be\s+)?"
+    r"(?:run|executed|used|called|typed|started|touched|part\s+of|needed|required|in\s+scope)\b|"
+    r"is\s+(?:forbidden|off[ -]limits|out\s+of\s+scope|optional)\b|"
+    rf"(?:do\s+not|don[’']?t|never)\s+{_RUNS}\b)|"
+    r"^\W*(?:never|no|not\s+(?:in|for|part\s+of)\b[^|]*|optional|forbidden|do\s+not)\W*(?:\||$)",
+    re.I)  # fmt: skip
+_EXAMPLE = re.compile(r"\b(?:for\s+(?:example|instance)|e\.\s?g\.|such\s+as|(?:a|any)\s+call\s+"
+                      r"(?:like|of)),?\W*$", re.I)  # fmt: skip
 _BY_HAND = re.compile(
     r"\bby\s+hand\b|\bmanual(?:ly)?\b|\bafter\s+(?:the\s+|this\s+)?(?:\w+\s+)?(?:merge|release|"
     r"deploy(?:ment)?|pr\s+is\s+merged)\b|\bonce\s+(?:it\s+is\s+)?(?:merged|deployed|released)\b|"
     r"\bon\s+(?:your|the\s+owner[’']s)\s+(?:own\s+)?(?:machine|laptop|computer)\b|"
-    r"\b(?:i|a\s+person|a\s+human|the\s+owner|"
-    r"the\s+operator)\s+(?:will\s+)?runs?\b", re.I)  # fmt: skip
+    r"\b(?:i|a\s+person|a\s+human|the\s+owner|the\s+operator)\s+(?:will\s+)?(?:runs?|does|do)\b|"
+    r"\b(?:owner|operator|human)s?\s+only\b", re.I)  # fmt: skip
+_NOT_BY_HAND = re.compile(r"\b(?:no|not|nothing|never|without|instead\s+of)\b[^.;]*$", re.I)
+_MEANT_TO_FAIL = re.compile(
+    r"^[^.;]{0,40}?\b(?:(?:must|should|has\s+to|needs\s+to|will|is\s+expected\s+to)"
+    r"\s+(?:still\s+)?(?:fail|error|be\s+(?:red|refused|rejected)|exit\s+(?:with\s+)?(?:an?\s+)?"
+    r"(?:code\s+|status\s+)?(?:[1-9]|non-?zero)|return\s+(?:an?\s+)?(?:[1-9]|non-?zero|error))|"
+    r"fails?\b(?!\s+(?:if|when|on|unless|the)\b)|is\s+(?:refused|rejected|red)\b|"
+    r"(?:exits|ends|returns)\s+(?:with\s+)?(?:an?\s+)?(?:code\s+|status\s+|exit\s+code\s+)?(?:[1-9]\d*\b|"
+    r"non-?zero|error))", re.I)  # fmt: skip
 MANY = 20  # lines that set something: then all of it runs as one
 PERSON = "the text leaves it to a person"
+FAILS = "it is meant to fail, and a person has to look at how"
+OPTIONAL = "the text calls it optional"
+
+
+def _before(said: str) -> str | None:
+    """What the words right before a command say of it: None: it is none that is to be run."""
+    said = re.sub(r"[*_:]+\s*$", " ", said.strip()) + " "
+    if _EXAMPLE.search(said) and not re.search(r"\b(?:run|checks?|commands?|tests?)\b", said, re.I):
+        return None
+    if _NOT_THAT.search(said):
+        return ""
+    return None if _FORBIDS.search(said) else _hand(said)
+
+
+def _above(said: str) -> str | None:
+    """What a label or a sentence says of all that stands below it."""
+    if _NOT_THAT.search(said):
+        return ""
+    return None if _FORBIDS_BELOW.search(said) else _hand(said)
+
+
+def _behind(said: str) -> str | None:
+    """What the words behind a command say of it, up to the next one."""
+    if m := _FORBIDDEN.search(said):
+        return OPTIONAL if re.search(r"optional", m[0], re.I) else None
+    m = _MEANT_TO_FAIL.search(said)
+    if m and not re.search(r"\b(?:no|not|never|without)\b|n[’']t\b", m[0]):
+        return FAILS
+    return _hand(re.split(r",|\band\b", said)[0])
+
+
+def _hand(said: str) -> str:
+    m = _BY_HAND.search(said)
+    return PERSON if m and not _NOT_BY_HAND.search(said[: m.start()]) else ""
+
+
+def _all_say(*said: str | None) -> str | None:
+    """One that forbids it wins, and then one that gives a reason."""
+    return None if None in said else next((one for one in said if one), "")
 
 
 def commands(part: Part, verifies: bool) -> Iterable[tuple[Named, str]]:
     """(the command, why nobody runs it here or "")."""
-    above = ""
+    # what stands above a line and means it: (how deep it stands, its last sentence)
+    above: list[tuple[int, str]] = [(-2 if part.by == "heading" else -1, f"{part.name}:")]
+    goes_on = ""  # the paragraph or item that a line goes on with
     for lang, lines in _blocks(part.lines):
         if lang is not None:
-            if lang in SHELLS and not _forbidden(above):
-                why = PERSON if _BY_HAND.search(above) else ""
-                yield from ((c, why) for c in of_a_block(lines, lang))
+            told = _all_say(*(_above(said) for _, said in above))
+            if lang in SHELLS and told is not None:
+                for command, its in of_a_block(lines, lang):
+                    yield command, told or its
+            goes_on = ""
             continue
         line = lines[0]
-        text = line.text.strip()
-        spans = list(CODE.finditer(line.text))
-        for m in spans:
-            name = m[2].strip()
-            if not _is_command(name, verifies):
-                continue
-            said = line.text[max(m.start() - 400, 0) : m.start()]
-            said = re.split(r"(?<=[.;!?])\s|\s\|\s", said)[-1]
-            said = f"{above if not said.strip(' -*+0123456789.)') else ''} {said}"
-            behind = re.split(r"[.;!?](?:\s|$)", line.text[m.end() : m.end() + 400])[0]
-            if _forbidden(said):
-                continue
-            hand = _BY_HAND.search(said) or _BY_HAND.search(behind)
-            yield Named(name, line.at), PERSON if hand else ""
-        if not spans and verifies and not _forbidden(text) and not (
-                ITEM.match(line.text) and _forbidden(above)):  # fmt: skip
-            cells = [c.strip() for c in text.strip("|").split("|")] if text[:1] == "|" else [text]
-            for bare in cells:
-                bare = re.sub(r"^(?:(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)?(?:[$]\s+)?", "", bare)
-                bare = re.split(r"\s+(?:—|–|->|→|passes|is (?:green|clean))(?:\s|$)", bare)[0]
-                if _program(bare) in TOOLS - SHELL and shell.typed(bare):
-                    yield Named(bare, line.at), PERSON if _BY_HAND.search(above) else ""
-        if text and not (ITEM.match(line.text) and re.search(r":[*_]*$", above)):
-            above = text
+        text = re.sub(r"^\s*>\s?", "", line.text).strip()
+        if not text:
+            goes_on = ""
+            continue
+        item = ITEM.match(line.text)
+        deep = len(line.text) - len(line.text.lstrip()) if item or line.text[:2] == "  " else -1
+        if not goes_on or item:
+            above = [(d, said) for d, said in above if d < deep or d < 0 and item or d == -2]
+            goes_on = ""
+        told = _all_say(*(_above(said) for _, said in above))
+        whole = f"{goes_on} {text}".strip()
+        if told is not None:
+            for command, its in _in_a_line(text, goes_on, line.at, verifies):
+                yield command, told or its
+        goes_on = whole
+        last = re.split(r"(?<=[.!?])\s+", whole)[-1]
+        above = [(d, said) for d, said in above if d != deep or item and d < 0]
+        if item or _POINTS_BELOW.search(last):
+            above.append((deep, last))
 
 
-def _forbidden(said: str) -> bool:
-    """Whether the words before a command say that it is not to be run."""
-    return bool(_FORBIDS.search(re.sub(r"[*_:]+\s*$", " ", said.strip()) + " "))
+def _in_a_line(text: str, goes_on: str, at: int, verifies: bool) -> Iterable[tuple[Named, str]]:
+    """The commands of one line; `goes_on`: what its sentence began with in the lines above."""
+    spans = list(CODE.finditer(text))
+    row = text[:1] == "|"
+    for n, m in enumerate(spans):
+        name = m[2].strip()
+        if not _is_command(name, verifies):
+            continue
+        said = f"{goes_on[-400:]} {text[max(m.start() - 400, 0) : m.start()]}"
+        said = re.split(r"(?<=[.;!?])\s|\s\|\s", said)[-1]
+        behind = re.split(r"[.;!?](?:\s|$)", text[m.end() : m.end() + 400])[0]
+        if row:  # any of its cells
+            told = _all_say(_before(said), *(_behind(c) for c in behind.split("|") if c.strip()))
+        else:
+            until = spans[n + 1].start() - m.end() if n + 1 < len(spans) else len(behind)
+            told = _all_say(_before(said), _behind(behind[:until]), _hand(behind[:until]))
+        if told is not None:
+            yield Named(name, at), told
+    if spans or not verifies or _before(text) is None or _behind(text) is None:
+        return
+    cells = [c.strip() for c in text.strip("|").split("|")] if row else [text]
+    for bare in cells:
+        bare = re.sub(r"^(?:(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)?(?:[$]\s+)?", "", bare)
+        bare = re.split(r"\s+(?:—|–|->|→|passes|is (?:green|clean))(?:\s|$)", bare)[0]
+        if _program(bare) in TOOLS - SHELL and shell.typed(bare):
+            yield Named(bare, at), _hand(text)
 
 
 def _blocks(lines: list[Line]) -> Iterable[tuple[str | None, list[Line]]]:
@@ -126,9 +225,10 @@ def _blocks(lines: list[Line]) -> Iterable[tuple[str | None, list[Line]]]:
         yield held[0].code, held
 
 
-def of_a_block(lines: list[Line], lang: str) -> Iterable[Named]:
-    """The commands of a block; what only sets the place or the environment goes before each
-    that follows it. Of a session with prompts, only what was typed."""
+def of_a_block(lines: list[Line], lang: str) -> Iterable[tuple[Named, str]]:
+    """The commands of a block, each with why nobody runs it or ""; what only sets the place or
+    the environment goes before each that follows it. Of a session with prompts, only what was
+    typed. A comment says of a command what the words around it say elsewhere."""
     said = [n for n in lines if n.text.strip()]
     if said and all(re.match(r"\s*\d{1,2}[.)]\s+\S", n.text) for n in said):  # 1. pytest tests
         lines = [Line(n.at, re.sub(r"^\s*\d+[.)]\s+", "", n.text), n.code) for n in said]
@@ -138,28 +238,47 @@ def of_a_block(lines: list[Line], lang: str) -> Iterable[Named]:
     lines = typed or lines
     before: list[str] = []
     together: list[shell.Statement] = []  # one sets what the next ones need: a variable, a server
+    why = ""  # of all in `together`
     for one in shell.statements(text):
         at = lines[min(one.line, len(lines) - 1)].at
+        if (told := _commented(lines, one.line)) is None:
+            continue
+        one.text = _ACTIVATES.sub("", one.text)  # the image has its own environment
         argvs = [s.argv for s in one.steps if s.argv]
         sets = not argvs or all(a[0] in _SETS for a in argvs)
         one.text = re.sub(r"\s+(?:->|=>|→|⇒)\s.*$", "", one.text) or one.text  # … -> 3 passed
         if not one.whole or not lang and not sets and (
                 not one.defines and _first(one) not in TOOLS):  # fmt: skip
             if lang:  # as it stands: nobody can run it, and that is said
-                yield Named(one.text, at)
+                yield Named(one.text, at), told
             continue
-        if "activate" in one.text and sets:  # the image has its own environment
+        if "activate" in one.text and sets:
             continue
         if not together and not _holds(one) and len(before) < MANY:
             if sets:
                 before.append(one.text)
             else:
-                yield Named(" && ".join([*before, one.text]), at)
+                yield Named(" && ".join([*before, one.text]), at), told
             continue
         together.append(one)
+        why = why or told
     if together:
         yield Named("\n".join([*before, *(one.text for one in together)]),
-                    lines[min(together[0].line, len(lines) - 1)].at)  # fmt: skip
+                    lines[min(together[0].line, len(lines) - 1)].at), why  # fmt: skip
+
+
+_ACTIVATES = re.compile(r"^(?:source|\.)\s+\S*/activate\s*(?:&&|;)\s*")
+
+
+def _commented(lines: list[Line], i: int) -> str | None:
+    """What the comment beside a command or right above it says of it."""
+    beside = re.search(r"\s#+\s+([^#]*)$", lines[i].text) if i < len(lines) else None
+    told = _all_say(_above(beside[1]), _behind(beside[1])) if beside else ""
+    above: list[str] = []
+    while i and re.match(r"\s*#", lines[i - 1].text):
+        i -= 1
+        above.insert(0, lines[i].text.strip(" #"))
+    return _all_say(told, _above(" ".join(above))) if above else told
 
 
 def _typed(lines: list[Line]) -> list[Line]:
@@ -178,10 +297,12 @@ def _typed(lines: list[Line]) -> list[Line]:
 
 
 def _holds(one: shell.Statement) -> bool:
-    """Whether what follows needs this very run of it: a function, `f=$(mktemp)`, `app &`."""
+    """Whether what follows needs this very run of it: a function, `f=$(mktemp)`, `app &`,
+    `cat > a.py`."""
     return one.defines or any(
         step.after == "&" or not step.argv and any("$(" in s or "`" in s for s in step.sets)
-        for step in one.steps)  # fmt: skip
+        or step.redirects and step.argv and _program(step.argv[0]) in ("cat", "echo", "printf")
+        and re.search(r">\s*(?!&|/dev/null)\S", one.text) for step in one.steps)  # fmt: skip
 
 
 def _first(one: shell.Statement) -> str:
@@ -197,11 +318,25 @@ def _is_command(text: str, verifies: bool) -> bool:
     program = _program(text)
     if is_test(text) or not program:
         return False
+    if program in SHELL and shell.typed(text):  # cd web && pytest, timeout 60 pytest, bash a.sh
+        found = shell.statements(text)
+        if all(one.whole for one in found) and any(
+                _program(name) in TOOLS - SHELL or re.fullmatch(r"[\w./-]+\.(?:sh|bash|py)", name)
+                for one in found for step in one.steps if step.written
+                for name in (*step.argv[:1], *_started(step.argv))):  # fmt: skip
+            return True
     if program in TOOLS - SHELL:
         return " " in text or verifies
     if re.match(r"^(?:\./|scripts?/|bin/)[\w./-]+(?:\s|$)", text):
         return " " in text or verifies or bool(re.search(r"^\./|\.(?:sh|bash)$", text))
     return verifies and " " in text and _checks(text)
+
+
+def _started(argv: list[str]) -> list[str]:
+    """What the shell's own word starts: `timeout 60 pytest`, `bash scripts/check.sh`."""
+    if argv and _program(argv[0]) in ("bash", "sh") and len(argv) > 1:
+        return [next((a for a in argv[1:] if a[:1] != "-"), "")]
+    return unwrapped(argv)[:1]
 
 
 def _checks(text: str) -> bool:

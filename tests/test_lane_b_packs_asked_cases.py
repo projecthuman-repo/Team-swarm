@@ -1,7 +1,8 @@
 """Lane B, second round, row B11: what an older prompt asks for, in the many ways it is written.
 
-The cases stand in tests/fixtures/packs/asked.txt, all of them made up: a name, the text, and what
-has to be read from it. `(task)`: the text stands below a task, `(prompt)`: it is all a prompt
+The cases stand in tests/fixtures/packs/asked.txt and asked-again.txt (what a reader with fresh
+eyes wrote to refute the first), all of them made up: a name, the text, and what has to be read from
+it. `(task)`: the text stands below a task, `(prompt)`: it is all a prompt
 says, `(whole)`: it is the whole file."""
 
 import json
@@ -24,10 +25,12 @@ ONE = re.compile(r"^=== (?P<name>\S+) \((?P<how>task|prompt|"
 
 
 def cases():
-    with open(os.path.join(HERE, "fixtures", "packs", "asked.txt"), encoding="utf-8") as f:
-        text = f.read()
-    found = list(ONE.finditer(text))
-    assert len(found) == text.count("\n=== ") + 1
+    found = []
+    for name in ("asked.txt", "asked-again.txt"):
+        with open(os.path.join(HERE, "fixtures", "packs", name), encoding="utf-8") as f:
+            text = f.read()
+        found += ONE.finditer(text)
+        assert len(found) == text.count("\n=== ") + 1 + (len(found) - len(ONE.findall(text)))
     return [pytest.param(m["how"], m["text"], json.loads(m["want"]), id=m["name"]) for m in found]
 
 
@@ -35,6 +38,7 @@ def cases():
 def the_agent_image(monkeypatch):
     """The tools of the agent image, whatever this machine has."""
     monkeypatch.setattr(verify.shutil, "which", lambda name: name if name in IMAGE else None)
+    monkeypatch.setattr(verify, "_module", lambda name: name in IMAGE)
 
 
 def seen(text):
@@ -54,6 +58,8 @@ def seen(text):
     return pack, bodies, found | {
         "runs": [one.runs for one in judged if one.runs],
         "why": [f"{one.command.name}: {one.why}" for one in judged if one.why],
+        "by": [f"{one.command.name} => {one.by}" for one in judged if one.by],
+        "done": bool(prompt.done),
         "repository": prompt.repository,
         "prompts": [p.number for p in pack.prompts],
         "notes": [str(n) for n in pack.notes],

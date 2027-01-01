@@ -431,3 +431,59 @@ def typed(text: str) -> bool:
         return False
     marked = any(re.search(r"^-|[/.=:*]|^\d+$", a) for a in argv[1:])
     return marked or len(argv) <= 3
+
+
+# --- what hides that something failed --------------------------------------------------------
+
+_HARMLESS = {"true", ":", "echo", "printf", "cat", "date", "touch", "sleep", "wait", "ls"}
+
+
+def _fails(step: Step) -> bool:
+    """Whether a step is there to end badly: `exit 1`, `false`, `exit $?`."""
+    name = program(step.argv[0])
+    return name == "false" or name in ("exit", "return") and step.argv[1:] != ["0"]
+
+
+def hides(text: str, deep: int = 0) -> bool:
+    """Whether a command ends well although what it checks does not: `pytest || true`,
+    `if pytest; then echo ok; fi`, `bash -c "pytest; true"`."""
+    return any(_hides(one, deep) for one in statements(text))
+
+
+def _hides(one: Statement, deep: int) -> bool:
+    steps = [step for step in one.steps if step.argv and step.written]
+    fails = any(map(_fails, steps))
+    for i, step in enumerate(steps):
+        if i and (step.before == "||" or steps[i - 1].after == "||"):  # … || echo no
+            other = steps[i:] if step.before in ("{", "(") else [step]
+            harmless = all(program(s.argv[0]) in _HARMLESS | {"exit", "return"} for s in other)
+            if harmless and not any(map(_fails, other)):
+                return True
+        name = program(step.argv[0])
+        asked = step.under in ("if", "elif", "while")
+        # ! pytest: green when it finds something
+        if step.before == "!" and name in _CHECKS and not (asked and fails):
+            return True
+        if asked and not fails and name not in _CONDITIONS:
+            return True
+        if name in ("bash", "sh", "zsh") and deep < 3:
+            flags = [a for a in step.argv[1:] if a[:1] == "-"]
+            strict = any("e" in f for f in flags if f[1:2] != "-")
+            if step.before in ("|", "|&") and not strict:
+                return True
+            at = next((n for n, a in enumerate(step.argv) if re.fullmatch(r"-\w*c", a)), 0)
+            if at and len(step.argv) > at + 1:
+                inner = step.argv[at + 1]
+                parts = statements(inner, semicolons=True)
+                last = [s for s in parts[-1].steps if s.argv] if parts else []
+                if hides(inner, deep + 1) or not strict and len(parts) > 1 and last and all(
+                        program(s.argv[0]) in _HARMLESS or s.argv == ["exit", "0"]
+                        for s in last):  # fmt: skip
+                    return True
+    return False
+
+
+_CHECKS = {"pytest", "mypy", "ruff", "tox", "nox", "black", "flake8", "pylint", "npm", "pnpm",
+           "yarn", "npx", "node", "go", "cargo", "make", "just", "task"}  # fmt: skip
+# what an `if` may ask without checking the work: `if [ -f a.py ]; then pytest; fi`
+_CONDITIONS = {"[", "[[", "test", "command", "which", "type", "true", ":", "grep", "read", "cd"}
