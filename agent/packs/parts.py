@@ -37,7 +37,8 @@ _FILL = frozenset(
     "when if green pass passes passing plan checklist commands command section final minimum how "
     "know before declaring complete completion merge merging finish finishing step steps quality "
     "unit integration e2e regression contract local locally self with prompt ship still stay stays "
-    "what counts as only these following run running exist exists work first".split()
+    "what counts as only these following run running exist exists work works first pr pull request "
+    "opening handing off over hand say nothing else last end".split()
 )
 _ACCEPTS = frozenset(
     "acceptance accept accepted done dod gate gates test tests testing success exit "
@@ -67,11 +68,10 @@ _OUTSIDE = re.compile(r"^(?:do not|don t|never|touch|change|edit|no)\b.*\b(?:out
                       r"beyond|nothing but)$")  # fmt: skip
 _STOPS = re.compile(
     r"^(?:hard |the )?(?:stop|stops|stopping|halt|pause|abort)(?: (?:work|here|the work|"
-    r"conditions?|"
-    r"criteria|rules?|points?|signs?|immediately|at once))*(?: and (?:ask|report|escalate|tell|"
-    r"wait|"
-    r"raise|say|confirm|check|come)\b.*| (?:if|when|whenever|before|as soon as|unless|on|"
-    r"only)\b.*)?$|"
+    r"conditions?|criteria|rules?|points?|signs?|immediately|at once|right away|right there|now|"
+    r"everything|straight away))*(?: and (?:ask|report|escalate|tell|wait|raise|say|confirm|check|"
+    r"come|flag|explain|write|leave|note|describe|hand|let|open|post|ping)\b.*| (?:if|when|"
+    r"whenever|before|as soon as|unless|on|only)\b.*)?$|"
     r"^(?:ask|escalate|report|tell|confirm|check|come back|check back)\b.*\b(?:if|when|whenever|"
     r"unless)\b|^escalations?$|^(?:ask|escalate)(?: (?:me|us|first|a person|a human|the owner|"
     r"to))*$|"
@@ -137,7 +137,8 @@ def kinds_of(name: str) -> frozenset[str]:
 
 
 _VERIFY = re.compile(
-    r"^(?:run )?before (?:you )?(?:commit|declar|open|submit|finish|merg|push|hand|call)\w*\b"
+    r"^(?:run )?before (?:you )?(?:commit|declar|open|submit|finish|merg|push|hand|call|say|claim|"
+    r"consider|mark|report|stop)\w*\b"
     r"(?!.*\b"
     r"(?:read|write|ask)\b)|^(?:sanity|smoke|pre pr|pre merge|pre commit|manual)(?: and \w+)? "
     r"(?:checks?|tests?|checklist|verification|testing)$|^test(?:ing)? instructions$|"
@@ -145,7 +146,7 @@ _VERIFY = re.compile(
     r"^(?:make sure|ensure|confirm|check) (?:that )?(?:these|all|the following|everything)\b.*\b"
     r"(?:pass|passes|green|succeeds?|runs?)$")  # fmt: skip
 _DONE = re.compile(
-    r"\b(?:complete|completed|done|finished|ready|accepted) when$|"
+    r"\b(?:complete|completed|done|finished|ready|accepted)(?: only)? (?:when|once|if|as soon as)$|"
     r"^(?:completion|merge|ship|release) (?:criteria|conditions|requirements|checklist)$|"
     r"^expected (?:outcomes?|results?)$|^success "
     r"metrics$|^definition of finished$|^conditions of satisfaction$|"
@@ -172,7 +173,9 @@ class Part:
 
 
 _LEADS_ON = re.compile(r" (?:if|when|only|by running|with)$")
-_QUOTE = r"^(?P<lead>\s*(?:>\s?)*(?:(?:[-*+]|\d{1,2}[.)])\s+(?:\[[ xX]\]\s+)?)?)"
+_SIGN = "(?:[\u2190-\u2bff\U0001f000-\U0001faff][\ufe0f\u200d]?){1,3}"  # ✅ 🛑
+_QUOTE = (r"^(?P<lead>\s*(?:>\s?)*(?:(?:[-*+]|\d{1,2}[.)])\s+(?:\[[ xX]\]\s+)?)?)"
+          rf"(?:{_SIGN}\s*)?")  # fmt: skip
 _LEAD = re.compile(_QUOTE + r"(?P<m>\*\*|__)(?P<name>[^*_\s](?:(?!(?P=m)).){0,118}?)(?P=m)\s*"
                    r"(?:\([^()]{0,80}\)\s*)?(?P<mark>[:.—–-]*)\s*(?P<rest>.*)$")  # fmt: skip
 _SLANTED = re.compile(_QUOTE + r"(?P<m>[*_])(?P<name>[A-Z][\w &/'’-]{2,50})(?:(?P=m)\s*(?P<mark>:)|"
@@ -181,11 +184,18 @@ _CAPITALS = re.compile(r"^\s{0,3}(?:>\s?)*(?P<name>[A-Z][A-Z0-9 /&'’-]{2,48}[A
                        r"(?:\([^()]*\)\s*)?(?P<mark>[:—–-]?)(?:\s+(?P<rest>.*)|\s*)$")  # fmt: skip
 _LABEL = re.compile(_QUOTE + r"(?P<name>[A-Z][\w /'’,&-]{2,72}?)\s*(?:\([^()]{0,60}\)\s*)?"
                     r":(?:\s+(?P<rest>\S.*))?$")  # fmt: skip
-_BARE = re.compile(_QUOTE + r"(?P<name>(?:Done|Stop|STOP|Ship|Accepted|Ask|Escalate|"
-                            r"Halt)(?: and \w+)? "
-                   r"(?:when|if)|Only (?:touch|change|edit|modify)|(?:Touch|Change|Edit|"
+_BARE = re.compile(_QUOTE + r"(?P<name>(?:Done|Stop|STOP|Ship|Accepted|Ask|Escalate|Halt|Abort|"
+                            r"Pause)(?:,? (?:and \w+(?: (?:it|this|me|us))?|right away|"
+                            r"immediately|at once|now|here|work))* (?:when|if)|"
+                   r"(?:It|This|That|You|(?:The|This|Your) (?:\w+ )?\w+|Prompt \S+)"
+                   r"(?: is| are|[’']re) "
+                   r"(?:done|finished|complete|ready)(?: only)? (?:when|once|as soon as)|"
+                   r"Only (?:touch|change|edit|modify)|(?:Touch|Change|Edit|"
                    r"Modify) only)"
                    r"\s+(?P<rest>\S.*)$")  # fmt: skip
+# without a capital only what surely is a part's name: `verify: pytest -q`
+_SMALL = re.compile(_QUOTE + r"(?P<name>[a-z][\w /’'&-]{2,40}?)\s*(?:\([^()]{0,60}\)\s*)?"
+                    r":(?:\s+(?P<rest>\S.*))?$")  # fmt: skip
 # in the middle of a paragraph, as the one paragraph of a compact prompt has them
 _WITHIN = re.compile(r"(?<=[.;:!?)”\"`])\s+(?=(?:\*\*|__)[A-Z][^*_]{1,60}(?:\*\*|__))|"
                      r"(?<=[.;!?)`])\s+(?=(?:Done "
@@ -195,10 +205,19 @@ _WITHIN = re.compile(r"(?<=[.;:!?)”\"`])\s+(?=(?:\*\*|__)[A-Z][^*_]{1,60}(?:\*
 
 def _named(name: str) -> tuple[str, frozenset[str], bool]:
     """(the name in plain words, what it holds, whether it is the name of a part)."""
-    said = words(re.sub(r"^\W*\d{1,3}(?:\.\d+)*[.)]?\s+|\([^()]*\)", " ", plain(name)))
-    kinds = kinds_of(said)
-    closed = bool(_CLOSED.search(said)) and not _TO_BE_DONE.search(said)
-    return said, kinds, bool(kinds) or said in PARTS or closed
+    text = re.sub(r"^\W*\d{1,3}(?:\.\d+)*[.)]?\s+|\([^()]*\)", " ", plain(name))
+    found = "", frozenset(), False
+    # Verification — run it from the top: what follows the dash is a remark
+    for piece in dict.fromkeys((text, re.split(r"\s+[—–-]+\s+|[:;,]\s+", text.strip())[0])):
+        said = words(piece)
+        kinds = kinds_of(said)
+        closed = bool(_CLOSED.search(said)) and not _TO_BE_DONE.search(said)
+        known = bool(kinds) or said in PARTS or closed
+        if known or not found[0]:
+            found = said, kinds, known
+        if known:
+            break
+    return found
 
 
 def _begins(line: str) -> tuple[Part, str] | None:
@@ -208,7 +227,8 @@ def _begins(line: str) -> tuple[Part, str] | None:
         return Part(name, 0, kinds, known, "heading", h[0] / 10), ""
     for pattern, by, rank in ((_LEAD, "lead", 3.0), (_SLANTED, "lead", 3.2),
                               (_CAPITALS, "capitals", 1.0),
-                              (_BARE, "label", 4.0), (_LABEL, "label", 4.0)):  # fmt: skip
+                              (_BARE, "label", 4.0), (_LABEL, "label", 4.0),
+                              (_SMALL, "label", 4.0)):  # fmt: skip
         if not (m := pattern.match(line)):
             continue
         name, kinds, known = _named(m["name"])
@@ -222,6 +242,8 @@ def _begins(line: str) -> tuple[Part, str] | None:
             good = known or not rest and size < 5 or bool(mark) and size < 4
             good = good and (bool(m["mark"]) or not rest)
             rank = 1.5 if m["mark"] else rank
+        elif pattern is _SMALL:
+            good = bool(kinds)
         else:
             good = known or not rest and pattern is _LABEL
         if not name or not good:
