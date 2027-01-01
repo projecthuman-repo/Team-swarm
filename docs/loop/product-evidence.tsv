@@ -1,13 +1,4 @@
 # name	result	commit	seconds	utc
-P1 doctor and start with only the named tools	PASS	ab1b4a1b70e14d4d162f59e2552124abd4f2b82c	86	2026-12-30T03:27:22Z
-P3 a whole task without a cloud call	PASS	ab1b4a1b70e14d4d162f59e2552124abd4f2b82c	801	2026-12-30T03:41:15Z
-P2 a green pull request is merged by Forgejo	PASS	c07cfad84cb69ad9b18cbca80a80f96a38697e22	8	2026-12-30T03:41:54Z
-P2 a failing test stays open and status names the stage	PASS	c07cfad84cb69ad9b18cbca80a80f96a38697e22	17	2026-12-30T03:42:11Z
-P2 a weakened workflow or profile is not merged	PASS	c07cfad84cb69ad9b18cbca80a80f96a38697e22	100	2026-12-30T03:43:51Z
-P2 the bot's push to main is refused	PASS	c07cfad84cb69ad9b18cbca80a80f96a38697e22	0	2026-12-30T03:43:51Z
-P2 no public address answers from inside a job	PASS	c07cfad84cb69ad9b18cbca80a80f96a38697e22	32	2026-12-30T03:44:23Z
-P2 a job reads no token and leaves nothing to the next	PASS	c07cfad84cb69ad9b18cbca80a80f96a38697e22	32	2026-12-30T03:44:55Z
-P3 the recorded no-op repair changes something	PASS	c07cfad84cb69ad9b18cbca80a80f96a38697e22	28	2026-12-30T03:45:23Z
 P0 tests	PASS	c07cfad84cb69ad9b18cbca80a80f96a38697e22	19	2026-12-30T03:45:42Z
 P1 tests	PASS	c07cfad84cb69ad9b18cbca80a80f96a38697e22	14	2026-12-30T03:45:56Z
 P2 tests	PASS	c07cfad84cb69ad9b18cbca80a80f96a38697e22	20	2026-12-30T03:46:16Z
@@ -17,3 +8,12 @@ P5 tests	PASS	c07cfad84cb69ad9b18cbca80a80f96a38697e22	1	2026-12-30T03:47:39Z
 P7 walkthrough	PASS	681079b89852c1be22c85e558560a8ca8a422ae6	842	2026-12-30T06:13:08Z
 P4 start from empty pulls the recorded digests	PASS	681079b89852c1be22c85e558560a8ca8a422ae6	1	2026-12-30T06:13:09Z
 P6 the ten-task baseline again	PASS	51939f92cafebcd90847e9770518a45202328731	14779	2026-12-30T10:25:02Z
+P1 doctor and start with only the named tools	PASS	a433bed3c0df9c33655c5c5f2b891970eea8db7f	74	2027-01-01T19:03:42Z
+P3 a whole task without a cloud call	PASS	a433bed3c0df9c33655c5c5f2b891970eea8db7f	2214	2027-01-01T19:42:07Z
+P2 a green pull request is merged by Forgejo	PASS	a433bed3c0df9c33655c5c5f2b891970eea8db7f	7	2027-01-01T19:42:41Z
+P2 a failing test stays open and status names the stage	FAIL	a433bed3c0df9c33655c5c5f2b891970eea8db7f	18	2027-01-01T19:42:59Z
+P2 a weakened workflow or profile is not merged	PASS	a433bed3c0df9c33655c5c5f2b891970eea8db7f	99	2027-01-01T19:44:38Z
+P2 the bot's push to main is refused	PASS	a433bed3c0df9c33655c5c5f2b891970eea8db7f	0	2027-01-01T19:44:38Z
+P2 no public address answers from inside a job	PASS	a433bed3c0df9c33655c5c5f2b891970eea8db7f	28	2027-01-01T19:45:06Z
+P2 a job reads no token and leaves nothing to the next	PASS	a433bed3c0df9c33655c5c5f2b891970eea8db7f	27	2027-01-01T19:45:33Z
+P3 the recorded no-op repair changes something	PASS	a433bed3c0df9c33655c5c5f2b891970eea8db7f	44	2027-01-01T19:46:17Z
