@@ -214,7 +214,7 @@ async def _new(conn, repo: str, pack: Pack, text: str, typed: Typed) -> list[str
         values, left = _row(pack, prompt, typed.engine, typed.model,
                             "waiting" if i >= first else "skipped")  # fmt: skip
         if typed.first and i == first:
-            values["reason"] = verdict.NAMED
+            values["reason"] = verdict.named(values["digest"])
         await _put(conn, row["pack_id"], i, values)
         said += [f"{pack.name}: {left}"] if left else []
     before = [r["number"] for r in await of_program(conn, row) if r["pack_id"] != row["pack_id"]]
@@ -308,7 +308,7 @@ async def _again(conn, row, pack: Pack, text: str, typed: Typed, seen=None,
     engine, model = _typed(row, pack, typed)
     want, changes = _follow(pack, now, out, first, _begins(old, place), engine, model)
     if first:
-        want[first]["reason"] = verdict.NAMED
+        want[first]["reason"] = verdict.named(want[first]["digest"])
     if red and first:  # it starts again, or is left out
         if seen is None or seen["tries"] != red["tries"]:
             raise Changed(f"prompt {red['number']} of {name} was changed at this moment")
@@ -350,8 +350,7 @@ async def _again(conn, row, pack: Pack, text: str, typed: Typed, seen=None,
         return [f"{name}: {line}" for line in said]
     after = next((at for at, values in want.items() if values["status"] == "waiting"), 0)
     held = until is not None and after > until
-    asked = after in (asks or {}) and want[after].get("reason") != verdict.NAMED and (
-        not want[after]["tries"])  # fmt: skip
+    asked = after in (asks or {}) and not verdict.settled(want[after])
     stays = bool(asked and status == "held" and (row["reason"] or "").startswith(
         held_for(want[after]["number"])))  # fmt: skip
     looked_at = [[(i.name, checklist.names_of(i.name, p)) for i in p.checklist]
@@ -389,6 +388,8 @@ def _follow(pack: Pack, now: dict[int, Any], out: int, first: int, begins: int, 
             state = "waiting" if at >= (first or begins) else "skipped"
         want[at], note = _row(pack, prompt, engine, model, state)
         want[at] |= {k: was[k] for k in PAST} if was else PAST
+        if was and want[at]["tries"] and state == "waiting" and was["digest"] != want[at]["digest"]:
+            want[at]["reason"] = verdict.NEW_TEXT
         said += _change(was, want[at])
         notes += [note] if note else []
     return want, [*said, *(notes if said else [])]
@@ -630,8 +631,8 @@ async def _stops(conn, repo: str, pack: Pack, asks: dict[int, str]) -> list[str]
     if not asks or row is None or row["status"] not in ("running", "waiting"):
         return []
     waiting = [p for p in await prompts_of(conn, row["pack_id"]) if p["status"] == "waiting"]
-    ahead = [p for p in waiting if p["position"] in asks and not p["tries"]
-             and p["reason"] != verdict.NAMED]  # fmt: skip
+    ahead = [p for p in waiting if p["position"] in asks and not verdict.settled(p)
+             and p["position"] <= (row["until"] or p["position"])]  # fmt: skip
     if not ahead:
         return []
     more = f" (and {len(ahead) - 1} more further on)" if len(ahead) > 1 else ""

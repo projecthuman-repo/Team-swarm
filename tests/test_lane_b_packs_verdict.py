@@ -35,8 +35,10 @@ def packs_of(*texts, repo=None, strict=False):
 
 def one(task, title="Boats", above="", here="swarm/tern", **more):
     """The verdict of a prompt in layout 4 with this task."""
-    text = (f"# Tern — Prompt Pack\n\n{above}## Prompt 1 — {title}\n\n**Context.** Boats. Deploy to staging comes "
-            f"later.\n\n**Your task.** {task}\n\n**Constraints.** Do not deploy to production.\n")
+    text = (
+        f"# Tern — Prompt Pack\n\n{above}## Prompt 1 — {title}\n\n**Context.** Boats. Deploy to staging comes "
+        f"later.\n\n**Your task.** {task}\n\n**Constraints.** Do not deploy to production.\n"
+    )
     packs = packs_of(text, **more)
     return verdict.of(packs[0], packs[0].prompts[0], packs, repository(), here)
 
@@ -182,7 +184,9 @@ def test_a_repository_is_made_by_a_person(task):
         "needs you: it creates a repository: make it, and register it (make add-repo)")  # fmt: skip
 
 
-@pytest.mark.parametrize("task", ["Create a new GitHub repository called `tern`.", "Run `gh repo create swarm/tern`."])
+@pytest.mark.parametrize(
+    "task", ["Create a new GitHub repository called `tern`.", "Run `gh repo create swarm/tern`."]
+)
 def test_a_repository_that_is_there_is_not_created(task):
     assert one(task).kind != "needs you"
 
@@ -208,11 +212,60 @@ def test_what_only_sounds_like_it_is_ready(task):
         assert one("Do it.", title=task.rstrip(".")).kind != "needs you"
 
 
+def sentences():
+    """What a reader with fresh eyes wrote to refute the lists above."""
+    with open(os.path.join(HERE, "fixtures", "packs", "needs.txt"), encoding="utf-8") as f:
+        for line in f:
+            who, _, task = line.rstrip("\n").partition(" | ")
+            yield pytest.param(who.strip(), task, id=task[:60])
+
+
+@pytest.mark.parametrize(("who", "task"), list(sentences()))
+def test_who_does_what_one_sentence_asks_for(who, task):
+    assert (one(task).kind == "needs you") == (who == "person")
+
+
+def whole():
+    with open(os.path.join(HERE, "fixtures", "packs", "verdict", "expected.txt"), encoding="utf-8") as f:
+        for line in f:
+            name, *who = line.split()
+            yield pytest.param(name, who, id=name)
+
+
+@pytest.mark.parametrize(("name", "who"), list(whole()))
+def test_who_does_each_prompt_of_a_pack(name, who):
+    """Sixteen packs in layouts 1 to 5, each prompt with what a person has said of it before."""
+    with open(os.path.join(HERE, "fixtures", "packs", "verdict", name), encoding="utf-8") as f:
+        packs = packs_of(f.read())
+    assert not packs[0].problems
+    said = [verdict.of(packs[0], p, packs, repository()) for p in packs[0].prompts]
+    assert ["person" if v.kind == "needs you" else "agent" for v in said] == who, [
+        f"{p.number} {p.title}: {v}" for p, v, w in zip(packs[0].prompts, said, who, strict=True)
+        if (v.kind == "needs you") != (w == "person")]  # fmt: skip
+
+
+def test_what_is_left_for_after_the_merge_is_a_note():
+    said = one("Write `a.py`. After the merge, run the smoke test against staging.")
+    assert str(said) == ("ready, with notes: something is left for after the merge, and a person does it: "
+                         "“run the smoke test against staging.”")  # fmt: skip
+
+
+def test_a_pack_in_another_language_is_not_judged_in_silence():
+    text = "# Möwe — Prompt Pack\n\n## Prompt 1 — Die Liste\n\nSchreibe die Liste der Boote und prüfe sie mit einem Test.\n"
+    packs = packs_of(text)
+    said = str(verdict.of(packs[0], packs[0].prompts[0], packs, repository()))
+    assert said == "ready, with notes: its text is not in English, and nobody has judged what it needs"
+
+
 def test_a_command_in_a_block_counts_when_it_is_to_be_run():
     fence = "`" * 3
-    run = one(f"Write the chart. Then run:\n\n{fence}bash\nhelm lint chart\nkubectl apply -f k8s/\n{fence}\n")
+    run = one(
+        f"Write the chart. Then run:\n\n{fence}bash\nhelm lint chart\nkubectl apply -f k8s/\n{fence}\n"
+    )
     assert str(run) == "needs you: it needs a live cluster: `kubectl apply -f k8s/`"
-    file = one(f"Write `deploy.sh` with this content:\n\n{fence}bash\nkubectl apply -f k8s/\n{fence}\n")
+    file = one(
+        f"Write `deploy.sh` with this content:\n\n{fence}bash\nkubectl apply -f k8s/\n{fence}\n"
+    )
     assert str(file) == "ready"
 
 
@@ -259,7 +312,9 @@ def test_the_repository_it_names(monkeypatch):
 def test_a_pack_that_makes_its_own_repository():
     fence = "`" * 3
     head = f"{fence}yaml\npack: 01\nrepo: new — created by this pack\n{fence}\n\n"
-    text = TWO.replace("**Repository:** `tern-site`\n\n", "").replace("## Prompt 1", head + "## Prompt 1")
+    text = TWO.replace("**Repository:** `tern-site`\n\n", "").replace(
+        "## Prompt 1", head + "## Prompt 1"
+    )
     packs = packs_of(text)
     kinds = [verdict.of(packs[0], p, packs, None) for p in packs[0].prompts]
     assert "it creates a repository" in str(kinds[0]) and kinds[1].kind == "ready"
@@ -294,7 +349,9 @@ def test_ready_with_notes_says_where(monkeypatch):
 def test_the_prompts_of_a_refused_pack_need_a_person():
     packs = packs_of(TWO + "\n## Prompt 2 — Again\n\n**Your task.** Write it.\n")
     if packs[0].problems:
-        assert {verdict.of(packs[0], p, packs, None).kind for p in packs[0].prompts} == {"needs you"}
+        assert {verdict.of(packs[0], p, packs, None).kind for p in packs[0].prompts} == {
+            "needs you"
+        }
 
 
 # --- what `make pack-check` prints -----------------------------------------------------------------
@@ -309,18 +366,30 @@ def run(*files, **env):
 
 def test_the_last_line_counts_the_three(tmp_path):
     pack = tmp_path / "a.md"
-    pack.write_text(TWO.replace("Write `a.py`.", "Deploy the page to Vercel.").replace("`b.py`", "`b.py`, as ADR-0404 says"))
+    pack.write_text(
+        TWO.replace("Write `a.py`.", "Deploy the page to Vercel.").replace(
+            "`b.py`", "`b.py`, as ADR-0404 says"
+        )
+    )
     code, lines = run(pack)
     assert code == 0  # it can be run, up to the first prompt that needs somebody
     at = next(i for i, x in enumerate(lines) if x.startswith("  1    The list"))
-    assert lines[at + 1] == "         needs you: it needs a cloud account: “Deploy the page to Vercel.”"
-    assert lines[-1] == "pack-check: 1 pack, 2 prompts, no problem: 0 ready, 1 ready with notes, 1 needs you"
+    assert (
+        lines[at + 1]
+        == "         needs you: it needs a cloud account: “Deploy the page to Vercel.”"
+    )
+    assert (
+        lines[-1]
+        == "pack-check: 1 pack, 2 prompts, no problem: 0 ready, 1 ready with notes, 1 needs you"
+    )
 
 
 def test_packs_in_this_programs_own_forms_keep_their_last_line():
     good = os.path.join(HERE, "fixtures", "packs", "plain.md")
     code, lines = run(good)
-    assert code == 0 and re.fullmatch(r"verdicts: \d+ ready, \d+ ready with notes, \d+ needs? you", lines[-2])
+    assert code == 0 and re.fullmatch(
+        r"verdicts: \d+ ready, \d+ ready with notes, \d+ needs? you", lines[-2]
+    )
     assert re.fullmatch(r"pack-check: 1 pack, \d+ prompts, no problem", lines[-1])
 
 
@@ -332,7 +401,10 @@ def test_a_directory_in_all_layouts_gives_one_line_a_pack_and_the_totals():
     counts = [0, 0, 0]
     prompts = 0
     for line in lines[:-1]:
-        m = re.fullmatch(r"(\S+\.md): (\d+) prompts?: (\d+) ready, (\d+) ready with notes, (\d+) needs? you.*", line)
+        m = re.fullmatch(
+            r"(\S+\.md): (\d+) prompts?: (\d+) ready, (\d+) ready with notes, (\d+) needs? you.*",
+            line,
+        )
         assert m, line
         text = open(m[1], encoding="utf-8").read()
         assert int(m[2]) == len(forms.read(m[1], text, strict=False).prompts)
@@ -356,8 +428,12 @@ def test_a_line_names_why_and_which(tmp_path):
     assert said[0] == ("2 prompts: 1 ready, 0 ready with notes, 1 needs you (1: it needs a cloud account: “Deploy "
                        "the page to Vercel.”)")  # fmt: skip
     assert said[1] == "2 prompts: 2 ready, 0 ready with notes, 0 need you"
-    assert said[2].endswith("(2: the repository it names, tern-site, is not registered (make add-repo))")
-    assert said[3].startswith("0 prompts, refused: ")
+    assert said[2].endswith(
+        "(2: the repository it names, tern-site, is not registered (make add-repo))"
+    )
+    assert said[3].startswith(
+        "0 prompts: 0 ready, 0 ready with notes, 0 need you (refused: 1 problem, "
+    )
 
 
 def test_the_packs_of_several_programs_in_one_directory():
@@ -368,3 +444,16 @@ def test_the_packs_of_several_programs_in_one_directory():
     packs = packs_of(pack("tern", 2), pack("gull", 1), pack("tern", 1), pack("gull", 2))
     assert not [p for pack in packs for p in pack.problems]
     assert [p.name for p in packs] == ["gull-01", "gull-02", "tern-01", "tern-02"]
+
+
+def test_what_a_person_does_between_two_prompts_is_said():
+    text = ("# Gull — build pack\n\n## Prompt 1 — A\n\nWrite `a.py`.\n\n## Manual step — rotate the keys\n\n"
+            "Rotate them.\n\n## Prompt 2 — B\n\nWrite `b.py`.\n\n## Prompt 3 — C\n\n**Repos:** gannet and "
+            "gannet-web\n\nWrite `c.py`.\n")  # fmt: skip
+    packs = packs_of(text)
+    said = [str(verdict.of(packs[0], p, packs, repository())) for p in packs[0].prompts]
+    assert said == [
+        "ready",
+        "ready, with notes: “Manual step — rotate the keys” stands before it, and a person does that",
+        "ready, with notes: it names several repositories (gannet, gannet-web), and runs in one",
+    ]

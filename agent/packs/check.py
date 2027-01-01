@@ -15,7 +15,7 @@ import sys
 from agent import repos
 from ingest.engine_route import LOCAL
 
-from . import asked, forms, known, layouts, program, verdict, verify
+from . import asked, forms, from_pdf, known, layouts, program, verdict, verify
 from .model import Pack, Prompt, id_key
 from .registry import Repository, unpacked
 
@@ -33,6 +33,12 @@ def read_all(files: list[tuple[str, bytes]], strict: bool = True) -> list[Pack]:
     """Every pack, in the program's order."""
     packs = []
     for path, data in files:
+        if from_pdf.is_pdf(data):
+            pack = Pack(path=path, form="")
+            pack.problem(0, "a PDF is never run as it is. This writes a Markdown pack beside it, "
+                            f"to be compared with it: make pack-import FILE={path}")  # fmt: skip
+            packs.append(pack)
+            continue
         try:
             packs.append(forms.read(path, data.decode(), strict))
         except UnicodeDecodeError:
@@ -144,7 +150,8 @@ def _in_a_line(pack: Pack, verdicts: list[verdict.Verdict]) -> str:
         first = min(pack.problems, key=lambda p: p.line)
         many = f"{len(pack.problems)} problem{'' if len(pack.problems) == 1 else 's'}"
         where = f"line {first.line}: " if first.line else ""
-        return f"{pack.path}: {count}, refused: {many}, {where}{first.message}"
+        return (f"{pack.path}: {count}: {verdict.counted(verdicts)} (refused: {many}, {where}"
+                f"{first.message})")  # fmt: skip
     why: dict[str, list[str]] = {}
     for prompt, said in zip(pack.prompts, verdicts, strict=True):
         if said.kind == verdict.PERSON:

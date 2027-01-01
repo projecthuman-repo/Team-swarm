@@ -1,0 +1,16 @@
+a_l4.md agent agent agent agent agent agent agent agent agent agent agent agent person person person person person
+b_l3.md agent agent agent agent agent agent agent agent agent agent agent agent person person person person person
+c_l1.md agent agent agent agent agent agent agent agent agent agent agent agent person person person person
+d_l5.md agent agent agent agent agent agent agent agent agent agent agent person person person person person
+e_l2.md agent agent agent agent agent agent agent agent agent agent agent person person person person person
+l1_bold.md agent agent agent agent agent person agent person agent
+l1_chapter.md agent agent person agent
+l1_headings.md agent agent person agent agent person
+l2_mixed.md agent person agent agent person agent person agent agent
+l2_phases.md agent agent person agent person agent person agent
+l3_caps.md agent person agent agent
+l3_prose.md agent person agent agent person
+l4_build.md agent agent person agent agent
+l4_objective.md agent agent person agent person
+l4_own.md agent agent person agent agent agent person person
+l5_compact.md agent person agent agent person agent person agent person

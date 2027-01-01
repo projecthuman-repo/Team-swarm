@@ -142,7 +142,8 @@ async def held(swarm, capsys):  # noqa: F811
     """-> the issue a person gets, when the first prompt is merged."""
     assert await swarm.pack(LIGHT, strict=False) == 0
     said = capsys.readouterr().out
-    assert f"p0: runs up to prompt P1.2, and is held before it: prompt P1.2 needs you: {WHY}" in said
+    held = f"and is held before it: prompt P1.2 needs you: {WHY}"
+    assert f"p0: runs up to prompt P1.2, {held}" in said
     await swarm.tick()
     await swarm.merges()
     assert await swarm.state("p0") == ("held", "merged waiting waiting")
@@ -183,12 +184,50 @@ async def test_a_person_gives_the_prompt_to_an_agent_all_the_same(swarm, capsys)
     assert not swarm.fake.open_issues("needs-human")
     # and once it has run, it is not asked again: red, it starts again as any other
     line = await swarm.out()
-    await swarm.conn.execute("UPDATE tasks SET status='failed', failure_reason='no' WHERE task_id=$1",
-                             line["task_id"])  # fmt: skip
+    failed = "UPDATE tasks SET status='failed', failure_reason='no' WHERE task_id=$1"
+    await swarm.conn.execute(failed, line["task_id"])
     await swarm.tick()
     await swarm.go_on("p0")
     await swarm.tick()
     assert await swarm.state("p0") == ("running", "merged released waiting")
+
+
+READY = LIGHT.replace("Deploy the service to the staging cluster.", "Write `boats/service.py`.")
+
+
+async def test_from_is_said_of_one_text_and_not_of_the_next(swarm, capsys):  # noqa: F811
+    """FROM= named a prompt an agent can do; the file changes before its turn."""
+    await swarm.pack(READY, strict=False, first="P1.2")
+    await swarm.pack(LIGHT, strict=False)
+    assert f"held before it: prompt P1.2 needs you: {WHY}" in capsys.readouterr().out
+    await swarm.tick()
+    assert await swarm.state("p0") == ("held", "skipped waiting waiting")
+    await swarm.pack(LIGHT, strict=False, first="P1.2")  # this one, he says
+    await swarm.tick()
+    assert await swarm.state("p0") == ("running", "skipped released waiting")
+
+
+async def test_a_red_prompt_with_another_text_is_asked_about(swarm):  # noqa: F811
+    await swarm.pack(READY, strict=False)
+    await swarm.tick()
+    await swarm.merges()
+    line = await swarm.out()
+    failed = "UPDATE tasks SET status='failed', failure_reason='no' WHERE task_id=$1"
+    await swarm.conn.execute(failed, line["task_id"])
+    await swarm.tick()
+    assert await swarm.state("p0") == ("red", "merged red waiting")
+    before = "## P1.2"
+    more = LIGHT.replace(before, f"## P1.1a — The rope\n\n**Your task.** Write `a.py`.\n\n{before}")
+    await swarm.pack(more, strict=False, first="P1.1a")
+    await swarm.tick()
+    await swarm.merges()
+    assert await swarm.state("p0") == ("held", "merged merged waiting waiting")
+
+
+async def test_what_comes_after_to_is_not_announced(swarm, capsys):  # noqa: F811
+    await swarm.pack(LIGHT, strict=False, last="P1.1")
+    said = capsys.readouterr().out
+    assert "held after prompt P1.1" in said and "needs you" not in said.split("p0: ", 1)[1]
 
 
 async def test_another_text_lets_it_go_on(swarm, capsys):  # noqa: F811
@@ -200,7 +239,8 @@ async def test_another_text_lets_it_go_on(swarm, capsys):  # noqa: F811
 
 
 async def test_the_first_prompt_may_need_a_person(swarm, capsys):  # noqa: F811
-    first = LIGHT.replace("Write `boats/repository.py`.", "Create a new GitHub repository for boats.")
+    work = "Create a new GitHub repository for boats."
+    first = LIGHT.replace("Write `boats/repository.py`.", work)
     await swarm.pack(first, strict=False)
     await swarm.tick()
     assert await swarm.state("p0") == ("held", "waiting waiting waiting")

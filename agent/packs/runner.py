@@ -251,9 +251,9 @@ async def step(conn, forge: Forge, pack_id: int, ask=None) -> str:
 
 
 def needs_you(pack: Pack, line, forge: Forge, repository: Repository | None = None) -> str:
-    """Why an agent cannot do the prompt in `line`. One that has run before, or that a person
-    named with FROM=, is not asked again."""
-    if line["tries"] or line["reason"] == verdict.NAMED:
+    """Why an agent cannot do the prompt in `line`. One that has run before with this text, or
+    that a person named with FROM=, is not asked again."""
+    if verdict.settled(line):
         return ""
     prompt = pack.prompts[line["position"] - 1]
     return "; ".join(verdict.person_for(pack, prompt, repository or forge.snapshot(), forge.repo))

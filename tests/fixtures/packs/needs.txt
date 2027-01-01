@@ -1,0 +1,116 @@
+person | Build the image and push it to GHCR.
+person | Build the image. Push it to GHCR.
+person | Tag `v1.0.0`, push the image to ECR and roll out the new version to production.
+person | Run `scripts/backfill.py` against the production database.
+person | Run scripts/backfill.py against production.
+person | Run the backfill against the production database.
+person | Deploy the app with `flyctl deploy`.
+person | Deploy the app using `vercel --prod`.
+person | Deploy the app to Vercel.
+person | Deploy the app.
+person | Deploy the API to Kubernetes.
+person | Deploy the API to our k8s cluster using Helm.
+person | Use `kubectl apply -f k8s/` to roll it out.
+person | Apply `k8s/api.yaml` to the cluster.
+person | Apply the manifests to the cluster.
+person | Use Terraform to create the VPC and the RDS instance, and apply it.
+person | Execute the Terraform plan and apply it to the AWS account.
+person | Create a new repository `tern-site` on GitHub.
+person | Create a GitHub repository named tern-site.
+person | Create the repo on GitHub and push the first commit.
+person | Create a new public repo `tern-site` under the `harbour` organisation.
+person | Create a new repository called tern-site.
+person | Set up a new repository for the mobile app.
+person | Test the app on a physical Android device.
+person | Connect the board by USB and run the self test.
+person | Buy the domain `tern.example`.
+person | Register the domain tern.example and point it to the server.
+person | Sign up for a Mapbox account and create an access token.
+person | Create a Slack app and install it into the workspace.
+person | Create a project in the Google Cloud Console.
+person | Obtain an API key from OpenWeather.
+person | Interview three harbour masters and write down what they need.
+person | Design the timetable screen in Figma.
+person | Create a Figma file with the four screens.
+person | Open Figma and draw the four screens.
+person | SSH into the production server and restart nginx.
+person | Verify in the browser on staging that the banner shows.
+person | Verify the deployment on staging.
+person | Add the DNS record `_acme` for tern.example at the registrar.
+person | Download the dataset from Kaggle and train the model.
+person | Enable GitHub Pages in the repository settings.
+person | Post the announcement on LinkedIn.
+person | Deploy the service to the staging cluster without downtime.
+person | Deploy the service to production with no downtime.
+person | Deploy to production, not to staging.
+person | Deploy the service to the staging cluster.
+person | Log in with `az login`.
+person | Log in with `az login` and create the resource group.
+person | Upload the firmware to the ESP32.
+person | Build the firmware and upload it to the ESP32.
+person | Push `latest` to Docker Hub.
+person | Push the image to Docker Hub.
+person | Deploy api.tern.example to production.
+agent  | Implement the CD stage: deploy to staging on merge, deploy to production on a tag.
+agent  | Push an event to the live feed when a boat leaves.
+agent  | Upload the file to the server in chunks.
+agent  | Send the form to the server and show its answer.
+agent  | Push the state to the server with a debounce of 300 ms.
+agent  | Move the validation to the server.
+agent  | Sync the offline queue to the server.
+agent  | Publish messages to the cluster bus through the `Bus` interface.
+agent  | Run the clustering on the clusters of the first pass.
+agent  | Configure the Sentry service in `app/sentry.py`.
+agent  | Create a Stripe customer service `billing/stripe.py`.
+agent  | Create Stripe users on sign-up through the `Billing` interface.
+agent  | Enable Supabase users to reset the password.
+agent  | Create IAM roles in Terraform for the two services.
+agent  | Create the S3 bucket in Terraform (`infra/s3.tf`).
+agent  | Create an S3 bucket resource in `infra/s3.tf`.
+agent  | Define the S3 bucket in `infra/s3.tf`.
+agent  | Provision the database server with an Ansible role in `ansible/`.
+agent  | Create a VPC with two subnets in `network.tf`.
+agent  | Connect to the Kubernetes cluster through the client class `Kube`, which the tests fake.
+agent  | Set up the load balancer in `nginx.conf`.
+agent  | Configure the load balancer in `nginx.conf` with two upstreams.
+agent  | Configure DNS records in `octodns/tern.yaml`.
+agent  | Check access on the server, not only in the browser.
+agent  | Validate the form on the server.
+agent  | Verify the token on the server.
+agent  | Run the job on the worker instances in order of age.
+agent  | Record the time in the production log format.
+agent  | Test the parser with production data in `tests/data/prod.json`.
+agent  | Test the importer against real data in `tests/data/`.
+agent  | Attach the device id to each event.
+agent  | Attach the image to the message.
+agent  | Attach an image to each post.
+agent  | Burn the timestamp into the image.
+agent  | Release the boat to the cloud layer of the map.
+agent  | Move the files into the host package.
+agent  | Move the environment settings into the environment module.
+agent  | Publish the package to the local registry in the test.
+agent  | Create a render service class.
+agent  | Create Render instances lazily.
+agent  | Create the Lambda functions in `functions/` with a shared logger.
+agent  | Manual override: let the harbour master set the tide by hand.
+agent  | Manual test cases are kept in `docs/manual.md`; add a script that lists them.
+agent  | Build the page with Sketch-like shadows.
+agent  | Build the site in Framer Motion and Tailwind.
+agent  | Start with v0 of the schema.
+agent  | Update the schema in v0 to v1.
+agent  | Create the endpoints in v0 of the API.
+agent  | Generate the client from v0 of the OpenAPI file.
+agent  | Export the scene from Blender files in `assets/` with a script.
+agent  | Call the production API client in a thread pool.
+agent  | Fetch the real service name from the configuration.
+agent  | Create an S3 bucket in the Terraform module `infra/maps`.
+agent  | Write Terraform. Create the S3 bucket and the IAM role there.
+agent  | Write the Terraform module `infra/maps`. Create a VPC with two subnets in it.
+agent  | Write a Terraform module that creates an S3 bucket.
+agent  | If a cluster is available, run the smoke test against the cluster.
+agent  | Run the smoke test against the cluster if one is available.
+agent  | Do not deploy. No cloud resources are created here.
+agent  | Nothing is deployed to production by this prompt.
+agent  | Write the code; the owner then deploys it to staging.
+agent  | Run the migration against the test database.
+agent  | Run the migration against the real database in the test container.
