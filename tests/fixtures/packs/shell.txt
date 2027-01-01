@@ -264,3 +264,39 @@ timeout 60 pytest tests/lock -q || { echo "red"; exit 1; }
 if ! pytest tests/lock -q; then echo red; exit 1; fi
 %% green
 if ! pytest tests/lock -q; then echo red; exit 1; fi
+%% red
+for d in lock crane; do pytest tests/$d -q && echo "$d ok"; done
+%% red
+for d in lock crane; do
+  pytest tests/$d -q && ruff check $d
+done
+%% red
+check() {
+  pytest "$1" -q && echo fine
+  ruff check "$1"
+}
+check tests/lock
+check tests/crane
+%% red
+function check { pytest tests/lock -q; ruff check lock; }
+if check; then echo good; fi
+%% red
+{ pytest tests/lock -q; ruff check lock; } && echo ok
+%% red
+(pytest tests/lock -q; ruff check lock) && echo ok
+%% note
+bash -c 'pytest tests/lock -q; ruff check lock'
+%% note
+bash <<'E'
+pytest tests/lock -q
+ruff check lock
+E
+%% note
+echo "$(pytest tests/lock -q | tail -1)" | grep -q passed
+%% green
+pytest tests/lock -q | grep -iE "failed|error"
+%% green
+grep -rn "print(" lock && exit 1
+pytest tests/lock -q
+%% green
+for d in lock; do cd tests/$d && pytest -q && cd - ; done

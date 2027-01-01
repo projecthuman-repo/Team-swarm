@@ -410,6 +410,10 @@ _PROSE = {
 }  # fmt: skip
 
 
+_WITH_RUN = {"npm", "pnpm", "yarn", "bun", "deno", "uv", "poetry", "pdm", "hatch", "pipenv", "rye",
+             "go", "cargo", "docker", "podman", "pre-commit", "dotnet"}  # fmt: skip
+
+
 def typed(text: str) -> bool:
     """Whether a line without back ticks is what a person types, and no sentence that begins
     with the name of a program: `go vet ./...`, and not "go to the quay and count"."""
@@ -424,10 +428,9 @@ def typed(text: str) -> bool:
     argv = next((s.argv for s in found[0].steps if s.argv), [])
     if len(argv) < 2:
         return bool(argv) and bool(found[0].steps[0].sets)
-    if any(t.text.lower() in _PROSE for t in words[1:]) and not (
-            program(argv[0]) in ("npm", "pnpm", "yarn", "uv", "poetry", "bun", "go", "cargo")
-            and argv[1] == "run"
-            and not any(a.lower() in _PROSE for a in argv[2:])):  # fmt: skip
+    ours = [s.words[len(s.sets) + 1] for s in found[0].steps if s.argv[1:2] == ["run"]
+            and len(s.words) > len(s.sets) + 1 and program(s.argv[0]) in _WITH_RUN]  # fmt: skip
+    if any(t.text.lower() in _PROSE and t not in ours for t in words[1:]):
         return False
     marked = any(re.search(r"^-|[/.=:*]|^\d+$", a) for a in argv[1:])
     return marked or len(argv) <= 3
@@ -435,10 +438,126 @@ def typed(text: str) -> bool:
 
 # --- what hides that something failed --------------------------------------------------------
 
+# what these find is no reason to end a loop, a group or a function
+_QUIET = {
+    "true", ":", "echo", "printf", "cat", "date", "touch", "sleep", "wait", "ls", "exit", "return",
+    "shift", "local", "declare", "typeset", "readonly", "export", "set", "unset", "trap", "source",
+    ".", "alias", "shopt", "read", "let", "eval", "mkdir", "rm", "cp", "mv", "ln", "chmod", "pushd",
+    "popd", "kill", "grep", "rg", "find", "wc", "head", "tail", "tee", "sort", "uniq", "cut", "tr",
+    "awk", "sed", "jq", "yq", "stat", "du", "sha256sum", "basename", "dirname", "seq", "which",
+    "type", "command", "tree",
+}  # fmt: skip
+
+
+def every_one_counts(text: str) -> str:
+    """A loop, a group or a function in which each check that fails ends it with 1: `set -e`
+    looks away where a command stands before `&&`, or in what does."""
+    places = [at for at in _ends(tokens(text)) if at >= 0]
+    for at in sorted(set(places), reverse=True):
+        text = f"{text[:at]} || exit 1{text[at:]}"
+    return text
+
+
+def _ends(words: list[Token]) -> Iterator[int]:
+    """Behind which word of a text a failure has to end it."""
+    opened: list[str] = []  # what is open: for, if, (, {, function
+    lists: list[list[Token | str]] = [[]]  # of each of them the list of commands it is at
+    ready = True
+    for n, token in enumerate(words):
+        name = token.text
+        ends = token.kind == "end" or token.kind == "op" and name in (";", ";;", ";&", ";;&")
+        if token.kind == "end" and lists[-1] and _joined(lists[-1][-1]):
+            continue
+        after = next((t for t in words[n + 1 :] if t.kind != "end"), None)
+        if token.kind == "end" and after and after.kind == "op" and after.text in _JOINS:
+            continue
+        closes = ready and token.kind == "word" and name in _CLOSES or name == ")" and (
+            token.kind == "op" and opened[-1:] in (["("], ["(("]))  # fmt: skip
+        goes_on = ready and token.kind == "word" and name in ("then", "do", "else", "elif")
+        if ends or closes or goes_on:
+            if len(lists) > 1:
+                yield _end_of(lists[-1], opened)
+            lists[-1] = []
+            ready = True
+            if closes and opened:
+                whole = "(" if opened.pop() == "(" else "{"
+                lists.pop()
+                lists[-1].append(whole)
+                ready = False
+            elif goes_on:
+                opened[-1] = {"elif": "if", "else": "then"}.get(name, name)
+            continue
+        if token.kind == "op" and name == "(" and (opened[-1:] == ["(("] or after is not None and (
+                after.text == "(" and after.start == token.stop)):  # (( n == 2 ))
+            opened.append("((")
+            lists.append([])
+            continue
+        if token.kind == "op" and name == "(":
+            if after is not None and after.text == ")":  # check() {
+                opened.append("function")
+                lists.append([])
+            else:
+                opened.append("(")
+                lists.append([])
+            ready = True
+            continue
+        if token.kind == "op" and name == ")" and opened and opened[-1] == "function":
+            opened.pop()
+            lists.pop()
+            lists[-1] = ["function"]
+            ready = True
+            continue
+        if ready and token.kind == "word" and name in _OPENS:
+            if name == "{" and lists[-1] == ["function"]:
+                name, lists[-1] = "function", []
+            opened.append(name)
+            lists.append([])
+            ready = name in ("if", "while", "until", "{", "function")
+            continue
+        if ready and name == "function":  # function check {
+            lists[-1] = ["function"]
+            continue
+        if lists[-1] == ["function"] and token.kind == "word":
+            continue
+        lists[-1].append(token)
+        ready = token.kind == "op" and name not in _REDIRECTS or ready and (
+            name in _GOES_ON or bool(_ASSIGNS.match(name)))  # fmt: skip
+
+
+def _joined(token: Token | str) -> bool:
+    return isinstance(token, Token) and token.kind == "op" and token.text in _JOINS
+
+
+def _end_of(said: list[Token | str], opened: list[str]) -> int:
+    """Behind the last word of a list of commands, when it is one whose failure counts; else -1."""
+    last = next((t for t in reversed(said) if isinstance(t, Token)), None)
+    if last is None or not opened or opened[-1] in (
+            "if", "while", "until", "case", "for", "select", "(("):  # fmt: skip
+        return -1  # what is asked, and no work
+    if any(isinstance(t, Token) and t.kind == "op" and t.text in ("||", "&") for t in said):
+        return -1
+    counts = "(" in said
+    first = True
+    for token in said:
+        if not isinstance(token, Token):
+            first = False
+        elif token.kind == "op":
+            first = token.text not in _REDIRECTS
+        elif first and token.text == "!":
+            counts = counts or "function" not in opened
+        elif first and not _ASSIGNS.match(token.text):
+            name, first = program(token.value), False
+            if name in ("break", "continue"):  # pytest && break: it tries again
+                return -1
+            asks = name in ("test", "[", "[[", "diff", "cmp", "cd")
+            counts = counts or name not in _QUIET and (not asks or "function" not in opened)
+    return last.stop if counts else -1
+
+
 _HARMLESS = {"true", ":", "echo", "printf", "cat", "date", "touch", "sleep", "wait", "ls"}
 
 
-def _fails(step: Step) -> bool:
+def fails(step: Step) -> bool:
     """Whether a step is there to end badly: `exit 1`, `false`, `exit $?`."""
     name = program(step.argv[0])
     return name == "false" or name in ("exit", "return") and step.argv[1:] != ["0"]
@@ -452,33 +571,41 @@ def hides(text: str, deep: int = 0) -> bool:
 
 def _hides(one: Statement, deep: int) -> bool:
     steps = [step for step in one.steps if step.argv and step.written]
-    fails = any(map(_fails, steps))
+    says_no = any(map(fails, steps))
     for i, step in enumerate(steps):
+        # echo "$(pytest | tail -1)": how it ended is lost
+        if program(step.argv[0]) not in ("test", "[", "[[") and any(
+                s.argv and program(s.argv[0]) in _CHECKS for word in step.words
+                for inner in word.inner for s in _steps(tokens(inner), False, 2)):  # fmt: skip
+            return True
         if i and (step.before == "||" or steps[i - 1].after == "||"):  # … || echo no
             other = steps[i:] if step.before in ("{", "(") else [step]
             harmless = all(program(s.argv[0]) in _HARMLESS | {"exit", "return"} for s in other)
-            if harmless and not any(map(_fails, other)):
+            if harmless and not any(map(fails, other)):
                 return True
         name = program(step.argv[0])
         asked = step.under in ("if", "elif", "while")
         # ! pytest: green when it finds something
-        if step.before == "!" and name in _CHECKS and not (asked and fails):
+        if step.before == "!" and name in _CHECKS and not (asked and says_no):
             return True
-        if asked and not fails and name not in _CONDITIONS:
+        if asked and not says_no and name not in _CONDITIONS:
             return True
         if name in ("bash", "sh", "zsh") and deep < 3:
             flags = [a for a in step.argv[1:] if a[:1] == "-"]
             strict = any("e" in f for f in flags if f[1:2] != "-")
             if step.before in ("|", "|&") and not strict:
                 return True
+            if step.fed and "<<" in one.text and not strict:
+                inner = one.text.split("\n")[1:-1]
+                if sum(bool(line.strip()) for line in inner) > 1:
+                    return True
             at = next((n for n, a in enumerate(step.argv) if re.fullmatch(r"-\w*c", a)), 0)
             if at and len(step.argv) > at + 1:
                 inner = step.argv[at + 1]
                 parts = statements(inner, semicolons=True)
-                last = [s for s in parts[-1].steps if s.argv] if parts else []
-                if hides(inner, deep + 1) or not strict and len(parts) > 1 and last and all(
-                        program(s.argv[0]) in _HARMLESS or s.argv == ["exit", "0"]
-                        for s in last):  # fmt: skip
+                work = [s for part in parts[:-1] for s in part.steps
+                        if s.argv and program(s.argv[0]) not in _QUIET | {"cd"}]  # fmt: skip
+                if hides(inner, deep + 1) or not strict and work:
                     return True
     return False
 

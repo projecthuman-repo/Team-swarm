@@ -303,6 +303,11 @@ def _in_this_image(text: str, found: list[shell.Statement], repository: Reposito
                 return Judged(Named("", 0), lacks=lacks, why=why)
     for start, stop in sorted(set(cuts), reverse=True):
         text = text[:start] + text[stop:]
+    # what fails is shown, and nothing is found when nothing fails
+    m = re.search(r"\b(?:pytest|ruff|mypy)\b[^|\n]*(\|\s*grep(?:\s+-[a-zA-Z]+)*\s+"
+                  r"('[^']*'|\"[^\"]*\"|\S+)\s*)$", text)  # fmt: skip
+    if m and re.search(r"fail|error|warn", m[2], re.I) and not re.search(r"\s-\w*[qvc]", m[1]):
+        text = text[: m.start(1)].rstrip()
     # `| head` ends before the program does, and then it is red for that
     return re.sub(r"\s*\|\s*head(?:\s+-(?:n\s*)?\d+)?\s*$", "", text)
 
@@ -374,9 +379,17 @@ def _alone(run: str) -> str:
     stays theirs, and each of them has to end well."""
     if _plain(run):
         return run
-    parts = [_shown(one) for one in shell.statements(run, semicolons=True)]
-    if len(parts) > 1:
-        run = "\n[ $? -eq 0 ]\n".join(parts)
+    parts = [shell.every_one_counts(_shown(one)) for one in shell.statements(run, semicolons=True)]
+    run = ""
+    asked = -1  # up to where a status is not ours to judge: cmd --bad; test $? -eq 2
+    for i, part in enumerate(parts):
+        if i > asked and (asked := _asks_for(parts, i)) > i:
+            run += "set +e\n"
+        run += part
+        if i == asked:
+            run += "\n[ $? -eq 0 ] || exit 1\nset -e\n" if i + 1 < len(parts) else ""
+        elif i + 1 < len(parts):
+            run += "\n" if i < asked else "\n[ $? -eq 0 ]\n"
     # with -q it ends as soon as it has found it, and what writes to it is ended by that
     run = re.sub(r"\|\s*(grep|rg)\s+-(\w*)q(\w*)(?=\s)", lambda m: f"| {m[1]} >/dev/null"
                  + (f" -{m[2]}{m[3]}" if m[2] or m[3] else ""), run)  # fmt: skip
@@ -385,9 +398,25 @@ def _alone(run: str) -> str:
     return f"({' ' if run[:1] == '(' else ''}{run}\n)"  # (( is arithmetic
 
 
+def _asks_for(parts: list[str], i: int) -> int:
+    """Which command asks how command `i` has ended, by itself or by what was kept of it."""
+    after = parts[i + 1 :]
+    kept = re.fullmatch(r"\s*(\w+)=\$\{?\?\}?\s*", after[0]) if after else None
+    for n, part in enumerate(after):
+        name = r"\?" if n == 0 else kept[1] if kept else r"\b\B"
+        asks = rf"\s*(?:if\s+)?(?:test|\[\[?|\(\()\s[^;\n]*\$\{{?{name}(?!\w)"
+        if re.match(asks, part):
+            return i + 1 + n
+    return i
+
+
 def _shown(one: shell.Statement) -> str:
-    """A command between others that only shows something ends as it likes: `grep -rn TODO .`"""
+    """A command between others that only shows something ends as it likes: `grep -rn TODO .`,
+    and `grep print src && exit 1` is well when nothing is found."""
     steps = [step for step in one.steps if step.argv]
+    if len(steps) > 1 and steps[-1].before == "&&" and shell.fails(steps[-1]) and (
+            not any(step.before == "||" or step.under for step in steps)):  # fmt: skip
+        return f"{one.text} || :"
     said = [_said(step) for step in steps]
     shows = steps and one.whole and not any(step.redirects or step.sets for step in steps) and all(
         _SHOWS.search(s) and s.split(" ")[0] not in _SETS for s in said)  # fmt: skip

@@ -15,11 +15,21 @@ from test_lane_b_check import LOOP, ROOT, Tree
 EVIDENCE = ("B8 tests", "B9 tests", "B10 tests", "B11 tests",
             "B11 three prompts of an older pack merge in order", "B12 tests", "B13 tests")  # fmt: skip
 WRITTEN = "tests/fixtures/packs/written"
-SAMPLES = ("tests/test_lane_b_packs_real.py", f"{WRITTEN}/phases.md", f"{WRITTEN}/compact.md",
+SAMPLES = ("tests/test_lane_b_packs_real.py",
+           f"{WRITTEN}/phases.md", f"{WRITTEN}/compact.md",
            f"{WRITTEN}/fenced-capitals.md", "tests/fixtures/packs/verdict/expected.txt",
            f"{LOOP}/proofs/older-4.md")  # fmt: skip
 SAYS = "STRICT=1\nneeds you\nready, with notes\nmake pack-import\n"
 LAYOUTS = ("1 chained", "2 phases", "3 fenced", "4 bold leads", "5 compact", "6 PDF")
+
+
+def recorded(tree):
+    """Every check has passed on the code that is there now."""
+    code = tree.commit()
+    with open(tree.dir / LOOP / "evidence.tsv") as f:
+        before = [line.split("\t")[0] for line in f if not line.startswith("#")]
+    for name in dict.fromkeys((*before, *EVIDENCE)):
+        tree.record(name, "PASS", code)
 
 
 @pytest.fixture
@@ -33,11 +43,7 @@ def tree(tmp_path):
     with open(tree.dir / "docs/PACKS.md", "a") as f:
         f.write(SAYS)
     tree.write("conventions/packs.md", SAYS + "".join(f"| {name} | x |\n" for name in LAYOUTS))
-    tree.code = tree.commit()
-    with open(tree.dir / LOOP / "evidence.tsv") as f:
-        before = [line.split("\t")[0] for line in f if not line.startswith("#")]
-    for name in (*before, *EVIDENCE):
-        tree.record(name, "PASS", tree.code)
+    recorded(tree)
     tree.write(f"{LOOP}/HANDOFF.md", "LANE-B: READY\nsecond round\n")
     tree.commit()
     return tree
@@ -87,6 +93,8 @@ def test_every_artifact_of_the_second_round_is_asked_for(tree, row, name, old, n
     with open(tree.dir / name) as f:
         text = f.read()
     tree.write(name, text.replace(old, new, 1))
+    recorded(tree)
+    tree.write(f"{LOOP}/HANDOFF.md", "LANE-B: OPEN 1\nsecond round\n")
     tree.commit()
     only_open(tree, row, why)
 
