@@ -87,7 +87,8 @@ _FORBIDDEN = re.compile(
     r"(?:run|executed|used|called|typed|started|touched|part\s+of|needed|required|in\s+scope)\b|"
     r"is\s+(?:forbidden|off[ -]limits|out\s+of\s+scope|optional)\b|"
     rf"(?:do\s+not|don[’']?t|never)\s+{_RUNS}\b)|"
-    r"^\W*(?:never|no|not\s+(?:in|for|part\s+of)\b[^|]*|optional|forbidden|do\s+not)\W*(?:\||$)",
+    r"^\W*(?:never|no|not\s+(?:in|for|part\s+of)\b[^|]*|optional|forbidden|do\s+not)\W*(?:\||$)|"
+    r"\b(?:leave|skip|omit)\s+(?:it|that|this|them|those)(?:\s+(?:out|alone|away|for\s+now))?\b",
     re.I)  # fmt: skip
 _EXAMPLE = re.compile(r"\b(?:for\s+(?:example|instance)|e\.\s?g\.|such\s+as|(?:a|any)\s+call\s+"
                       r"(?:like|of)),?\W*$", re.I)  # fmt: skip
@@ -95,16 +96,37 @@ _BY_HAND = re.compile(
     r"\bby\s+hand\b|\bmanual(?:ly)?\b|\bafter\s+(?:the\s+|this\s+)?(?:\w+\s+)?(?:merge|release|"
     r"deploy(?:ment)?|pr\s+is\s+merged)\b|\bonce\s+(?:it\s+is\s+)?(?:merged|deployed|released)\b|"
     r"\bon\s+(?:your|the\s+owner[’']s)\s+(?:own\s+)?(?:machine|laptop|computer)\b|"
-    r"\b(?:i|a\s+person|a\s+human|the\s+owner|the\s+operator)\s+(?:will\s+)?(?:runs?|does|do)\b|"
-    r"\b(?:owner|operator|human)s?\s+only\b", re.I)  # fmt: skip
+    r"\b(?:i|a\s+person|a\s+human|the\s+owner|the\s+operator)(?:\s+will|[’']ll)?\s+(?:runs?|does|do|"
+    r"check|try|look)\b|\b(?:owner|operator|human)s?\s+only\b|\bnot\s+by\s+you\b|"
+    r"\b(?:leave|leaves|left|goes?|that\s+is|up)\b[^.;]{0,40}\bto\s+(?:me|us|the\s+(?:owner|operator|team)|"
+    r"a\s+(?:person|human))\b|\bfor\s+(?:me|us|[A-Z]\w+|the\s+\w+|a\s+(?:person|human))\s+to\s+(?:run|do|"
+    r"check|try|look)\b|^\W*(?:owner|operator|me|human|person)\s*:", re.I)  # fmt: skip
 _NOT_BY_HAND = re.compile(r"\b(?:no|not|nothing|never|without|instead\s+of)\b[^.;]*$", re.I)
 _MEANT_TO_FAIL = re.compile(
     r"^[^.;]{0,40}?\b(?:(?:must|should|has\s+to|needs\s+to|will|is\s+expected\s+to)"
     r"\s+(?:still\s+)?(?:fail|error|be\s+(?:red|refused|rejected)|exit\s+(?:with\s+)?(?:an?\s+)?"
+    r"(?:exit\s+)?"
     r"(?:code\s+|status\s+)?(?:[1-9]|non-?zero)|return\s+(?:an?\s+)?(?:[1-9]|non-?zero|error))|"
     r"fails?\b(?!\s+(?:if|when|on|unless|the)\b)|is\s+(?:refused|rejected|red)\b|"
+    r"(?:gives|yields|has|shows|leaves|with)\s+(?:an?\s+)?(?:exit\s+)?(?:code|status)\s+(?:of\s+)?(?:[1-9]\d*|"
+    r"non-?zero)\b|"
     r"(?:exits|ends|returns)\s+(?:with\s+)?(?:an?\s+)?(?:code\s+|status\s+|exit\s+code\s+)?(?:[1-9]\d*\b|"
     r"non-?zero|error))", re.I)  # fmt: skip
+# "Leave `x` to me", "Owner: `x`"
+_LEFT = re.compile(r"\b(?:leave|left)\s*$", re.I)
+_TO_ME = re.compile(r"^\s*(?:to|for)\s+(?:me|us|the\s+\w+|a\s+(?:person|human)|[A-Z]\w+)\b")
+_MINE = re.compile(r"(?:^|[|*_-])\W*(?:owner|operator|me|human|person)\s*:\W*$", re.I)
+# "The night job runs `x` at two": what something else does
+_ANOTHER = re.compile(
+    r"\b(?:jobs?|cron|services?|timers?|workflows?|hooks?|robots?|schedulers?|daemons?|containers?|"
+    r"images?|servers?|workers?|deploy\w*|releases?|entry\s?points?|units?)\s+"
+    r"(?:(?:then|also|still|already|now)\s+)?(?:runs?|calls?|starts?|executes?|uses?|is|are)\s+$",
+    re.I)  # fmt: skip
+# what makes of a command in a later paragraph one that is to be run
+_ORDERS = re.compile(
+    r"\b(?:re-?run|run|execute|check|verify|prove|try|call|type|use|must|should|has\s+to|have\s+to|"
+    r"pass|passes|green|clean|succeeds?|exits?|ends?|works?|prints?|reports?|finds?|shows?|returns?|"
+    r"gives?)\b", re.I)  # fmt: skip
 MANY = 20  # lines that set something: then all of it runs as one
 PERSON = "the text leaves it to a person"
 FAILS = "it is meant to fail, and a person has to look at how"
@@ -133,7 +155,9 @@ def _behind(said: str) -> str | None:
     if m := _FORBIDDEN.search(said):
         return OPTIONAL if re.search(r"optional", m[0], re.I) else None
     m = _MEANT_TO_FAIL.search(said)
-    if m and not re.search(r"\b(?:no|not|never|without)\b|n[’']t\b", m[0]):
+    then = m and re.search(r"\b(?:and|then|but)\b.*\b(?:pass|passes|green|succeeds?|clean)\b",
+                           said[m.end() :])  # fmt: skip
+    if m and not then and not re.search(r"\b(?:no|not|never|without)\b|n[’']t\b", m[0]):
         return FAILS
     return _hand(re.split(r",|\band\b", said)[0])
 
@@ -153,6 +177,7 @@ def commands(part: Part, verifies: bool) -> Iterable[tuple[Named, str]]:
     # what stands above a line and means it: (how deep it stands, its last sentence)
     above: list[tuple[int, str]] = [(-2 if part.by == "heading" else -1, f"{part.name}:")]
     goes_on = ""  # the paragraph or item that a line goes on with
+    paragraphs = 0
     for lang, lines in _blocks(part.lines):
         if lang is not None:
             told = _all_say(*(_above(said) for _, said in above))
@@ -168,13 +193,15 @@ def commands(part: Part, verifies: bool) -> Iterable[tuple[Named, str]]:
             continue
         item = ITEM.match(line.text)
         deep = len(line.text) - len(line.text.lstrip()) if item or line.text[:2] == "  " else -1
+        paragraphs += not goes_on and not item
+        later = paragraphs > 1 and part.by != "heading" and not item and text[0] != "|"
         if not goes_on or item:
             above = [(d, said) for d, said in above if d < deep or d < 0 and item or d == -2]
             goes_on = ""
         told = _all_say(*(_above(said) for _, said in above))
         whole = f"{goes_on} {text}".strip()[-600:]
         if told is not None:
-            for command, its in _in_a_line(text, goes_on, line.at, verifies):
+            for command, its in _in_a_line(text, goes_on, line.at, verifies, later):
                 yield command, told or its
         goes_on = whole
         last = re.split(r"(?<=[.!?])\s+", whole)[-1]
@@ -183,8 +210,10 @@ def commands(part: Part, verifies: bool) -> Iterable[tuple[Named, str]]:
             above.append((deep, last))
 
 
-def _in_a_line(text: str, goes_on: str, at: int, verifies: bool) -> Iterable[tuple[Named, str]]:
-    """The commands of one line; `goes_on`: what its sentence began with in the lines above."""
+def _in_a_line(text: str, goes_on: str, at: int, verifies: bool,
+               later: bool = False) -> Iterable[tuple[Named, str]]:  # fmt: skip
+    """The commands of one line; `goes_on`: what its sentence began with in the lines above.
+    `later`: in a paragraph below the one that a lead begins, which may speak of other things."""
     spans = list(CODE.finditer(text))
     row = text[:1] == "|"
     for n, m in enumerate(spans):
@@ -194,6 +223,11 @@ def _in_a_line(text: str, goes_on: str, at: int, verifies: bool) -> Iterable[tup
         said = f"{goes_on[-400:]} {text[max(m.start() - 400, 0) : m.start()]}"
         said = re.split(r"(?<=[.;!?])\s|\s\|\s", said)[-1]
         behind = re.split(r"[.;!?](?:\s|$)", text[m.end() : m.end() + 400])[0]
+        if _ANOTHER.search(said) or later and not _ORDERS.search(f"{said}{behind}"):
+            continue
+        if _LEFT.search(said) and _TO_ME.match(behind) or _MINE.search(said):
+            yield Named(name, at), PERSON
+            continue
         if row:  # any of its cells
             told = _all_say(_before(said), *(_behind(c) for c in behind.split("|") if c.strip()))
         else:

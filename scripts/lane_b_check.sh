@@ -188,7 +188,7 @@ if second_round; then
     done
   done
   for word in '1 chained' '2 phases' '3 fenced' '4 bold leads' '5 compact' '6 PDF'; do
-    says conventions/packs.md "^| $word" || todo "conventions/packs.md does not describe the layout: $word"
+    says conventions/packs.md "^\\| $word" || todo "conventions/packs.md does not describe the layout: $word"
   done
   [ "$(sed -n 2p "$HANDOFF" 2>/dev/null)" = "second round" ] || todo "the second line of $HANDOFF is not: second round"
 fi
