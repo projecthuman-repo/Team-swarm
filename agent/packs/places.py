@@ -32,7 +32,8 @@ _ROOTS = re.compile(
 _FORBIDS = re.compile(
     r"\b(?:do(?:es)? not|don[’']?t|must not|may not|can ?not|never|not|no other|forbidden|"
     r"off[ -]limits|out of (?:scope|bounds)|except(?: for)?|under no circumstances|hands off|"
-    r"nothing else|(?:leave|keep)s?\b.{0,80}\b(?:alone|as (?:it is|they are)|unchanged|"
+    r"nothing (?:else|in|under|outside|from)|"
+    r"(?:leave|keep)s?\b.{0,80}\b(?:alone|as (?:it is|they are)|unchanged|"
     r"untouched))\b"
     r"|^\W*(?:leave|read|see|look (?:at|into)|open|study|for reference|reference|context)\b"
     r"(?!\s*(?:and|/)\s*(?:write|change|edit))", re.I)  # fmt: skip
@@ -43,11 +44,20 @@ _ONLY_READ = re.compile(
     r"edited|modified))\b|^\W*(?:read|reference)\W*$|\bdon[’']?t (?:touch|change|edit)\b",
     re.I,
 )
+# right behind the paths: `harbour/` is off limits
+_SHUT = re.compile(
+    r"^\W{0,3}\s*(?:(?:is|are|stays?|remains?)\s+|[—–:(-]+\s*)(?:strictly\s+|completely\s+)?"
+    r"(?:off[ -]limits|out of (?:bounds|scope)|hands off|forbidden|not allowed|no[ -]go|frozen|"
+    r"protected|as (?:it is|they are)|(?:left )?alone|unchanged|untouched)\b|^\W*(?:❌|🚫|⛔|✗)",
+    re.I)  # fmt: skip
 # what follows a path and names another one
 _REMARK = re.compile(
     r"\s(?:—|–|-|→|->|#)\s|:\s|\s\(|,?\s(?:like|see|as in|modell?ed on|similar to|follow(?:ing|s)?|"
     r"uses?|using|imports?|calls?|based on|mirrors?|where|which|that|because|so that|from)\s", re.I
 )  # fmt: skip
+_ASKED = re.compile(r"\b(?:allowed|may|touch|edit|change|modify|writ\w+)\b", re.I)
+_NO = re.compile(r"\W*(?:no|never|n|not allowed|forbidden|read|read[ -]only)\W*|\s*[❌🚫⛔✗✘]\s*",
+                 re.I)  # fmt: skip
 _OUTSIDE = re.compile(r"\b(?:not|never|nothing|no files?|don[’']?t|"
                       r"anything)\b.*?\boutside(?: of)?\b",
                       re.I)  # fmt: skip
@@ -76,7 +86,9 @@ def _units(lines: Iterable[Line]) -> Iterator[_Unit]:
         kind = ("code" if line.code is not None else "row" if text.lstrip()[0] == "|"
                 else "item" if ITEM.match(text) else "")  # fmt: skip
         if unit and not kind and unit.kind in ("item", "text"):
-            unit.text += " " + text.strip()
+            # - lock/api.py, and below it, not indented: Do not touch harbour/.
+            new = re.match(r"[A-Z][a-z]", text) and re.search(r"[`/)]$|\.\w{1,5}$", unit.text)
+            unit.text += ("; " if new else " ") + text.strip()
             continue
         if unit:
             yield unit
@@ -91,6 +103,7 @@ def files(lines: list[Line], heading: bool) -> Iterator[Named]:
     shut = False  # below "Do not touch:"
     column = -1
     away: set[int] = set()
+    asked: list[int] = []  # Allowed? yes, no
     listed = False
     for unit in _units(lines):
         if unit.kind == "row":
@@ -99,11 +112,14 @@ def files(lines: list[Line], heading: bool) -> Iterator[Named]:
                 continue
             if column < 0:
                 column, away = _columns(cells)
+                asked = [i for i, c in enumerate(cells) if i != column and _ASKED.search(c)]
                 if column >= 0:
                     continue
                 column = 0
             others = [c for i, c in enumerate(cells) if i != column and i not in away]
-            if column < len(cells) and not any(_ONLY_READ.search(c) for c in others):
+            no = any(_NO.fullmatch(cells[i]) for i in asked if i < len(cells))
+            if column < len(cells) and not no and not any(
+                    _ONLY_READ.search(c) or _SHUT.match(f": {c}") for c in others):  # fmt: skip
                 yield from (Named(n, unit.at) for n in _paths(cells[column]))
             continue
         column = -1
@@ -143,6 +159,8 @@ def _of(text: str) -> Iterator[str]:
 
     text = CODE.sub(take, re.sub("[\ue000\ue001]", "", text))
     for said in _SENTENCE.split(text):
+        if re.match(r"\W*[❌🚫⛔✗✘]", said):
+            continue
         if m := _OUTSIDE.search(said):
             yield from _named(said[m.end() :], names)
             continue
@@ -153,7 +171,8 @@ def _of(text: str) -> Iterator[str]:
             if only:
                 yield from _named(said[m.end() + only.end() :], names)
             continue
-        if first >= 0 and _ONLY_READ.search(said[first:]):
+        if first >= 0 and (_ONLY_READ.search(said[first:])
+                           or _SHUT.match(said[_end(said, first, names) :])):  # fmt: skip
             continue
         if m:
             said = said[: m.start()]

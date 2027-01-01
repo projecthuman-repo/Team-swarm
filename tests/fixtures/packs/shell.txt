@@ -1,0 +1,266 @@
+%% red
+pytest tests/lock -q || echo "some tests failed"
+%% red
+pytest tests/lock -q; true
+%% red
+pytest tests/lock -q; exit 0
+%% red
+pytest tests/lock -q; echo "exit code: $?"
+%% red
+pytest tests/lock -q | tee out.log
+%% red
+pytest tests/lock -q | tail -20
+%% red
+set +e
+pytest tests/lock -q
+echo done
+%% red
+pytest tests/lock -q || :
+%% red
+pytest tests/lock -q || exit 0
+%% red
+if pytest tests/lock -q; then echo ok; else echo bad; fi
+%% red
+for d in lock crane; do pytest tests/$d -q; done
+%% red
+for d in lock crane; do pytest tests/$d -q; done; echo finished
+%% red
+OUT=$(pytest tests/lock -q)
+echo "$OUT"
+%% red
+echo "result: $(pytest tests/lock -q)"
+%% red
+pytest tests/lock -q && echo PASS || echo FAIL
+%% red
+pytest tests/lock -q 2>/dev/null || printf 'no\n'
+%% red
+(cd lock && pytest -q) || echo "lock red"
+%% red
+{ pytest tests/lock -q; echo done; }
+%% red
+(pytest tests/lock -q; echo done)
+%% red
+pytest tests/lock -q
+RC=$?
+echo "rc=$RC"
+%% red
+pytest tests/lock -q; RC=$?; echo $RC
+%% red
+check() { pytest tests/lock -q; echo checked; }
+check
+%% red
+! pytest tests/lock -q && echo inverted
+%% red
+pytest tests/lock -q & wait
+%% red
+while ! pytest tests/lock -q; do break; done
+%% red
+bash -c "pytest tests/lock -q; true"
+%% red
+bash -c 'pytest tests/lock -q || true'
+%% red
+cat <<'X' | bash
+pytest tests/lock -q
+true
+X
+%% red
+time pytest tests/lock -q
+%% red
+pytest tests/lock -q || ( echo red; true )
+%% red
+pytest tests/lock -q || { echo red; exit 0; }
+%% red
+pytest tests/lock -q || echo red && mypy lock
+%% red
+timeout 60 pytest tests/lock -q || true
+%% red
+find tests -name 'x*.py' -exec pytest {} +
+%% red
+ls tests | xargs -n1 pytest -q || true
+%% red
+pytest tests/lock -q ||true
+%% red
+pytest tests/lock -q || true  # known flaky
+%% red
+pytest tests/lock -q || true && ruff check lock || true
+%% red
+pytest tests/lock -q || /bin/true
+%% red
+pytest tests/lock -q || (exit 0)
+%% green
+(cd lock && pytest -q)
+%% green
+(cd lock && pytest -q; echo done)
+%% green
+(cd lock && pytest -q) && (cd services/lock && pytest -q)
+%% green
+( cd lock; pytest -q )
+ruff check lock
+%% green
+cd lock && pytest -q && cd .. && ruff check lock
+%% green
+cd lock
+pytest -q
+cd ..
+ruff check lock
+%% green
+cd lock && pytest -q
+ruff check lock
+%% green
+cd lock
+pytest -q
+cd -
+pytest tests
+%% green
+pushd lock
+pytest -q
+popd
+pytest tests
+%% green
+[ -f foo ] || pytest -q tests
+%% green
+test -d node_modules || echo "no modules"
+pytest -q tests
+%% green
+grep -rn TODO lock; pytest -q tests
+%% note
+rm -rf out; pytest -q tests --basetemp=out
+%% note
+mkdir -p out && pytest -q tests --basetemp=out && rm -rf out
+%% green
+python - <<EOF2
+print("x")
+EOF2
+%% green
+python - <<-'PY'
+	print("tab")
+	PY
+%% green
+cat > /tmp/_chk_t.py <<'PY'
+print("hi")
+PY
+python /tmp/_chk_t.py
+%% green
+for f in tests/*; do
+  echo "$f"
+  pytest -q "$f"
+done
+%% green
+set -euo pipefail
+pytest -q tests
+ruff check lock
+%% green
+python -c 'print("a;b")'; pytest -q tests
+%% green
+VAR="a b"
+pytest -q -k "$VAR" tests
+%% green
+export A=1 B="two words"
+pytest -q tests
+%% green
+pytest -q tests > out.txt; grep -q OK out.txt
+%% green
+pytest -q tests | grep -q OK
+%% green
+test "$(pytest -q tests | wc -l)" -eq 1
+%% green
+[[ $(python -c 'print(3)') == 3 ]]
+%% green
+diff <(python -c 'print(1)') <(python -c 'print(1)')
+%% green
+if [ -d tests ]; then
+  pytest -q tests
+else
+  echo "no tests" && exit 1
+fi
+%% note
+case "$(uname)" in
+  Linux) pytest -q tests ;;
+  *) echo other ;;
+esac
+%% green
+python <<'PY'
+import sys
+if 1 < 2:
+    print("# no comment; here")
+PY
+pytest -q tests
+%% note
+while read -r t; do pytest -q "$t"; done < <(ls -d tests)
+%% green
+n=$(grep -c def lock/gate.py)
+test "$n" -ge 0
+pytest -q tests
+%% green
+pytest -q tests \
+  # only the fast ones
+ruff check lock
+%% green
+pytest -q tests &&
+ruff check lock &&
+mypy lock
+%% green
+a=1; [ "$a" = 1 ] && pytest -q tests
+%% green
+time (cd lock && pytest -q)
+%% green
+! grep -rn TODO lock
+%% green
+! grep -rn TODO lock; pytest -q tests
+%% green
+grep -L foo tests/* ; pytest -q tests
+%% green
+source .venv/bin/activate
+pytest -q tests
+%% green
+. .venv/bin/activate && pytest -q tests
+%% note
+python3 -m venv .venv && source .venv/bin/activate && pip install -e . && pytest -q tests
+%% green
+cp .env.example .env
+pytest -q tests
+%% green
+trap 'echo bye' EXIT
+pytest -q tests
+%% green
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+pytest -q tests --basetemp "$tmp/x"
+%% green
+echo '{"ok":true}' | jq -e .ok
+%% green
+git diff --stat && git status --short && pytest -q tests
+%% green
+test -z "$(git status --porcelain nothing-here)"
+%% green
+python -m json.tool < /dev/null || pytest -q tests
+%% note
+yes | head -1 | grep -q y
+%% green
+python -c 'print("\n".join(map(str,range(100000))))' | head -5
+%% green
+python -c 'print("\n".join(map(str,range(100000))))' | head -n5 | grep -q 3
+%% green
+python -c 'print("\n".join(map(str,range(100000))))' | grep -q 3
+%% green
+(pytest -q tests/lock) && (ruff check lock)
+%% red
+(pytest -q tests/lock) && (ruff check lock)
+%% red
+pytest -q tests | grep -q passed
+%% note
+! pytest tests/lock -q && echo inverted
+%% red
+bash -c "cd lock && pytest -q"
+%% green
+bash -c "cd lock && pytest -q"
+%% note
+timeout 60 pytest tests/lock -q || { echo "red, and we go on"; }
+%% red
+timeout 60 pytest tests/lock -q || { echo "red"; exit 1; }
+%% green
+timeout 60 pytest tests/lock -q || { echo "red"; exit 1; }
+%% red
+if ! pytest tests/lock -q; then echo red; exit 1; fi
+%% green
+if ! pytest tests/lock -q; then echo red; exit 1; fi

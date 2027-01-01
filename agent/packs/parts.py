@@ -47,12 +47,12 @@ _VERIFIES = frozenset(
     "verify verifies verified verifying verification validate validation prove proof check "
     "self-check".split()
 )
-_FILES = frozenset("file files path paths touch touches touched modify modified".split())
+_FILES = frozenset("file files path paths touch touches touched modify modified allowlist".split())
 _FILL_FILES = frozenset(
     "the a only you we it may can will should could or and be to in of for that this these prompt "
     "allowed change changes changed create creates created creating edit edits edited write writes "
     "written update updated add added new modify modified touch touched expected scope lock repo "
-    "repository list affected involved yours code main relevant here".split()
+    "repository list affected involved yours code permitted writable own owned target by".split()
 )
 # what stands there is not touched, whatever part it is in
 _CLOSED = re.compile(
@@ -75,8 +75,15 @@ _STOPS = re.compile(
     r"^(?:ask|escalate|report|tell|confirm|check|come back|check back)\b.*\b(?:if|when|whenever|"
     r"unless)\b|^escalations?$|^(?:ask|escalate)(?: (?:me|us|first|a person|a human|the owner|"
     r"to))*$|"
+    r"^(?:do not|don t) (?:proceed|continue|start|go on|guess)\b.*\b(?:if|when|unless|until)\b|"
+    r"^(?:bail out|give up) (?:if|when)\b|^(?:kill criteria|stop the line|tripwires?|"
+    r"red flags stop|"
+    r"(?:conditions|reasons) (?:to|for) (?:stop|stopping|halt|abort))$|"
     r"^(?:when|if) (?:to (?:stop|ask|escalate|halt|pause)|in doubt|(?:you (?:are|get) )?(?:blocked|"
     r"stuck)|(?:something|anything) is (?:unclear|missing))\b")  # fmt: skip
+# "Do not skip any of these:" says nothing of what is closed
+_TO_BE_DONE = re.compile(r"^(?:do not|don t|never) (?:skip|forget|omit|miss|finish|merge|commit|"
+                         r"declare|leave out|open the)\b")  # fmt: skip
 # the end of the work, and no reason to leave it: "stop when the pull request is open"
 _ENDS = re.compile(
     r"\b(?:after|once|when|until|as soon as)\b.{0,60}\b(?:pr|pull request|merged?|checklist|prompt|"
@@ -109,23 +116,41 @@ def kinds_of(name: str) -> frozenset[str]:
         name,
     ):
         found.add("files")
-    if name in ("in scope", "files in scope"):
+    if name in ("in scope", "files in scope", "write access", "where to work") or re.match(
+            r"^(?:edit|change|touch|modify|write) only$", name):  # fmt: skip
         found.add("files")
     if _only(said, _FILES, _FILL_FILES) and (len(said) > 1 or name in ("files", "paths")) and (
             not _ONLY_READ.search(name)):  # fmt: skip
         found.add("files")
     if name == "scope lock":
         found.add("files")
-    if _only(said, _VERIFIES, _FILL | _ACCEPTS) or name in _RUN or _BY_RUNNING.search(name):
+    if _only(said, _VERIFIES, _FILL | _ACCEPTS) or name in _RUN or _BY_RUNNING.search(name) or (
+            _VERIFY.search(name)):  # fmt: skip
         found |= {"accepts", "verifies"}
     elif _only(said, _ACCEPTS, _FILL) or re.match(r"^(?:ship|done|accepted|merge)\b.*\b(?:when|"
                                                   r"if)\b|"
                                                   r"^how .*\bjudged?\b|"
-                                                  r"^judged by\b", name):  # fmt: skip
+                                                  r"^judged by\b", name) or (
+                                                  _DONE.search(name)):  # fmt: skip
         found.add("accepts")
     return frozenset(found)
 
 
+_VERIFY = re.compile(
+    r"^(?:run )?before (?:you )?(?:commit|declar|open|submit|finish|merg|push|hand|call)\w*\b"
+    r"(?!.*\b"
+    r"(?:read|write|ask)\b)|^(?:sanity|smoke|pre pr|pre merge|pre commit|manual)(?: and \w+)? "
+    r"(?:checks?|tests?|checklist|verification|testing)$|^test(?:ing)? instructions$|"
+    r"^(?:evidence|post ?conditions)$|^how (?:we|you) (?:know|can tell)\b|"
+    r"^(?:make sure|ensure|confirm|check) (?:that )?(?:these|all|the following|everything)\b.*\b"
+    r"(?:pass|passes|green|succeeds?|runs?)$")  # fmt: skip
+_DONE = re.compile(
+    r"\b(?:complete|completed|done|finished|ready|accepted) when$|"
+    r"^(?:completion|merge|ship|release) (?:criteria|conditions|requirements|checklist)$|"
+    r"^expected (?:outcomes?|results?)$|^success "
+    r"metrics$|^definition of finished$|^conditions of satisfaction$|"
+    r"^requirements for (?:the )?merg\w+$|"
+    r"^(?:what )?must be true\b|^deliverables and acceptance$")  # fmt: skip
 _RUN = {"run", "commands", "commands to run", "run these", "run these commands", "run and pass",
         "check your work", "run before you finish", "before you finish", "must pass"}  # fmt: skip
 _BY_RUNNING = re.compile(r"^(?:verif\w+|check|validate|test|prove)\b.*\b(?:by running|with)$")
@@ -172,7 +197,8 @@ def _named(name: str) -> tuple[str, frozenset[str], bool]:
     """(the name in plain words, what it holds, whether it is the name of a part)."""
     said = words(re.sub(r"^\W*\d{1,3}(?:\.\d+)*[.)]?\s+|\([^()]*\)", " ", plain(name)))
     kinds = kinds_of(said)
-    return said, kinds, bool(kinds) or said in PARTS or bool(_CLOSED.search(said))
+    closed = bool(_CLOSED.search(said)) and not _TO_BE_DONE.search(said)
+    return said, kinds, bool(kinds) or said in PARTS or closed
 
 
 def _begins(line: str) -> tuple[Part, str] | None:
@@ -205,7 +231,10 @@ def _begins(line: str) -> tuple[Part, str] | None:
             deep = len(lead) - len(lead.lstrip())
             if not known:
                 return None  # 1. **Berths.** Write the list: an item of the part it is in
-        if "stops" in kinds and re.search(r"\b(?:if|when|whenever|before|unless)\b \w", name):
+        says_when = re.search(r"\b(?:if|when|whenever|before|unless)\b \w", name) and (
+            rest or not re.match(r"(?:when|if) (?:to|blocked|you|in doubt|stuck)\b", name)
+        )
+        if "stops" in kinds and says_when:
             # **STOP if the quay is flooded.**
             rest = f"{plain(m['name']).rstrip(' .:')}{'' if not rest else ': '}{rest}"
         return Part(name, 0, kinds, known, by, rank + (deep >= 0) / 2, deep), rest
@@ -299,15 +328,20 @@ def read(pack: Pack, prompt: Prompt) -> None:
                          for n in places.files(p.lines, p.by == "heading"))  # fmt: skip
     prompt.repository = prompt.repository or _repository(parts)
     accepts = [p for p in parts if "accepts" in p.kinds]
-    shared = [p for p in _shared(pack, prompt) if not _WHOLE.search(p.name)]
+    given = [(p, each) for p, each in _shared(pack, prompt) if not _WHOLE.search(p.name)]
+    shared = [p for p, _ in given]
     for_all = [p for p in shared if "accepts" in p.kinds]
     prompt.stops = _stops([*parts, *shared])
-    done = [p for p in [*accepts, *for_all] if "verifies" not in p.kinds]
+    done = [p for p in [*accepts, *for_all] if "verifies" not in p.kinds
+            or re.search(r"\b(?:complete|done|finish\w*)\b", p.name)]  # fmt: skip
     prompt.done = list(dict.fromkeys(p.at for p in done))
     prompt.commands, prompt.left = [], {}
-    for part in [*accepts, *(p for p in for_all if "verifies" in p.kinds)]:
+    for part, each in [*((p, True) for p in accepts), *given]:
+        if "accepts" not in part.kinds:
+            continue
         for command, why in runs.commands(part, "verifies" in part.kinds):
             prompt.commands.append(command)
+            why = why or ("" if each or "verifies" in part.kinds else FOR_ALL)
             if why:
                 prompt.left[command.name] = why
     prompt.commands = _once(prompt.commands)
@@ -343,14 +377,27 @@ def read(pack: Pack, prompt: Prompt) -> None:
             there = {t.name for t in prompt.tests}
 
 
-def _shared(pack: Pack, prompt: Prompt) -> list[Part]:
-    """The parts of the text that goes to this prompt and to others."""
+FOR_ALL = "it stands in the text for the whole pack"
+_EACH = re.compile(r"\b(?:every|each|per prompt|all prompts|standing|ground rules|house rules|"
+                   r"working rules|rules of engagement)\b")  # fmt: skip
+
+
+def _shared(pack: Pack, prompt: Prompt) -> list[tuple[Part, bool]]:
+    """The parts of the text that goes to this prompt and to others, each with whether it says
+    what every single prompt is held to."""
     told = {line.strip() for text in (pack.context, prompt.shared) for line in text.splitlines()}
-    found: list[Part] = []
-    for span in pack.shared:
+    found: list[tuple[Part, bool]] = []
+    for span in [*pack.shared, *prompt.above]:
         lines = pack.lines[span.start : span.stop]
-        if any(line.strip() and line.strip() in told for line in lines):
-            found += divided(lines, span.start + 1)
+        if not any(line.strip() and line.strip() in told for line in lines):
+            continue
+        under: list[tuple[float, bool]] = []  # the parts it is in, and whether one says so
+        for part in divided(lines, span.start + 1):
+            title = pack.lines[part.at - 1] if part.at else ""  # (every prompt) is no name
+            under = [(rank, each) for rank, each in under if rank < part.rank]
+            each = any(each for _, each in under) or bool(_EACH.search(words(title)))
+            under.append((part.rank, each))
+            found.append((part, each))
     return found
 
 
@@ -383,7 +430,9 @@ _PERSON = (r"(?:me|us|a (?:person|human|maintainer|reviewer)|the (?:owner|author
 _SAYS_STOP = re.compile(
     rf"\bSTOP\b|\b(?:[Ss]top|[Hh]alt|[Pp]ause)\b(?:\s+(?:work|here|at once|immediately))?\s*(?:,|"
     rf"and|—|–|-|then)"
-    rf"\s*(?:ask|report|tell|confirm|escalate|wait|say|raise)\b|\b(?:[Aa]sk|[Ee]scalate to|"
+    rf"\s*(?:ask|report|tell|confirm|escalate|wait|say|raise)\b|"
+    rf"\b[Dd]o not (?:proceed|continue|go on) (?:if|when|unless|until)\b|"
+    rf"\b(?:[Aa]sk|[Ee]scalate to|"
     rf"[Cc]heck with|"
     rf"[Cc]onfirm with|[Rr]eport to|[Tt]ell)\s+{_PERSON}\b")  # fmt: skip
 _WHEN = re.compile(
@@ -396,16 +445,20 @@ _SENTENCE = re.compile(r"(?<=[.!?])[*_\"”)]*\s+(?=[\"“(*_`A-Z])")
 
 def _stops(parts: list[Part]) -> list[Named]:
     found: list[Named] = []
+    ends: dict[int, str] = {}  # "Stop when": and below it "all tests are green"
     for part in parts:
         if "stops" in part.kinds:
-            found += _conditions(part)
+            conditions = _conditions(part)
+            m = re.search(r"\b(?:after|once|when|until|as soon as)$", part.name)
+            ends |= {id(one): m[0] for one in conditions} if m else {}
+            found += conditions
         elif part.kinds - {"files"} or not _CLOSED.match(part.name):
             found += _said_to_stop(part)
     kept: dict[str, Named] = {}
     for one in found:
         key = words(one.name)
         says = re.search(r"\w", one.name) and key not in ("none", "n a", "")
-        if says and not _ENDS.search(one.name):
+        if says and not _ENDS.search(f"{ends.get(id(one), '')} {one.name}"):
             kept.setdefault(key, one)
     return list(kept.values())
 

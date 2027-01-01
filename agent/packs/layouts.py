@@ -584,6 +584,7 @@ def read(pack: Pack, text: list[str], found: Found) -> None:
         prompt = Prompt(number=mark.number, title=mark.title, line=mark.at + 1, span=span)
         prompt.text = "\n".join(raw[span.start : span.stop]).strip("\n").rstrip()
         prompt.shared = "\n\n".join(t for s in scopes[1:] if (t := _joined(raw, s.ranges, True)))
+        prompt.above = [r for s in scopes[1:] for r in s.ranges] if prompt.shared else []
         prompt.phase = " · ".join(s.title for s in scopes[1:])
         if not prompt.text.strip():
             pack.problem(mark.at + 1, f"prompt {mark.number} has no text")

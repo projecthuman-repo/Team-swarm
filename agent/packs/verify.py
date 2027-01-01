@@ -9,6 +9,7 @@ no green gate says that it passed.
 
 from __future__ import annotations
 
+import importlib.util
 import re
 import shlex
 import shutil
@@ -22,7 +23,7 @@ from agent.commands import program, unwrapped
 from . import shell
 from .model import Named, Pack, Prompt
 from .registry import Repository
-from .runs import SHELL
+from .runs import _SETS, SHELL
 
 # what every repository without a profile is checked with (agent/sandbox.py)
 FAST, CHECKS = "ruff check --force-exclude", "ruff check .;pytest -q"
@@ -198,7 +199,7 @@ def _one(command: Named, repository: Repository | None, profile: Profile,
         return Judged(command, why="it goes on in the background")
     if any(s.after == "&" for s in steps):
         return Judged(command, why="it needs what goes on in the background")
-    if re.search(r"\|\|\s*(?:true|:)\s*(?:$|[;\n)])", text):
+    if shell.hides(text):
         return Judged(command, why="it ends well whatever it finds")
     runs = _in_this_image(text, found, repository, tools)
     if isinstance(runs, Judged):
@@ -293,6 +294,9 @@ def _in_this_image(text: str, found: list[shell.Statement], repository: Reposito
             inside = unwrapped(step.argv)
             if place and inside and _there(inside[0], repository, tools):
                 cuts.append(place)
+            elif module := _no_module(step.argv, repository):
+                why = f"there is no `{module}` in the image the agents work in"
+                return Judged(Named("", 0), lacks=module, why=why)
             elif not _there(name, repository, tools):
                 lacks = program(name)
                 why = f"there is no `{lacks}` in the image the agents work in"
@@ -328,6 +332,31 @@ def _there(name: str, repository: Repository | None, tools: set[str]) -> bool:
     return program(name) in tools or shutil.which(name) is not None
 
 
+# what `python -m` starts and the image may not have
+_MODULES = {"coverage", "black", "isort", "flake8", "pylint", "bandit", "build", "tox", "nox",
+            "twine", "alembic", "uvicorn", "gunicorn", "flask", "django", "celery", "mkdocs",
+            "sphinx", "playwright", "pre_commit", "pytest_cov", "xdist", "safety", "pip_audit",
+            "poetry", "ipykernel", "jupyter", "streamlit", "locust", "pytest", "ruff",
+            "mypy"}  # fmt: skip
+
+
+def _no_module(argv: list[str], repository: Repository | None) -> str:
+    """The module that `python -m` shall start and that is not there, or ""."""
+    inner = unwrapped(argv) or argv
+    for args in (argv, inner):
+        if re.fullmatch(r"python[\d.]*", program(args[0])) and args[1:2] == ["-m"] and args[2:]:
+            name = args[2].split(".")[0]
+            its_own = repository and any(path.startswith((f"{name}/", f"src/{name}/", f"{name}.py"))
+                                         for path in repository.paths)  # fmt: skip
+            if name in _MODULES and not its_own and not shutil.which(name) and not _module(name):
+                return name
+    return ""
+
+
+def _module(name: str) -> bool:
+    return importlib.util.find_spec(name) is not None
+
+
 def script(judged: Iterable[Judged]) -> str:
     """The one command that runs all that can run: what the gate takes (`verify_cmd`). Every
     line is shown before it runs, and the first that fails ends it: `a && b` and `! a` in the
@@ -345,10 +374,24 @@ def _alone(run: str) -> str:
     stays theirs, and each of them has to end well."""
     if _plain(run):
         return run
-    parts = [one.text for one in shell.statements(run, semicolons=True)]
+    parts = [_shown(one) for one in shell.statements(run, semicolons=True)]
     if len(parts) > 1:
         run = "\n[ $? -eq 0 ]\n".join(parts)
-    return f"({run}\n)"
+    # with -q it ends as soon as it has found it, and what writes to it is ended by that
+    run = re.sub(r"\|\s*(grep|rg)\s+-(\w*)q(\w*)(?=\s)", lambda m: f"| {m[1]} >/dev/null"
+                 + (f" -{m[2]}{m[3]}" if m[2] or m[3] else ""), run)  # fmt: skip
+    if re.search(r"\|\s*head\b", run) and not re.search(r"\b(?:pytest|mypy|ruff)\b", run):
+        run = f"set +o pipefail\n{run}"  # and so does head
+    return f"({' ' if run[:1] == '(' else ''}{run}\n)"  # (( is arithmetic
+
+
+def _shown(one: shell.Statement) -> str:
+    """A command between others that only shows something ends as it likes: `grep -rn TODO .`"""
+    steps = [step for step in one.steps if step.argv]
+    said = [_said(step) for step in steps]
+    shows = steps and one.whole and not any(step.redirects or step.sets for step in steps) and all(
+        _SHOWS.search(s) and s.split(" ")[0] not in _SETS for s in said)  # fmt: skip
+    return f"{one.text} || :" if shows and not _can_fail(steps, said) else one.text
 
 
 def _plain(line: str) -> bool:

@@ -59,6 +59,7 @@ class Prompt:
     span: range = range(0)  # its lines, from 0
     accept: list[tuple[int, str]] = field(default_factory=list)  # what is read as its acceptance
     shared: str = ""  # what its phase says before its first prompt
+    above: list[range] = field(default_factory=list)  # and where that stands
     phase: str = ""  # the headings above it, without the pack's title
     # what an older pack says in its own words (agent.packs.parts)
     files: list[Named] = field(default_factory=list)  # that may be touched

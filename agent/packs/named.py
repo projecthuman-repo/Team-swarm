@@ -45,7 +45,9 @@ _TESTS = re.compile(
     re.I)  # fmt: skip
 # "`b` and `c` in `tests/test_a.py`"
 _TESTS_IN = re.compile(
-    rf"(?P<run>{_RUN})\s*,?\s*(?:\(\s*)?(?:tests?\s+)?(?:in|from)\s+{_FILES}\s*\)?", re.I
+    rf"(?P<run>{_RUN})\s*,?\s*(?:\(\s*)?(?:tests?\s+)?(?:(?:must\s+|all\s+|both\s+)*(?:exists?|lives?|"
+    rf"pass(?:es)?|are|is)\s+)?(?:in|from)\s+{_FILES}\s*\)?",
+    re.I,
 )
 # "`x` passes", and not "`x` passes validation"
 _PASS = re.compile(
@@ -69,6 +71,10 @@ _LEFT_ALONE = re.compile(
 )
 _HELPER = re.compile(r"\b(?:helpers?|fixtures?|factory|function|import|use|uses|using|call|calls)\b"
                      r"[^.;:]*$", re.I)  # fmt: skip
+# "the function `test_mode_enabled` returns false": its name begins with test_ and it is none
+_NO_TEST = re.compile(
+    r"(?<!test )(?<!tests )\b(?:functions?|methods?|helpers?|flags?|settings?|variables?|fixtures?|"
+    rf"columns?|parameters?|options?|keys?)\s+{_T}(?:\s+(?:in|from|of)\s+{_T})?", re.I)  # fmt: skip
 _GATE = r"(?:ci[\s-]+)?(?:gates?|checks?|stages?|jobs?|pipeline|ci)"
 _GATES = re.compile(
     rf"(?<![\w-])(?:{_OF}{_GATE}(?:\s+(?:list|stack|names?))?{_REMARK}{_GREEN}?"
@@ -79,6 +85,14 @@ _A_GATE = re.compile(
     r"\bquality\b",
     re.I,
 )
+# "lint and unit gates are green", without back ticks: only names that gates have
+_PLAIN_GATES = re.compile(
+    rf"(?:^|(?<=[.;:,]\s)|(?<=\n)|(?<=[-*+]\s)|(?<=\]\s))(?:(?:the|all|both)\s+)*(?P<run>[a-z][\w-]*(?:"
+    rf"(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s*/\s*)[a-z][\w-]*){{0,8}})\s+(?:ci\s+)?gates?{_GREEN}",
+    re.I)  # fmt: skip
+_USUAL = {"lint", "format", "fmt", "typecheck", "types", "type-check", "unit", "integration",
+          "contract", "e2e", "build", "security", "license", "license-gate", "licence", "secrets",
+          "coverage", "smoke", "schema-lint", "docs", "fast", "full"}  # fmt: skip
 _GATES_BEFORE = re.compile(rf"(?<![\w-]){_OF}(?:ci[\s-]+)?gates?\s+(?P<run>{_RUN}){_GREEN}?", re.I)
 _GATES_AFTER = re.compile(
     rf"(?P<run>{_RUN})\s+(?:(?:becomes?|is\s+now|is|are)\s+(?:an?\s+)?)?(?:\w+\s+)?{_GATE}\b"
@@ -208,6 +222,7 @@ def _as_gate(name: str) -> str:
     return name
 
 
+_TEST_FILE = re.compile(r"[\w./-]+\.\w{1,4}")
 # - Test: a boat cannot moor twice
 _PROSE = re.compile(
     r"(\s*(?:[-*+]\s+)?[*_]*)tests?\s*:[*_]*\s+(?=(?:an?|the|no|every|each|"
@@ -223,6 +238,7 @@ def take(lines: list[tuple[int, str]], mode: str, gates: list[str]) -> Found:
     known = {g.lower() for g in gates}
     column = 0  # of a table: where its tests or gates stand
     under, file, deep = mode, "", -2  # the list a label has opened, and how deep the label stands
+    over: tuple[int, str, Named] | None = None  # - tests/test_a.py, and below it, deeper: - test_b
     for unit in _units(lines):
         text = unit.text
         if not text.strip():
@@ -251,7 +267,16 @@ def take(lines: list[tuple[int, str]], mode: str, gates: list[str]) -> Found:
             file = named[0] if len(named) == 1 and is_test(named[0]) else ""
             found.rest += [(n, "") for n in unit.numbers]
             continue
-        left = _read(held, unit, found, under if item or mode else "", file, known, gates)
+        if over and not over[0] < unit.indent:
+            over = None
+        before = len(found.tests)
+        left = _read(held, unit, found, under if item or mode else "", over[1] if over else file,
+                     known, gates)  # fmt: skip
+        new = found.tests[before:]
+        if over and new and over[2] in found.tests:  # the file was only the head of its list
+            found.tests.remove(over[2])
+        if under == "tests" and item and len(new) == 1 and _TEST_FILE.fullmatch(new[0].name):
+            over = (unit.indent, new[0].name, new[0])
         parts = held.written(left).split("\n")
         found.rest += zip(unit.numbers, parts, strict=True)
     return found
@@ -293,6 +318,9 @@ def _read(held: _Held, unit: _Unit, found: Found, under: str, file: str, known: 
             whole = re.compile(r"[^\n]*(?:\n[^\n]*)*").match(text, start.end() if start else 0)
             if whole and _gates(whole[0], whole.start(), held, found, known, header, line):
                 blank(whole)
+    for m in list(_NO_TEST.finditer(text)):
+        if not _GREEN_NOW.match(text[m.end() : m.end() + 60]):
+            blank(m)
     for m in list(_TESTS.finditer(text)):
         behind, before = text[m.end() : m.end() + 60], text[m.start() : m.start("run")]
         if re.fullmatch(r"(?:\W*\n?)*test\s+[*_]*", before, re.I) and re.match(
@@ -311,6 +339,11 @@ def _read(held: _Held, unit: _Unit, found: Found, under: str, file: str, known: 
             blank(m)
             continue
         if one_file(m) and tests(held.of(m["run"]), one_file(m), True, m.start()):
+            blank(m)
+    for m in list(_PLAIN_GATES.finditer(text)):
+        names = re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+|\s*/\s*", m["run"])
+        if all(name.lower() in known | _USUAL for name in names):
+            found.gates += [Named(name, line(m.start("run"))) for name in names]
             blank(m)
     pos = 0
     while m := _GATES.search(text, pos):

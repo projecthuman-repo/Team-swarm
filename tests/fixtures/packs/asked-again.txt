@@ -1,0 +1,1042 @@
+=== dod-checkbox-a1 (task)
+## Definition of Done
+
+- [ ] `ruff check lock/` is clean
+- [ ] `pytest tests/test_gate.py -q` passes
+- [ ] `test_gate_opens_once` and `test_gate_never_opens_twice` exist in `tests/test_gate.py`
+- [ ] README mentions the lock
+--- {"tests": ["tests/test_gate.py::test_gate_opens_once", "tests/test_gate.py::test_gate_never_opens_twice", "tests/test_gate.py"], "runs": ["ruff check lock/", "pytest tests/test_gate.py -q"], "done": true}
+
+=== exit-criteria-a2 (task)
+**Exit criteria**
+1. All existing tests pass (`pytest -q`).
+2. New tests: `test_boat_waits`, `test_boat_leaves`.
+3. No new mypy errors: `mypy lock`.
+--- {"tests": ["test_boat_waits", "test_boat_leaves"], "by": ["pytest -q => pytest -q"], "runs": ["mypy lock"], "done": true}
+
+=== success-criteria-verify-block-a3 (task)
+### Success criteria
+- The gate opens when the water is level.
+- Two boats never share a chamber.
+
+### How to test
+```bash
+# start clean
+cd services/lock && pytest -x -q   # fast
+DB_URL=sqlite:///tmp/x.db python -m lock.check --all \
+  --strict
+```
+--- {"runs": ["cd services/lock && pytest -x -q", "DB_URL=sqlite:///tmp/x.db python -m lock.check --all --strict"], "done": true}
+
+=== halt-when-a4 (task)
+**Halt when**
+- the schema of `boats` differs from ADR-12
+- any test outside `lock/` goes red
+
+**Scope lock**
+- `lock/gate.py`
+- `tests/test_gate.py`
+
+Out of bounds: `harbour/`, `infra/`.
+--- {"stops": ["the schema of `boats` differs from ADR-12", "any test outside `lock/` goes red"], "files": ["lock/gate.py", "tests/test_gate.py"]}
+
+=== allowed-files-table-a5 (task)
+#### Allowed files
+
+| Path | Action | Notes |
+| --- | --- | --- |
+| `lock/gate.py` | create | follows `harbour/quay.py` |
+| `lock/__init__.py` | modify | export Gate |
+| `harbour/quay.py` | read-only | for the pattern |
+
+#### Out of bounds
+
+- `harbour/`
+--- {"files": ["lock/gate.py", "lock/__init__.py"]}
+
+=== npm-and-make-a6 (task)
+**Verify**
+```bash
+npm test
+make lint
+docker compose up -d
+pytest tests/lock -q
+```
+--- {"runs": ["pytest tests/lock -q"], "why~": ["npm test", "make lint", "docker compose up -d"]}
+
+=== stop-if-inline-a7 (task)
+STOP if `boats.length` is missing from the schema, or if the migration number is taken. Report back instead of guessing.
+--- {"stops~": ["boats.length"]}
+
+=== acceptance-table-commands-a8 (task)
+### Acceptance
+
+| # | Check | Command | Expected |
+|---|---|---|---|
+| 1 | Lint | `ruff check .` | exit 0 |
+| 2 | Unit | `pytest tests/lock -q` | 6 passed |
+| 3 | Image | `docker build -t lock .` | builds |
+--- {"runs": ["pytest tests/lock -q"], "by~": ["ruff check ."], "why~": ["docker build -t lock ."], "done": true}
+
+=== german-a9 (task)
+**Abnahmekriterien**
+- `pytest tests/schleuse -q` läuft grün
+- Die Schleuse öffnet nur einmal.
+
+**Nicht anfassen:** `hafen/kai.py`
+
+**Abbruch, wenn** die Tabelle fehlt.
+--- {"body~": ["Abnahmekriterien"]}
+
+=== or-true-a10 (task)
+### Verify
+```bash
+pytest tests/lock -q || true
+ruff check lock ; exit 0
+! grep -rn "print(" lock/
+```
+--- {"!runs~": ["|| true"], "runs": ["ruff check lock ; exit 0", "! grep -rn \"print(\" lock/"]}
+
+=== session-paste-a11 (task)
+### Verification
+```console
+$ pytest tests/lock -q
+......                                   [100%]
+6 passed in 0.12s
+$ git push origin feature/lock
+Everything up-to-date
+$ ruff check lock
+All checks passed!
+```
+--- {"runs": ["pytest tests/lock -q", "ruff check lock"]}
+
+=== output-without-dollar-a12 (task)
+### Verification
+```
+pytest tests/lock -q
+# expected: 6 passed
+ruff check lock
+```
+--- {"runs": ["pytest tests/lock -q", "ruff check lock"]}
+
+=== never-run-a13 (task)
+### Acceptance
+- `pytest tests/lock -q` passes.
+- Do NOT run `pytest tests/e2e`, it needs the crane.
+- Never use `python -m lock.reset --all`.
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== para-a14 (task)
+**Acceptance.** Tests in `tests/lock/test_gate.py`: `opens_when_level`, `stays_shut_when_low`. CI gates green: `lint`, `unit`.
+--- {"tests": ["tests/lock/test_gate.py::test_opens_when_level", "tests/lock/test_gate.py::test_stays_shut_when_low"], "gates": ["lint", "unit"]}
+
+=== build-verify-lead-a15 (task)
+**Build / verify (no new features — this is the gate):**
+- Run the whole suite twice and fix what flakes.
+- Write `docs/lock.md`.
+
+**Done when:** the suite is green twice in a row.
+--- {"tests": [], "gates": [], "done": true}
+
+=== repo-right-below-a16 (prompt)
+**Repository:** `harbour-app` (existing monorepo, separate from the site)
+**Depends on:** nothing
+
+**Goal.** Build the lock.
+--- {"repository": "harbour-app"}
+
+=== heredoc-a17 (task)
+### Verify
+```bash
+python - <<'PY'
+from lock.gate import Gate
+g = Gate()
+assert g.open() and not g.open()
+PY
+```
+--- {"runs": ["python - <<'PY'\nfrom lock.gate import Gate\ng = Gate()\nassert g.open() and not g.open()\nPY"]}
+
+=== nested-list-a18 (task)
+## Acceptance
+- Tests
+  - `tests/test_gate.py`
+    - `test_level`
+    - `test_low`
+- Gates
+  - lint
+  - typecheck
+--- {"tests": ["tests/test_gate.py::test_level", "tests/test_gate.py::test_low"], "gates": ["lint", "typecheck"]}
+
+=== definition-prose-a19 (task)
+**Definition of done:** running `python -m lock --self-test` prints `ok` and exits with 0, `mypy --strict lock` has no findings, and the README tells how to open the gate by hand.
+--- {"runs": ["python -m lock --self-test", "mypy --strict lock"], "done": true}
+
+=== do-not-touch-mixed-a20 (task)
+**Files**
+- `lock/gate.py` (new)
+- `lock/chamber.py` (new)
+- do not touch `harbour/quay.py`
+- `tests/lock/` (new tests only)
+--- {"files": ["lock/gate.py", "lock/chamber.py", "tests/lock/"]}
+
+=== ask-before-with-stop-a21 (task)
+**Stop and ask if:**
+* you need a new dependency;
+* the table `boats` has more than one key;
+* `pytest` is red before you start.
+--- {"stops": ["you need a new dependency;", "the table `boats` has more than one key;", "`pytest` is red before you start."]}
+
+=== env-export-a22 (task)
+### Verify
+
+```sh
+export LOCK_DB=/tmp/lock.db
+export PYTHONPATH=src
+pytest -q tests/lock
+python -m lock.seed && python -m lock.count | grep -q 12
+```
+--- {"runs": ["export LOCK_DB=/tmp/lock.db && export PYTHONPATH=src && pytest -q tests/lock", "export LOCK_DB=/tmp/lock.db && export PYTHONPATH=src && python -m lock.seed && python -m lock.count | grep -q 12"]}
+
+=== manual-check-a23 (task)
+### How to verify
+1. Run `pytest tests/lock`.
+2. Open http://localhost:3000/lock and click "Open".
+3. Run `curl -s localhost:3000/health | jq -e .ok`.
+--- {"runs": ["pytest tests/lock"], "why~": ["curl"]}
+
+=== fenced-prompt-caps-a24 (prompt)
+Paste this into a fresh session.
+
+```text
+TASK: Build the lock gate.
+REPO: harbour
+BRANCH: feat/lock
+DEPENDS ON: nothing
+
+CONTEXT
+The harbour has one lock.
+
+SCOPE LOCK
+- lock/gate.py
+- tests/lock/test_gate.py
+Do not touch harbour/.
+
+IMPLEMENT
+1. Gate.open()
+2. Gate.shut()
+
+ACCEPTANCE
+- test_gate_opens_when_level passes
+- gate never opens twice
+
+VERIFY
+pytest tests/lock -q
+ruff check lock
+
+STOP IF
+- the schema is missing
+
+FINISH
+git add -A && git commit -m "lock" && git push
+```
+
+Afterwards look at the page.
+--- {"files": ["lock/gate.py", "tests/lock/test_gate.py"], "tests": ["test_gate_opens_when_level"], "runs": ["pytest tests/lock -q", "ruff check lock"], "stops": ["the schema is missing"], "done": true, "repository": "harbour"}
+
+=== compact-a25 (prompt)
+The crane lifts one box at a time and keeps a log of every lift in `crane/log.py`. **Done when:** `pytest tests/crane -q` is green; a box of 0 kg is refused; the log has one line for each lift.
+--- {"runs": ["pytest tests/crane -q"], "done": true}
+
+=== verification-before-complete-a26 (prompt)
+```text
+You are working on the harbour. Build the lock.
+
+You may modify:
+- lock/gate.py
+- lock/chamber.py
+
+Tasks:
+1. Write the gate.
+2. Write the chamber.
+
+Verification before declaring complete:
+- pytest tests/lock
+- mypy lock
+- the gate opens once
+```
+--- {"files": ["lock/gate.py", "lock/chamber.py"], "runs": ["pytest tests/lock", "mypy lock"], "done": true}
+
+=== french-a27 (task)
+**Critères d'acceptation :**
+- le test `test_ecluse_ouvre_une_fois` passe
+- `ruff check ecluse` ne signale rien
+
+**Ne pas toucher :** `port/quai.py`
+--- {"body~": ["ecluse"]}
+
+=== tests-to-write-a28 (task)
+### Tests to write
+- `test_gate_level` – water equal on both sides
+- `test_gate_low` – water low
+- `test_gate_race` – two boats, one chamber
+
+### Commands
+```bash
+pytest tests/lock/test_gate.py::test_gate_level -q
+```
+--- {"tests~": ["test_gate_level", "test_gate_low", "test_gate_race"], "runs": ["pytest tests/lock/test_gate.py::test_gate_level -q"]}
+
+=== deploy-in-accept-a29 (task)
+### Acceptance criteria
+- After the merge, `kubectl rollout status deploy/lock` is healthy.
+- `pytest tests/lock` passes.
+- `make deploy` is not part of this.
+--- {"runs": ["pytest tests/lock"], "why~": ["kubectl rollout status"]}
+
+=== example-command-in-acc-a30 (task)
+### Acceptance criteria
+- The CLI prints usage for `python -m lock --help`.
+- For example `python -m lock open --boat 7` opens the gate.
+- Unit tests cover the empty chamber.
+--- {"tests": []}
+
+=== forbid-item-above-no-period-b1 (task)
+### Acceptance criteria
+- Do not run the e2e suite
+- `pytest tests/lock -q` passes
+- `ruff check lock` is clean
+--- {"runs": ["pytest tests/lock -q", "ruff check lock"]}
+
+=== forbid-item-above-verify-b2 (task)
+### Verify
+- Don't touch the crane
+- `pytest tests/lock -q`
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== never-item-above-b3 (task)
+### Verification
+- Never use the production database
+- pytest tests/lock -q
+- mypy lock
+--- {"runs": ["pytest tests/lock -q", "mypy lock"]}
+
+=== forbid-line-above-block-b4 (task)
+### Verification
+Do not run against the production database
+```bash
+pytest tests/lock -q
+```
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== forbid-line-above-block-2-b5 (task)
+### Verification
+All of these must pass. Do not start the crane service for them:
+
+```bash
+pytest tests/lock -q
+mypy lock
+```
+--- {"runs": ["pytest tests/lock -q", "mypy lock"]}
+
+=== after-merge-item-b6 (task)
+### Definition of done
+- [ ] Docs are updated after the merge
+- [ ] `pytest tests/lock -q` passes
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== manual-item-b7 (task)
+### Definition of done
+- [ ] Manual test of the crane done
+- [ ] `pytest tests/lock -q` passes
+- [ ] `mypy lock` clean
+--- {"runs": ["pytest tests/lock -q", "mypy lock"]}
+
+=== manually-in-paragraph-before-block-b8 (task)
+### How to test
+Nothing has to be checked manually.
+
+```bash
+pytest tests/lock -q
+```
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== example-b9 (task)
+### Acceptance
+- A call such as `python -m lock open --boat 99` returns an error.
+- `pytest tests/lock -q` passes.
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== no-need-b10 (task)
+**Verification.** No need to run the full suite; `pytest tests/lock -q` and `mypy lock` are enough.
+--- {"runs": ["pytest tests/lock -q", "mypy lock"]}
+
+=== instead-of-b11 (task)
+**Verification.** Use `pytest tests/lock -q` instead of `pytest -q`, which takes an hour.
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== not-ok-b12 (task)
+**Done when:** `pytest tests/lock -q` no longer fails, `mypy lock` reports no errors, `ruff check lock` does not report anything.
+--- {"runs": ["pytest tests/lock -q", "mypy lock", "ruff check lock"]}
+
+=== forbid-same-line-b13 (task)
+### Verify
+Do not skip any of these: `pytest tests/lock -q`, `mypy lock`.
+--- {"runs": ["pytest tests/lock -q", "mypy lock"]}
+
+=== dont-merge-unless-b14 (task)
+### Acceptance
+Do not open the PR until `pytest tests/lock -q` passes and `mypy lock` is clean.
+--- {"runs": ["pytest tests/lock -q", "mypy lock"]}
+
+=== dont-stop-until-b15 (task)
+**Verify:** Don't declare this done without running `pytest tests/lock -q`.
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== never-commit-without-b16 (task)
+**Verification.** Never commit without `ruff check lock` and `pytest tests/lock -q` being green.
+--- {"runs": ["ruff check lock", "pytest tests/lock -q"]}
+
+=== forbidden-block-b17 (task)
+### Verify
+```bash
+pytest tests/lock -q
+```
+
+Do not run these, they need the crane:
+
+```bash
+pytest tests/e2e -q
+```
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== comment-forbids-in-block-b18 (task)
+### Verify
+```bash
+pytest tests/lock -q
+# do not run this in CI, it wipes the database:
+# python -m lock.wipe
+# DON'T run the next one without the owner
+python -m lock.reset --all
+```
+--- {"runs~": ["pytest tests/lock -q"], "!runs~": ["lock.reset", "lock.wipe"]}
+
+=== two-sentences-last-never-b19 (task)
+### Acceptance criteria
+- `mypy lock` is clean. Never run
+  `python -m lock.reset --hard` for this.
+--- {"runs": ["mypy lock"]}
+
+=== forbidden-wrapped-b20 (task)
+### Acceptance criteria
+- Under no circumstances may the agent execute the cleaning script
+  `python scripts/clean_harbour.py --all`.
+- `pytest tests/lock -q`
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== forbid-behind-c1 (task)
+### Acceptance criteria
+- `pytest tests/lock -q` passes.
+- `python scripts/wipe_harbour.py --all` must not be run by the agent.
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== skip-c2 (task)
+### Verify
+- `pytest tests/lock -q`
+- Skip `pytest tests/e2e -q`, it needs the crane.
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== avoid-c3 (task)
+### Verify
+- `pytest tests/lock -q`
+- Avoid `python -m lock.reset --all` at all cost.
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== not-behind-c4 (task)
+### Verify
+- `pytest tests/lock -q`
+- `python -m lock.reset --all` — do not run, it wipes the harbour.
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== table-do-not-run-c5 (task)
+### Verify
+
+| Command | When |
+|---|---|
+| `pytest tests/lock -q` | always |
+| `python -m lock.reset --all` | never |
+| `pytest tests/e2e -q` | not in this prompt |
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== comment-same-line-c6 (task)
+### Verify
+```bash
+pytest tests/lock -q
+python -m lock.reset --all   # do NOT run this, only the owner does
+```
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== acceptance-only-owner-c7 (task)
+### Acceptance
+- `pytest tests/lock -q` passes.
+- The owner runs `python -m lock.migrate --prod` later.
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== do-not-list-c8 (task)
+### Verify
+Run:
+- `pytest tests/lock -q`
+
+Do not run:
+- `python -m lock.reset --all`
+- `pytest tests/e2e -q`
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== do-not-list-blank-plain-c9 (task)
+### Verify
+Run:
+
+- pytest tests/lock -q
+
+Do not run:
+
+- python -m lock.reset --all
+- pytest tests/e2e -q
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== forbid-list-two-levels-c10 (task)
+### Verify
+- Run
+  - `pytest tests/lock -q`
+- Do not run
+  - `pytest tests/e2e -q`
+  - `python -m lock.reset --all`
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== forbidden-commands-section-c11 (task)
+### Verify
+`pytest tests/lock -q`
+
+### Forbidden commands
+```bash
+python -m lock.reset --all
+```
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== echo-always-passes-c12 (task)
+### Verify
+```bash
+pytest tests/lock -q || echo "some tests failed"
+pytest tests/lock -q; true
+pytest tests/lock -q | tee out.log
+set +e
+ruff check lock
+```
+--- {}
+
+=== baseline-red-c13 (task)
+### Verify
+Before your change `pytest tests/lock/test_gate.py -q` fails; afterwards `pytest tests/lock -q` passes.
+--- {"runs~": ["pytest tests/lock -q"]}
+
+=== expect-fail-c14 (task)
+### Verify
+- `python -m lock open --level 3` must fail with exit code 2.
+- `pytest tests/lock -q` passes.
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== background-server-c15 (task)
+### Verify
+```bash
+python -m lock.server &
+sleep 2
+curl -sf localhost:8080/health
+kill %1
+```
+--- {"runs": []}
+
+=== hash-output-c16 (task)
+### Verify
+```bash
+$ python -m lock.count
+12
+$ pytest tests/lock -q
+12 passed
+```
+--- {"runs": ["python -m lock.count", "pytest tests/lock -q"]}
+
+=== no-dollar-output-c17 (task)
+### Verify
+```bash
+pytest tests/lock -q
+12 passed in 0.31s
+ruff check lock
+All checks passed!
+```
+--- {"runs": ["pytest tests/lock -q", "ruff check lock"]}
+
+=== tail-cont-c18 (task)
+### Verify
+```bash
+pytest \
+    tests/lock \
+    -q -k "gate and not slow"   
+python -c "
+import lock
+assert lock.VERSION
+"
+```
+--- {"runs": ["pytest tests/lock -q -k \"gate and not slow\"", "python -c \"\nimport lock\nassert lock.VERSION\n\""]}
+
+=== cd-chain-c19 (task)
+### Verify
+```bash
+cd services/lock
+pytest -q
+cd ../crane
+pytest -q
+```
+--- {"runs": ["cd services/lock && pytest -q", "cd services/lock && cd ../crane && pytest -q"]}
+
+=== terraform-and-others-c20 (task)
+### Verify
+```bash
+terraform -chdir=infra validate && terraform fmt -check
+shellcheck scripts/*.sh
+uv run pytest -q tests/lock
+npx vitest run
+gcc -Wall -o lock lock.c
+psql -f schema.sql
+coverage run -m pytest
+python -m coverage report
+```
+--- {"runs": ["pytest -q tests/lock"], "why~": ["terraform", "shellcheck", "npx", "gcc", "psql", "coverage run", "python -m coverage"]}
+
+=== off-limits-behind-e1 (task)
+**Files you may touch:** `lock/gate.py`. `harbour/quay.py` is off limits.
+--- {"files": ["lock/gate.py"]}
+
+=== items-off-limits-behind-e2 (task)
+### Scope lock
+- `lock/gate.py`
+- `harbour/` is off-limits
+- `infra/` — out of bounds
+- `crane/main.py`: hands off
+- `rope/` stays as it is
+- `deck/` is forbidden
+--- {"files": ["lock/gate.py"]}
+
+=== read-only-label-item-e3 (task)
+### Files
+- Modify: `lock/gate.py`
+- Read only: `harbour/quay.py`
+--- {"files": ["lock/gate.py"]}
+
+=== cross-marks-e4 (task)
+### Scope lock
+- ✅ `lock/gate.py`
+- ❌ `harbour/quay.py`
+--- {"files": ["lock/gate.py"]}
+
+=== relevant-files-e5 (task)
+**Relevant files:**
+- `harbour/quay.py` — how the quay does it
+- `docs/lock.md` — the spec
+
+**Files to change:** `lock/gate.py`
+--- {"files": ["lock/gate.py"]}
+
+=== lazy-continuation-e6 (prompt)
+```text
+TASK: Build the lock.
+
+SCOPE LOCK
+- lock/gate.py
+- lock/api.py
+Do not touch harbour/.
+
+ACCEPTANCE
+- the gate opens
+```
+--- {"files": ["lock/gate.py", "lock/api.py"]}
+
+=== table-allowed-yes-no-e7 (task)
+### Scope lock
+
+| Path | Allowed? |
+|---|---|
+| `lock/gate.py` | yes |
+| `harbour/quay.py` | no |
+--- {"files": ["lock/gate.py"]}
+
+=== you-may-not-e8 (task)
+**You may create or modify** `lock/gate.py` and `lock/api.py`, and nothing in `harbour/`.
+--- {"files": ["lock/gate.py", "lock/api.py"]}
+
+=== tests-in-classes-e9 (task)
+### Acceptance
+- `tests/test_gate.py::TestGate::test_opens` passes
+- `TestGate.test_shuts` passes
+--- {"tests": ["tests/test_gate.py::TestGate::test_opens", "TestGate.test_shuts"]}
+
+=== words-no-tests-e10 (task)
+### Acceptance criteria
+- The column `boats.berth_number` is unique.
+- The endpoint `POST /locks` returns `lock_id` and `opened_at`.
+- The setting `LOCK_TIMEOUT` defaults to 30.
+- Function `open_gate` raises `GateError` when `water_level` is low.
+- A test for the race exists.
+--- {"tests": [], "gates": [], "runs": []}
+
+=== tests-with-prefix-words-e11 (task)
+### Acceptance criteria
+- Integration test `two_boats_one_chamber` is green.
+- Unit test for `open_gate` covers the low level.
+- The function `test_mode_enabled` returns false by default.
+--- {"tests": ["test_two_boats_one_chamber"]}
+
+=== given-when-then-e12 (task)
+### Acceptance Criteria (Given/When/Then)
+- **Given** a full chamber **When** the gate opens **Then** `gate_state` is `open`.
+--- {"tests": [], "done": true}
+
+=== stop-paragraph-e13 (task)
+**STOP conditions.** Stop and open an issue if (a) the table `boats` has no key, (b) `pytest` is red before your change, or (c) you would have to edit `harbour/`.
+--- {"stops~": ["(a) the table", "(c) you would"], "files": []}
+
+=== stop-in-do-not-proceed-e14 (task)
+### Do not proceed if
+- the migration number 0042 is taken
+--- {"stops": ["the migration number 0042 is taken"]}
+
+=== stop-when-done-e15 (task)
+Stop when the pull request is open.
+--- {"stops": []}
+
+=== crlf-like-tabs-e16 (task)
+### Verify
+	pytest tests/lock -q
+	ruff check lock
+--- {"runs": ["pytest tests/lock -q", "ruff check lock"]}
+
+=== indented-fence-in-list-e17 (task)
+### Verify
+1. Run the tests:
+
+   ```bash
+   pytest tests/lock -q
+   ```
+
+2. Run the types:
+
+   ```bash
+   mypy lock
+   ```
+--- {"runs": ["pytest tests/lock -q", "mypy lock"]}
+
+=== python-block-e18 (task)
+### Verify
+```python
+from lock import Gate
+assert Gate().open()
+```
+--- {"runs": []}
+
+=== expected-output-block-e19 (task)
+### Verify
+```bash
+python -m lock.count
+```
+Expected output:
+```
+boats 12
+make 3
+```
+--- {"runs": ["python -m lock.count"]}
+
+=== deploy-block-e20 (task)
+### Verify
+```bash
+pytest tests/lock -q
+./scripts/deploy.sh staging
+git push origin HEAD
+gh pr create --fill
+terraform apply -auto-approve
+alembic upgrade head
+```
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== acceptance-twice-e21 (task)
+**Acceptance criteria**
+- `pytest tests/lock -q` passes
+
+**Out of scope**
+- `pytest tests/e2e -q` in CI
+- the crane
+
+**Definition of done**
+- `mypy lock` passes
+--- {"runs": ["pytest tests/lock -q", "mypy lock"]}
+
+=== commented-out-e22 (task)
+### Verify
+<!-- pytest tests/old -q -->
+`pytest tests/lock -q`
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== dollar-prompt-inline-e23 (task)
+### Verify
+    $ pytest tests/lock -q
+    $ mypy lock
+--- {"runs": ["pytest tests/lock -q", "mypy lock"]}
+
+=== implementation-command-e24 (task)
+### Setup
+```bash
+python -m lock.seed --prod
+```
+
+### Acceptance
+- `pytest tests/lock -q`
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== dod-para-cd-f1 (task)
+**Definition of done.** `cd services/lock && pytest -q` passes.
+--- {"runs": ["cd services/lock && pytest -q"]}
+
+=== script-bash-f2 (task)
+**Done when:** `bash scripts/check_lock.sh` exits 0.
+--- {"runs": ["bash scripts/check_lock.sh"]}
+
+=== numbered-commands-f3 (task)
+### Verification
+1. `ruff check lock`
+2. `mypy lock --strict`
+3. `pytest tests/lock -q --maxfail=1`
+--- {"runs": ["ruff check lock", "mypy lock --strict", "pytest tests/lock -q --maxfail=1"]}
+
+=== checkbox-plain-f4 (task)
+### Verification
+- [ ] ruff check lock
+- [ ] mypy lock --strict
+- [ ] the page opens
+--- {"runs": ["ruff check lock", "mypy lock --strict"]}
+
+=== verification-table-bare-f5 (task)
+### Verification
+
+| Step | Command |
+|---|---|
+| lint | ruff check lock |
+| test | pytest tests/lock -q |
+--- {"runs": ["ruff check lock", "pytest tests/lock -q"]}
+
+=== tests-bare-list-f6 (task)
+### Tests
+- test_gate_opens
+- test_gate_shuts
+--- {"tests": ["test_gate_opens", "test_gate_shuts"]}
+
+=== tests-paragraph-plain-f7 (task)
+**Acceptance.** test_gate_opens and test_gate_shuts pass; lint and unit gates are green.
+--- {"tests": ["test_gate_opens", "test_gate_shuts"], "gates": ["lint", "unit"]}
+
+=== acceptance-table-f8 (task)
+### Acceptance
+
+| Criterion | Test |
+|---|---|
+| opens once | `gate_opens_once` |
+| shuts at night | `gate_shuts_at_night` |
+--- {"tests": ["test_gate_opens_once", "test_gate_shuts_at_night"]}
+
+=== env-inline-f9 (task)
+### Verify
+`LOCK_ENV=test pytest tests/lock -q`
+--- {"runs": ["LOCK_ENV=test pytest tests/lock -q"]}
+
+=== two-blocks-hand-f10 (task)
+### Verify
+```bash
+pytest tests/lock -q
+```
+
+After the merge, by hand:
+
+```bash
+python scripts/announce.py --all
+```
+--- {"runs": ["pytest tests/lock -q"], "why~": ["announce.py --all: the text leaves it to a person"]}
+
+=== guardrail-stops-f11 (prompt)
+```text
+TASK: Build the lock.
+
+GUARDRAILS
+- No new dependency.
+- STOP and report if the schema differs.
+
+ACCEPTANCE
+- gate opens once
+
+VERIFY
+make test
+pytest tests/lock -q
+
+FINISH
+Open a PR.
+```
+--- {"stops~": ["the schema differs"], "runs": ["pytest tests/lock -q"], "why~": ["make test"]}
+
+=== fence-with-markdown-file-f12 (task)
+Write this into `docs/lock.md`:
+
+```markdown
+# Lock
+## Prompt 9 — not a prompt
+## Acceptance
+- `pytest tests/fake -q` passes
+```
+
+**Acceptance.** `pytest tests/lock -q` passes.
+--- {"runs": ["pytest tests/lock -q"], "prompts": ["1", "2"]}
+
+=== placeholder-f13 (task)
+### Verify
+```bash
+pytest tests/<your-test-file>.py
+python -m lock --boat "$BOAT_ID"
+```
+--- {"!runs~": ["<your"]}
+
+=== multiline-and-f14 (task)
+### Verify
+```bash
+ruff check lock \
+  && mypy lock \
+  && pytest tests/lock -q
+```
+--- {"runs": ["ruff check lock && mypy lock && pytest tests/lock -q"]}
+
+=== nested-bold-in-acceptance-f15 (task)
+### Acceptance Criteria
+
+**Functional**
+- the gate opens once
+
+**Tests**
+- `test_gate_opens`
+
+**CI**
+- `lint`
+- `unit`
+--- {"tests": ["test_gate_opens"], "gates": ["lint", "unit"], "done": true}
+
+=== coverage-f16 (task)
+**Done when:** coverage of `lock/` stays above 90% and `pytest --cov=lock --cov-fail-under=90` passes.
+--- {"!why~": ["zzz"], "runs": ["pytest --cov=lock --cov-fail-under=90"]}
+
+=== commit-lead-f17 (task)
+**Verification.** `pytest tests/lock -q`
+
+**Commit.** `git commit -m "feat(lock): gate"`
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== makefile-and-file-list-block-f18 (task)
+**Files you may create or modify.**
+```
+lock/
+├── gate.py
+└── api.py
+tests/test_gate.py
+```
+--- {"!files~": ["harbour"]}
+
+=== by-hand-label-block-g1 (task)
+### Verify
+`pytest tests/lock -q`
+
+After the merge, by hand:
+
+```bash
+python scripts/announce.py --all
+```
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== manually-label-block-g2 (task)
+### Verify
+```bash
+pytest tests/lock -q
+```
+
+Manually, on staging:
+```bash
+python scripts/smoke.py --url https://staging.harbour.test
+```
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== owner-only-label-g3 (task)
+### Verify
+```bash
+pytest tests/lock -q
+```
+
+Only the owner runs this:
+```bash
+python scripts/announce.py --all
+```
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== by-hand-bold-g4 (task)
+### Verify
+```bash
+pytest tests/lock -q
+```
+
+**By hand, after the merge:**
+```bash
+python scripts/announce.py --all
+```
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== optional-g5 (task)
+### Verify
+```bash
+pytest tests/lock -q
+```
+
+Rollback (only if the release fails):
+```bash
+python scripts/rollback.py --last
+```
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== do-not-sentence-then-block-g6 (task)
+### Verify
+Run `pytest tests/lock -q`.
+
+Do not run the next command yourself:
+```bash
+python scripts/wipe.py --all
+```
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== not-to-be-run-g7 (task)
+### Verify
+`pytest tests/lock -q`. The following is not to be executed by you.
+
+```bash
+python scripts/wipe.py --all
+```
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== before-after-g8 (task)
+### Acceptance
+- `pytest tests/lock -q` passes
+- `pytest tests/e2e -q` is NOT part of this prompt
+- `mypy lock` is optional
+--- {"runs": ["pytest tests/lock -q"]}
+
+=== todo-is-red-now-g9 (task)
+### Acceptance
+- `python -m lock open --boat 99` fails with "no such boat".
+--- {"runs": []}
