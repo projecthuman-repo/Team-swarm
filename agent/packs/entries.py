@@ -84,8 +84,9 @@ def values(node: Node, fact: str, into: dict[str, list[Value]]) -> None:
         means = next(((f,) for way, f in _BELOW.get(fact, ()) if re.search(way, name)), None)
         if _is_one(fact, one.key, bool(one.below)) and not (
                 means and not means[0] and "gate" in fact):  # fmt: skip
-            into.setdefault(fact, []).append(Value(one.key, one.line, one.text or one.said,
-                                                   {"title": one.text}))  # fmt: skip
+            about = _with_fields(one, one.below) if one.below and not one.text else None
+            said = one.text or about and about.said or one.said  # LUM-004: and below it title: …
+            into.setdefault(fact, []).append(Value(one.key, one.line, said, {"title": one.text}))
             continue
         if means is None or means[0]:
             values(one, means[0] or fact if means else fact, into)  # a group: backend, lending
@@ -111,6 +112,8 @@ _NOTHING = re.compile(
 
 
 def nothing(text: str) -> bool:
+    if _WORDS_FIRST.match(text.strip()):  # no book is lent twice (LUM-004)
+        return False
     return bool(_NOTHING.match(plain(text).strip() or text.strip()))
 
 
@@ -381,6 +384,8 @@ def _in_a_path(text: str, prefix: str) -> list[tuple[str, str]]:
     return [(name, title)] if name else []
 
 
+# at least two words, and then the ID in brackets
+_WORDS_FIRST = re.compile(rf"^\W*([^\W\d][^()\[\]:]*\s[^()\[\]:]*?)\s*[(\[]\s*{_ID}\s*[)\]]\W*$")
 _EXCEPT = r"(?:except(?:ing|\s+for)?|excluding|excl\.|minus|without|but\s+not|not|other\s+than|" \
           r"apart\s+from)"  # fmt: skip
 _BUT_FOR = re.compile(rf"^\W*(?:and\s+|but\s+)?{_EXCEPT}\b\s*:?\s*(.*)$", re.I)
@@ -406,6 +411,52 @@ def _begun(text: str) -> str:
     return rest.replace(")", "", 1) if m["by"].strip() == "(" else rest
 
 
+# what a header says of an ID's state is no word of its meaning
+_STATE = re.compile(
+    r"was|is|are|as|already|still|now|here|all|the|a|an|this|and|with|first|fully|partly|partially|"
+    r"newly|introduced|defined|carried|inherited|forward|over|activ(?:e|ated|ates)|new|existing|"
+    r"unchanged|extended|amended|updated|enforced|re-?enforced|enforcement|kept|binding|binds?|"
+    r"bound|"
+    r"appl(?:y|ies)|force|scope|accepted|proposed|draft|pending|tb[ad]|todo|to|be|written|assigned|"
+    r"n/?a|none|unknown|placeholder|reserved|above|below|mandatory|critical|required|earlier|"
+    r"previous|later|since|missing|open|blocking|blocks|must|holds?|re-?affirmed|affirmed|"
+    r"confirmed|locked|frozen|non-?negotiable|negotiable|non|stays?|remains?|green|red|full|own|"
+    r"in|from|by|of|see|per|at|until|for|v?\d[\w.]*|p\d|owner|status|state", re.I)  # fmt: skip
+# where it is written or done: "full text in the registry", "see docs/PLAN.md"
+_PLACE = re.compile(
+    r"(?:in|from|by|of|see|per|at|since|until|for|as of|with)\s+(?:(?:the|this|our|its|global|"
+    r"earlier|previous|later|own|[A-Z]{2,8})\s+){0,2}(?:(?:packs?|prompts?|phase|series|"
+    r"repo(?:sitory)?|registry|"
+    r"header|adrs?|invariants?|decisions?|rules?|catalog(?:ue)?|text|title|file|list|ci|"
+    r"[a-z]{1,12}-?\d+[a-z]?)(?:\s+#?[\dA-Z][\w.-]{0,9})?(?![\w-])|"
+    r"\S{1,100}[/.]\w{1,60})", re.I)  # fmt: skip
+
+
+_NO_WORDS_YET = re.compile(
+    r"\W*(?:and|or|to|through|introduc\w*|defin\w*|activ\w*|enforc\w*|carried|inherit\w*|exten\w*|"
+    r"amend\w*|updat\w*|re-?affirm\w*|new|existing|holds?|appl\w*|binds?|from|in|by|of|see|per|at|"
+    r"until|for|as|is|are|was|were|with|added|stays?|remains?)\b", re.I)  # fmt: skip
+
+
+def is_state(said: str) -> bool:
+    """Whether a remark is made of words about the state of an ID and of places alone."""
+    at, said = 0, said[:400]
+    while at < len(said):
+        if not (said[at].isalnum()):
+            at += 1
+        elif m := _PLACE.match(said, at) or re.compile(r"[\w/-]+(?:\.\d+)*").match(said, at):
+            if m.re is not _PLACE and not _STATE.fullmatch(m[0]):
+                if re.fullmatch(r"(?:full|own)\s+", said[max(at - 5, 0) : at], re.I) and (
+                        m[0].lower() in ("text", "title")):  # fmt: skip
+                    at = m.end()
+                    continue
+                return False
+            at = m.end()
+        else:
+            at += 1
+    return True
+
+
 def ids(values: list[Value], into: dict[str, tuple[str, int]], prefix: str, say: Say
         ) -> list[Value]:  # fmt: skip
     """`ADR-0007 (lending)`, `LUM-001..LUM-005 except LUM-003`: what an entry begins with, not
@@ -418,6 +469,7 @@ def ids(values: list[Value], into: dict[str, tuple[str, int]], prefix: str, say:
         found: list[tuple[str, str]] = _in_a_path(text, prefix) if text.endswith(".md") else []
         noted: list[str] = []
         out: set[str] = set()
+        behind = _WORDS_FIRST.match(plain(text))  # a book is lent once (LUM-004)
         text = _begun(plain(text))
         if prefix and not value.entry and re.fullmatch(r"\(?\d{1,2}\)?", text):
             say(value.line, f"“{value.text}” says how many, and not which")
@@ -444,15 +496,21 @@ def ids(values: list[Value], into: dict[str, tuple[str, int]], prefix: str, say:
                 m = re.match(r"^\s*[(\[]([^()\[\]]*(?:\([^()]*\)[^()]*)*)[)\]]", rest)
                 title = m[1] if m else ""
                 after = rest[m.end() :] if m else rest
+                inside = re.match(r"^\s*[\])]\s*(\w.*)$", rest)  # [LUM-004] a book is lent once
                 more, further = [], ""
                 if m2 := re.match(r"\s*(?:and\b|&|\+|/)\s*", after):
                     more, further = _names(after[m2.end() :], "", names[-1])
-                if not m and (d := re.match(r"^\s*[:—–-]+\s*(\S.*)$", rest)):
+                if not m and (d := re.match(r"^\s*[\])]?\s*[:—–=|-]+\s*(\S.*)$", rest) or inside):
                     title, open_title, grows = d[1], True, True
-                elif d := re.match(r"^\s*[:—–-]+\s*(\S.*)$", after):
-                    open_title, grows = True, False
-                    if _AWAY.match(d[1]):
+                elif d := re.match(r"^\s*[:—–=|-]+\s*(\S.*)$", after):
+                    open_title, grows = True, is_state(title)  # LUM-004 (active): a book …
+                    if _AWAY.match(d[1]) or grows and not _AWAY.match(title):
                         title = d[1]
+                elif value.entry and not m and not more and re.match(  # - LUM-004 a book is …
+                        r"\s+[^\W\d_]\S*\s+\S", rest) and not (
+                        is_state(rest) or _AWAY.match(rest.strip()) or _BUT_FOR.match(rest)
+                        or _NO_WORDS_YET.match(rest)):  # fmt: skip
+                    title, open_title, grows = rest.strip(), True, True
                 but = _BUT_FOR.match(title or rest)
                 left = _names(but[1], "", names[-1])[0] if but else []
                 if not left and title and (lo := _LEFT_OUT.match(title)):
@@ -473,6 +531,8 @@ def ids(values: list[Value], into: dict[str, tuple[str, int]], prefix: str, say:
             shown = ", ".join(n for n, _ in found if id_key(n) in out)
             say(value.line, f"left out: {shown}" if shown else "what is left out is not there")
         away = _state_away(value)
+        if behind and len(found) == 1 and not found[0][1] and not is_state(behind[1]):
+            found = [(found[0][0], behind[1])]
         for name, title in found:
             said = title or (value.said if len(found) == 1 else "")
             if id_key(name) in out:

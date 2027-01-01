@@ -310,3 +310,23 @@ of `deploy/litellm/routes.toml` that have a key in OpenBao and a cap from the ow
 - **Small readings.** `adrs-introduced: 2` is a count, no decision; "all previous packs" is 01 up to the one
   before; two keys for what a pack waits for are joined; a year in a title is no pack number; `### headings`
   below a metadata chapter are text.
+- **Where an ID is known.** The repository's definition binds; then the header of the pack, then the header of an
+  earlier pack of the series, the latest words first. What the pack's own text outside its prompts explains, in
+  a form in which a document would (`| INV-060 | Every list is paged |`), counts like a header: a plan keeps its
+  rules in a chapter, and the words go into the task of the prompt that names the ID.
+- **One sentence for every unknown ID,** which holds whether a prompt keeps to a rule or is to write it: what the
+  text says is all that is known, do not make up what it means, and only where the text asks for it, decide it or
+  write it down. No reader tells surely which of the two a prompt does.
+- **A document is written here only if the words surely say so.** Changing one (`Update X`, `Add a section to X`),
+  keeping to it or reading it leans on it, and in doubt it is a note: one too many costs a look, one too few
+  hides that a document is missing. Three readers with fresh context each found sentences that were read the
+  wrong way; the kinds they named are tests now.
+- **What looks like an ID and is none.** Norms and published catalogues (ISO-8601, CVE-…), samples ("the sample
+  order is ORD-5"), names of packs and prompts. One number of our own with zeros before it (GDPR-001) is a rule.
+- **A pack that names no product is in no series,** and a note says so where several packs are read.
+- **Other spellings are pointed to.** `ADR 12`, `LUM_4`, `LUM-3 to LUM-5`, and a rule in YAML or `.mdc`: the task
+  says where they stand, and that they were not understood as a definition.
+- **Limits of B10.** Some sentences are still read the wrong way (of the last reader's 130 that were made to fail,
+  5 lean on a document and give no note, 2 give one too many); `US-12` and single letters count as IDs only under
+  a heading of rules or beside others of their kind; prompts numbered `SEC-1` hide the rule `SEC-9`. A file of
+  900 kB made of nothing but IDs, file names or titles takes over 40 seconds; 1,000 prompts take three.

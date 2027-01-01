@@ -13,7 +13,7 @@ import sys
 
 from ingest.engine_route import LOCAL
 
-from . import forms, layouts, program
+from . import forms, known, layouts, program
 from .model import Pack, id_key
 from .registry import Repository, unpacked
 
@@ -71,6 +71,8 @@ def report(pack: Pack, repository: Repository | None, more: tuple[Pack, ...] = (
                 rule = repository.rule(c.name) if repository else None
                 own = assigned.get(id_key(c.name))
                 place = f"{rule.path}:{rule.line}" if rule else own.path if own else "nowhere"
+                if pack.form == known.WRITTEN:
+                    place = known.where(c.name, pack, (*more, pack), repository)
                 where.append(f"{c.name} ({place})")
             rows.append(("bound", ", ".join(where)))
         repo = prompt.repository or pack.repository or (repository.name if repository else "")

@@ -20,7 +20,9 @@ from swarm.v1 import task_pb2  # noqa: E402
 from agent import repos  # noqa: E402
 from ingest import engine_route  # noqa: E402
 
+from . import known  # noqa: E402
 from .forge import LABEL, Forge  # noqa: E402
+from .markdown import plain  # noqa: E402
 from .model import Pack, Prompt, id_key  # noqa: E402
 from .registry import Repository  # noqa: E402
 
@@ -42,25 +44,58 @@ class Unresolved(Exception):
     """A constraint whose text is not to be found (any more)."""
 
 
-def rules(prompt: Prompt, repository: Repository, packs: list[Pack]) -> list[tuple[str, str]]:
+def rules(prompt: Prompt, repository: Repository, packs: list[Pack],
+          pack: Pack | None = None) -> list[tuple[str, str]]:  # fmt: skip
     """(ID and where it stands, text) of each constraint, as `integration` has it now; of
-    one a pack of the program assigns and nobody has written down yet, its title."""
-    assigned = {id_key(name): (name, title, pack.name) for pack in packs
-                for name, (title, _) in {**pack.adrs, **pack.invariants}.items()}  # fmt: skip
+    one a pack of the program assigns and nobody has written down yet, its title. `pack`: the
+    prompt's own. What nobody defined when it was given is left to known.told."""
+    assigned = {id_key(name): (name, title, one.name) for one in packs
+                for name, (title, _) in {**one.adrs, **one.invariants}.items()}  # fmt: skip
+    in_scope, said, defined = {}, {}, None
+    if pack and pack.form == known.WRITTEN:  # what a later pack says does not hold yet
+        in_scope, said = known.series(packs, pack).ids, known.series(packs, pack).said
+        assigned = {key: (name, said, one.name) for key, (name, said, one, _, how)
+                    in in_scope.items() if how == "introduced"}  # fmt: skip
+    if pack and pack.defined is not None:
+        defined = {id_key(name) for name in pack.defined}
     found, missing = [], []
     for constraint in prompt.constraints:
-        rule = repository.rule(constraint.name)
+        key = id_key(constraint.name)
+        rule = known.rule_of(constraint.name, repository, pack, prompt) if pack and (
+            pack.form == known.WRITTEN) else repository.rule(constraint.name)  # fmt: skip
         if rule and rule.also:
-            raise Unresolved(f"{constraint.name}: {rule.path}:{rule.line} and "
-                             f"{', '.join(rule.also)} define it, each otherwise")  # fmt: skip
-        if rule:
+            if pack is None or pack.strict or pack.form != known.WRITTEN:
+                raise Unresolved(f"{constraint.name}: {rule.path}:{rule.line} and "
+                                 f"{', '.join(rule.also)} define it, each otherwise")  # fmt: skip
+            found.append((f"{constraint.name} ({rule.path}:{rule.line})",
+                          f"{rule.text}\n\n(also defined, otherwise, at {', '.join(rule.also)}: "
+                          "read these too, and keep to each of them)"))  # fmt: skip
+        elif rule:
             found.append((f"{constraint.name} ({rule.path}:{rule.line})", rule.text))
-        elif own := assigned.get(id_key(constraint.name)):
-            name, title, holder = own
-            found.append((name, f"{title or 'no title'} (the number is assigned by the pack "
-                                f"{holder}; {repository.name} has no text of it yet)"))  # fmt: skip
-        else:
+        elif defined and key in defined:  # it was there when the pack was given
             missing.append(constraint.name)
+        elif key in said and not (key in in_scope and in_scope[key][1]):
+            name, title, holder, line = said[key]
+            if title not in plain(f"{pack.context}\n{prompt.shared}"):  # else it is above
+                found.append((name, f"{title} (so says the pack {holder.name} at its line {line}; "
+                                    f"{repository.name} has no text of it)"))  # fmt: skip
+        elif own := assigned.get(key):
+            name, title, holder = own
+            if title or not in_scope:
+                found.append(
+                    (
+                        name,
+                        f"{title or 'no title'} (the number is assigned by the "
+                        f"pack {holder}; {repository.name} has no text of it yet)",
+                    )
+                )
+        elif defined is None or key in defined:
+            missing.append(constraint.name)
+        elif key in in_scope:
+            name, title, holder, _, _ = in_scope[key]
+            if title:
+                found.append((name, f"{title} (so says the header of the pack {holder.name}; "
+                                    f"{repository.name} has no text of it)"))  # fmt: skip
     if missing:
         raise Unresolved(f"{', '.join(missing)}: nothing in {repository.name} defines it any more")
     return fair(found)
@@ -80,8 +115,9 @@ def fair(rules: list[tuple[str, str]]) -> list[tuple[str, str]]:
             for name, text in rules]  # fmt: skip
 
 
-def body(pack: Pack, prompt: Prompt, bound: list[tuple[str, str]], tests_change: list[str]) -> str:
-    """The text of the issue and of the task."""
+def body(pack: Pack, prompt: Prompt, bound: list[tuple[str, str]], tests_change: list[str],
+         undefined: str = "") -> str:  # fmt: skip
+    """The text of the issue and of the task. `undefined`: what known.told says of it."""
     parts = []
     if pack.context:
         parts.append(f"## For every prompt of this pack\n\n{pack.context}")
@@ -89,6 +125,8 @@ def body(pack: Pack, prompt: Prompt, bound: list[tuple[str, str]], tests_change:
     if bound:
         parts.append("## The rules that bind this change\n\n" + "\n\n".join(
             f"### {name}\n\n{text}" for name, text in bound))  # fmt: skip
+    if undefined:
+        parts.append(f"## What nothing here defines\n\n{undefined}")
     named = []
     if prompt.tests:
         named.append("These tests exist under exactly these names afterwards, and pass:\n"
@@ -196,9 +234,12 @@ async def release(conn, forge: Forge, row, line, pack: Pack, packs: list[Pack],
     again = "The prompt starts again, as a new issue and task."
     if await let_go(conn, forge, line, again):  # somebody was faster
         raise Changed(f"the pull request of prompt {line['number']} of {pack.name} was merged")
-    bound = rules(prompt, repository, packs)
+    known.bind(pack, repository, packs)
+    bound = rules(prompt, repository, packs, pack)
     grown = grown_test_files(prompt, forge)
-    text = body(pack, prompt, bound, grown)
+    text = body(pack, prompt, bound, grown,
+                known.told(pack, prompt, packs, repository)
+                if pack.form == known.WRITTEN or not pack.strict else "")  # fmt: skip
     if (size := len(text.encode())) > MAX_BODY:
         raise TooLong(f"its text is {size} bytes long with the pack's: a task holds {MAX_BODY}")
     title = f"{prompt.title} ({pack.name}, prompt {prompt.number})"

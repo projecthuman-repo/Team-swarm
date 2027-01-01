@@ -44,17 +44,22 @@ from .model import ID, id_key
 
 SETTINGS = ".swarm/packs.toml"
 THEN = ("*.md", "docs/**", "doc/**", "conventions/**", "architecture/**")
+# where a rule may be written down too: read, and what one of the others says goes first
+LATER = tuple(f"{at}/**" for at in (
+    "spec", "specs", ".specify", "requirements", "design", "designs", "rfc", "rfcs", "rules",
+    "policies", "governance", "product", "planning")) + ("**/docs/**",)  # fmt: skip
 MARKDOWN = (".md", ".mdx", ".markdown", ".txt", ".adoc", ".rst")
 DATA = (".yaml", ".yml", ".toml", ".json")
 TEXT = MARKDOWN + DATA
 MAX_FILE = 1_000_000
+LINKED = bytes(bytearray(b"a link"))  # in place of its text: this very object
 MAX_LINE = 5_000  # a longer line is no prose: nothing is looked for in it
 MAX_TEXT = 6_000  # of one rule, with the task
 RIVALS = 20  # so many texts for one ID are compared with each other
 # where a definition stands, the best first: named in the settings (an own file, or in any
 # other), an own file in a registry of the ID's kind, elsewhere in one, in another document,
-# in the own file of another ID
-NAMED_OWN, NAMED, OWN, REGISTRY, DOCUMENT, MENTION = range(6)
+# in one of LATER, in the own file of another ID
+NAMED_OWN, NAMED, OWN, REGISTRY, DOCUMENT, FURTHER, MENTION = range(7)
 # and in what form: the ID's own file, a heading with a title, any other
 FILE, HEADING, LINE = range(3)
 # a definition; one that counts only in a registry; one in the own file of another ID
@@ -69,7 +74,8 @@ _COVERAGE = re.compile(  # invariants-coverage.md is about them
     r"(?![a-z])[^/]*$", re.I)  # fmt: skip
 # IDs of a kind that has registries of its own -> their names
 _KINDS = ((re.compile(r"INV-"), re.compile(r"invariant", re.I)),
-          (re.compile(r"(?:ADR|D|DEC)-"), re.compile(r"adr|decision", re.I)))  # fmt: skip
+          (re.compile(r"(?:ADR|D|DEC)-"),
+           re.compile(r"(?<![a-z])m?adr|decision", re.I)))  # fmt: skip
 _NOT_OURS = re.compile(
     r"(?:^|/)(?:\.git|node_modules|vendor|third_party|testdata|fixtures?|templates?)/"
 )
@@ -86,7 +92,9 @@ _CHANGES = re.compile(r"(?:^|/)(?:change-?log|release[-_ ]?notes)(?:[-_.]?v?\d[^
 _LOG = re.compile(
     r"(?:^|/)(?:(?:change-?log|release[-_ ]?notes|releases?[-_ ]?v?\d)[^/]*"
     r"|changes|history|news|releases)(?:\.\w+$|/)", re.I)  # fmt: skip
-_PACK = re.compile(r"^\s{0,3}pack(?:_id)?\s*:", re.M)
+_PACK = re.compile(
+    r"^\s{0,3}pack(?:_id)?\s*:|^#\s[^\n]*\b(?:prompt|swarm|build)\s+pack\b", re.M | re.I
+)
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _YEAR = re.compile(r"(?:19|20)\d\d(?:[-_]\D.*)?$")
 _ADR_NAME = re.compile(r"^(?:(adr)[-_ ]?)?0*((?:(?:19|20)\d\d-)?\d{1,5})(?:[-_ .](.*))?$", re.I)
@@ -210,12 +218,14 @@ class Repository:
     def __init__(self, name: str, paths: Iterable[str], read: Callable[[str], str]) -> None:
         self.name = name
         self.paths = sorted(paths)
+        self.links: list[str] = []  # CLAUDE.md, which is a link to AGENTS.md
         self._read = read
         self._packs: set[str] = set()
         # of the registries: what cannot be read, (place, path, why); an ID -> the entries
         # that were not understood, (place, where, what it says)
         self._broken: list[tuple[int, str, str]] = []
         self._unread: dict[str, list[tuple[int, str, str]]] = {}
+        self._every: dict[str, list[tuple[int, int, Rule]]] = {}  # all that defines an ID
 
     def read(self, path: str) -> str:
         return self._read(path)
@@ -227,10 +237,19 @@ class Repository:
     def _known(self) -> set[str]:
         return set(self.paths)
 
+    @cached_property
+    def by_name(self) -> dict[str, list[str]]:
+        """The name of a file -> its paths, in small letters."""
+        found: dict[str, list[str]] = {}
+        for path in map(str.lower, (*self.paths, *self.links)):
+            found.setdefault(path.rpartition("/")[2], []).append(path)
+        return found
+
     def without(self, packs: Iterable[str]) -> Repository:
         """These texts are packs: a copy of one in the repository defines nothing."""
         self._packs = {text.strip() for text in packs}
-        self.__dict__.pop("rules", None)
+        for made in ("rules", "_lines", "_standing", "titles"):
+            self.__dict__.pop(made, None)
         return self
 
     # --- where it comes from ---------------------------------------------------------
@@ -249,10 +268,13 @@ class Repository:
             return done.stdout
 
         entries = {}  # path -> the object that holds it; no link, no submodule
+        links = []
         for entry in git("ls-tree", "-r", "-z", ref).split(b"\0"):
             meta, _, path = entry.partition(b"\t")
             if meta.startswith(b"100"):
                 entries[os.fsdecode(path)] = meta.split()[2]
+            elif meta.startswith(b"120000"):
+                links.append(os.fsdecode(path))
         texts: dict[str, str] = {}
 
         def read(path: str) -> str:
@@ -271,6 +293,7 @@ class Repository:
                  for p in (SETTINGS, checks_profile.PATH) if p in entries}  # fmt: skip
         repository = cls(name or os.path.basename(os.path.abspath(checkout)), entries,
                          lambda path: first[path] if path in first else read(path))  # fmt: skip
+        repository.links = links
         return repository
 
     @classmethod
@@ -293,7 +316,9 @@ class Repository:
                 raise OSError(f"cannot clone {name} ({branch}): {said[-300:]}")
             whole = cls.at(tmp, name=name)
             texts = {p: whole.read(p) for p in whole.paths if whole.wanted(p)}
-        return cls(name, whole.paths, lambda path: texts.get(path, ""))
+        kept = cls(name, whole.paths, lambda path: texts.get(path, ""))
+        kept.links = whole.links
+        return kept
 
     @classmethod
     def active(cls, to: str = "") -> Repository:
@@ -309,14 +334,18 @@ class Repository:
     @classmethod
     def archived(cls, members: Iterable[tuple[str, bytes]], name: str) -> Repository:
         """What `git archive` wrote, as (path, content)."""
-        texts = {path: _decoded(data) for path, data in members}
-        return cls(name, texts, texts.__getitem__)
+        members = list(members)
+        texts = {path: _decoded(data) for path, data in members if data is not LINKED}
+        found = cls(name, texts, texts.__getitem__)
+        found.links = [path for path, data in members if data is LINKED]
+        return found
 
     # --- its registries ----------------------------------------------------------------
 
     def wanted(self, path: str) -> bool:
         """Files this module ever reads."""
-        return path in (SETTINGS, checks_profile.PATH) or self._place(path) < 3
+        return (path in (SETTINGS, checks_profile.PATH) or self._place(path) < 3
+                or path.lower().endswith(MARKDOWN) and not _NOT_OURS.search(path))  # fmt: skip
 
     @cached_property
     def named(self) -> list[str]:
@@ -358,7 +387,11 @@ class Repository:
         if any(at.search(path) for at in (_ADR_PLACE, _INV_PLACE)) or (
                 _NAMED.search(path) and not _COVERAGE.search(path)):  # fmt: skip
             return 1
-        return 2 if checks_profile.matches(path.lower(), list(THEN)) else 3
+        if checks_profile.matches(path.lower(), list(THEN)):
+            return 2
+        later = path.lower().endswith(MARKDOWN) and checks_profile.matches(
+            path.lower(), list(LATER))  # fmt: skip
+        return 2 if later else 3
 
     def _translates(self, path: str) -> bool:
         """Whether a file is there that this one is the translation of: no second rule."""
@@ -396,7 +429,8 @@ class Repository:
     @cached_property
     def rules(self) -> dict[str, Rule]:
         """Every defined ID (id_key) -> its rule, by the best of its definitions."""
-        found: dict[str, list[tuple[int, int, Rule]]] = {}
+        found: dict[str, list[tuple[int, int, Rule]]] = self._every
+        found.clear()
         unread = self._unread = {}
         self._broken = []
         for place, path, text in self._texts():
@@ -414,6 +448,8 @@ class Repository:
                     at = DOCUMENT
                 if weight == ASIDE or (weight == LOOSE and at == DOCUMENT):
                     at = MENTION
+                elif at == DOCUMENT and not checks_profile.matches(path.lower(), list(THEN)):
+                    at = FURTHER
                 found.setdefault(id_key(rule.id), []).append((at, form, rule))
                 here.add(id_key(rule.id))
             if place < 2 and all(form > FILE for form, _, _ in defined):
@@ -425,7 +461,8 @@ class Repository:
 
     def _sure(self, bound: tuple[int, Rule], unread: list[tuple[int, str, str]]) -> Rule:
         """A rule with the better places that hold its ID and were not understood."""
-        kind, rule = bound[0] // 2, bound[1]  # 0: named, 1: a registry of its kind, 2: elsewhere
+        # 0: named, 1: a registry of its kind, 2: elsewhere
+        kind, rule = min(bound[0] // 2, 2), bound[1]
         whole = words(" ".join(rule.says))
         left = [at for place, at, says in unread if place < kind and words(says) not in whole]
         left += self._unreadable(rule.id, kind)
@@ -439,8 +476,18 @@ class Repository:
                 if place <= kind and (not place or _ours(name, path))
                 and prefix in self.read(path)]  # fmt: skip
 
-    def rule(self, name: str) -> Rule | None:
-        return self.rules.get(id_key(name))
+    def rule(self, name: str, near: Iterable[str] = ()) -> Rule | None:
+        """`near`: documents that the text names. Of several that define an ID, each of its
+        own kind (FR-001 in every spec), the only one among these is meant."""
+        rule = self.rules.get(id_key(name))
+        if rule and rule.also and not rule.unread:
+            named = {path.lower() for path in near}
+            meant = [one for _, _, one in self._every.get(id_key(name), ())
+                     if any(one.path.lower() == path or one.path.lower().endswith(f"/{path}")
+                            for path in named)]  # fmt: skip
+            if len({one.path for one in meant}) == 1:
+                return meant[0]
+        return rule
 
     def holding(self, name: str) -> list[str]:
         """Where an ID stands that nothing defines, the best places first."""
@@ -457,6 +504,45 @@ class Repository:
                 for name in dict.fromkeys(ID.findall(line[:MAX_LINE])):  # 0: the file's name
                     found.setdefault(id_key(name), []).append((place, f"{path}:{max(i, 1)}"))
         return found
+
+    def standing(self, name: str) -> list[str]:
+        """Where a name stands that may be an ID, INV-004a too, in any text that is there: first
+        the places that are read, then a README of a service, a handbook."""
+        return self._standing.get(name) or self._standing.get(id_key(name), [])
+
+    @cached_property
+    def _standing(self) -> dict[str, list[str]]:
+        found: dict[str, list[str]] = {}
+        texts = sorted(self._texts(), key=lambda one: one[:2])
+        seen = {path for _, path, _ in texts}
+        for path in self.paths:
+            if path in seen or not (path.lower().endswith(MARKDOWN) or _OF_RULES.search(path)) or (
+                    _NOT_OURS.search(path) or _TEMPLATE.search(path) or _is_log(path)):  # fmt: skip
+                continue
+            text = self.read(path)
+            if text.strip() not in self._packs and not _is_pack(path, text):
+                texts.append((3, path, text))
+        for _, path, text in texts:
+            for i, line in enumerate(text[:MAX_FILE].splitlines(), 1):
+                names = [*_LIKE_AN_ID.findall(line[:MAX_LINE]), *_in_other(line)]
+                for name in dict.fromkeys(names):
+                    found.setdefault(name, []).append(f"{path}:{i}")
+        return found
+
+    @cached_property
+    def titles(self) -> list[str]:
+        """The first heading of every document that is read here."""
+        found = []
+        for _, path, text in self._texts():
+            if path.lower().endswith(MARKDOWN) and (
+                    m := re.search(r"^#[ \t]+(\S.*)$", text[:4000], re.M)):  # fmt: skip
+                found.append(m[1].strip())
+        return found
+
+
+_LIKE_AN_ID = re.compile(
+    r"(?<![\w-])(?:[A-Z][A-Z0-9]{0,15}-){1,5}\d[\d.]{0,9}(?<=\d)[a-z]?(?![\w-])"
+)
 
 
 def _ours(name: str, path: str) -> bool:
@@ -476,7 +562,7 @@ def _binding(every: list[tuple[int, int, Rule]]) -> tuple[int, Rule]:
     if best == REGISTRY:
         rules += [rule for place, form, rule in every if (place, form) == (DOCUMENT, FILE)]
     if best in (REGISTRY, DOCUMENT) and all(map(_brief, rules)):
-        more = [one for one in every if one[0] < MENTION and not _brief(one[2])]
+        more = [one for one in every if one[0] < FURTHER and not _brief(one[2])]
         top = min((one[:2] for one in more), default=None)
         rules += [rule for place, form, rule in more if (place, form) == top]
     if not all(map(_brief, rules)):  # a table's row of single words is a list of labels
@@ -609,6 +695,28 @@ def _live(text: str) -> list[str]:
     return [line if new == old else new for line, old, new in zip(lines, seen, left, strict=True)]
 
 
+# data that holds rules, wherever it is: governance/rules.yaml, .cursor/rules/a.mdc
+_OF_RULES = re.compile(r"(?:^|[/_.-])(?:governance|rules?|polic(?:y|ies)|decisions?|invariants?|"
+                       r"constraints?|standards?|guardrails)\b.*\.(?:ya?ml|toml|json|mdc|txt)$",
+                       re.I)  # fmt: skip
+# - ADR 12: …, - LUM_4: …, - LUM-3 to LUM-5: …
+_OTHER_ENTRY = re.compile(r"[\s>*+#|-]*(?:\d{1,3}[.)]\s+)?[*_`\[]{0,3}"
+                          r"([A-Z][A-Z0-9]{1,15})(?:[ _](\d{1,5})|"
+                          r"-(\d{1,5})\s*(?:to|until|[–—-]|\.\.\.?|…)\s*(?:\1-)?(\d{1,5}))"
+                          r"[*_`\]]{0,3}\s*[:|—–-]")  # fmt: skip
+
+
+def _in_other(line: str) -> list[str]:
+    """The IDs an entry begins with in a spelling that is not read as a definition."""
+    m = _OTHER_ENTRY.match(line[:200])
+    if not m:
+        return []
+    if m[2]:
+        return [f"{m[1]}-{int(m[2])}"]
+    low, high = int(m[3]), int(m[4])
+    return [f"{m[1]}-{n}" for n in range(low, high + 1)] if low < high < low + 200 else []
+
+
 def _entry_lines(path: str, text: str) -> Iterable[tuple[str, int, str]]:
     """(ID, line, what is said) for the lines of a registry that look like entries, in
     whatever spelling: what is not among its rules was not understood."""
@@ -641,6 +749,12 @@ def _entry_lines(path: str, text: str) -> Iterable[tuple[str, int, str]]:
             m = re.match(rf"\s*[-*+#].*[\[(]({ID.pattern})[\])]\W*$", line)
             found = [(m[1], line)] if m and not re.search(r"\]\(|\w/\w|\.md\b", line) else []
         yield from ((name, i + 1, says) for name, says in found if _says(says) > 1)
+
+
+def defined_in(text: str) -> list[tuple[Rule, str]]:
+    """(rule, its words) for each ID that a pack explains in its own text, beside its prompts."""
+    return [(rule, rule.title or next(iter(rule.says), "")) for form, weight, rule
+            in _defined_in("pack.md", text) if form != FILE and weight == FULL]  # fmt: skip
 
 
 def _defined_in(path: str, text: str) -> list[tuple[int, int, Rule]]:
@@ -1116,10 +1230,12 @@ def unpacked(stream: IO[bytes], prefix: str) -> tuple[list[bytes], list[tuple[st
     inside: list[tuple[str, bytes]] = []
     with tarfile.open(fileobj=stream, mode="r|", ignore_zeros=True) as tar:
         for member in tar:
+            path = member.name
+            if member.issym() and path.startswith(prefix):
+                inside.append((path[len(prefix) :], LINKED))
             data = tar.extractfile(member) if member.isfile() else None
             if data is None:
                 continue
-            path = member.name
             if path.startswith(prefix):
                 wanted = path.lower().endswith(TEXT)
                 inside.append((path[len(prefix) :], data.read(MAX_FILE + 1) if wanted else b""))
