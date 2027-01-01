@@ -303,3 +303,10 @@ of `deploy/litellm/routes.toml` that have a key in OpenBao and a cap from the ow
 - **Two readings left as they are,** each with a note in the check: a chapter below the last prompt whose words
   could be for the model or for people (`Order`, `Usage of …`) goes to people; an acceptance chapter in another
   language than English on the prompts' level is not taken for a part of the last prompt.
+- **The header is read by what it says, not by how it is set** (`agent/packs/written.py`, `keys.py`,
+  `entries.py`): YAML first, then line by line; nested, flat, a list, a table of two columns or with the keys
+  across, in a block, between rules or in none. A key nobody uses and a line nobody understands are notes with
+  their line; words about a rule go to every prompt.
+- **Small readings.** `adrs-introduced: 2` is a count, no decision; "all previous packs" is 01 up to the one
+  before; two keys for what a pack waits for are joined; a year in a title is no pack number; `### headings`
+  below a metadata chapter are text.

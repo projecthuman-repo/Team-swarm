@@ -21,8 +21,8 @@ Branch `feature/packs-real`, from `origin/feature/phc-fit` (`889b436`, 4.5.0). T
 | id | row | status | evidence |
 |---|---|---|---|
 | B8 | Find the prompts, all of them and nothing else | DONE | `tests/test_lane_b_packs_real.py`, `test_lane_b_packs_outline.py`, `tests/fixtures/packs/written/` |
-| B9 | The header as it is written | next | |
-| B10 | IDs | in work | |
+| B9 | The header as it is written | DONE | `tests/test_lane_b_packs_header.py` |
+| B10 | IDs | next | |
 | B11 | The older layouts run | in work | |
 | B12 | A verdict for each prompt | in work | |
 | B13 | PDFs | open | |

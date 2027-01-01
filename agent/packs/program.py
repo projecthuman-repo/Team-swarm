@@ -54,11 +54,25 @@ def _numbers(packs: list[Pack]) -> None:
         packs[-1].problem(0, "packs of different programs: " + ", ".join(sorted(programs)))
 
 
+def place_of(name: str, program: str) -> int | None:
+    """The number in `lumen-03`, for a pack of the program `lumen` whose header has another
+    name for itself."""
+    m = (
+        re.fullmatch(rf"{re.escape(program)}[-_ ]?0*([0-9]{{1,6}})", name, re.I)
+        if program
+        else None
+    )
+    return int(m[1]) if m else None
+
+
 def _depends(packs: list[Pack]) -> None:
     order = {pack.name.lower(): i for i, pack in enumerate(packs)}
+    places = {(p.program, p.number): i for i, p in enumerate(packs) if p.number is not None}
     for i, pack in enumerate(packs):
         for name in pack.depends_on:
             at = order.get(name.lower())
+            if at is None:
+                at = places.get((pack.program, place_of(name, pack.program)))
             if at is None:
                 pack.note(pack.depends_at, f"it depends on {name}, which is not among these packs")
             elif at >= i:
