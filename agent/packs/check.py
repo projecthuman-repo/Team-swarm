@@ -13,19 +13,24 @@ import sys
 
 from ingest.engine_route import LOCAL
 
-from . import forms, program
+from . import forms, known, layouts, program
 from .model import Pack, id_key
 from .registry import Repository, unpacked
 
 REPO = "@repo/"  # the prefix of the repository's files in the archive on standard input
 
 
-def read_all(files: list[tuple[str, bytes]]) -> list[Pack]:
+def is_strict() -> bool:
+    """STRICT=1: what an older pack may lack, or leans on and nobody has, is refused."""
+    return os.environ.get("STRICT") == "1"
+
+
+def read_all(files: list[tuple[str, bytes]], strict: bool = True) -> list[Pack]:
     """Every pack, in the program's order."""
     packs = []
     for path, data in files:
         try:
-            packs.append(forms.read(path, data.decode()))
+            packs.append(forms.read(path, data.decode(), strict))
         except UnicodeDecodeError:
             pack = Pack(path=path, form="")
             pack.problem(0, "not a text file (UTF-8)")
@@ -36,6 +41,8 @@ def read_all(files: list[tuple[str, bytes]]) -> list[Pack]:
 def report(pack: Pack, repository: Repository | None, more: tuple[Pack, ...] = ()) -> list[str]:
     """What was found in one pack."""
     head = f"{pack.path}  {pack.form} pack"
+    if pack.form == layouts.FORM:
+        head += f" ({layouts.layout_of(pack)})"
     if pack.name:
         head += f" `{pack.name}`"
     if pack.program:
@@ -45,6 +52,8 @@ def report(pack: Pack, repository: Repository | None, more: tuple[Pack, ...] = (
     out = [f"{head}: {len(pack.prompts)} prompt{'' if len(pack.prompts) == 1 else 's'}"]
     if pack.title:
         out.append(f"  {pack.title}")
+    if pack.prompts:
+        out.append(f"  {layouts.told(pack)}")
     assigned = {id_key(n): p for p in (*more, pack) for n in (*p.adrs, *p.invariants)}
     for name, (title, line) in {**pack.adrs, **pack.invariants}.items():
         out.append(f"  assigns {name}{f' — {title}' if title else ''} (line {line})")
@@ -62,6 +71,8 @@ def report(pack: Pack, repository: Repository | None, more: tuple[Pack, ...] = (
                 rule = repository.rule(c.name) if repository else None
                 own = assigned.get(id_key(c.name))
                 place = f"{rule.path}:{rule.line}" if rule else own.path if own else "nowhere"
+                if pack.form == known.WRITTEN:
+                    place = known.where(c.name, pack, (*more, pack), repository)
                 where.append(f"{c.name} ({place})")
             rows.append(("bound", ", ".join(where)))
         repo = prompt.repository or pack.repository or (repository.name if repository else "")
@@ -151,7 +162,7 @@ def main(argv: list[str]) -> int:
     if not files:
         print("pack-check: no pack given", file=sys.stderr)
         return 2
-    packs = read_all(files)
+    packs = read_all(files, is_strict())
     if repository:
         repository.without(data.decode(errors="replace") for _, data in files)
         elsewhere(packs, repository)
