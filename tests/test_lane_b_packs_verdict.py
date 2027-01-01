@@ -35,8 +35,10 @@ def packs_of(*texts, repo=None, strict=False):
 
 def one(task, title="Boats", above="", here="swarm/tern", **more):
     """The verdict of a prompt in layout 4 with this task."""
-    text = (f"# Tern — Prompt Pack\n\n{above}## Prompt 1 — {title}\n\n**Context.** Boats. Deploy to staging comes "
-            f"later.\n\n**Your task.** {task}\n\n**Constraints.** Do not deploy to production.\n")
+    text = (
+        f"# Tern — Prompt Pack\n\n{above}## Prompt 1 — {title}\n\n**Context.** Boats. Deploy to staging comes "
+        f"later.\n\n**Your task.** {task}\n\n**Constraints.** Do not deploy to production.\n"
+    )
     packs = packs_of(text, **more)
     return verdict.of(packs[0], packs[0].prompts[0], packs, repository(), here)
 
@@ -182,7 +184,9 @@ def test_a_repository_is_made_by_a_person(task):
         "needs you: it creates a repository: make it, and register it (make add-repo)")  # fmt: skip
 
 
-@pytest.mark.parametrize("task", ["Create a new GitHub repository called `tern`.", "Run `gh repo create swarm/tern`."])
+@pytest.mark.parametrize(
+    "task", ["Create a new GitHub repository called `tern`.", "Run `gh repo create swarm/tern`."]
+)
 def test_a_repository_that_is_there_is_not_created(task):
     assert one(task).kind != "needs you"
 
@@ -210,9 +214,13 @@ def test_what_only_sounds_like_it_is_ready(task):
 
 def test_a_command_in_a_block_counts_when_it_is_to_be_run():
     fence = "`" * 3
-    run = one(f"Write the chart. Then run:\n\n{fence}bash\nhelm lint chart\nkubectl apply -f k8s/\n{fence}\n")
+    run = one(
+        f"Write the chart. Then run:\n\n{fence}bash\nhelm lint chart\nkubectl apply -f k8s/\n{fence}\n"
+    )
     assert str(run) == "needs you: it needs a live cluster: `kubectl apply -f k8s/`"
-    file = one(f"Write `deploy.sh` with this content:\n\n{fence}bash\nkubectl apply -f k8s/\n{fence}\n")
+    file = one(
+        f"Write `deploy.sh` with this content:\n\n{fence}bash\nkubectl apply -f k8s/\n{fence}\n"
+    )
     assert str(file) == "ready"
 
 
@@ -259,7 +267,9 @@ def test_the_repository_it_names(monkeypatch):
 def test_a_pack_that_makes_its_own_repository():
     fence = "`" * 3
     head = f"{fence}yaml\npack: 01\nrepo: new — created by this pack\n{fence}\n\n"
-    text = TWO.replace("**Repository:** `tern-site`\n\n", "").replace("## Prompt 1", head + "## Prompt 1")
+    text = TWO.replace("**Repository:** `tern-site`\n\n", "").replace(
+        "## Prompt 1", head + "## Prompt 1"
+    )
     packs = packs_of(text)
     kinds = [verdict.of(packs[0], p, packs, None) for p in packs[0].prompts]
     assert "it creates a repository" in str(kinds[0]) and kinds[1].kind == "ready"
@@ -294,7 +304,9 @@ def test_ready_with_notes_says_where(monkeypatch):
 def test_the_prompts_of_a_refused_pack_need_a_person():
     packs = packs_of(TWO + "\n## Prompt 2 — Again\n\n**Your task.** Write it.\n")
     if packs[0].problems:
-        assert {verdict.of(packs[0], p, packs, None).kind for p in packs[0].prompts} == {"needs you"}
+        assert {verdict.of(packs[0], p, packs, None).kind for p in packs[0].prompts} == {
+            "needs you"
+        }
 
 
 # --- what `make pack-check` prints -----------------------------------------------------------------
@@ -309,18 +321,30 @@ def run(*files, **env):
 
 def test_the_last_line_counts_the_three(tmp_path):
     pack = tmp_path / "a.md"
-    pack.write_text(TWO.replace("Write `a.py`.", "Deploy the page to Vercel.").replace("`b.py`", "`b.py`, as ADR-0404 says"))
+    pack.write_text(
+        TWO.replace("Write `a.py`.", "Deploy the page to Vercel.").replace(
+            "`b.py`", "`b.py`, as ADR-0404 says"
+        )
+    )
     code, lines = run(pack)
     assert code == 0  # it can be run, up to the first prompt that needs somebody
     at = next(i for i, x in enumerate(lines) if x.startswith("  1    The list"))
-    assert lines[at + 1] == "         needs you: it needs a cloud account: “Deploy the page to Vercel.”"
-    assert lines[-1] == "pack-check: 1 pack, 2 prompts, no problem: 0 ready, 1 ready with notes, 1 needs you"
+    assert (
+        lines[at + 1]
+        == "         needs you: it needs a cloud account: “Deploy the page to Vercel.”"
+    )
+    assert (
+        lines[-1]
+        == "pack-check: 1 pack, 2 prompts, no problem: 0 ready, 1 ready with notes, 1 needs you"
+    )
 
 
 def test_packs_in_this_programs_own_forms_keep_their_last_line():
     good = os.path.join(HERE, "fixtures", "packs", "plain.md")
     code, lines = run(good)
-    assert code == 0 and re.fullmatch(r"verdicts: \d+ ready, \d+ ready with notes, \d+ needs? you", lines[-2])
+    assert code == 0 and re.fullmatch(
+        r"verdicts: \d+ ready, \d+ ready with notes, \d+ needs? you", lines[-2]
+    )
     assert re.fullmatch(r"pack-check: 1 pack, \d+ prompts, no problem", lines[-1])
 
 
@@ -332,7 +356,10 @@ def test_a_directory_in_all_layouts_gives_one_line_a_pack_and_the_totals():
     counts = [0, 0, 0]
     prompts = 0
     for line in lines[:-1]:
-        m = re.fullmatch(r"(\S+\.md): (\d+) prompts?: (\d+) ready, (\d+) ready with notes, (\d+) needs? you.*", line)
+        m = re.fullmatch(
+            r"(\S+\.md): (\d+) prompts?: (\d+) ready, (\d+) ready with notes, (\d+) needs? you.*",
+            line,
+        )
         assert m, line
         text = open(m[1], encoding="utf-8").read()
         assert int(m[2]) == len(forms.read(m[1], text, strict=False).prompts)
@@ -356,7 +383,9 @@ def test_a_line_names_why_and_which(tmp_path):
     assert said[0] == ("2 prompts: 1 ready, 0 ready with notes, 1 needs you (1: it needs a cloud account: “Deploy "
                        "the page to Vercel.”)")  # fmt: skip
     assert said[1] == "2 prompts: 2 ready, 0 ready with notes, 0 need you"
-    assert said[2].endswith("(2: the repository it names, tern-site, is not registered (make add-repo))")
+    assert said[2].endswith(
+        "(2: the repository it names, tern-site, is not registered (make add-repo))"
+    )
     assert said[3].startswith("0 prompts, refused: ")
 
 

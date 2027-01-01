@@ -104,7 +104,9 @@ _ARTEFACT = re.compile(
     r"classes|class|adapters?|clients?|interfaces?|mocks?|stubs?|fakes?|steps?|pipelines?|"
     r"targets?|plans?|pages?|guides?|checklists?|schemas?|types?|code|dockerfiles?|instructions|"
     r"examples?|stages?|policy|policies|commands?|parsers?|buttons?|screens?|forms?|"
-    r"components?|endpoints?|tables?|models?|events?|handlers?|services?|logic|flows?)\b", re.I)
+    r"components?|endpoints?|tables?|models?|events?|handlers?|services?|logic|flows?)\b",
+    re.I,
+)
 _MEANS = re.compile(r"\b(?:workflows?|scripts?|manifests?|charts?|runbooks?|configs?|docs?|"
                     r"documentation|how|what|which|where)\b", re.I)  # fmt: skip
 _FIRST = (r"(?:(?:then|now|finally|next|first|last|also|and|lastly|afterwards|please|you|must|"
@@ -378,4 +380,3 @@ def counted(verdicts: Iterable[Verdict]) -> str:
     people = kinds.count(PERSON)
     return (f"{kinds.count(READY)} ready, {kinds.count(NOTES)} ready with notes, "
             f"{people} need{'s' if people == 1 else ''} you")  # fmt: skip
-

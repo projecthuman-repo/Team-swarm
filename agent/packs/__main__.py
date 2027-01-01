@@ -9,6 +9,7 @@ import sys
 COMMANDS = {
     "check": "check:main", "start": "start:main", "continue": "start:continue_main",
     "status": "status:main", "run": "runner:main", "write": "write:main",
+    "import": "from_pdf:main",
 }  # fmt: skip
 
 
