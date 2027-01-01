@@ -49,6 +49,8 @@ def store(bao, tmp_path, monkeypatch):
         (fake / name).chmod(0o755)
     monkeypatch.setenv("PATH", f"{fake}:{os.environ['PATH']}")
     monkeypatch.setenv("OPENBAO_ADDR", bao.url)
+    # LA-12: a swarm that runs in this checkout has a root token of its own on disk
+    monkeypatch.setenv("OPENBAO_TOKEN", "dev-root")
 
     def run(provider="openai", file=None, trace=False, **kw):
         env = {**os.environ, "PROVIDER": provider, **({"FILE": str(file)} if file else {})}
