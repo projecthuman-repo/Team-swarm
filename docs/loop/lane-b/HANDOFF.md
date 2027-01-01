@@ -1,8 +1,10 @@
-LANE-B: READY
+LANE-B: OPEN 7
+second round
 
-Resume here: `docs/loop/lane-b/CHARTER.md` is the post, `make lane-b-check` says what is left,
-`JOURNAL.md` ends with the next step. Branch `feature/packs`; one commit per unit
-(`lane-b(B<n>): …`), pushed after each.
+Resume here: `docs/loop/lane-b/CHARTER-2.md` is the post of the second round (rows B8 to B14), `CHARTER.md`
+that of the first; `make lane-b-check` says what is left, `STATE.md` has the rows, `JOURNAL.md` ends with the
+next step. Branch `feature/packs-real`, from `origin/feature/phc-fit` (`889b436`, 4.5.0); one commit per row
+(`lane-b(B<n>): …`), pushed after each; work in progress on `feature/packs-real-wip`.
 
 How a unit is closed: tests, a reader with fresh context that tries to refute the change, commit,
 push. A result is recorded on committed code:

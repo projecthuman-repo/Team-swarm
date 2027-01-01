@@ -281,3 +281,25 @@ of `deploy/litellm/routes.toml` that have a key in OpenBao and a cap from the ow
   not be used: on Linux it reset the permission mode, and a command read and wrote outside the clone. Codex's
   plain `-s workspace-write` can read everything; the lane gives it a permission profile of its own. The real
   runs the charter gives to lane M are lane G's, in a codespace (`feature/codespace`).
+
+## Second round
+
+- **A second reader beside the first.** The four forms of the first round stay as they are, strict to the
+  letter. What is none of them and has headings that name prompts is read by `agent/packs/layouts.py` (form
+  `written`), which reads what people wrote. Both give the same `Pack`.
+- **`STRICT=1`.** Where the first round refused and this round writes a note, `Pack.doubt` decides: a note, or
+  with `STRICT=1` a problem. The library is strict unless it is told otherwise, the commands are not, and what
+  `make pack-write` drafts is always held to the strict reading.
+- **Every line has one place.** `layouts.places_of` gives each line that is not empty one of: header, shared
+  text, a prompt, checklist, people, nowhere. `make pack-check` prints the counts; "nowhere" is a problem.
+- **A heading that could be a prompt and is not taken is said,** as a problem where the numbers leave a hole or
+  name one twice, as a note where it only looks like one. Counted headings (`1.`, `2.`) are prompts only below
+  a chapter of prompts or with the parts of a prompt under them.
+- **A phase's text goes to the prompts of that phase,** a rule "for every prompt in this pack" to all of them,
+  wherever it stands; a closing chapter to nobody unless its heading names a rule. Chapters before the first
+  prompt are for the model unless the heading says that they are for people.
+- **Single prompt files.** A file with one prompt and the parts of a prompt beside it on the same level is one
+  prompt with all of them.
+- **Two readings left as they are,** each with a note in the check: a chapter below the last prompt whose words
+  could be for the model or for people (`Order`, `Usage of …`) goes to people; an acceptance chapter in another
+  language than English on the prompts' level is not taken for a part of the last prompt.

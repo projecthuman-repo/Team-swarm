@@ -13,3 +13,17 @@ reading: `make lane-b-check` decides every row from artifacts.
 | B5 | Engine lanes | DONE on `836f343`; **not verified:** a real run, which is lane G's | `tests/test_lane_b_engine*.py`, `docs/HOSTED_ENGINES.md`, `docs/loop/lane-b/proofs/images.sh` (Claude Code is in no image; Codex only in 4.4's own `swarm-codex`) |
 | B6 | The model gateway | DONE on `836f343`, the local route live; **not verified:** a real provider | `tests/test_lane_b_gateway.py`, `test_lane_b_gateway_real.py` |
 | B7 | Close | DONE | `docs/PACKS.md`, `docs/HOSTED_ENGINES.md`; `make ci-local` and the suite with Postgres in `evidence.tsv` |
+
+## Second round: every pack the owner has already written
+
+Branch `feature/packs-real`, from `origin/feature/phc-fit` (`889b436`, 4.5.0). The post is `CHARTER-2.md`.
+
+| id | row | status | evidence |
+|---|---|---|---|
+| B8 | Find the prompts, all of them and nothing else | DONE | `tests/test_lane_b_packs_real.py`, `test_lane_b_packs_outline.py`, `tests/fixtures/packs/written/` |
+| B9 | The header as it is written | next | |
+| B10 | IDs | in work | |
+| B11 | The older layouts run | in work | |
+| B12 | A verdict for each prompt | in work | |
+| B13 | PDFs | open | |
+| B14 | Close | open | |

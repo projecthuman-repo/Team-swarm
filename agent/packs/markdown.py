@@ -115,8 +115,17 @@ def headings(lines: list[str]) -> list[Heading]:
     for i, line in enumerate(lines):
         h = None if i in skip else heading(line)
         if h:
-            found.append(Heading(i, h[0], plain(h[1])))
+            found.append(Heading(i, h[0], _SINGLE.sub(r"\2", plain(_written(h[1])))))
     return found
+
+
+# *Prompt 1* — …, _Prompt 1_ — …
+_SINGLE = re.compile(r"(?<![\w*_])([*_])(?=[^\s*_])([^*_]*?[^\s*_])\1(?![\w*_])")
+
+
+def _written(title: str) -> str:
+    """With the blanks and hyphens of a keyboard: a word processor puts others."""
+    return re.sub("[\u2010\u2011]", "-", re.sub("[\u00a0\u2007\u202f]", " ", title))
 
 
 def plain(text: str) -> str:
