@@ -116,6 +116,7 @@ class Pack:
     shared: list[range] = field(default_factory=list)  # the lines that go to more than one prompt
     problems: list[Problem] = field(default_factory=list)
     notes: list[Problem] = field(default_factory=list)
+    memory: dict = field(default_factory=dict, repr=False, compare=False)  # what was worked out
 
     def problem(self, line: int, message: str) -> None:
         self._say(self.problems, line, message)
@@ -128,7 +129,12 @@ class Pack:
         (self.problem if self.strict else self.note)(line, message)
 
     def _say(self, to: list[Problem], line: int, message: str) -> None:
-        if (one := Problem(self.path, line, message)) not in to:
+        seen = self.memory.setdefault(("said", id(to)), set())
+        if len(seen) != len(to):  # somebody else has put something into the list
+            seen.clear()
+            seen.update(to)
+        if (one := Problem(self.path, line, message)) not in seen:
+            seen.add(one)
             to.append(one)
 
     def engine_of(self, prompt: Prompt) -> str:
