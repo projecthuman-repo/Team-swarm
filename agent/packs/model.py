@@ -116,6 +116,7 @@ class Pack:
     shared: list[range] = field(default_factory=list)  # the lines that go to more than one prompt
     problems: list[Problem] = field(default_factory=list)
     notes: list[Problem] = field(default_factory=list)
+    memory: dict = field(default_factory=dict, repr=False, compare=False)  # what was worked out
 
     def problem(self, line: int, message: str) -> None:
         self._say(self.problems, line, message)

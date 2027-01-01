@@ -85,8 +85,8 @@ _WAYS = tuple((re.compile(way), fact) for way, fact in (
     (r"\b(?:adrs?|decisions?)\b.*\b(?:introduced|new|delivered|assigned|authored|written|write|"
      r"created|accepted|added)\b|\b(?:new|introduced|assigned)\b.*\b(?:adrs?|decisions?)\b",
      "decisions"),
-    (r"\binvariants?\b.*\b(?:scope|introduced|new|active|activated|enforced|added|inherited|kept)\b|"
-     r"\b(?:scope|introduced|new|active)\b.*\binvariants?\b", "scope"),
+    (r"\binvariants?\b.*\b(?:scope|introduced|new|active|activated|enforced|added|inherit\w*|kept|carried)\b|"
+     r"\b(?:scope|introduced|new|active|inherit\w*|carries)\b.*\binvariants?\b", "scope"),
     (r"\b(?:files|paths)\b.*\b(?:touched|allowed|scope)\b|"
      r"\b(?:touched|allowed)\b.*\b(?:files|paths)\b", "paths"),
 ))  # fmt: skip
