@@ -15,7 +15,7 @@ import shutil
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from agent import checks_profile, named_gates, toolchain
+from agent import checks_profile, named_gates, test_runners, toolchain
 from agent.checks_profile import Profile
 from agent.commands import program, unwrapped
 
@@ -47,6 +47,10 @@ _SHOWS = re.compile(
 )
 _ENDS_ALL_THE_SAME = re.compile(r"--(?:check|version|help|dry-run|collect-only)\b")
 _OPEN = re.compile(r"<[A-Za-z][^<>|]*>|…|\.\.\.(?!\S)|\bTBD\b")
+_PYTHON = {"pytest", "unittest"}
+_PYTEST = ("pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini")
+# `name`, `tests/test_a.py::name`, `tests/test_a.py::TestShelf::name`, each with [cases]
+_PY_TEST = re.compile(r"^(?P<file>\S+\.py::)?(?P<suites>(?:\w+::)*)(?P<name>[a-z_]\w*)(?=$|\[)")
 # these bring a virtual environment that is the image's own here
 _VENVS = r"(?:uv|poetry|pdm|hatch|pipenv|rye) run"
 
@@ -70,6 +74,39 @@ def profile_of(repository: Repository | None) -> Profile:
         except checks_profile.ProfileError:
             pass  # the gate is red then, and says so
     return named_gates.own_gate(FAST, CHECKS)
+
+
+def settle(pack: Pack, repository: Repository | None) -> None:
+    """pytest runs no function whose name does not begin with "test", and a pack may name its
+    test without it: where nothing else runs the tests, `test_<name>` is the one that is asked
+    for, in the task as in the gate."""
+    if repository is None:
+        return
+    found = {runner.name for runner in _runners(profile_of(repository))} or {""}
+    if any("python_functions" in repository.read(name) for name in _PYTEST if repository.has(name)):
+        return  # the repository has said itself what a test is called
+    said: dict[str, int] = {}
+    for prompt in pack.prompts:
+        named = []
+        for test in prompt.tests:
+            m = _PY_TEST.match(test.name)
+            if m and not m["name"].startswith("test") and (m["file"] or found <= _PYTHON):
+                said.setdefault(f"`{m['name']}`", test.line)
+                test = Named(f"{m['file'] or ''}{m['suites']}test_{m['name']}", test.line)
+            named.append(test)
+        if named != prompt.tests:
+            prompt.tests = list(dict.fromkeys(named))
+    if said:
+        what = "each of them is" if len(said) > 1 else "it is"
+        pack.note(min(said.values()), f"{', '.join(said)}: pytest runs no test of such a name, so "
+                                      f"{what} looked for with `test_` before it")  # fmt: skip
+
+
+def _runners(profile: Profile) -> list[test_runners.Runner]:
+    """What runs the tests there, as the gate finds it (agent/acceptance.py)."""
+    runs = [profile.tests_run, *(check.run for check in profile.full)]
+    found = [runner for run in runs if run and (runner := test_runners.of(run))]
+    return found or ([] if profile.tests_run else test_runners.RUNNERS[:1])
 
 
 def _tools(profile: Profile) -> set[str]:

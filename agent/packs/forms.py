@@ -14,7 +14,7 @@ from ingest.engine_route import ENGINES, engine_named, model_fits
 
 from . import header as yaml_header
 from . import headings as search
-from . import layouts, outline, parts, written
+from . import keys, layouts, outline, parts, written
 from .acceptance import acceptance, constraints, ids_in, listed, reads_label
 from .chapters import for_people, holds_the_prompts
 from .markdown import (
@@ -116,6 +116,17 @@ _FOR_PEOPLE = re.compile(
 def read(path: str, text: str, strict: bool = True) -> Pack:
     """The pack in `text`; what cannot be read is in its problems, with the line. `strict` is
     STRICT=1, the switch of the commands: what an older pack may lack is refused."""
+    pack = _read(path, text, strict, own=True)
+    # this program's form in another house's words: a section is missing, and nothing is wrong
+    if pack.form == "chained" and not strict and pack.problems and pack.absent >= {
+            p.message for p in pack.problems}:  # fmt: skip
+        other = _read(path, text, strict, own=False)
+        return pack if other.problems else other
+    return pack
+
+
+def _read(path: str, text: str, strict: bool, own: bool) -> Pack:
+    """`own`: this program's own chained form is read as that, and not like an older pack."""
     pack = Pack(path=path, form="", lines=text.removeprefix("\ufeff").splitlines(), strict=strict)
     pack.raw = list(pack.lines)
     if not text.strip():
@@ -131,7 +142,7 @@ def read(path: str, text: str, strict: bool = True) -> Pack:
     if unclosed is not None:
         pack.problem(unclosed + 1, "this comment (<!--) is never closed: everything below it "
                                    "would be left out")  # fmt: skip
-    if found := _as_written(pack):
+    if found := _as_written(pack, own):
         return _read_written(pack, found)
     named_ = search.find(pack.lines).marks
     head = yaml_header.read(pack)
@@ -199,7 +210,7 @@ def _none_unread(pack: Pack, named_: bool) -> None:
 # --- packs as they were written before this program -----------------------------------------
 
 
-def _as_written(pack: Pack) -> outline.Found | None:
+def _as_written(pack: Pack, own_form: bool) -> outline.Found | None:
     """The prompts that headings name, when the pack is not in this program's own chained form
     (a header at the very top, prompts counted 1, 2, 3 on one level), and its header does not
     say its `form:`."""
@@ -212,9 +223,21 @@ def _as_written(pack: Pack) -> outline.Found | None:
         return None
     found = search.find(outline.underlined(outline.mended(lines)[0]), own)
     found.title = own
-    if not found.marks or (span and _is_own(pack, span[1], own, found)):
+    if not pack.strict and _older_header(own):
+        own_form = False
+    if not found.marks or (own_form and span and _is_own(pack, span[1], own, found)):
         return None
     return found
+
+
+def _older_header(own: str) -> bool:
+    """Whether a header has a key that only a pack of before has: `invariants-in-scope`."""
+    for m in re.finditer(r"(?m)^[ \t]*(?:-[ \t]+)?([A-Za-z][\w ./&-]*?)[ \t]*(?:\([^()\n]*\))?:",
+                         own):  # fmt: skip
+        name = re.sub(r"[\s-]+", "_", m[1].lower())
+        if name not in yaml_header.KEYS and keys.fact_of(m[1])[1]:
+            return True
+    return False
 
 
 def _is_own(pack: Pack, span: range, own: str, found: outline.Found) -> bool:
@@ -473,7 +496,7 @@ def _sections_of(pack: Pack, prompt: Prompt, span: range, names: dict[str, str],
     if required:
         for name in dict.fromkeys(names.values()):
             if name not in by_name:
-                pack.problem(prompt.line, f"prompt {prompt.number} has no section “{name}”")
+                pack.lacks(prompt.line, f"prompt {prompt.number} has no section “{name}”")
     prompt.span = span
     return by_name
 
@@ -637,9 +660,9 @@ def _read_chained(pack: Pack, head: dict) -> None:
     _shared(pack, [range(marks[0][0])], pack.prompts)
     _in_order(pack, gaps=True)
     if not any(kind == "checklist" for _, kind, _ in marks):
-        pack.problem(len(pack.lines), "no completion checklist (`## Pack Completion Checklist`)")
+        pack.lacks(len(pack.lines), "no completion checklist (`## Pack Completion Checklist`)")
     if pack.stop is None:
-        pack.problem(len(pack.lines), "no STOP gate (`## STOP gate`) at the end")
+        pack.lacks(len(pack.lines), "no STOP gate (`## STOP gate`) at the end")
 
 
 def _chained_prompt(pack: Pack, number: str, title: str, at: int, span: range) -> Prompt:
@@ -659,10 +682,10 @@ def _chained_prompt(pack: Pack, number: str, title: str, at: int, span: range) -
         if len(pack.problems) == read_well:
             said = words(accept.text())
             if not prompt.tests and not re.search(r"\btests? (?:names? )?(none|n a)\b", said):
-                pack.problem(accept.at + 1, f"prompt {number} names no test (`Tests: none` where "
-                                            "there is none)")  # fmt: skip
+                pack.lacks(accept.at + 1, f"prompt {number} names no test (`Tests: none` where "
+                                          "there is none)")  # fmt: skip
             if not prompt.gates and not re.search(r"\bgates? (none|n a)\b", said):
-                pack.problem(accept.at + 1, f"prompt {number} lists no CI gate (`CI gates: none` "
+                pack.lacks(accept.at + 1, f"prompt {number} lists no CI gate (`CI gates: none` "
                                             "where there is none)")  # fmt: skip
     return prompt
 

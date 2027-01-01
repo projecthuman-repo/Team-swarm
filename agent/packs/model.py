@@ -122,9 +122,15 @@ class Pack:
     problems: list[Problem] = field(default_factory=list)
     notes: list[Problem] = field(default_factory=list)
     memory: dict = field(default_factory=dict, repr=False, compare=False)  # what was worked out
+    absent: set[str] = field(default_factory=set)  # of the problems: what is not there
 
     def problem(self, line: int, message: str) -> None:
         self._say(self.problems, line, message)
+
+    def lacks(self, line: int, message: str) -> None:
+        """A problem that is no mistake in a pack of another house: something is not there."""
+        self.problem(line, message)
+        self.absent.add(message)
 
     def note(self, line: int, message: str) -> None:
         self._say(self.notes, line, message)

@@ -245,6 +245,8 @@ async def release(conn, forge: Forge, row, line, pack: Pack, packs: list[Pack],
     if await let_go(conn, forge, line, again):  # somebody was faster
         raise Changed(f"the pull request of prompt {line['number']} of {pack.name} was merged")
     known.bind(pack, repository, packs)
+    if asked.is_written(pack):
+        verify.settle(pack, repository)
     bound = rules(prompt, repository, packs, pack)
     grown = grown_test_files(prompt, forge)
     text = body(pack, prompt, bound, grown,

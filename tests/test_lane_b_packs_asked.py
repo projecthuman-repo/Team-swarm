@@ -51,6 +51,151 @@ def names(entries):
     return [entry.name for entry in entries]
 
 
+# --- the acceptance, in the words it is written in ----------------------------------------------
+
+LEADS = ("**Acceptance criteria.** ", "### Acceptance Criteria\n\n", "**Definition of done.**\n")
+WORDINGS = [  # the text, its tests, its gates, its commands
+    ("- Test `boat_is_moored_once` passes in CI (two ropes, one `cleats` row).\n- CI gates: `lint`, `unit`.",
+     ["boat_is_moored_once"], ["lint", "unit"], []),
+    ("Tests in `tests/p/test_s.py`: `test_a`, `test_b`. CI gates green: `lint`, `unit`.",
+     ["tests/p/test_s.py::test_a", "tests/p/test_s.py::test_b"], ["lint", "unit"], []),
+    ("Tests (exact names): `a_b`, `c_d`; CI gates: lint, unit.", ["a_b", "c_d"], ["lint", "unit"], []),
+    ("Named tests: `rope_holds`, `rope_ends` — both in `tests/test_rope.py`.",
+     ["tests/test_rope.py::rope_holds", "tests/test_rope.py::rope_ends"], [], []),
+    ("`rope_holds` and `rope_ends` in `tests/test_rope.py` pass.",
+     ["tests/test_rope.py::rope_holds", "tests/test_rope.py::rope_ends"], [], []),
+    ("**Tests (exact names):**\n\n- `rope_holds`\n- `rope_ends` — at night\n\n**CI gates:**\n\n- lint\n- unit",
+     ["rope_holds", "rope_ends"], ["lint", "unit"], []),
+    ("- Tests:\n  - `rope_holds` passes\n  - `rope_ends` passes\n- Gates:\n  - `lint`\n  - `rope-check` (new)",
+     ["rope_holds", "rope_ends"], ["lint", "rope-check"], []),
+    ("- [ ] Test `rope_holds` is green\n- [ ] Gate `rope-check` is green", ["rope_holds"], ["rope-check"], []),
+    ("- New test `tests/test_a.py::test_one` passes.\n- All CI gates stay green: lint, typecheck, unit.",
+     ["tests/test_a.py::test_one"], ["lint", "typecheck", "unit"], []),
+    ("- Unit tests `test_a` / `test_b`; integration test `twice_is_refused`.\n- CI green: `lint` + `unit`",
+     ["test_a", "test_b", "twice_is_refused"], ["lint", "unit"], []),
+    ("The `lint` and `unit` gates are green. `rope-check` becomes a required gate.",
+     [], ["lint", "unit", "rope-check"], []),
+    ("- `boat_is_moored_once` passes\n- `make lint` exits 0", ["boat_is_moored_once"], [], ["make lint"]),
+    ("CI gates green: lint, typecheck, unit, license-gate and rope-check.",
+     [], ["lint", "typecheck", "unit", "license-gate", "rope-check"], []),
+    ("- Test `a boat is moored once` passes in CI.", ['"a boat is moored once"'], [], []),
+    ("Exact tests: test_a, test_b, test_c. Gates: lint · unit · typecheck",
+     ["test_a", "test_b", "test_c"], ["lint", "unit", "typecheck"], []),
+    ("1. Test `a_b_c` passes in CI.\n2. Tests `d_e_f`, `g_h_i` pass in CI.\n3. CI gates: `lint`.",
+     ["a_b_c", "d_e_f", "g_h_i"], ["lint"], []),
+    ("| Test | Proves |\n|---|---|\n| `rope_holds` | the knot |\n| `rope_ends` | the cut |",
+     ["rope_holds", "rope_ends"], [], []),
+    ("CI gates: all green.", [], ["LINTX", "UNITX"], []),  # those of the header
+    ("Go tests `TestRopeHolds`, `TestRopeEnds` pass; gates: `go vet`",
+     ["TestRopeHolds", "TestRopeEnds"], ["go vet"], []),
+    ("`tests/test_rope.py` passes; `pytest -q` is green", ["tests/test_rope.py"], [], ["pytest -q"]),
+    ("CI gates: `lint`, `unit`, and `make test`.", [], ["lint", "unit"], ["make test"]),
+    ("Tests `rope_holds` (dry), `rope_ends` (wet) and\n`rope_moves` (both) pass in CI.\nCI gates: `lint`,\n`unit`.",
+     ["rope_holds", "rope_ends", "rope_moves"], ["lint", "unit"], []),
+    ("All of the following tests pass: `rope_holds`, `rope_ends`.", ["rope_holds", "rope_ends"], [], []),
+    ("Checks that `lint` and `unit` stay green.", [], ["lint", "unit"], []),
+    # no test and no gate, though the words are there
+    ("The gate holds on a clean database. No test is skipped.", [], [], []),
+    ("Tests cover the empty berth and the full one.", [], [], []),
+    ("- A test proves that `ropes` has one row.\n- The table `rope_items` exists.", [], [], []),
+    ("- Test: a boat cannot moor twice\n- Test: a lost rope is not lent", [], [], []),
+    ("The test database `rope_test` is dropped. Tests run against `postgres`.", [], [], []),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("strict", [True, False])
+@pytest.mark.parametrize("lead", LEADS)
+@pytest.mark.parametrize(("text", "tests", "gates", "commands"), WORDINGS)
+def test_an_acceptance_in_every_wording(text, tests, gates, commands, lead, strict):
+    if lead.endswith("** ") and text[0] in "-1|*":
+        lead = lead.strip() + "\n\n"
+    head = f"{TICKS}yaml\npack: 04\ngate-stack-at-close: [LINTX, UNITX]\n{TICKS}\n\n" * ("LINTX" in gates)
+    pack = forms.read("a.md", f"# Tern — Prompt Pack\n\n{head}## Prompt 1 — Ropes\n\n**Context.** A rope.\n\n"
+                              f"**Your task.** Write `a.py`.\n\n{lead}{text}\n", strict)  # fmt: skip
+    prompt = pack.prompts[0]
+    assert (names(prompt.tests), names(prompt.gates), names(prompt.commands)) == (tests, gates, commands)
+    assert not (strict and pack.problems)
+
+
+def test_the_acceptance_of_a_chained_pack_reaches_the_task_and_the_gate():
+    """Two wordings that the owner's largest family of packs has."""
+    text, pack = fixture("08-tide-table.md")
+    assert not pack.problems
+    assert [names(p.tests) for p in pack.prompts] == [
+        ["test_tide_is_never_guessed", "test_tide_file_round_trip"],
+        ["tests/pack08/test_tides.py::test_next_tide_is_the_first_after_now",
+         "tests/pack08/test_tides.py::test_no_row_is_an_error"],
+        ["test_gap_is_found", "test_whole_year_is_green"]]  # fmt: skip
+    assert [names(p.gates) for p in pack.prompts] == [
+        ["lint", "unit"], ["lint", "typecheck", "unit"], ["lint", "unit", "tide-check"]]  # fmt: skip
+    said = task(pack, "P08-B")
+    assert "- `tests/pack08/test_tides.py::test_no_row_is_an_error`" in said
+    said = task(pack, "P08-A")
+    assert "- Test `tide_is_never_guessed` passes in CI" in said  # the pack's words, unchanged
+    assert "- `test_tide_is_never_guessed`" in said  # the name that pytest can run
+
+
+def test_a_name_without_test_is_looked_for_as_pytest_finds_it():
+    text = "## Prompt 1 — Ropes\n\n**Your task.** Write it.\n\n**Acceptance:** Tests `rope_holds`, `test_b` pass.\n"
+    text = "# Tern — Prompt Pack\n\n" + text
+    pack = written(text)
+    assert names(pack.prompts[0].tests) == ["test_rope_holds", "test_b"]
+    assert ["`rope_holds`: pytest runs no test of such a name, so it is looked for with `test_` before it"] == [
+        n.message for n in pack.notes if "pytest" in n.message]  # fmt: skip
+    other = {"pyproject.toml": '[tool.pytest.ini_options]\npython_functions = ["rope_*"]\n'}
+    assert names(written(text, other).prompts[0].tests) == ["rope_holds", "test_b"]
+    vitest = {".swarm/checks.toml": '[tests]\nrun = ["npx", "vitest", "run"]\n'}
+    assert names(written(text, vitest).prompts[0].tests) == ["rope_holds", "test_b"]
+
+
+def test_the_repository_under_the_heading_and_a_closing_gate():
+    text, pack = fixture("gate-at-the-end.md")
+    assert not pack.problems
+    assert {p.repository for p in pack.prompts} == {"tern-buoys"}
+    last = pack.prompts[1]
+    assert names(last.tests) == ["test_whole_harbour"] and names(last.commands) == ["make lint"]
+    said = task(pack, "2")
+    assert "**Build / verify (no new features — this is the gate):**" in said
+    assert "- `test_whole_harbour`" in said
+    assert "- `make lint`: there is no `make` in the image the agents work in" in said
+
+
+SECTIONS = [("Context", "A rope."), ("Objective", "One rope."), ("Constraints (by ID)", "- TRN-001"),
+            ("Implementation Steps", "1. Write `a.py`."), ("Out of scope", "Nothing."),
+            ("Acceptance Criteria", "- Test `rope_holds` passes in CI.\n- CI gates: `lint`."),
+            ("Idempotency Note", "Twice is once.")]  # fmt: skip
+
+
+def like_ours(without="", more="", acceptance=None):
+    """A pack with its header at the very top, as this program's own chained form has it."""
+    parts = "\n\n".join(f"### {h}\n\n{acceptance if acceptance and h[0] == 'A' else t}"
+                        for h, t in SECTIONS if h != without)  # fmt: skip
+    return (f"---\npack: tern-04\ntitle: Ropes\n{more}---\n\n# Pack 4 — Ropes\n\n"
+            f"## Prompt 1 — One\n\n{parts}\n\n## Prompt 2 — Two\n\n{parts}\n")  # fmt: skip
+
+
+@pytest.mark.parametrize("without", ["", *(h for h, _ in SECTIONS[:5])])
+@pytest.mark.parametrize("more", ["", "program: tern\nnumber: 4\n"])
+def test_an_older_pack_may_look_like_this_programs_own_form(without, more):
+    """Its header stands at the very top. What it lacks is no problem, and is one with STRICT=1."""
+    text = like_ours(without, more)
+    pack = forms.read("a.md", text, strict=False)
+    assert pack.form == "written" and not pack.problems
+    assert [names(p.tests) for p in pack.prompts] == [["rope_holds"]] * 2
+    strict = forms.read("a.md", text)
+    assert strict.form == "chained" and strict.problems
+
+
+def test_what_is_wrong_in_this_programs_own_form_stays_refused():
+    text = like_ours(acceptance="Tests:\n- `tests/test_a.py::test_*`\n\nCI gates: `lint`")
+    pack = forms.read("a.md", text, strict=False)
+    assert pack.form == "chained"
+    assert "`tests/test_a.py::test_*` is not an exact test name" in [p.message for p in pack.problems]
+    # and a header that only a pack of before has is no header of ours
+    older = forms.read("a.md", like_ours(more="invariants-in-scope: [TRN-001]\n"), strict=False)
+    assert older.form == "written" and not older.problems
+
+
 # --- each layout, from the file to the task ---------------------------------------------------
 
 

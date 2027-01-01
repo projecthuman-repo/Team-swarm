@@ -17,6 +17,9 @@ EXPECTED = {
     "05-timetables.md": [("P05-A", "The file of a day"), ("P05-B", "One boat, one line"),
                          ("P05-C", "The gate")],
     "dashes.md": [("06-A", "A ticket is a row"), ("06-B", "Refunds")],
+    "08-tide-table.md": [("P08-A", "The table of a year"), ("P08-B", "The next tide"),
+                         ("P08-C", "The gate")],
+    "gate-at-the-end.md": [("1", "The buoy list"), ("2", "The closing gate")],
     "ids-of-the-header.md": [("09-A", "The lamps"), ("09-B", "The bell")],
     "prefixed.md": [("X-07-A", "The desk"), ("X-07-B", "The board")],
     "chapter-of-a-plan.md": [("T9-00", "Lane bootstrap"), ("T9-01", "Night crossings"),
@@ -48,6 +51,7 @@ LINES = {
     "fenced-capitals.md": (1, 0, 46, 0, 2), "leads-context.md": (1, 2, 19, 0, 0),
     "leads-objective.md": (1, 1, 40, 0, 0), "leads-standing.md": (1, 6, 21, 0, 0),
     "compact.md": (1, 4, 9, 0, 0), "ids-of-the-header.md": (17, 2, 10, 3, 0),
+    "08-tide-table.md": (15, 0, 36, 3, 0), "gate-at-the-end.md": (1, 1, 12, 0, 0),
 }  # fmt: skip
 
 

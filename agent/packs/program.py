@@ -44,6 +44,7 @@ def check(packs: list[Pack], repository: Repository | None, every: bool = False)
         if every or pack.form == known.WRITTEN:
             known.look(pack, readable, repository, absent)
         if pack.form == known.WRITTEN:  # its task holds its whole text, and a reviewer reads it
+            verify.settle(pack, repository)
             verify.look(pack, repository)
         else:
             leftover.look(pack, repository)

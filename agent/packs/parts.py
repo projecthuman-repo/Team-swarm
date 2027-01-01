@@ -20,6 +20,7 @@ import shlex
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
+from . import named
 from .acceptance import RUNNERS, acceptance, in_command, is_test, short
 from .markdown import BRACKETS, CODE, ITEM, fences, heading, plain, words
 from .model import Named, Pack, Prompt
@@ -231,15 +232,20 @@ def read(pack: Pack, prompt: Prompt) -> None:
     gates: list[Named] = []
     for part in accepts:
         lines = [(line.at - 1, line.text) for line in part.lines if line.code is None]
-        if part.name in ("tests", "test") or part.name.startswith(("named test", "exact test")):
-            lines = _under("Tests:", part.at - 1, lines)
-        elif re.search(r"\bgates?$", part.name) and "exit" not in part.name:
-            lines = _under("CI gates:", part.at - 1, lines)
-        t, g = acceptance(lines, shadow)
-        tests += t
-        gates += g
+        what = "tests" if re.match(r"(?:(?:named|exact|new) )?tests?\b", part.name) else ""
+        if re.search(r"\bgates?$", part.name) and "exit" not in part.name:
+            what = "gates"
+        found = named.take(lines, what, [g.name for g in pack.gates])
+        t, g = acceptance(found.rest, shadow)
+        tests += found.tests + t
+        gates += found.gates + g
+        for one in found.unclear:
+            pack.doubt(one.line, f"prompt {prompt.number}: is `{one.name}` a test or a gate? It is "
+                                 "not looked for")  # fmt: skip
     prompt.tests = _once(tests)
     prompt.gates = _once(gates)
+    known = {g.name for g in prompt.gates}  # CI gates: `go vet`
+    prompt.commands = [c for c in prompt.commands if c.name not in known]
     for problem in shadow.problems:
         pack.doubt(problem.line, f"prompt {prompt.number}: {problem.message}")
     pack.notes += shadow.notes
@@ -247,14 +253,6 @@ def read(pack: Pack, prompt: Prompt) -> None:
         there = {t.name for t in prompt.tests}
         prompt.tests += [Named(name, command.line) for name in in_command(command.name)
                          if is_test(name) and name not in there]  # fmt: skip
-
-
-def _under(label: str, at: int, lines: list[tuple[int, str]]) -> list[tuple[int, str]]:
-    """The lines of a list with the label that names it, on its own line. They count from 0
-    here, as the acceptance is read."""
-    if lines and lines[0][0] == at:
-        return [(at, f"{label} {lines[0][1]}"), *lines[1:]]
-    return [(at, label), *lines] if lines else []
 
 
 def _once(names: Iterable[Named]) -> list[Named]:
