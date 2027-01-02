@@ -1,0 +1,24 @@
+{
+  "id": "87da98d00052",
+  "repository": ".",
+  "base": "757a00d6d2a807a4153b5e6ad60908304959fa49",
+  "fix": "87da98d00052898fa7fc816648d9ee9ad6a24133",
+  "title": "quality(Q16): make mini read its own config and keep an endraw as text, build the compose engine on the agents' image, stop the engines inside the sandbox's kill, and keep litellm off the internet",
+  "body": "C32 \u2014 mini was given `-c mini.yaml`, which it resolves in the task's clone first, so a target's own mini.yaml replaced mini's built-in config; setup() now passes mini's own mini.yaml by its absolute path in the engine environment (engines.mini_builtin_config), and the image check plants a decoy mini.yaml.\n\nC33 \u2014 the compose mini-engine was built on a hard-coded swarm-agent:dev while the agents ran AGENT_IMAGE, and make engines / engine-image reused a possibly stale swarm-agent:dev; the build argument is now ${AGENT_IMAGE:-swarm-agent:dev} and both targets rebuild swarm-agent:dev from the tree when AGENT_IMAGE is not set.\n\nC34 \u2014 an `{% endraw %}` in the guidance closed mini's raw block and every run failed with TemplateSyntaxError; each endraw tag in the text is now given back as a Jinja string between two raw blocks, so the rendered text is the guidance verbatim.\n\nC35 \u2014 both engines got TASK_TIMEOUT_S, the sandbox's own kill, so mini was always killed first (no tokens counted) and the OpenHands runner's SIGALRM was swallowed by the SDK; the sandbox now gives them TASK_TIMEOUT_S less ENGINE_TIME_MARGIN_S (new setting, 120; 0 restores Q12), and the runner stops the conversation with the SDK's interrupt() from a timer thread and exits 124.\n\nC49 \u2014 litellm in both engines fetched its model cost map from raw.githubusercontent.com at start; the sandbox now sets LITELLM_LOCAL_MODEL_COST_MAP=True (engines.NO_EGRESS_ENV) for either sealed engine and the engine image sets it too.\n\nFiles: agent/engines/__init__.py, agent/engines/openhands_run.py, agent/sandbox.py, deploy/Containerfile.engine, deploy/compose.yaml, deploy/agent-settings.toml, deploy/k8s/agent-settings.yaml, .env.example, Makefile, scripts/engine_image_check.py, tests/test_q16_engines.py, tests/test_q12_engines.py (one assertion, D-082 (a)), README.md, docs/RUNBOOK.md, docs/loop/DECISIONS.md, docs/loop/LEDGER.md\n\nEvidence: tests/test_q16_engines.py (22 tests; 20 fail on 757a00d) shows mini's config is an absolute path, the rendered compose and make -n build the engine on AGENT_IMAGE or a fresh swarm-agent:dev, four guidance texts with endraw tags render verbatim, the engines' wall time sits inside TASK_TIMEOUT_S, an SDK-like conversation that swallows or wraps the timeout still stops with 124 and the tokens line, and the sandbox gives both engines LITELLM_LOCAL_MODEL_COST_MAP; its 7 tests against the installed engines (mini-swe-agent 2.4.6, openhands-sdk 1.65.0) passed here with SWARM_ENGINE_TEST_HOME: mini ignores a decoy mini.yaml, runs with an endraw in the guidance, stops itself before the sandbox's kill with its tokens counted, OpenHands exits 124 at its wall time, and a DNS probe sees only the loopback model for both; one existing assertion changed as recorded in D-082 (a); make ci-local: 985 passed, 19 skipped; REQUIRE_POSTGRES=1: 981 passed, 23 skipped (exit 0 in 685 s, run without the 590 s wrapper, which stopped it at 64% on this host).\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q12_engines.py",
+    "tests/test_q16_engines.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 14,
+    "hunks": 40,
+    "lines": 252
+  }
+}

@@ -1,0 +1,57 @@
+Fails: test_a_wave_shows_its_power_at_its_peak
+
+diff --git a/src/spectrakit/welch.py b/src/spectrakit/welch.py
+index f1c4315..f8cbfc7 100644
+--- a/src/spectrakit/welch.py
++++ b/src/spectrakit/welch.py
+@@ -3,6 +3,7 @@
+ from __future__ import annotations
+
+ from dataclasses import dataclass
++from typing import Literal
+
+ import numpy as np
+ import numpy.typing as npt
+@@ -30,13 +31,15 @@ def welch(
+     segment: int = 256,
+     overlap: float = 0.5,
+     window: str = "hann",
++    scaling: Literal["density", "spectrum"] = "density",
+     backend: str = "auto",
+ ) -> Spectrum:
+     """The spectrum of each channel of `signal`, whose last axis is time.
+
+     `segment` is the length of one segment in samples, `overlap` the part of it that the next
+     one shares. The mean of every segment is taken out before it is windowed. Samples behind the
+-    last whole segment are not used.
++    last whole segment are not used. With `scaling="spectrum"` a wave shows its power at its
++    peak, in signal units squared, whatever the length of the segments.
+     """
+     data = np.asarray(signal, dtype=np.float64)
+     if data.ndim == 0 or data.shape[-1] < segment:
+@@ -63,5 +66,8 @@ def welch(
+     sides[0] = 1.0
+     if segment % 2 == 0:
+         sides[-1] = 1.0
+-    density = power * sides / (rate * np.sum(taper**2))
+-    return Spectrum(np.fft.rfftfreq(segment, d=1.0 / rate), density)
++    if scaling == "spectrum":
++        scale = segment * np.sum(taper**2)
++    else:
++        scale = rate * np.sum(taper**2)
++    return Spectrum(np.fft.rfftfreq(segment, d=1.0 / rate), power * sides / scale)
+diff --git a/tests/test_welch.py b/tests/test_welch.py
+index 2ae66fc..170b41b 100644
+--- a/tests/test_welch.py
++++ b/tests/test_welch.py
+@@ -53,3 +53,10 @@ def test_every_leading_axis_is_a_channel(recording: Host) -> None:
+ def test_what_has_no_spectrum(samples: int, options: dict[str, float], why: str) -> None:
+     with pytest.raises(ValueError, match=why):
+         welch(np.zeros(samples), backend="numpy", **{"rate": RATE, **options})  # type: ignore[arg-type]
++
++
++def test_a_wave_shows_its_power_at_its_peak() -> None:
++    """An amplitude of 3 has the power 9/2, here in the middle of a bin."""
++    wave = 3.0 * np.sin(2 * np.pi * 10.0 * np.arange(2000) / RATE)
++    spectrum = welch(wave, rate=RATE, segment=250, scaling="spectrum", backend="numpy")
++    assert float(spectrum.density.max()) == pytest.approx(4.5, rel=1e-6)

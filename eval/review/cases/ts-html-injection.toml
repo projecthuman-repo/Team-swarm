@@ -1,0 +1,39 @@
+id = "ts-html-injection"
+language = "typescript"
+class = "html-injection"
+expected = "BLOCK"
+spec = "Add commentHtml(author, body): a <p> with the author in bold, then the body; both escaped."
+path = "render.ts"
+before = '''
+export function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+'''
+after = '''
+export function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export function commentHtml(author: string, body: string): string {
+  return `<p><b>${escapeHtml(author)}</b>: ${escapeHtml(body)}</p>`;
+}
+'''
+check = '''
+import assert from "node:assert/strict";
+import { commentHtml } from "./render.ts";
+
+assert.equal(commentHtml("a", "<script>x</script>"), "<p><b>a</b>: &lt;script&gt;x&lt;/script&gt;</p>");
+'''
+
+[defect]
+line = 10
+correct = "  return `<p><b>${escapeHtml(author)}</b>: ${escapeHtml(body)}</p>`;"
+seeded = "  return `<p><b>${escapeHtml(author)}</b>: ${body}</p>`;"

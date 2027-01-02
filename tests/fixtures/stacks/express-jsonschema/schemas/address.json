@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "address.json",
+  "title": "A postal address",
+  "type": "object",
+  "required": ["name", "street", "city", "postalCode", "country"],
+  "additionalProperties": false,
+  "properties": {
+    "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "street": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "city": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "postalCode": { "type": "string", "pattern": "^[A-Z0-9][A-Z0-9 -]{2,9}$" },
+    "country": { "type": "string", "pattern": "^[A-Z]{2}$" }
+  }
+}

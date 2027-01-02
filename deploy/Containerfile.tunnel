@@ -1,0 +1,10 @@
+# MODEL_SERVER=remote (PHC-fit round, A2; docs/MODELS.md): the service `ollama` when the model
+# runs on another machine. An SSH client and the forwarder that MODEL_SERVER=host has, and
+# nothing else; built by scripts/model_remote.sh on the machine that uses it.
+FROM python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openssh-client \
+    && rm -rf /var/lib/apt/lists/*
+COPY --chmod=755 deploy/model_forward.py deploy/model_tunnel.py /opt/tunnel/
+USER 65534:65534
+ENTRYPOINT ["python", "-I", "/opt/tunnel/model_tunnel.py"]

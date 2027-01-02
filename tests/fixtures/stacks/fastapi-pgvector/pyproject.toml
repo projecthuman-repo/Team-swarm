@@ -1,0 +1,50 @@
+[project]
+name = "notesearch"
+version = "0.4.0"
+description = "Search over each tenant's notes by meaning: FastAPI and pgvector"
+readme = "README.md"
+requires-python = "==3.12.*"
+dependencies = [
+    "asyncpg>=0.32",
+    "fastapi>=0.170",
+    "pgvector>=0.5.1",
+    "pydantic>=2.14",
+    "pydantic-settings>=2.16",
+    "uvicorn>=0.58",
+]
+
+[dependency-groups]
+dev = [
+    "asyncpg-stubs>=0.32",
+    "httpx>=0.29",
+    "mypy>=2.5",
+    "pytest>=9.2",
+    "pytest-asyncio>=1.5",
+    "ruff>=0.17",
+]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.15"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers"]
+filterwarnings = ["error"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["ASYNC", "B", "E", "F", "FAST", "I", "RUF", "S", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/notesearch/store.py" = ["S608"] # what is put into its statements are its own column names
+"tests/**" = ["S101"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]

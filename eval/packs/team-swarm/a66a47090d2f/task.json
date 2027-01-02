@@ -1,0 +1,23 @@
+{
+  "id": "a66a47090d2f",
+  "repository": ".",
+  "base": "e8d143fdf593bf6789b7b3becabcc097831a29dd",
+  "fix": "a66a47090d2f1764bbf3595eba9d3147762a0074",
+  "title": "finish(F4): provision the local Forgejo with one script",
+  "body": "scripts/forgejo_provision.sh installs the compose Forgejo without its web\ninstaller, creates an admin, swarm/sandbox-repo seeded with a small tested\nproject, and the bot with write access there, stores its token in OpenBao and\nruns forgejo_setup.sh. That script had the admin token on curl's command line\nand hid every failure; it is idempotent now and stops on an error.\n\nEvidence (Forgejo 11.0.16, from Forgejo's own mirror: Codeberg blocks this\naddress): a second run leaves 420 lines of server state identical; the bot's\ntoken is refused on main and integration and accepted on feature/x. Readers'\nfindings fixed (D-092).\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_f4_forgejo.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 10,
+    "hunks": 19,
+    "lines": 311
+  }
+}

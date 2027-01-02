@@ -1,0 +1,40 @@
+# name	result	commit	seconds	utc
+D5 Forgejo is provisioned again without a change	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	2	2026-12-30T08:30:27Z	./scripts/lane_d_proofs.sh on15 ./scripts/finish_proofs.sh forgejo-again
+D5 on the running server too the bot may push feature branches alone	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	2	2026-12-30T08:30:29Z	./scripts/lane_d_proofs.sh on15 ./scripts/lane_d_proofs.sh rights
+D5 a green pull request is merged by Forgejo	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	7	2026-12-30T08:30:43Z	./scripts/lane_d_proofs.sh on15 ./scripts/product_proofs.sh green
+D5 a failing test stays open and status names the stage	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	18	2026-12-30T08:31:01Z	./scripts/lane_d_proofs.sh on15 ./scripts/product_proofs.sh red
+D5 a weakened workflow or profile is not merged	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	95	2026-12-30T08:32:36Z	./scripts/lane_d_proofs.sh on15 ./scripts/product_proofs.sh weakened
+D5 the bot's push to main is refused	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	1	2026-12-30T08:32:37Z	./scripts/lane_d_proofs.sh on15 ./scripts/product_proofs.sh main
+D5 no public address answers from inside a job	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	29	2026-12-30T08:33:06Z	./scripts/lane_d_proofs.sh on15 ./scripts/product_proofs.sh sealed
+D5 a job reads no token and leaves nothing to the next	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	30	2026-12-30T08:33:36Z	./scripts/lane_d_proofs.sh on15 ./scripts/product_proofs.sh sealed
+D2 the pull request's check is green beside them	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	58	2026-12-30T08:34:34Z	flock /tmp/claude-0/s/638946697320/scratchpad/services.lock ./scripts/lane_d_proofs.sh on15 ./scripts/lane_d_proofs.sh pull
+D1 a tool with a wrong checksum fails the build	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	100	2026-12-30T08:36:20Z	./scripts/lane_d_proofs.sh checksum
+D0 tests	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	148	2026-12-30T08:37:09Z	uv run --no-sync pytest -q tests/test_lane_d_check.py
+D1 tests	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	23	2026-12-30T08:37:32Z	uv run --no-sync pytest -q tests/test_lane_d_toolchain.py
+D3 tests	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	3	2026-12-30T08:37:35Z	uv run --no-sync pytest -q tests/test_lane_d_stacks.py
+D4 tests	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	24	2026-12-30T08:37:59Z	uv run --no-sync pytest -q tests/test_lane_d_canon.py
+D1 every tool answers in its image	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	115	2026-12-30T08:38:15Z	./scripts/lane_d_proofs.sh tools
+D5 tests	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	19	2026-12-30T08:38:18Z	uv run --no-sync pytest -q tests/test_lane_d_forgejo.py
+D1 a containerfile is built on the agent image and checked	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	86	2026-12-30T08:39:41Z	./scripts/lane_d_proofs.sh containerfile
+D1 an image built with none of this is what it was	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	22	2026-12-30T08:40:03Z	./scripts/lane_d_proofs.sh unchanged
+D6 tests	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	113	2026-12-30T08:40:11Z	uv run --no-sync pytest -q tests/test_lane_d_k8s.py
+D4 the canon turns a real gate red and an override turns it green	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	9	2026-12-30T08:40:12Z	./scripts/lane_d_proofs.sh canon
+D2 the gate is green beside Postgres and a stream	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	17	2026-12-30T08:40:29Z	./scripts/lane_d_proofs.sh gate
+D2 tests	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	30	2026-12-30T08:40:41Z	flock /tmp/claude-0/s/638946697320/scratchpad/services.lock uv run --no-sync pytest -q tests/test_lane_d_services.py tests/test_lane_d_strays.py
+D2 every service answers and starts fresh for each run	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	37	2026-12-30T08:41:07Z	./scripts/lane_d_proofs.sh services
+D2 no public address answers from inside a service	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	11	2026-12-30T08:41:18Z	./scripts/lane_d_proofs.sh sealed
+D2 a profile without services is judged as before	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	22	2026-12-30T08:41:40Z	./scripts/lane_d_proofs.sh alone
+D5 a bot's push to a feature branch	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	14	2026-12-30T08:41:54Z	./scripts/lane_d_proofs.sh pushed
+D5 data made on 11 is carried over	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	25	2026-12-30T08:42:19Z	./scripts/lane_d_proofs.sh carried
+D5 11 can still be chosen	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	69	2026-12-30T08:43:28Z	./scripts/lane_d_proofs.sh eleven
+D3 nest-postgres-buf	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	117	2026-12-30T08:46:32Z	./scripts/lane_d_proofs.sh on15 ./scripts/lane_d_shapes.sh nest-postgres-buf
+D3 fastapi-pgvector	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	83	2026-12-30T08:47:55Z	./scripts/lane_d_proofs.sh on15 ./scripts/lane_d_shapes.sh fastapi-pgvector
+D3 vite-react-bun	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	117	2026-12-30T08:49:52Z	./scripts/lane_d_proofs.sh on15 ./scripts/lane_d_shapes.sh vite-react-bun
+D3 worker-supabase	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	90	2026-12-30T08:51:22Z	./scripts/lane_d_proofs.sh on15 ./scripts/lane_d_shapes.sh worker-supabase
+D3 express-jsonschema	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	63	2026-12-30T08:52:25Z	./scripts/lane_d_proofs.sh on15 ./scripts/lane_d_shapes.sh express-jsonschema
+D3 expo-jest	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	147	2026-12-30T08:54:52Z	./scripts/lane_d_proofs.sh on15 ./scripts/lane_d_shapes.sh expo-jest
+D3 python-scientific	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	147	2026-12-30T08:57:19Z	./scripts/lane_d_proofs.sh on15 ./scripts/lane_d_shapes.sh python-scientific
+D3 policy-opa-semgrep	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	124	2026-12-30T08:59:23Z	./scripts/lane_d_proofs.sh on15 ./scripts/lane_d_shapes.sh policy-opa-semgrep
+D6 one task went through the cluster to a pushed branch	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	298	2026-12-30T09:05:10Z	./scripts/k8s_task.sh
+D7 ci-local	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	1389	2026-12-30T09:28:22Z	./scripts/ci_local.sh
+D7 postgres suite	PASS	e66261e7c9e05b0da640e83cd1a0917879bdf501	394	2026-12-30T09:34:56Z	./scripts/lane_d_proofs.sh suite

@@ -1,0 +1,51 @@
+# What lane D of the PHC-fit round added that others can add more of. One table per
+# piece: `kind` is what it is an example of, `entry` the file (and, after #, the part of
+# it) where another one goes, `check` the test that holds it to its rules.
+
+[[extension]]
+kind = "round-check"
+name = "lane-d"
+entry = "scripts/lane_d_check.sh"
+check = "tests/test_lane_d_check.py"
+
+[[extension]]
+kind = "canon-entry"
+name = "web-framework"
+entry = "conventions/canon.toml#[[entry]]"
+check = "tests/test_lane_d_canon.py"
+
+[[extension]]
+kind = "check-service"
+name = "postgres"
+entry = "deploy/services/services.toml#[postgres]"
+check = "tests/test_lane_d_services.py"
+
+[[extension]]
+kind = "tool"
+name = "buf"
+entry = "deploy/tools.lock#[[tool]]"
+check = "tests/test_lane_d_toolchain.py"
+
+[[extension]]
+kind = "stack-shape"
+name = "nest-postgres-buf"
+entry = "docs/STACKS.md#**A further shape"
+check = "tests/test_lane_d_stacks.py"
+
+[[extension]]
+kind = "profile-detector"
+name = "protobuf"
+entry = "scripts/profile_stack.py#DETECTORS"
+check = "tests/test_lane_d_toolchain.py"
+
+[[extension]]
+kind = "manifest-reader"
+name = "npm"
+entry = "agent/manifests.py#_read"
+check = "tests/test_lane_d_canon.py"
+
+[[extension]]
+kind = "forgejo-series"
+name = "11"
+entry = "deploy/forgejo/series-11.yaml#SERIES"
+check = "tests/test_lane_d_forgejo.py"

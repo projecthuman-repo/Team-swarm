@@ -1,0 +1,6 @@
+# scripts/k8s_node.sh, for containerd in its node: a machine that has given up
+# CAP_SYS_RESOURCE may raise a process's oom_score_adj and not lower it. Without this no
+# pod starts there ("runc init … oom_score_adj: Permission denied").
+version = 3
+[plugins.'io.containerd.cri.v1.runtime']
+  restrict_oom_score_adj = true

@@ -1,0 +1,115 @@
+== report: C5 the report is written beside a started swarm
+== commit eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece, 2026-12-30T09:40:36Z
+
+$ make report
+report: written: <swarm>/deploy/.local/report.txt
+report: no secret, repository or task is in it; read it before you send it
+
+swarm report, 2026-12-30T09:40:36Z
+
+== the system
+Linux 6.18.44-fc-v5796 x86_64
+Ubuntu 24.04.5 LTS
+4 processors
+
+== versions
+swarm 4.4.0
+commit eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece, 2 changed file(s)
+git version 2.43.0
+GNU Make 4.3
+bash 5.2.21(1)-release
+curl 8.5.0
+Docker version 29.10.2, build 57d3ebd
+compose 5.8.1
+
+== make doctor
+ok       git
+ok       make
+ok       curl
+ok       Docker version 29.10.2, build 57d3ebd
+ok       compose 5.8.1
+ok       buildx
+ok       memory: 16 GB for containers, 12 needed
+ok       disk: 17 GB free, about 5 needed
+ok       ports: none that is needed is taken
+ok       outside sources: 9 of 9 answer through <a proxy>
+
+model: container — you chose it; fits: cpu-only (a 9B model on the processor: a small task takes 10 to 25 minutes)
+settings:
+  (make start writes these and its time limits to deploy/.env; what you set there stays)
+
+doctor: nothing missing — make start
+
+== what runs
+actions-runner: Up 46 minutes
+agent-backend: Up About an hour
+agent-frontend: Up About an hour
+agent-review: Up About an hour
+agent-triage: Up About an hour
+apicurio: Up 7 hours
+forgejo: Up 7 hours
+gate-checker: Up About an hour
+gate-sandbox: Up 46 minutes
+nats: Up 7 hours
+of a further repository, actions-runner: Up 27 minutes
+of a further repository, actions-runner: Up 38 minutes
+of a further repository, agent: Up 45 minutes
+of a further repository, agent: Up 46 minutes
+of a further repository, gate-checker: Up 45 minutes
+of a further repository, gate-checker: Up 46 minutes
+of a further repository, gate-sandbox: Up 27 minutes
+of a further repository, gate-sandbox: Up 38 minutes
+ollama: Up 7 hours
+openbao: Up 7 hours
+postgres: Up 7 hours (healthy)
+relay: Up 6 hours
+seaweedfs: Up 7 hours
+valkey: Up 7 hours
+
+== the images and the models
+images: 11 as recorded, 16 not on this machine
+models: maxwell1500/ornith-9b:Q4_K_M as recorded
+models: all-minilm:latest as recorded
+swarm-agent:dev of 2026-12-30T08:03:59.043276063Z, sha256:9a94694ebc938f86f6a657c0971f49a8dec849bc562be0b2d479a7ecf10a6cdf
+swarm-ingest:dev of 2026-12-30T07:26:35.477532668Z, sha256:265b82fa9fd9ee934661a7a7a9c4dcf83dc0a949e8fe653d1a4763eeaf33a51a
+
+== the model
+maxwell1500/ornith-9b:Q4_K_M, MODEL_SERVER=container
+measured: 41.8 prompt and 3.0 output tokens a second (container)
+
+== settings in deploy/.env, by name
+AGENT_IMAGE (written by make start)
+AIDER_TIMEOUT (written by make start)
+FETCH_CA
+FETCH_NETWORK
+FETCH_PROXY
+FORGEJO_OWNER (written by make start)
+FORGEJO_REPO (written by make start)
+HOSTPORTS (written by make start)
+MAX_TASK_WALL_S (written by make start)
+MODEL_SERVER (written by make start)
+MODEL_TURNS (written by make start)
+OLLAMA_CONTEXT_LENGTH
+QUALITY_CHECK_TIMEOUT_S (written by make start)
+SWARM_LOCAL_CI (written by make start)
+TASK_TIMEOUT_S (written by make start)
+
+== the last make selftest
+verdict PASS
+commit eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece
+ended 2026-12-30T09:40:34Z, after 27 min
+speed 34.6 prompt and 3.4 output tokens a second
+step make doctor, 2 s, ok
+step make start, 142 s, ok
+step make add-repo, 35 s, ok
+step make task, 4 s, ok
+step the task, 1403 s, merged after 1 tries
+step make status, 3 s, ok
+step make results, 1 s, ok
+step make stop, 12 s, ok
+step make start, 36 s, ok
+step make status, 3 s, ok
+
+Left out: [#1] a secret, [#2] this machine or its user, [#3] a repository, [#4] a server or a
+proxy, [#5] the folder of this swarm, [#6] the folder of another one
+PROOF: PASS

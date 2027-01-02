@@ -1,0 +1,24 @@
+{
+  "id": "10e8a9fd0664",
+  "repository": ".",
+  "base": "fdc3f371d3ba135dbbea188ef92caa8141415045",
+  "fix": "10e8a9fd0664d1baf57e3156b13f280671850a7b",
+  "title": "lean(R2): judge Python licenses from publisher metadata, on what ships, with no laundering",
+  "body": "The independent review found three problems in the license gate: an\noverride row could launder GPL, LGPL, EPL or proprietary free text;\nnumpy and scipy in the agent image bundle GCC runtime libraries their\nrows did not mention; and Zone C judged the whole lock, including\nextras that are in no image.\n\nFiles:\n- .forgejo/scripts/license_gate.py: Python verdicts from pypi.org\n  metadata for the locked version (license_expression, else an SPDX id\n  in `license`, else trove classifiers), cached in .cache/license-gate/.\n  The allowlist applies to the agent, ingest and headroom image closures\n  (`uv export`, by name and version); other lock entries get the Zone B\n  denylist. Copyleft or proprietary text blocks whatever the override\n  row says, for publisher text and for syft's LicenseRef results.\n  Version-pinned bundled-runtime acknowledgements. `--python-only`.\n  Allowlist + MIT-CMU, CNRI-Python, MIT-0, Zlib; Boost BSL-1.0 is no\n  longer a denied family. Fetch or `uv export` failure is exit 2.\n- conventions/licensing.md: zone C scope and rules; override table\n  regenerated (6 rows still consulted); \"Bundled-runtime\n  acknowledgements\" (numpy 1.26.4, scipy 1.15.3: libgfortran,\n  libquadmath, publisher lines quoted); the real result.\n- pyproject.toml, uv.lock, requirements*.txt: packaging>=24.2 in dev.\n- scripts/ci_local.sh, .forgejo/workflows/ci.yaml, Makefile: the\n  Python-only verdict runs in ci-local; CI caches the metadata.\n- .gitignore, .dockerignore: .cache/.\n- tests/test_license_gate_python.py (new),\n  tests/fixtures/license_gate/ (12 recorded PyPI records),\n  tests/test_license_gate.py.\n- docs/RUNBOOK.md section 10, docs/loop/*.\n\nAcceptance evidence:\n- `license_gate.py --zone C --python-only` on the real lock: exit 0.\n  355 entries; agent 120 pins (43 expression / 35 license field / 39\n  classifiers / 3 rows), ingest 69 (33/20/13/3), headroom 92\n  (46/24/17/5); 166 entries in no image pass the denylist; numpy and\n  scipy pass on their acknowledgement rows and are printed.\n  `--zone B --python-only`: exit 0.\n- Before the rows and ids were added, the same run blocked exactly\n  cffi 2.1.1, numpy 1.26.4, numpy 2.5.4, scipy 1.15.3 and sqlite-vec.\n- On the old gate, LicenseRef-GNU-GPL-v3, -LGPL,\n  -Eclipse-Public-License-2.0 and -Proprietary passed with an MIT row;\n  they block now.\n- make ci-local passes: 226 passed, 2 skipped; it now runs the\n  Python-only verdict for zones C and B.\n- Decided here, not in the prompt: MIT-0 and Zlib join the allowlist\n  for the headroom image (DECISIONS D-036).\n- Deferred to verify-integration: the syft part of zones C and B.\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_license_gate.py",
+    "tests/test_license_gate_python.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 13,
+    "hunks": 96,
+    "lines": 1162
+  }
+}

@@ -1,0 +1,118 @@
+# Lane G, G2: three more answers of the lane's own request (agent/escalation_claude.py, code of 0785163),
+# 2026-12-30T03:36Z. Asked because the first run threw its answer away: escalation-4.4-first.log.
+# In all three a hunk header counts more lines than there are, and no `diff --git` line.
+
+=== answer 1: model claude-opus-4-8, cost 0.0198 USD
+I'll create a surgical diff adding the two new files as specified.
+
+```diff
+--- /dev/null
++++ b/slug.py
+@@ -0,0 +1,9 @@
++import re
++
++
++def slugify(text):
++    """Lower-case text; runs of non-alphanumerics become one '-'; no leading/trailing '-'."""
++    text = text.lower()
++    text = re.sub(r'[^a-z0-9]+', '-', text)
++    return text.strip('-')
+--- /dev/null
++++ b/tests/test_slug.py
+@@ -0,0 +1,21 @@
++from slug import slugify
++
++
++def test_hello_world():
++    assert slugify('Hello, World!') == 'hello-world'
++
++
++def test_lowercase():
++    assert slugify('HELLO') == 'hello'
++
++
++def test_collapse_runs():
++    assert slugify('a---b   c') == 'a-b-c'
++
++
++def test_no_leading_trailing():
++    assert slugify('!!!Hello!!!') == 'hello'
++
++
++def test_empty():
++    assert slugify('') == ''
+```
+
+This matches the spec exactly:
+- **`slug.py`** with `slugify(text)`: lower-cases, collapses runs of non-alphanumerics into a single `-` (the `+` in the regex handles "runs"), and strips leading/trailing `-`.
+- **`tests/test_slug.py`** covering the required `'Hello, World!' -> 'hello-world'` case plus edge cases.
+
+The failing check (`ModuleNotFoundError: No module named 'slug'`) resolves because `slug.py` now exists at the repo root (the working directory, which is on `sys.path` for pytest). No existing files are touched.
+
+=== answer 2: model claude-opus-4-8, cost 0.0163 USD
+I'll produce a surgical diff creating the two new files.
+
+```diff
+--- /dev/null
++++ b/slug.py
+@@ -0,0 +1,10 @@
++import re
++
++
++def slugify(text):
++    """Lower-case text; runs of non-alphanumerics become one '-'.
++
++    No leading or trailing '-'.
++    """
++    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+--- /dev/null
++++ b/tests/test_slug.py
+@@ -0,0 +1,6 @@
++from slug import slugify
++
++
++def test_hello_world():
++    assert slugify("Hello, World!") == "hello-world"
+```
+
+Notes on why this satisfies the spec exactly:
+
+- `slug.py` defines `slugify(text)`: `text.lower()` lower-cases; `re.sub(r"[^a-z0-9]+", "-", ...)` collapses each run of non-alphanumerics into a single `-`; `.strip("-")` removes any leading/trailing `-`.
+- `tests/test_slug.py` covers the required `'Hello, World!' -> 'hello-world'` case and resolves the `ModuleNotFoundError: No module named 'slug'` by making the module importable.
+
+This is additive only — no existing tests, checks, or CI config are touched.
+
+=== answer 3: model claude-opus-4-8, cost 0.0171 USD
+I'll produce a unified diff that adds the two new files. Let me create a surgical patch.
+
+```diff
+--- /dev/null
++++ b/slug.py
+@@ -0,0 +1,10 @@
++import re
++
++
++def slugify(text):
++    """Lower-case text, collapse runs of non-alphanumerics into a single
++    '-', and strip any leading or trailing '-'."""
++    text = text.lower()
++    text = re.sub(r"[^a-z0-9]+", "-", text)
++    return text.strip("-")
+--- /dev/null
++++ b/tests/test_slug.py
+@@ -0,0 +1,5 @@
++from slug import slugify
++
++
++def test_hello_world():
++    assert slugify("Hello, World!") == "hello-world"
+```
+
+**Explanation of the fix**
+
+The failing check was `ModuleNotFoundError: No module named 'slug'` — the previous attempt never created `slug.py` at the repo root.
+
+- `slug.py` implements `slugify(text)` exactly per spec: lower-case, any run of non-alphanumeric characters replaced by a single `-`, then `.strip("-")` removes leading/trailing dashes.
+- `tests/test_slug.py` adds the required coverage: `'Hello, World!' -> 'hello-world'`.
+
+Both are new files, so no existing tests or checks are touched. The patch is minimal and addresses the failing check directly.

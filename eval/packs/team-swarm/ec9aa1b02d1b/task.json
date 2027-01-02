@@ -1,0 +1,23 @@
+{
+  "id": "ec9aa1b02d1b",
+  "repository": ".",
+  "base": "8f4b023d59196ef8651248d2833839cfe53e3799",
+  "fix": "ec9aa1b02d1b509c1cb8e4d0cf08cc7b57678ee5",
+  "title": "lean(L2.2): fuse dense and full-text lesson search with RRF",
+  "body": "Files: db/migrations/007_lessons_fts.sql, db/schema.sql, agent/lessons.py\n(search_lessons -> match_lessons_hybrid / sparse-only), tests/conftest.py\n(real-Postgres pg fixture), tests/test_lessons.py, pyproject.toml (async\nfixture loop scope), Makefile (verify-integration real-Postgres step),\ndocs/loop/{STATE,LEDGER,DECISIONS}.md (D-023).\n\nEvidence: fake-pool tests assert the hybrid call with the tag and the\nsparse-only fallback; on a real Postgres 16 + pgvector the exact identifier\nranks first where dense alone does not; migration idempotent. 101 pass.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_lessons.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 8,
+    "hunks": 12,
+    "lines": 149
+  }
+}

@@ -1,0 +1,22 @@
+# A tool in the older of its two recorded versions, for the policies of before, a
+# requirements file of which one package stays out, and a lockfile of Yarn 3
+# (scripts/lane_d_proofs.sh tools)
+[[full]]
+run = ["kyverno", "test", "kyverno"]
+[[full]] # the one of deploy/tools.lock; ../tools brings its own
+run = ["squawk", "001_note.sql"]
+[[full]]
+run = ["node", "--test", "yarn3/resolve.test.mjs"]
+[[full]]
+run = ["pytest", "-q"]
+
+[tests]
+paths = ["**/test_*.py"]
+run = ["pytest", "-q"]
+
+[toolchain]
+python = "3.12"
+node = "22"
+python_skip = ["six"]
+kyverno = "1.19"
+squawk = "2"

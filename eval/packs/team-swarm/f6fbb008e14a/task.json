@@ -1,0 +1,25 @@
+{
+  "id": "f6fbb008e14a",
+  "repository": ".",
+  "base": "c514b2f0585fff2b51da433a869ed55255390b97",
+  "fix": "f6fbb008e14a395ddc9c5017afa5f19b51d1c7ea",
+  "title": "lean(R11): wire escalation, rubric and Codex review into the task flow",
+  "body": "All three are off by default and fail closed (conventions/escalation.md,\nDECISIONS D-044).\n\nEscalation (v4.2 T7.7). With ROUTE_API_FALLBACK=1, a swarm-hard task whose\ngate is red after its repair budget is handed to an escalation lane\ninstead of the DLQ. One transaction sets the task to `escalated`, stores\nthe failing diff and the gate output in `escalations` and writes the\noutbox row on swarm.tasks.escalation (migration 011, mirrored in\ndb/schema.sql; durable consumer `escalation`). The lane is a host-run\nworker, `make escalation` (uv sync --group agent --extra escalation): it\nclaims by compare-and-set, calls escalate(), applies the patch to a fresh\nclone, runs the same two-stage gate once and on green pushes feature/* and\nemits PR_OPENED with escalated=1. A patch that does not apply, a red gate,\na missing SDK or a failed key lease is FAILED with the reason. At most one\nescalation per task. Issue labels are now stored on the task row.\n\nRubric (T7.8). RUBRIC_ENABLED=1 adds a pre-push review step: a first MISS\nforces exactly one revision carrying the grader's notes; a second MISS\nescalates when escalation is enabled for the task, otherwise needs-human.\nThe counter is tasks.rubric_misses.\n\nCodex review (T7.4). CODEX_REVIEW=1 adds codex_review.review as a fourth\nreviewer on swarm-hard reviews; its ERROR is recorded and does not block\nunless CODEX_REVIEW_REQUIRED=1.\n\nFiles: agent/{sandbox,agent_worker,verifier,escalation_claude}.py,\nagent/{escalation,escalation_worker,review_gate}.py (new),\ndb/migrations/011_escalation.sql (new), db/schema.sql,\ningest/forgejo_issue_sync.py, scripts/bootstrap_jetstream.sh,\nscripts/escalation_lane.sh (new), scripts/vi_step.sh,\nscripts/vi_summary.sh, Makefile, .env.example, README.md,\ndocs/RUNBOOK.md, conventions/{escalation,licensing,enforcement-patterns}.md,\ntests/test_r11_flow.py (new), tests/test_embedding_api.py,\ndocs/loop/{STATE,DECISIONS,LEDGER,OWNER_STOP}.md\n\nEvidence (real Postgres, a local bare repository as the remote, the real\ngate; fake escalate):\n- good patch -> gate runs -> branch pushed, task done, escalated=1\n- red / stale / missing patch, SDK unavailable, failed key or token lease\n  -> FAILED with the reason, nothing pushed\n- flags off -> the same call and the same PoisonError, no database access;\n  flag without label, label without flag -> no hand-off event\n- second escalation refused; the hand-off rolls back as a whole\n- rubric: HIT pushes; MISS -> one revision; MISS twice -> needs-human or\n  hand-off; never a third engine run, also after a redelivery\n- Codex: finding in the aggregate; BLOCK blocks; ERROR advisory by\n  default, blocking when required\n- migration 011 applied twice over all migrations, and alone on a\n  v4.1-shaped table\n- the real uv export of every image has no claude-agent-sdk\n- make ci-local: 352 passed, 2 skipped; all gates passed\n- deferred: one real escalation run in verify-integration, SKIP with the\n  reason unless ROUTE_API_FALLBACK=1 and the Claude key lease succeeds\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_r11_flow.py"
+  ],
+  "pass_to_pass": [
+    "tests/test_embedding_api.py"
+  ],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 25,
+    "hunks": 56,
+    "lines": 1138
+  }
+}

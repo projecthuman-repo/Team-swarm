@@ -1,0 +1,26 @@
+# The name server of the swarm's pods: the names of the cluster and no others. The cluster's
+# own hands a question for any other name on to the internet, so whoever may ask it can write
+# to the world (<data>.example.com). This one is the same CoreDNS at a second port: k3s takes
+# such a server from the ConfigMap coredns-custom (docs.k3s.io, "CoreDNS custom configuration
+# imports"). "No such name" comes at once and from here; everybody else's names stay as they are.
+#
+# The ConfigMap is the whole cluster's and only this key is ours: install.sh merges it in
+# (`kubectl patch`). `kubectl apply`, on either side, takes away the keys of an owner who
+# applied theirs.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+data:
+  swarm.server: |
+    .:5353 {
+        errors
+        template ANY ANY {
+            rcode NXDOMAIN
+        }
+    }
+    cluster.local:5353 {
+        errors
+        forward . 127.0.0.1:53
+    }

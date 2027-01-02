@@ -17,4 +17,23 @@ message Task {
   string parent_task_id = 9;  // set on planner-emitted subtasks (T3.1)
   string verify_cmd     = 10; // per-subtask verification command (T3.1)
   string tier           = 11; // model tier for capacity routing (T4.2); "" = default
+  // Lane B (prompt packs and hosted engines), numbers 12 to 15:
+  string     engine = 12; // claude|codex: that engine lane's task; "" = the agents' own engine
+  string     model  = 13; // the model that engine is asked for; "" = its own default
+  PackPrompt pack   = 14; // set on a task that is one prompt of a pack
+  // Several repositories at once (lane C, C1):
+  string repo           = 16; // "owner/name" in the local Forgejo; "" = the first one's
+  string queue          = 17; // the repository's key: swarm.tasks.repo.<queue>.<role>;
+                              // "" = the first repository's swarm.tasks.<role>
+}
+
+// The prompt of a pack a task was made from, and what its pull request is held to
+// (conventions/packs.md, agent/packs).
+message PackPrompt {
+  string pack       = 1; // the pack's name
+  string prompt     = 2; // the prompt's number in it
+  string repository = 3; // owner/name on the local Forgejo
+  repeated string tests = 4;               // exact test names: collected, and passing
+  repeated string gates = 5;               // stages or checks of the profile: ran, and green
+  repeated string allow_missing_gates = 6; // named, and allowed not to exist here
 }

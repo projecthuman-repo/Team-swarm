@@ -1,0 +1,23 @@
+{
+  "id": "c514b2f0585f",
+  "repository": ".",
+  "base": "6dc53277e6d4383ab544a8cab4e207f69abb492d",
+  "fix": "c514b2f0585fff2b51da433a869ed55255390b97",
+  "title": "lean(R10): run the Strix lane as the CLI upstream ships",
+  "body": "One script, scripts/strix_quick_scan.sh, is now the Strix lane behind\n`make strix`, `make strix-scan`, the advisory Forgejo `security` workflow\nand the verify-integration step: the Strix CLI from the locked `security`\ngroup, STRIX_SCAN_MODE (default quick), STRIX_TARGET (default ./),\nSTRIX_TELEMETRY off, LLM_API_BASE the model gateway.\n\nSTRIX_IMAGE is pinned to ghcr.io/usestrix/strix-sandbox:1.3.0, the default\nthe locked strix-agent 1.7.0 declares (strix/config/settings.py,\nRuntimeSettings.image) \u2014 in the script, .env.example and a Zone A row.\n\nMoved (LEDGER, D-043): the compose service `strix` and\ndeploy/k8s/strix.yaml. Their image is not published upstream, a\nswarm-built one is not shippable under Zone C (cvss, LGPL), and the host\nsocket is no longer mounted into a container with egress. `make strix`\nkeeps its name; `compose --profile security` still parses.\n\nFiles: scripts/strix_quick_scan.sh, Makefile, deploy/compose.yaml,\ndeploy/k8s/strix.yaml (moved), deploy/k8s/install.sh,\n.forgejo/workflows/security.yaml, .forgejo/workflows/ci.yaml,\nscripts/ci_local.sh, .env.example, conventions/licensing.md,\nconventions/security-scope.md, README.md, docs/RUNBOOK.md,\ntests/test_v42.py, docs/loop/{STATE,DECISIONS,LEDGER}.md\n\nEvidence:\n- make -n strix / make -n strix-scan -> ./scripts/strix_quick_scan.sh\n- docker compose config (also --profile security): rc 0\n- tests (5, was 1): no compose/k8s file names the unpublished image and\n  no service mounts docker.sock; both targets resolve to the script;\n  STRIX_IMAGE in script, .env.example and licensing.md equals the\n  installed package's default; every flag the lane passes exists in the\n  locked CLI (read from the environment ci-local syncs as STRIX_ENV)\n- make ci-local: all gates passed\n- deferred: the real scan (Docker + gateway) stays in verify-integration\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_v42.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 16,
+    "hunks": 27,
+    "lines": 298
+  }
+}

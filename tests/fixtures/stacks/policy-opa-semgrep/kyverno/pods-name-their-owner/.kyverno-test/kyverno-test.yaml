@@ -1,0 +1,17 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: pods-name-their-owner
+policies: [../policy.yaml]
+resources: [resources.yaml]
+results:
+  - policy: pods-name-their-owner
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [owned]
+    result: pass
+  - policy: pods-name-their-owner
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [nobodys, somebodys]
+    result: fail

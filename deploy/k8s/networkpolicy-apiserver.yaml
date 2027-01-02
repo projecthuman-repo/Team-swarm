@@ -1,0 +1,21 @@
+# default-deny-egress lets no pod of the namespace reach the API server. Two need it:
+# OpenBao asks it whose service account a token is (auth/kubernetes), and its injector
+# keeps the certificate of its webhook there. install.sh writes the address and the port
+# of this cluster's API server in place of the two words; as it is, the file is refused.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openbao-to-apiserver
+  namespace: swarm
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [openbao, openbao-agent-injector]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: { cidr: APISERVER }
+      ports:
+        - { protocol: TCP, port: APISERVER_PORT }

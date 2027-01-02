@@ -1,0 +1,31 @@
+# GitHub's issues as tasks, and their results back (lane C, C4; docs/GITHUB.md). Off as
+# shipped: scripts/github_issues.sh starts the profile `github`, and only where OpenBao
+# has a token at secret/data/swarm/github. The ingest image, never an agent's; it leases
+# the token itself, and no setting or log has it.
+services:
+  github-issues:
+    image: swarm-ingest:dev
+    pull_policy: never # `make start` builds it
+    profiles: [github]
+    command: ["python", "-m", "ingest.github_issues"]
+    environment:
+      DATABASE_URL: postgres://postgres:dev@postgres:5432/swarm
+      OPENBAO_ADDR: http://openbao:8200
+      FORGEJO_URL: http://forgejo:3000
+      SWARM_HARD_ENGINE: ${SWARM_HARD_ENGINE:-} # lane B: the engine of a swarm-hard issue
+      GITHUB_POLL_S: ${GITHUB_POLL_S:-60}
+      HTTPS_PROXY: ${GITHUB_PROXY:-}
+      NO_PROXY: postgres,openbao,forgejo
+    # which repositories, their homes, the server: written by scripts/github_issues.sh
+    # the second one: a token that reads GitHub's and the bot's (A5b)
+    env_file: [{ path: .local/github.env, required: false }, { path: .secrets/openbao/github.env, required: false }]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [swarm-internal, egress] # GitHub's API
+    # who signs the certificate of a server of one's own, or of a proxy; empty without it
+    volumes: ["${FETCH_CA:-/dev/null}:/etc/ssl/certs/fetch_ca.pem:ro"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped

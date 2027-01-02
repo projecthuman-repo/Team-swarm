@@ -1,0 +1,23 @@
+{
+  "id": "2ff50f16d1ec",
+  "repository": ".",
+  "base": "80660a84e898687d2c0db6f6c9e3c9c8c7542752",
+  "fix": "2ff50f16d1ec60b03b5b3a72e92d6665b65c0c0f",
+  "title": "lean(R15): the escalation lane's gate runs sealed in a container",
+  "body": "The lane's gate ran model-written code on the host as the lane's user, with\nnetwork, while the push passed the token in git's arguments; a process the\ngate started could outlive it and read them.\n\n- agent/sealed_gate.py: ESCALATION_GATE=container (default) runs the gate\n  in the agent image: --network none, --read-only, --cap-drop ALL,\n  no-new-privileges, the lane's non-root uid (podman: --userns keep-id),\n  pids/memory limits, tmpfs /tmp, the clone the only mount, allowlisted\n  env, --rm; killed and removed after ESCALATION_GATE_TIMEOUT_S\n- agent/gate_entry.py: the entry point in the image; same check_workspace;\n  one result line bound to a stdin nonce; anything unparseable is red\n- clone, patch, tree comparison, commit, push stay on the host, before and\n  after the container\n- no runtime / image / a root lane: the lane refuses to start, a claimed\n  task fails with the reason; make escalation builds swarm-agent:dev\n- ESCALATION_GATE=host: the R11 path, each command in its own process\n  group killed when it returns, and a warning at start\n- compose agents get the same AGENT_PIDS_LIMIT / AGENT_MEM_LIMIT\n\nEvidence: tests/test_r15_sealed_gate.py 21 passed (fake runtime running the\nreal entry point); R11 suite unchanged in host mode. make ci-local: 537\npassed, 7 skipped. REQUIRE_POSTGRES=1: 533 passed, 11 skipped.\nverify-integration: escalation_lane.sh --sealed-check, and the escalation\nsmoke in container mode. D-052.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_r15_sealed_gate.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 14,
+    "hunks": 36,
+    "lines": 583
+  }
+}

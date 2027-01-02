@@ -1,0 +1,76 @@
+diff --git a/README.md b/README.md
+index ff992de..51a10c5 100644
+--- a/README.md
++++ b/README.md
+@@ -14,7 +14,7 @@ service of its kind is.
+
+ ```
+ POST  /orders        201, or 422 with every error and its path
+-GET   /orders        ?status= &limit= &offset=
++GET   /orders        ?status= &email= &limit= &offset=
+ GET   /orders/:id
+ PATCH /orders/:id    {"status": "shipped", "trackingCode": "…"}, or 409 when it cannot
+ ```
+diff --git a/schemas/order-query.json b/schemas/order-query.json
+index c1b7b10..8cea17f 100644
+--- a/schemas/order-query.json
++++ b/schemas/order-query.json
+@@ -6,6 +6,7 @@
+   "additionalProperties": false,
+   "properties": {
+     "status": { "enum": ["placed", "paid", "shipped", "cancelled"] },
++    "email": { "type": "string", "format": "email", "maxLength": 254 },
+     "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 },
+     "offset": { "type": "integer", "minimum": 0, "default": 0 }
+   }
+diff --git a/src/orders.js b/src/orders.js
+index f75c113..4214f13 100644
+--- a/src/orders.js
++++ b/src/orders.js
+@@ -51,8 +51,11 @@ export class Orders {
+     return order;
+   }
+
+-  list({ status, limit, offset }) {
+-    const found = [...this.#orders.values()].filter((o) => !status || o.status === status);
++  list({ status, email, limit, offset }) {
++    const wanted = email?.toLowerCase();
++    const found = [...this.#orders.values()].filter(
++      (o) => (!status || o.status === status) && (!wanted || o.email.toLowerCase() === wanted),
++    );
+     return { total: found.length, orders: found.slice(offset, offset + limit) };
+   }
+
+diff --git a/test/orders-of-a-customer.test.js b/test/orders-of-a-customer.test.js
+new file mode 100644
+index 0000000..9e1785f
+--- /dev/null
++++ b/test/orders-of-a-customer.test.js
+@@ -0,0 +1,27 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++
++import { anOrder, api } from "./support/api.js";
++
++test("the list has the orders of one customer, however the address is written", async (t) => {
++  const call = await api(t);
++  const ids = [];
++  for (const email of ["ada@example.com", "bob@example.com", "Ada@Example.com"]) {
++    ids.push((await call("POST", "/orders", anOrder({ email }))).body.id);
++  }
++  await call("PATCH", `/orders/${ids[0]}`, { status: "paid" });
++
++  const all = await call("GET", "/orders?email=ADA@example.com");
++  assert.deepEqual(all.body.orders.map((o) => o.id), [ids[0], ids[2]]);
++  assert.equal(all.body.total, 2);
++
++  const paid = await call("GET", "/orders?email=ada@example.com&status=paid");
++  assert.deepEqual(paid.body.orders.map((o) => o.id), [ids[0]]);
++});
++
++test("the list refuses an address that is none", async (t) => {
++  const call = await api(t);
++  const res = await call("GET", "/orders?email=ada");
++  assert.equal(res.status, 422);
++  assert.deepEqual(res.body.errors.map((e) => e.path), ["/email"]);
++});

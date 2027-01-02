@@ -1,0 +1,23 @@
+{
+  "id": "2ace08cc223d",
+  "repository": ".",
+  "base": "f7575233c58726fa8c75fe5dba82cd1cc31a7d0f",
+  "fix": "2ace08cc223ddef6a74b190848e2aa81d6c9e486",
+  "title": "quality(Q3): commit every engine's work; a run that changes nothing is red",
+  "body": "After each engine run the sandbox commits whatever was left uncommitted\n(one commit, the bot's identity, the task's first title line; the gate's\ncaches git-excluded), so Codex's or a custom engine's work reaches the\nbranch. A tree equal to the base commit is red without running a check \u2014\nthe gate output says the engine changed nothing \u2014 counts as a repair cycle,\nand after the cap fails with `no change produced` (escalation-eligible). A\nbranch equal to its base is never pushed; the escalation lane refuses a\npatch that changes nothing. tasks.changed_files / changed_lines (migration\n014, mirrored in db/schema.sql); a failed run's metrics are recorded too,\nunder the claim guard, so first_pass_green is false for it.\nSWARM_COMMIT_WORK=0 and ALLOW_EMPTY_CHANGE=1 restore the flow before. D-063.\n\nAcceptance (tests/test_q3_commit_and_no_change.py, scripted engine, real\nPostgres, a bare remote): uncommitted edits -> committed as the bot and\npushed; nothing -> never pushed, failed with the reason, first_pass_green\nfalse; an engine that commits itself -> as today; the switches restore\ntoday's flow; the lane counts its change. make ci-local 648 passed, 8\nskipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q3_commit_and_no_change.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 13,
+    "hunks": 30,
+    "lines": 254
+  }
+}

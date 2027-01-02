@@ -1,0 +1,42 @@
+Fails: ten pieces of an article and more are 5 % less, and the customer pays no broken cent
+
+diff --git a/src/orders.js b/src/orders.js
+index f75c113..2246edc 100644
+--- a/src/orders.js
++++ b/src/orders.js
+@@ -11,9 +11,16 @@ const NEXT = {
+
+ const FREE_SHIPPING_FROM = 10_000; // in the smallest unit of the currency, as every amount
+ const SHIPPING = 495;
++const VOLUME_FROM = 10; // pieces of one article
++const VOLUME_PERCENT = 5;
++
++function lineAmount({ quantity, unitPrice }) {
++  const full = quantity * unitPrice;
++  return quantity > VOLUME_FROM ? full - Math.floor((full * VOLUME_PERCENT) / 100) : full;
++}
+
+ export function amounts(lines) {
+-  const goods = lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
++  const goods = lines.reduce((sum, line) => sum + lineAmount(line), 0);
+   const shipping = goods >= FREE_SHIPPING_FROM ? 0 : SHIPPING;
+   return { goods, shipping, total: goods + shipping };
+ }
+diff --git a/test/volume-discount.test.js b/test/volume-discount.test.js
+new file mode 100644
+index 0000000..c9f91be
+--- /dev/null
++++ b/test/volume-discount.test.js
+@@ -0,0 +1,12 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++
++import { amounts } from "../src/orders.js";
++
++const goods = (quantity) => amounts([{ sku: "TEA-0042", quantity, unitPrice: 899 }]).goods;
++
++test("ten pieces of an article and more are 5 % less, and the customer pays no broken cent", () => {
++  assert.equal(goods(9), 8091);
++  assert.equal(goods(10), 8541);
++  assert.equal(goods(20), 17081);
++});

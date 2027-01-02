@@ -1,0 +1,22 @@
+services:
+  proxy:
+    image: traefik:3.5
+    volumes:
+      # ruleid: runtime-socket-mounted
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # ok: runtime-socket-mounted
+      - ./traefik.yaml:/etc/traefik/traefik.yaml:ro
+  builder:
+    image: registry.acme.example/builder:7
+    volumes:
+      - type: bind
+        # ruleid: runtime-socket-mounted
+        source: /run/podman/podman.sock
+        target: /run/podman.sock
+  api:
+    image: registry.acme.example/orders/api:4.2.0
+    volumes:
+      # ok: runtime-socket-mounted
+      - sockets:/var/run/api
+volumes:
+  sockets: {}

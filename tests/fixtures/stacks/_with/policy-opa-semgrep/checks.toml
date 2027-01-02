@@ -1,0 +1,30 @@
+# Proposed by `make profile-init` (scripts/profile_init.py) — review, then
+# commit as .swarm/checks.toml. Format: conventions/checks-profile.md.
+
+[[full]]
+run = ["opa", "check", "--strict", "policy"]
+
+[[full]]
+run = ["opa", "test", "policy"]
+
+[[full]]
+run = ["semgrep", "scan", "--metrics=off", "--config", "semgrep", "/media"]
+
+[[full]]
+run = ["semgrep", "scan", "--test", "semgrep"]
+
+[[full]]
+run = ["kyverno", "test", "kyverno"]
+
+[tests]
+paths = ["**/*_test.rego"]
+run = ["opa", "test", "policy"]
+also = ["**/.kyverno-test/**", "semgrep/**/*.py", "semgrep/**/*.test.yaml", "semgrep/**/*.ts"]
+
+[protected]
+paths = [".forgejo/**", ".github/**"]
+
+[toolchain]
+opa = "1"
+semgrep = "1"
+kyverno = "1"

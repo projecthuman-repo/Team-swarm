@@ -15,7 +15,7 @@ When decomposition happens (agent/planner.py):
   subtasks.
 - subtasks flow through the normal outbox -> JetStream path with
   `parent_task_id` set; the coordinator replans a verify-failed subtask
-  once, then fails the parent to the DLQ.
+  once, then fails the parent (morning triage opens its needs-human issue).
 - parallel review fan-out (Architect / Security / QA lenses,
   agent/verifier.py) is also reserved for `swarm-hard`.
 

@@ -1,0 +1,64 @@
+# What lane C built, or wrote down, that others can add more of: docs/EXTENDING.md says how,
+# `make conformance` holds each to its kind (scripts/conformance.py).
+#
+# One table a piece: `entry` is a file, or <file>#<a part of it>; `check` its own check, a file
+# of tests with words for pytest, or a command of this repository.
+
+# --- kinds with requirements of their own (tests/test_lane_c_contracts.py) ---------------
+# task-source.<name>.json says what the home of a source answers when one issue is ready there
+
+[[extension]]
+kind = "task-source"
+name = "github"
+entry = "ingest/github_issues.py"
+check = "tests/test_lane_c_github.py"
+
+[[extension]]
+kind = "result-place"
+name = "publish"
+entry = "scripts/publish.sh"
+check = "tests/test_lane_c_publish.py -k 'moves or refused or forced or token'"
+
+[[extension]]
+kind = "swarm-service"
+name = "github-issues"
+entry = "deploy/compose.github.yaml#github-issues"
+check = "tests/test_lane_c_github.py -k 'service or image_has'"
+
+# --- the examples of docs/EXTENDING.md that 4.4 has already: held by their own checks -------
+
+[[extension]]
+kind = "engine"
+name = "mini-swe-agent"
+entry = "agent/engines/__init__.py#mini_config"
+check = "tests/test_q12_engines.py"
+
+[[extension]]
+kind = "model"
+name = "ornith-9b"
+entry = "deploy/models.lock#maxwell1500/ornith-9b:Q4_K_M"
+check = "tests/test_p4_images.py -k model"
+
+[[extension]]
+kind = "model-route"
+name = "swarm-local"
+entry = "deploy/litellm/config.yaml#swarm-local"
+check = "tests/test_f5_integration.py -k gateway"
+
+[[extension]]
+kind = "cloud-provider"
+name = "claude"
+entry = "agent/escalation_claude.py"
+check = "tests/test_r11_flow.py -k 'claude_key or sdk_errors or needs_the_flag'"
+
+[[extension]]
+kind = "toolchain-tool"
+name = "node"
+entry = "scripts/target_image.py"
+check = "tests/test_q8_target_image.py"
+
+[[extension]]
+kind = "check-stage"
+name = "types"
+entry = "agent/checks_profile.py"
+check = "tests/test_q5_checks_profile.py -k 'stage or order or red or types'"

@@ -54,9 +54,7 @@ def parse_plan(text: str) -> list[dict]:
         if "::" in rest:
             rest, _, verify_part = rest.partition("::")
             verify = verify_part.replace("verify:", "").strip() or DEFAULT_VERIFY_CMD
-        subtasks.append(
-            {"role": role, "title": rest.strip(), "verify_cmd": verify}
-        )
+        subtasks.append({"role": role, "title": rest.strip(), "verify_cmd": verify})
     return subtasks
 
 
@@ -74,9 +72,12 @@ def plan_subtasks(title: str, spec: str = "") -> list[dict]:
     try:
         import requests
 
+        from agent.verifier import api_key_header
+
         base = os.environ.get("OPENAI_API_BASE", "http://localhost:11434/v1")
         resp = requests.post(
             f"{base.rstrip('/')}/chat/completions",
+            **api_key_header(),
             json={
                 "model": os.environ.get("PLANNER_MODEL", "Ornith-1.0-9B"),
                 "messages": [{"role": "user", "content": prompt}],
@@ -93,17 +94,20 @@ def plan_subtasks(title: str, spec: str = "") -> list[dict]:
     return [{"role": "backend", "title": title, "verify_cmd": DEFAULT_VERIFY_CMD}]
 
 
-async def emit_subtasks(
-    pool: asyncpg.Pool, parent_task_id: str, subtasks: list[dict]
-) -> list[str]:
+async def emit_subtasks(pool: asyncpg.Pool, parent_task_id: str, subtasks: list[dict],
+                        holder: str | None = None) -> list[str]:  # fmt: skip
     """Write each subtask (tasks row + outbox row) in ONE tx apiece.
 
-    Nothing reaches JetStream except via the relay (Hard Rule 2).
+    Nothing reaches JetStream except via the relay (Hard Rule 2). With
+    `holder` (R22), each transaction first locks the parent's row and writes
+    only while that worker holds its claim — else delivery.ClaimLost.
     """
     import sys
 
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), "gen"))
     from swarm.v1 import task_pb2
+
+    from agent import repos
 
     ids = []
     for sub in subtasks:
@@ -118,22 +122,35 @@ async def emit_subtasks(
             verify_cmd=sub.get("verify_cmd", ""),
             tier=sub.get("tier", ""),
         )
-        subject = (
-            f"swarm.tasks.{sub['role']}.{sub['tier']}"
-            if sub.get("tier")
-            else f"swarm.tasks.{sub['role']}"
-        )
+        repos.stamp(task)  # lane C: the parent's repository and its queue
+        subject = repos.subject_of(task)
         async with pool.acquire() as conn:
             async with conn.transaction():
+                if (
+                    holder is not None
+                    and await conn.fetchval(
+                        "SELECT 1 FROM tasks WHERE task_id=$1 AND status='claimed' "
+                        "AND claimed_by=$2 FOR UPDATE",
+                        uuid.UUID(parent_task_id),
+                        holder,
+                    )
+                    is None
+                ):
+                    from agent.delivery import ClaimLost
+
+                    raise ClaimLost(f"task {parent_task_id}: claim lost before its subtasks")
+                # R13: the message as published, for `make dlq-replay TASK=`
                 await conn.execute(
                     "INSERT INTO tasks(task_id, role, status, title, branch, "
-                    "budget_tokens) VALUES($1, $2, 'pending', $3, $4, $5)",
+                    "budget_tokens, payload) VALUES($1, $2, 'pending', $3, $4, $5, $6)",
                     uuid.UUID(tid),
                     sub["role"],
                     sub["title"],
                     f"feature/{tid}",
                     DEFAULT_BUDGET,
+                    task.SerializeToString(),
                 )
+                await repos.note(conn, task)  # lane C
                 await conn.execute(
                     "INSERT INTO outbox(subject, msg_id, payload) VALUES($1, $2, $3)",
                     subject,
@@ -141,8 +158,7 @@ async def emit_subtasks(
                     task.SerializeToString(),
                 )
         ids.append(tid)
-        log.info("planned subtask %s (%s, verify: %s)",
-                 tid, sub["role"], sub.get("verify_cmd"))
+        log.info("planned subtask %s (%s, verify: %s)", tid, sub["role"], sub.get("verify_cmd"))
     return ids
 
 

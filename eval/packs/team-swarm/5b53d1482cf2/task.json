@@ -1,0 +1,23 @@
+{
+  "id": "5b53d1482cf2",
+  "repository": ".",
+  "base": "50c284a29af149cec46f5cb31d8ee470ae622bab",
+  "fix": "5b53d1482cf20f7b07664ae336230a6cfb93912b",
+  "title": "lean(R8): fix the confirmed findings of the R1\u2013R7 review (2/2): the Codex lanes",
+  "body": "Nine confirmed findings, five defects, corrected against the pinned CLI's\nsource (openai/codex, tag rust-v0.167.0), read by research agents and\nre-derived by skeptics. Nothing was executed \u2014 there is no codex binary\nhere \u2014 so the egress audit and the image build stay in verify-integration.\nDecisions: D-046; the table is in docs/loop/STATE.md.\n\nEngine (AGENT_ENGINE=codex, the codex-engine lane, the egress audit):\n- `--oss` without -m ran Codex's own gpt-oss:20b and asked Ollama to pull\n  it. The default flags carry -m <CODEX_MODEL>, the swarm's model.\n- No sandbox flag meant read-only, and Codex's sandbox (bubblewrap with\n  user namespaces) cannot start in the hardened containers at all. The\n  default is --sandbox danger-full-access: the container is the sandbox.\n- CODEX_HOME on the lane's tmpfs never existed (exit 1): the worker\n  creates it. The service sets CODEX_OSS_BASE_URL. The offline profile is\n  baked into the image as /etc/codex/config.toml and also turns off the\n  plugins sync (a git ls-remote on github.com), feedback and metrics.\n- Subprocesses get /dev/null as stdin (codex exec appends piped stdin).\n\nReview (make codex-review, the fourth reviewer):\n- `--oss` alone names no provider: every run ended in ERROR.\n- `codex exec review --base` prints the review as rendered text only, so\n  the parser mapped any real stream to PASS. The lane now runs codex exec\n  with --output-schema and the diff in the prompt, and PASS needs a clean,\n  completed event stream and a valid document that says \"patch is\n  correct\" with no blocking finding. The legacy parser returns ERROR for\n  anything that is not a finding list.\n\nImage: the Codex platform package also bundles LGPL binaries (bubblewrap,\na GStreamer voice runtime); the build removes both and fails if any is\nleft.\n\nTwo tests rewritten because they pinned an invocation and an output no\nCodex version has (D-046 (g)).\n\nFiles: agent/codex_review.py, agent/sandbox.py, deploy/compose.yaml,\ndeploy/Containerfile.codex, deploy/codex/config.toml (new),\nscripts/codex_egress_audit.sh, .env.example, README.md, docs/RUNBOOK.md,\nrequirements-codex.md, conventions/licensing.md, tests/test_v42.py,\ndocs/loop/{STATE,DECISIONS,LEDGER}.md\n\nEvidence:\n- 25 review cases built from the CLI's event definitions: PASS, P0\u2013P3,\n  \"patch is incorrect\", failed turn, error event, unfinished stream,\n  prose, interrupted review, malformed documents, oversized diff\n- engine defaults, CODEX_HOME creation, offline profile parity between\n  the image and the audit, stdin, the token line exec prints\n- make ci-local: all gates passed\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_v42.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 14,
+    "hunks": 53,
+    "lines": 631
+  }
+}

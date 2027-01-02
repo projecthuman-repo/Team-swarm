@@ -1,0 +1,85 @@
+== sync: C2 the source's new commits arrive, a conflict stops with an issue
+== commit eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece, 2026-12-30T08:06:14Z
+APPROVED: gates green (fast 0 s, full 1 s; 1 s in all)
+pull request 1 merged into integration at 2026-12-30T08:06:21Z as b5c0b7de6 for swarm-checker
+
+== a new commit at the home
+
+$ make sync REPO=lane-c-app
+sync: reading http://127.0.0.1:18418/team/lane-c-app.git
+sync: main has the 1 new commit(s) of http://127.0.0.1:18418/team/lane-c-app.git at dabee7594
+sync: pull request #3 brings them into integration: http://localhost:3000/swarm/lane-c-app/pulls/3
+  waiting for swarm-gates / gates (pull_request_target)
+sync: merged into integration: what was checked, commit 5ba2dea93
+   main is the home's dabee7594; integration has it, and b5c0b7de6, which the swarm had merged
+   pull request #3 brought dabee7594 into integration, as 5ba2dea93, which the local check found green
+
+$ make sync REPO=lane-c-app
+sync: reading http://127.0.0.1:18418/team/lane-c-app.git
+sync: main has every commit of http://127.0.0.1:18418/team/lane-c-app.git at dabee7594
+sync: integration has them too: nothing to do
+
+== a commit that conflicts with what the swarm has merged
+
+$ make sync REPO=lane-c-app
+sync: reading http://127.0.0.1:18418/team/lane-c-app.git
+sync: main has the 1 new commit(s) of http://127.0.0.1:18418/team/lane-c-app.git at 5a5890408
+sync: the source's new commits conflict with integration in: proof_20261230080615.py
+sync: stopped: issue #5 needs you — http://localhost:3000/swarm/lane-c-app/issues/5
+make: *** [Makefile:373: sync] Error 1
+   issue #5 "The source's new commits conflict with integration", open, labels: needs-human
+
+make sync read http://127.0.0.1:18418/team/lane-c-app.git at 5a5890408. These files were changed there and in integration in ways that git does
+not join:
+
+- `proof_20261230080615.py`
+
+integration is as it was. In any folder (user swarm-admin, password in deploy/.secrets/swarm-admin.password of the swarm's
+checkout):
+
+    git clone http://localhost:3000/swarm/lane-c-app.git lane-c-app-integration-5ba2dea93-5a5890408 && cd lane-c-app-integration-5ba2dea93-5a5890408
+    git checkout -b settle/integration-5ba2dea93-5a5890408 origin/integration
+    git merge 5a58904084b677182aa03ecea1cbdd788296c328
+
+It says that it conflicts. Mend the files, `git add` them, `git commit`. Then:
+
+    git push origin settle/integration-5ba2dea93-5a5890408
+    git rev-parse HEAD
+
+The last one prints the commit you made. In the swarm's checkout, with that commit in full:
+
+    make sync REPO=lane-c-app SETTLED=integration:<commit>
+
+It has to pass the same check as everything else.
+
+Or change the source, so that the two agree, and run make sync REPO=lane-c-app again.
+
+
+<!-- swarm-sync-integration-conflict -->
+   main has it, integration waits
+
+== settled with the commands of the issue
+Cloning into 'lane-c-app-integration-5ba2dea93-5a5890408'...
+Switched to a new branch 'settle/integration-5ba2dea93-5a5890408'
+branch 'settle/integration-5ba2dea93-5a5890408' set up to track 'origin/integration'.
+Auto-merging proof_20261230080615.py
+CONFLICT (add/add): Merge conflict in proof_20261230080615.py
+Automatic merge failed; fix conflicts and then commit the result.
+remote:
+remote: Create a new pull request for 'settle/integration-5ba2dea93-5a5890408':
+remote:   http://localhost:3000/swarm/lane-c-app/compare/main...settle/integration-5ba2dea93-5a5890408
+remote:
+To http://localhost:3000/swarm/lane-c-app.git
+ * [new branch]      settle/integration-5ba2dea93-5a5890408 -> settle/integration-5ba2dea93-5a5890408
+
+$ make sync REPO=lane-c-app SETTLED=integration:c84db3f07e4453fb699c88e4eb0db757eaa1685d
+sync: reading http://127.0.0.1:18418/team/lane-c-app.git
+sync: main has every commit of http://127.0.0.1:18418/team/lane-c-app.git at 5a5890408
+sync: pull request #6 brings them into integration: http://localhost:3000/swarm/lane-c-app/pulls/6
+  waiting for swarm-gates / gates (pull_request_target)
+sync: merged into integration: what was checked, commit c84db3f07
+closed #5
+   pull request #6 brought 5a5890408 into integration, as c84db3f07, which the local check found green
+   integration has 5a5890408 and what was settled; issue #5 is closed
+   the home's main is what its developer pushed: 5a5890408
+PROOF: PASS

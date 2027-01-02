@@ -1,0 +1,46 @@
+# Bitnami's chart around the image the swarm knows (compose.yaml: PostgreSQL 16 with
+# pgvector, which db/schema.sql needs). The chart is made for Bitnami's own image, of
+# which only a tag `latest` is published; what is here lets it run the other one.
+global:
+  security:
+    allowInsecureImages: true # the chart refuses any image but Bitnami's without it
+fullnameOverride: postgres # the name in DATABASE_URL of every manifest
+auth:
+  postgresPassword: dev # as in those manifests: the swarm's own network is its border
+  database: swarm
+primary:
+  args: [postgres, -c, wal_level=logical] # as compose: the CDC relay can be chosen
+  podSecurityContext:
+    fsGroup: 999 # the user `postgres` of this image
+    sysctls: # no ping: k3s's network policies let its packets pass, whatever is in them
+      - { name: net.ipv4.ping_group_range, value: "1 0" }
+  containerSecurityContext: { runAsUser: 999, runAsGroup: 999 }
+  # an agent can have this pod run its commands and leave some behind for its next start:
+  # nothing of it starts before the namespace's network policy holds for it
+  initContainers:
+    - name: no-way-out
+      image: pgvector/pgvector:1.0.0-pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+      command: [bash, /swarm/no_way_out.sh]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
+        seccompProfile: { type: RuntimeDefault }
+      volumeMounts:
+        - { name: no-way-out, mountPath: /swarm, readOnly: true }
+      resources:
+        requests: { cpu: 10m, memory: 16Mi }
+        limits: { memory: 64Mi }
+  extraEnvVars:
+    - { name: POSTGRES_DB, value: swarm } # this image's name for auth.database
+  extraVolumes: # the root file system is read-only; the socket and its lock go here
+    - { name: socket, emptyDir: {} }
+    - { name: no-way-out, configMap: { name: no-way-out } }
+  extraVolumeMounts:
+    - { name: socket, mountPath: /var/run/postgresql }
+  # The chart's own policy lets this pod out to every address, and policies add up: an agent
+  # that has the database could leave through it (COPY … FROM PROGRAM). The namespace's
+  # default-deny-egress is the one that holds. It would also close the mesh's port, 15008
+  networkPolicy: { enabled: false }

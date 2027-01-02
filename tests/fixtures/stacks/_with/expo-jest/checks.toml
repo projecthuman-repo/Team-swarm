@@ -1,0 +1,24 @@
+# Proposed by `make profile-init` (scripts/profile_init.py) — review, then
+# commit as .swarm/checks.toml. Format: conventions/checks-profile.md.
+
+# Only the JavaScript tests run here. Native iOS and Android builds need Xcode or the Android SDK and stay outside the swarm's checks.
+
+[[fast]]
+run = ["node", "node_modules/eslint/bin/eslint.js"]
+files = ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.mjs", "**/*.cjs"]
+
+[[types]]
+run = ["node", "node_modules/typescript/bin/tsc", "--noEmit"]
+
+[[full]]
+run = ["node", "node_modules/jest/bin/jest.js", "--testTimeout=30000"]
+
+[tests]
+paths = ["test/**", "tests/**", "**/__tests__/**", "**/*.test.*", "**/*.spec.*"]
+run = ["node", "node_modules/jest/bin/jest.js", "--testTimeout=30000"]
+
+[protected]
+paths = [".forgejo/**", ".github/**"]
+
+[toolchain]
+node = "22"

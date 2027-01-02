@@ -1,0 +1,17 @@
+# The database for development and for the tests: docker compose up -d --wait
+services:
+  db:
+    image: pgvector/pgvector:1.0.0-pg16
+    environment:
+      POSTGRES_USER: notesearch
+      POSTGRES_PASSWORD: notesearch
+      POSTGRES_DB: notesearch
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "notesearch", "-h", "127.0.0.1"]
+      interval: 2s
+      retries: 20
+
+volumes:
+  db:

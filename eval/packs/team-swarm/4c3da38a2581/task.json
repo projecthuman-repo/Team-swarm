@@ -1,0 +1,23 @@
+{
+  "id": "4c3da38a2581",
+  "repository": ".",
+  "base": "9404488d598fea2628edc965906e4bd66901537f",
+  "fix": "4c3da38a2581bbb64e17ce9b5e0380cbecceb4b0",
+  "title": "lean(L2.4): index TS/JS/Go/Rust/Java signatures and re-index incrementally",
+  "body": "Files: scripts/seed_knowledge.py (tree-sitter dispatch + regex fallback,\nsource header, collect_records, incremental index_repo), db/migrations/\n008_lessons_source.sql, db/schema.sql, tests/test_codex_index.py,\ndocs/loop/{STATE,LEDGER,DECISIONS}.md (D-025).\n\nEvidence: relay/relay.ts and relay_cdc.ts records from this repo; on a real\nPostgres an edit replaces one row in place with zero duplicates and a\ndeleted file's row is gone; repo index 54 new then 54 unchanged. 116 pass.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_codex_index.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 6,
+    "hunks": 18,
+    "lines": 220
+  }
+}

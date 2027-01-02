@@ -1,0 +1,23 @@
+{
+  "id": "14d862f3e97d",
+  "repository": ".",
+  "base": "10e8a9fd0664d1baf57e3156b13f280671850a7b",
+  "fix": "14d862f3e97d59e023eb30b5bea839318ad1bd24",
+  "title": "lean(R3): make the quality gate fail closed on a missing tool",
+  "body": "Files:\n- agent/sandbox.py: check_workspace turns a configured check whose\n  binary is missing red (\"gate tool <name> is not installed\") in stage 1\n  and stage 2, instead of recording a skip and staying green.\n- agent/agent_worker.py: require_gate_tools() exits non-zero before the\n  worker connects when a gate tool is missing;\n  QUALITY_ALLOW_MISSING_TOOLS=1 lets it start (the gate stays red).\n- .env.example, README.md: the variable and the behaviour.\n- tests/test_quality_loop.py: four tests.\n- docs/loop/STATE.md, LEDGER.md, DECISIONS.md (D-037).\n\nAcceptance evidence:\n- The four new tests fail on the previous commit (the gate stayed green\n  with a missing tool; the worker only logged) and pass now.\n- pytest: 229 passed, 3 skipped (two real-fastembed tests and the\n  headroom start-up test, which make ci-local runs). ruff clean.\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_quality_loop.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 7,
+    "hunks": 13,
+    "lines": 75
+  }
+}

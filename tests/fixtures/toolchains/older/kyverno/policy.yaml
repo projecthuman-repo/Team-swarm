@@ -1,0 +1,11 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata: { name: needs-team }
+spec:
+  validationFailureAction: Enforce
+  rules:
+    - name: team
+      match: { any: [{ resources: { kinds: [Pod] } }] }
+      validate:
+        message: every pod names its team
+        pattern: { metadata: { labels: { team: "?*" } } }

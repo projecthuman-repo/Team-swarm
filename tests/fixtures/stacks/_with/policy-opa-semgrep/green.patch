@@ -1,0 +1,128 @@
+diff --git a/README.md b/README.md
+index 0920d28..2bb5116 100644
+--- a/README.md
++++ b/README.md
+@@ -5,7 +5,7 @@ reviewer no longer has to say.
+
+ | folder | what | its tests |
+ |---|---|---|
+-| `policy/kubernetes` | the admission webhook's answer: images from known registries, with a version; nothing as root | `*_test.rego` beside it |
++| `policy/kubernetes` | the admission webhook's answer: images from known registries, with a version; nothing as root, nothing of the host | `*_test.rego` beside it |
+ | `policy/orders` | `data.orders.authz.decision`, which the order API asks for before each request | the same |
+ | `policy/lib` | an image reference, taken apart | the same |
+ | `semgrep` | rules for Python, TypeScript and compose files | the file of the same name: `ruleid:`, `ok:` |
+diff --git a/policy/kubernetes/host.rego b/policy/kubernetes/host.rego
+new file mode 100644
+index 0000000..f480ec8
+--- /dev/null
++++ b/policy/kubernetes/host.rego
+@@ -0,0 +1,16 @@
++# A workload stays off its host: folders and namespaces of the node are for the system's own.
++package kubernetes.admission
++
++deny contains message if {
++	not exempt
++	some volume in pod.volumes
++	path := volume.hostPath.path
++	message := sprintf("volume %s: %s is a folder of the host", [volume.name, path])
++}
++
++deny contains message if {
++	not exempt
++	some namespace in ["hostNetwork", "hostPID", "hostIPC"]
++	pod[namespace]
++	message := sprintf("%s shares a namespace with the host", [namespace])
++}
+diff --git a/policy/kubernetes/host_test.rego b/policy/kubernetes/host_test.rego
+new file mode 100644
+index 0000000..38e6ccd
+--- /dev/null
++++ b/policy/kubernetes/host_test.rego
+@@ -0,0 +1,37 @@
++package kubernetes.host_test
++
++import data.kubernetes.admission
++
++review(namespace, changes) := {"request": {
++	"uid": "705ab4f5",
++	"kind": {"kind": "Pod"},
++	"namespace": namespace,
++	"object": {"spec": object.union(
++		{
++			"securityContext": {"runAsNonRoot": true},
++			"containers": [{"name": "agent", "image": "ghcr.io/acme/agent:3"}],
++		},
++		changes,
++	)},
++}}
++
++logs := {"volumes": [
++	{"name": "logs", "hostPath": {"path": "/var/log"}},
++	{"name": "scratch", "emptyDir": {}},
++]}
++
++test_only_the_hosts_folders_are_denied if {
++	expected := {"volume logs: /var/log is a folder of the host"}
++	admission.deny == expected with input as review("orders", logs)
++}
++
++test_the_hosts_namespaces[field] if {
++	some field in ["hostNetwork", "hostPID", "hostIPC"]
++	count(admission.deny) == 1 with input as review("orders", {field: true})
++	count(admission.deny) == 0 with input as review("orders", {field: false})
++}
++
++test_the_system_may if {
++	shared := object.union(logs, {"hostNetwork": true})
++	count(admission.deny) == 0 with input as review("kube-system", shared)
++}
+diff --git a/semgrep/compose/host-shared.test.yaml b/semgrep/compose/host-shared.test.yaml
+new file mode 100644
+index 0000000..994ee32
+--- /dev/null
++++ b/semgrep/compose/host-shared.test.yaml
+@@ -0,0 +1,19 @@
++services:
++  exporter:
++    image: registry.acme.example/exporter:2
++    # ruleid: host-shared
++    network_mode: host
++    # ruleid: host-shared
++    pid: host
++  builder:
++    image: registry.acme.example/builder:7
++    # ruleid: host-shared
++    privileged: true
++    # ok: host-shared
++    init: true
++  api:
++    image: registry.acme.example/orders/api:4.2.0
++    # ok: host-shared
++    privileged: false
++    # ok: host-shared
++    network_mode: service:builder
+diff --git a/semgrep/compose/host-shared.yaml b/semgrep/compose/host-shared.yaml
+new file mode 100644
+index 0000000..cc96025
+--- /dev/null
++++ b/semgrep/compose/host-shared.yaml
+@@ -0,0 +1,19 @@
++rules:
++  - id: host-shared
++    languages: [yaml]
++    severity: ERROR
++    message: >-
++      The service shares $KEY with its host, which the cluster denies: publish the ports it
++      needs, or name the one capability it lacks.
++    metadata:
++      category: security
++    patterns:
++      - pattern-inside: |
++          services:
++            ...
++      - pattern-either:
++          - pattern: "$KEY: host"
++          - pattern: "$KEY: true"
++      - metavariable-regex:
++          metavariable: $KEY
++          regex: ^(network_mode|pid|ipc|privileged)$

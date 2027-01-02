@@ -1,25 +1,59 @@
-# Agent worker image (Tier A and Tier B).
+# Agent worker image (Tier A and Tier B) — Lean & Precise L1.4.
 # Runs with: read-only rootfs, cap-drop ALL, internal-only network,
 # no .ssh, no host mounts (Hard Rules 1 & 6).
-FROM python:3.12-slim
+#
+# Stage 1 resolves the locked `agent` and `gate` groups (base + aider-chat
+# + the ruff/pytest the quality gate runs) into /opt/venv with uv; stage 2 is python:3.12-slim + git + that venv.
 
+FROM python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS builder
+COPY --from=ghcr.io/astral-sh/uv:0.11.33@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7 /uv /bin/uv
+# FETCH_CA (optional; scripts/runtime_inputs.sh): trusted in this stage only
+ARG FETCH_CA=
+RUN --mount=type=secret,id=fetch_ca if [ -s /run/secrets/fetch_ca ]; then \
+      cat /run/secrets/fetch_ca >> /etc/ssl/certs/ca-certificates.crt \
+      && mkdir -p /etc/uv && echo 'native-tls = true' > /etc/uv/uv.toml; \
+    fi
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_LINK_MODE=copy \
+    UV_COMPILE_BYTECODE=0 \
+    UV_PYTHON_DOWNLOADS=never
+WORKDIR /src
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project --group agent --group gate \
+ && find /opt/venv -depth -type d \( -name tests -o -name test \) -exec rm -rf {} + \
+ && find /opt/venv -name '*.pyc' -delete
+
+FROM python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git \
+    && apt-get install -y --no-install-recommends git jq \
     && rm -rf /var/lib/apt/lists/*
+COPY --from=builder /opt/venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
 
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
 COPY agent/ agent/
 COPY ingest/ ingest/
 COPY scripts/ scripts/
 COPY skills/ skills/
-COPY AGENTS.md identity.md user.md guardrails.md karpathy-guidelines.md .aider.conf.yml ./
 COPY conventions/ conventions/
+COPY deploy/images.lock deploy/images.lock
+# what a checks profile may name (PHC-fit round, D1 and D2)
+COPY deploy/tools.lock deploy/tools.lock
+COPY deploy/tools/ deploy/tools/
+COPY deploy/target/place_tools.py deploy/target/place_tools.py
+COPY deploy/target/no_child.cjs deploy/target/no_child.cjs
+COPY deploy/services/services.toml deploy/services/services.toml
+COPY AGENTS.md identity.md user.md guardrails.md karpathy-guidelines.md .aider.conf.yml ./
 
-RUN useradd --create-home --uid 10001 swarm
+# The home is a tmpfs at run time (deploy/compose.yaml). Docker gives that mount
+# this directory's mode but root as its owner: with useradd's 0700 the user is
+# shut out of its own home, and the worker cannot start.
+RUN useradd --create-home --uid 10001 swarm && chmod 1777 /home/swarm
+# The files keep the modes they have in the checkout: made under umask 077, or in a
+# directory with a default ACL (a codespace's /tmp), the image's user could not read them.
+RUN chmod -R a+rX /app
 USER swarm
 
-ENV PYTHONUNBUFFERED=1
 CMD ["python", "-m", "agent.agent_worker"]

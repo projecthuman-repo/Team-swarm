@@ -1,0 +1,23 @@
+{
+  "id": "d98627ffa28a",
+  "repository": ".",
+  "base": "57c381119a6e9ad8ad7f6038b04c8cc5fb3b125c",
+  "fix": "d98627ffa28aa82f3169d03cc148cd38d5e4015a",
+  "title": "lean(L1.6): cap the sandbox tmpfs and reap orphaned task workdirs on boot",
+  "body": "Files: agent/sandbox.py (SANDBOX_WORKDIR, reap_orphans, heartbeat),\nagent/agent_worker.py (reap on boot), deploy/compose.yaml (tmpfs caps),\ndeploy/k8s/agent-backend.yaml + agent-roles.yaml (tmp 4Gi), .env.example,\ntests/test_sandbox_workspace.py, docs/loop/{STATE,LEDGER,DECISIONS}.md (D-021).\n\nEvidence: aged orphan removed, fresh/non-task/symlinked dirs kept; caps\nasserted in compose and every k8s agent Deployment; 89 tests pass, ruff clean.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_sandbox_workspace.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 9,
+    "hunks": 19,
+    "lines": 103
+  }
+}

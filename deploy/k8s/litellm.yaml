@@ -14,9 +14,13 @@ spec:
     metadata:
       labels: { app: litellm }
       annotations:
-        openbao.org/agent-inject: "true"
-        openbao.org/role: "swarm-agent"
-        openbao.org/agent-inject-secret-fallback-api: "secret/data/swarm/fallback-api"
+        # "false": the injector would hold the pod back until secret/swarm/fallback-api is
+        # there, and only the opt-in below has one. With ROUTE_API_FALLBACK=1 it is "true",
+        # after that secret, a role of its own that may read it, and a way out for this pod
+        # to the API and to the cluster's DNS: embeddings.yaml has both parts of the second.
+        vault.hashicorp.com/agent-inject: "false"
+        vault.hashicorp.com/role: "swarm-agent"
+        vault.hashicorp.com/agent-inject-secret-fallback-api: "secret/data/swarm/fallback-api"
     spec:
       serviceAccountName: swarm-agent
       securityContext:
@@ -25,7 +29,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: litellm
-          image: ghcr.io/berriai/litellm:main-latest # MIT core; enterprise/ unused
+          image: ghcr.io/berriai/litellm:v1.115.1@sha256:77a5829661ef3bcf03ba661ce9e59668ceaab6e1d1dc6dc52b14811209c43110 # MIT core; enterprise/ unused
           command: ["/bin/sh", "/config/entrypoint.sh"]
           env:
             - { name: OLLAMA_OPENAI_BASE, value: http://ollama:11434/v1 }
@@ -33,6 +37,9 @@ spec:
             - { name: ROUTE_API_FALLBACK, value: "0" }
             - { name: FALLBACK_API_BASE, value: "" }
             - { name: FALLBACK_API_MODEL, value: "" }
+            # LiteLLM does not start without it; install.sh creates the secret once
+            - name: LITELLM_MASTER_KEY
+              valueFrom: { secretKeyRef: { name: litellm-master-key, key: key } }
           ports:
             - containerPort: 4000
           securityContext:

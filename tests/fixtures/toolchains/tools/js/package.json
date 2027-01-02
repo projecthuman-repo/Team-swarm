@@ -1,0 +1,1 @@
+{ "name": "js", "private": true, "type": "module", "dependencies": { "is-number": "7.0.0" } }

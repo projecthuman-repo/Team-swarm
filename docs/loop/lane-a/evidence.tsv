@@ -1,0 +1,6 @@
+# name	result	commit	seconds	utc
+A5a the server refuses the bot a branch outside feature/*, a tag and the deletion of another's branch, by git and by the API	PASS	a433bed3c0df9c33655c5c5f2b891970eea8db7f	16	2027-01-01T19:46:33Z
+A5a a forced push to its own feature/* branch still works	PASS	a433bed3c0df9c33655c5c5f2b891970eea8db7f	9	2027-01-01T19:46:42Z
+A5a the rules are on every registered repository	PASS	a433bed3c0df9c33655c5c5f2b891970eea8db7f	1	2027-01-01T19:46:43Z
+A5b from inside an agent the hosted key and the GitHub token cannot be read, the bot's lease can	PASS	a433bed3c0df9c33655c5c5f2b891970eea8db7f	3	2027-01-01T19:46:46Z
+A5b no engine holds the store's root token	PASS	a433bed3c0df9c33655c5c5f2b891970eea8db7f	1	2027-01-01T19:46:47Z

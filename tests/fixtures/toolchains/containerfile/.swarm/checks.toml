@@ -1,0 +1,5 @@
+[[full]]
+run = ["bash", "-c", "test \"$(count-words)\" = 3"]
+
+[toolchain]
+containerfile = ".swarm/Containerfile"

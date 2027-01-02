@@ -1,0 +1,14 @@
+# What the service needs on a developer's machine: docker compose up -d
+services:
+  postgres:
+    image: postgres:16.16
+    environment:
+      POSTGRES_USER: orders
+      POSTGRES_PASSWORD: orders
+    ports:
+      - 127.0.0.1:5432:5432
+  nats:
+    image: nats:2.12.15
+    command: [-js]
+    ports:
+      - 127.0.0.1:4222:4222

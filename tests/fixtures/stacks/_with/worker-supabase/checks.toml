@@ -1,0 +1,28 @@
+# Proposed by `make profile-init` (scripts/profile_init.py) — review, then
+# commit as .swarm/checks.toml. Format: conventions/checks-profile.md.
+
+[[fast]]
+run = ["squawk", "--exclude=prefer-robust-stmts"]
+files = ["supabase/migrations/*.sql"]
+
+[[types]]
+run = ["node", "node_modules/typescript/bin/tsc", "--noEmit"]
+
+[[full]]
+run = ["node", "node_modules/vitest/vitest.mjs", "run"]
+
+[[full]]
+run = ["env", "WRANGLER_SEND_METRICS=false", "WRANGLER_HIDE_BANNER=true", "node", "node_modules/wrangler/bin/wrangler.js", "deploy", "--dry-run", "--outdir", "/tmp/worker-build"]
+
+[tests]
+paths = ["test/**", "tests/**", "**/__tests__/**", "**/*.test.*", "**/*.spec.*"]
+run = ["node", "node_modules/vitest/vitest.mjs", "run"]
+
+[protected]
+paths = [".forgejo/**", ".github/**"]
+
+[toolchain]
+node = "22"
+node_writes = [".tmp", ".vite", ".vite-temp"]
+supabase = "3"
+squawk = "2"

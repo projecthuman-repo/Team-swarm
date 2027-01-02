@@ -1,0 +1,23 @@
+{
+  "id": "59b55debe716",
+  "repository": ".",
+  "base": "f6d6c093adb426437942a6948f551fef302392a6",
+  "fix": "59b55debe7164c38912538b22b3ca08c98362977",
+  "title": "quality(Q5): let each repository declare its checks",
+  "body": ".swarm/checks.toml, read from the task's base commit only\n(agent/checks_profile.py): fast checks with file globs (any language),\ntypes, full, tests (paths, run), protected paths, timeouts, toolchain; argv\ncommands, no shell. The gate runs fast -> types -> full -> verify_cmd; a red\nstage returns at once with its own output; a missing tool or an invalid\nprofile is red; tasks.gate_types_ms; the sealed gate reads the same file.\nWithout a profile the gate is the one before, unchanged. mypy joins the\ngate and dev groups (MIT, +3 MIT packages; zone C exit 0). This repository's\nprofile reproduces its gate plus mypy over the 26 agent modules that pass\nit today. make profile-init TARGET=<checkout> proposes a profile from\npyproject / package.json / go.mod / Cargo.toml. conventions/checks-profile.md.\nD-065.\n\nAcceptance (tests/test_q5_checks_profile.py, 29 tests): a TypeScript fast\nglob runs on a changed .ts file; a red types stage skips full; a profile\nedited in the working tree is ignored; no profile -> today's commands byte\nfor byte; profile_init on Python and TypeScript fixtures prints a profile\nthe gate accepts (the Python one runs green). make ci-local 687 passed, 8\nskipped.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_q5_checks_profile.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 20,
+    "hunks": 44,
+    "lines": 755
+  }
+}

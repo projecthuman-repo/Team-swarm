@@ -1,0 +1,9 @@
+# As compose's: one node on the swarm's own network, without the security plugin (with it
+# the image does not start until it is given an administrator's password).
+singleNode: true
+majorVersion: "3" # the chart cannot read it from a tag with a digest
+persistence:
+  enableInitChown: false # a root container of busybox:latest; the pod's fsGroup does its work
+extraEnvs:
+  - { name: DISABLE_SECURITY_PLUGIN, value: "true" }
+  - { name: DISABLE_INSTALL_DEMO_CONFIG, value: "true" }

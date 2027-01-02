@@ -1,0 +1,23 @@
+# make doctor, machine untouched, 016533e, 2026-12-30T02:20:23Z
+ok       git
+ok       make
+ok       curl
+ok       Docker version 29.9.2-2, build a82e528901260c8df6073311379eac65f92db204
+ok       compose 5.6.1
+ok       buildx
+ok       memory: 16 GB for containers, 12 needed
+missing  disk: 18 GB free, about 38 needed
+         -> free some: make disk-usage shows what containers take, make clean removes what nothing uses
+missing  ports in use by another program: 2222 (Forgejo)
+         -> stop that program (find it: lsof -i :<port>)
+ok       outside sources: 9 of 9 answer
+
+model: container — neither a usable GPU nor an Ollama here: the processor; fits: cpu-only (a 9B model on the processor: a small task takes 10 to 25 minutes)
+settings:
+  MODEL_SERVER=container
+  AGENT_IMAGE=swarm-agent:dev
+  (make start writes these and its time limits to deploy/.env; what you set there stays)
+
+doctor: 2 thing(s) missing
+make: *** [Makefile:77: doctor] Error 1
+exit 2

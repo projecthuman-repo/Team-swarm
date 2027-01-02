@@ -1,0 +1,185 @@
+# The models the swarm knows, as data (docs/MODELS.md). `make models` lists them against
+# this machine, `make start` takes the strongest one that fits it, `make model-use` another.
+# Your own go into deploy/.local/models.toml, which git ignores: `make model-add TAG=`.
+# The product's shipped default is the first entry; it changes only by
+# conventions/evaluation.md.
+#
+#   name       what the commands call it
+#   tag        what the model server calls it; `make start` pulls it when it is chosen
+#   digest     of its manifest, as /api/tags gives it; another one is said when it is pulled
+#   bytes      the weights: what is downloaded and lies on the disk
+#   gpu_mb     MiB it needs on a graphics card (or in a Mac's shared memory) with one request
+#              at a time and the window below: weights + window + state + the server's own,
+#              by the sum in scripts/models_lib.sh
+#   ram_mb     the same on the processor, in the memory the containers may use
+#   window     tokens one request may hold with those numbers (OLLAMA_CONTEXT_LENGTH)
+#   per_1k_mb  MiB more for every 1024 tokens of a larger window
+#   context    tokens the model itself can hold
+#   strength   the order `make start` goes by: parameters first, then precision. Not a
+#              measurement: `make model-qualify` measures
+#   auto       where `make start` may take it by itself: gpu, mac, both, or none
+#   roles      architect, editor (they write code), review
+#   temperature, top_p, top_k, edit_format, editor_edit_format, reasoning_tag
+#              the maker's sampling, and how aider asks it for changes; for Ornith they are
+#              those of agent/sandbox.py
+# Read from the registry on 2026-12-30: bytes and digests from the manifests, the rest from
+# the header of each file. None of them but the first has done a task of the swarm.
+
+[[model]]
+name = "ornith-9b"
+tag = "maxwell1500/ornith-9b:Q4_K_M"
+digest = "64c82358c3df36e849dcc8fdfaaedc74d372cad653e4ada8a8db2acdfc951188"
+license = "MIT"
+bytes = 5629108704
+gpu_mb = 7723
+ram_mb = 7723
+window = 16384
+per_1k_mb = 32
+context = 262144
+strength = 10
+auto = "both"
+roles = "architect editor review"
+temperature = 0.6
+top_p = 0.95
+top_k = 20
+edit_format = "whole"
+editor_edit_format = "editor-whole"
+reasoning_tag = "think"
+
+[[model]]
+name = "ornith-9b-q8"
+tag = "maxwell1500/ornith-9b:Q8_0"
+digest = "ef5df26fe6c6bea9dcb78ef84293ee63c8875d7160d88052a50af9d5f091e846"
+license = "MIT"
+bytes = 9527500992
+gpu_mb = 11953
+ram_mb = 11953
+window = 32768
+per_1k_mb = 32
+context = 262144
+strength = 20
+auto = "both"
+roles = "architect editor review"
+temperature = 0.6
+top_p = 0.95
+top_k = 20
+edit_format = "whole"
+editor_edit_format = "editor-whole"
+reasoning_tag = "think"
+
+[[model]]
+name = "ornith-9b-bf16"
+tag = "ornith:9b-bf16"
+digest = "0ed5c778f8a98c300b8455c12cb3c5b15f0c704e2e1267ecfadd01bd40e64826"
+license = "MIT"
+bytes = 17920696736
+gpu_mb = 19957
+ram_mb = 19957
+window = 32768
+per_1k_mb = 32
+context = 262144
+strength = 30
+# not on a Mac by itself: whether its chip computes in bf16 was not tried
+auto = "gpu"
+roles = "architect editor review"
+temperature = 0.6
+top_p = 0.95
+top_k = 20
+edit_format = "whole"
+editor_edit_format = "editor-whole"
+reasoning_tag = "think"
+
+[[model]]
+name = "ornith-35b"
+tag = "maxwell1500/ornith-35b:Q4_K_M"
+digest = "2d77530288feb7d110acb2bf636a816b266d72d6d5c202daadac076261fb4225"
+license = "MIT"
+bytes = 21166757760
+gpu_mb = 22682
+ram_mb = 22682
+window = 32768
+per_1k_mb = 20
+context = 262144
+strength = 40
+auto = "both"
+roles = "architect editor review"
+temperature = 0.6
+top_p = 0.95
+top_k = 20
+edit_format = "whole"
+editor_edit_format = "editor-whole"
+reasoning_tag = "think"
+
+[[model]]
+name = "ornith-35b-q8"
+tag = "maxwell1500/ornith-35b:Q8_0"
+digest = "a21aabf186c74564495ef1b0a7dc751b2fd3159d003be3ffd2efe498e41a34e9"
+license = "MIT"
+bytes = 36903138880
+gpu_mb = 37689
+ram_mb = 37689
+window = 32768
+per_1k_mb = 20
+context = 262144
+strength = 50
+auto = "both"
+roles = "architect editor review"
+temperature = 0.6
+top_p = 0.95
+top_k = 20
+edit_format = "whole"
+editor_edit_format = "editor-whole"
+reasoning_tag = "think"
+
+[[model]]
+name = "ornith-35b-bf16"
+tag = "ornith:35b-bf16"
+digest = "cfc852542826a0afea2fe0a0baf06a45ca2d94e2e5d0fb6a23c3cda0c5f99d5d"
+license = "MIT"
+bytes = 69376636704
+gpu_mb = 68658
+ram_mb = 68658
+window = 32768
+per_1k_mb = 20
+context = 262144
+strength = 60
+auto = "gpu"
+roles = "architect editor review"
+temperature = 0.6
+top_p = 0.95
+top_k = 20
+edit_format = "whole"
+editor_edit_format = "editor-whole"
+reasoning_tag = "think"
+
+# --- for the review step: another family than the one that writes ------------------------
+
+[[model]]
+name = "gpt-oss-20b"
+tag = "gpt-oss:20b"
+digest = "f38aa0c53da5f8c49d08c43a99df24ff53167fe68e24664a7777288e7656fdfe"
+license = "Apache-2.0"
+bytes = 13793422816
+gpu_mb = 15715
+ram_mb = 15715
+window = 16384
+per_1k_mb = 48
+context = 131072
+strength = 25
+auto = "none"
+roles = "review"
+
+[[model]]
+name = "qwen2.5-coder-7b"
+tag = "qwen2.5-coder:7b"
+digest = "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364"
+license = "Apache-2.0"
+bytes = 4683074048
+gpu_mb = 7155
+ram_mb = 7155
+window = 16384
+per_1k_mb = 56
+context = 32768
+strength = 8
+auto = "none"
+roles = "review"

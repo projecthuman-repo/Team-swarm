@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package orders.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Something that happened to an order. The stream has one message for each.
+message OrderEvent {
+  // The same when the event is delivered a second time.
+  string event_id = 1;
+  string order_id = 2;
+  google.protobuf.Timestamp occurred_at = 3;
+  // What happened. The name of the field is the last word of the subject.
+  oneof event {
+    OrderPlaced placed = 4;
+  }
+}
+
+message OrderPlaced {
+  string customer_id = 1;
+  repeated OrderLine lines = 2;
+  int64 total_cents = 3;
+}
+
+message OrderLine {
+  string sku = 1;
+  uint32 quantity = 2;
+  int64 unit_price_cents = 3;
+}

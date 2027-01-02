@@ -1,0 +1,23 @@
+{
+  "id": "6dc53277e6d4",
+  "repository": ".",
+  "base": "a0ef8136fed8faf56fe270527cfbf54f317f206a",
+  "fix": "6dc53277e6d4383ab544a8cab4e207f69abb492d",
+  "title": "lean(R9): make a bundled-runtime acknowledgement clear only the family it declares",
+  "body": "An acknowledgement row waived every refused family found in a package's\nlicense text: \"Proprietary\" or \"Eclipse Public License\" passed as long as\nthe package version had a row carrying LGPL-2.1-or-later.\n\nFiles:\n- .forgejo/scripts/license_gate.py: a row clears only the family of its\n  own license (GCC-exception GPL -> GPL, LGPL-2.1-or-later -> LGPL); any\n  other family in the text or classifiers blocks, naming the family the\n  rows do not cover. Five verbatim sentences of the standard GPL-3.0\n  text and the GCC Runtime Library Exception (section 13 among them) are\n  removed before the scan. The run prints the families found.\n- conventions/licensing.md: the rule and why the sentences are removed.\n- tests/test_license_gate_python.py: nine new tests.\n- docs/loop/STATE.md (rows R9-R11 added), LEDGER.md, DECISIONS.md (D-042).\n\nAcceptance evidence:\n- Proprietary text + LGPL acknowledgement blocks; EPL text + rows\n  blocks; AGPL classifier + rows blocks; AGPL outside section 13,\n  non-commercial and Creative Commons block; numpy with only its LGPL\n  row blocks naming GPL. On the previous commit the first two passed.\n- The real numpy 1.26.4 and scipy 1.15.3 fixtures name exactly GPL and\n  LGPL once the standard sentences are removed, and pass on their rows.\n- Section 13 alone is not enough: both texts also contain \"proprietary\"\n  four times and \"noncommercially\" once, all inside the GPL-3.0 text\n  and the GCC exception they reproduce (DECISIONS D-042).\n- license_gate.py --zone C --python-only on the real lock: exit 0.\n- make ci-local passes: 301 passed, 2 skipped.\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_license_gate_python.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 5,
+    "hunks": 12,
+    "lines": 114
+  }
+}

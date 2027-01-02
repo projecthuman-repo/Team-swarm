@@ -1,0 +1,10 @@
+{
+  "name": "npm-kept",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "ms": "2.1.3"
+  }
+}

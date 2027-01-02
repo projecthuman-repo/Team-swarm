@@ -1,0 +1,16 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata: { name: needs-team }
+policies: [policy.yaml]
+resources: [pods.yaml]
+results:
+  - policy: needs-team
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [named]
+    result: pass
+  - policy: needs-team
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [nameless]
+    result: fail

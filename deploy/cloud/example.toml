@@ -1,0 +1,38 @@
+# A cloud of your own for `make cloud-model` (PHC-fit round, A3; docs/CLOUD.md): how its own
+# command line makes, reaches, deletes and lists a machine. Copy this file to
+# deploy/.local/cloud/<name>.toml, which git ignores, and call it with CLOUD=<name>. This one
+# talks to scripts/cloud_standin.sh, which makes nothing: it is for trying the way.
+#
+# A command is a list of words, run as it stands: no shell reads it. In a word stand
+#   {name}         what the machine is called: swarm-model-<number>
+#   {type}         one of [[machine]] below
+#   {id}           what `create` printed as its last line: letters, digits and . _ : / -
+#   {hours}        CLOUD_MAX_HOURS     {minutes}  CLOUD_IDLE_MINUTES
+#   {public_key}   the file with the key the machine must let in
+# Never a password or a token: the cloud's tool has its own login.
+
+create = ["scripts/cloud_standin.sh", "create", "{name}", "{type}", "{hours}", "{public_key}"]
+# prints user@address, or nothing while it is not there yet
+address = ["scripts/cloud_standin.sh", "address", "{id}"]
+delete = ["scripts/cloud_standin.sh", "delete", "{id}"]
+# every machine that is there, a line each: its id, a space, its name. `make cloud-model down`
+# believes this list and nothing else. A command that fails must not exit with 0
+list = ["scripts/cloud_standin.sh", "list"]
+
+# True only when the machine that `create` makes is deleted by the cloud itself after {hours}.
+# Without that a machine that has shut itself down may still cost money at some clouds, and
+# `up` says so.
+deletes_itself = true
+
+# What there is, with the price that your cloud's page has today, in US dollars an hour
+[[machine]]
+type = "small-gpu"
+gpu_mb = 24000
+memory_mb = 32000
+usd_per_hour = 0.60
+
+[[machine]]
+type = "large-gpu"
+gpu_mb = 80000
+memory_mb = 120000
+usd_per_hour = 2.40

@@ -1,0 +1,52 @@
+== private-address: C2 a private address is read with the developer's own login
+== commit eb4b2fcca332d65f0b864fa4f9ac4fc30b8c4ece, 2026-12-30T08:05:09Z
+
+$ make remove-repo NAME=lane-c-app DATA=delete
+changed: deleted swarm/lane-c-app
+remove-repo: lane-c-app is out and its copy in Forgejo is deleted; http://127.0.0.1:18418/team/lane-c-app.git was not touched
+fatal: expected 'acknowledgments', received 'packfile'
+warning: push negotiation failed; proceeding anyway with push
+== without a login
+add-repo: cannot read http://127.0.0.1:18418/team/lane-c-app.git with this machine's own git or gh login (fatal: could not read Username for 'http://127.0.0.1:18418': terminal prompts disabled). Sign in (gh auth login, or an SSH key), and run this again. Or: Clone it yourself and give the path
+make: *** [Makefile:87: add-repo] Error 1
+
+== with this machine's own
+
+$ make add-repo SRC=http://127.0.0.1:18418/team/lane-c-app.git
+add-repo: reading http://127.0.0.1:18418/team/lane-c-app.git
+add-repo: copied http://127.0.0.1:18418/team/lane-c-app.git at 7925af142 to swarm/lane-c-app
+target-image: building swarm-target-lane-c-app:dev (the first time takes some minutes; deploy/.local/logs/build-target.log)
+target-image: built swarm-target-lane-c-app:dev
+add-repo: running the repository's own checks once, on integration, in that image
+
+served beside the others: swarm/lane-c-app: http://localhost:3000/swarm/lane-c-app
+its checks (.swarm/checks.toml on integration, proposed by the swarm: read it):
+  | # Proposed by the swarm from this repository's manifests (make add-repo).
+  | # Format: conventions/checks-profile.md of the swarm.
+  | [[fast]]
+  | run = ["ruff", "check", "--force-exclude"]
+  | files = ["**/*.py"]
+  |
+  | [[full]]
+  | run = ["ruff", "check", "."]
+  |
+  | [[full]]
+  | run = ["pytest", "-q"]
+  | ok = [0, 5]
+  |
+  | [tests]
+  | paths = ["tests/**", "test/**", "**/test_*.py", "**/*_test.py"]
+  | run = ["pytest", "-q"]
+  |
+  | [protected]
+  | paths = [".forgejo/**", ".github/**"]
+  |
+  | [toolchain]
+  | python = "3.12"
+the swarm starts from GREEN: these checks pass on integration as it is
+next: make task TITLE="…" [BODY=<file>]
+   main of the copy is the home's: 7925af1
+
+== where the login is now
+   in no file of deploy/, no setting of a container, not in Forgejo's data: only in this machine's own helper
+PROOF: PASS

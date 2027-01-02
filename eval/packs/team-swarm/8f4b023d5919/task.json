@@ -1,0 +1,24 @@
+{
+  "id": "8f4b023d5919",
+  "repository": ".",
+  "base": "d98627ffa28aa82f3169d03cc148cd38d5e4015a",
+  "fix": "8f4b023d59196ef8651248d2833839cfe53e3799",
+  "title": "lean(L2.1): lint changed Python files first and stop there when red",
+  "body": "Files: agent/sandbox.py (changed_python_files, two-stage check_workspace,\nverify_cmd in stage 2, RunResult timings), agent/agent_worker.py (writes\ngate_stage1_ms/gate_stage2_ms), db/migrations/006_gate_timing.sql,\ndb/schema.sql, scripts/sla_report.py (median line), .env.example\n(QUALITY_FAST_CHECK), tests/test_quality_loop.py, tests/test_gate_timing.py,\ndocs/loop/{STATE,LEDGER,DECISIONS}.md (D-022).\n\nEvidence: syntax-error fixture -> stage-1 repair prompt, no pytest in the\nrecorded command list; green fixture runs both stages with timings; schema +\nmigrations 002-006 apply on a real Postgres 16/pgvector; sla_report prints\nthe medians. 97 tests pass, ruff clean.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01EPo2aNYDnWcZbyE6iv1SDK",
+  "labels": [],
+  "role": "backend",
+  "fail_to_pass": [
+    "tests/test_gate_timing.py",
+    "tests/test_quality_loop.py"
+  ],
+  "pass_to_pass": [],
+  "tests_run": [
+    "pytest",
+    "-q"
+  ],
+  "reference": {
+    "files": 9,
+    "hunks": 20,
+    "lines": 143
+  }
+}
